@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
-import { antifraudPicker } from '@kit.DeviceSecurityKit';
+import lazy { antifraudPicker } from '@kit.DeviceSecurityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { i18n } from '@kit.LocalizationKit';
 import {
@@ -315,7 +315,7 @@ export struct AccessControlPage {
   // HarmonyOS 不开放已安装应用列表；反诈应用选择器是唯一能让用户从本机应用里勾选的系统界面，
   // 依赖受限权限 USE_FRAUD_APP_PICKER（调试 Profile 需带该 ACL，见 docs/adr/0045）。
   private async pickInstalledApps(): Promise<void> {
-    if (!this.editable() || !this.accessOn || this.picking) {
+    if (!this.pickerSupported || !this.editable() || !this.accessOn || this.picking) {
       return;
     }
     const remaining = this.draft.activeRemaining();

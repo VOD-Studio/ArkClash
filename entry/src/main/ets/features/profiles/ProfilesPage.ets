@@ -2,7 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
-import { readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
+import { qrScanSupported, readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
 import { TabPage } from '../../components/TabPage';
@@ -65,6 +65,7 @@ export struct ProfilesPage {
   private pendingQr: string = '';
   private pendingQrError: string = '';
   private mounted: boolean = false;
+  private readonly canScanQr: boolean = qrScanSupported();
 
   private clockVisible(visible: boolean): void {
     this.clockInView = visible;
@@ -400,8 +401,10 @@ export struct ProfilesPage {
     Column({ space: 8 }) {
       this.AddOption($r('app.string.profile_import_file'), $r('sys.symbol.doc_text'), 'file')
       this.AddOption($r('app.string.profile_import_link'), $r('sys.symbol.link'), 'link')
-      this.AddOption($r('app.string.profile_qr_scan'), $r('sys.symbol.qrcode'), 'camera')
-      this.AddOption($r('app.string.profile_qr_photo'), $r('sys.symbol.picture'), 'photo')
+      if (this.canScanQr) {
+        this.AddOption($r('app.string.profile_qr_scan'), $r('sys.symbol.qrcode'), 'camera')
+        this.AddOption($r('app.string.profile_qr_photo'), $r('sys.symbol.picture'), 'photo')
+      }
       this.AddOption($r('app.string.custom_create'), $r('sys.symbol.plus'), 'custom')
     }
     .width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 24 })
