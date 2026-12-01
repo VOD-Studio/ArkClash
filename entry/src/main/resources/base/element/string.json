@@ -5623,6 +5623,78 @@
     {
       "name": "dash_conn_dns",
       "value": "DNS"
+    },
+    {
+      "name": "tools_run",
+      "value": "Run"
+    },
+    {
+      "name": "run_auto_connect",
+      "value": "Connect on launch"
+    },
+    {
+      "name": "run_auto_connect_footer",
+      "value": "Automatically starts VPN forwarding once the core and active profile are ready after opening ArkClash."
+    },
+    {
+      "name": "run_keep_alive",
+      "value": "Background keep-alive"
+    },
+    {
+      "name": "run_keep_channel",
+      "value": "Method"
+    },
+    {
+      "name": "run_channel_task_keeping",
+      "value": "Background computing"
+    },
+    {
+      "name": "run_channel_data_transfer",
+      "value": "Data transfer"
+    },
+    {
+      "name": "run_keep_footer_task_keeping",
+      "value": "Uses the system background computing task while connected so ArkClash stays active in the background and reconnects if the VPN process is reclaimed."
+    },
+    {
+      "name": "run_keep_state_active",
+      "value": "Running"
+    },
+    {
+      "name": "run_keep_state_idle",
+      "value": "Starts after connecting"
+    },
+    {
+      "name": "run_keep_state_attention",
+      "value": "Needs attention"
+    },
+    {
+      "name": "run_keep_retry",
+      "value": "Retry keep-alive"
+    },
+    {
+      "name": "run_keep_disconnect_button",
+      "value": "Disconnect button in notification"
+    },
+    {
+      "name": "run_permissions",
+      "value": "Permissions"
+    },
+    {
+      "name": "run_permission_notification",
+      "value": "Notifications"
+    },
+    {
+      "name": "run_permission_granted",
+      "value": "Allowed"
+    },
+    {
+      "name": "run_permission_denied",
+      "value": "Not allowed"
+    },
+    {
+      "name": "keep_notification_disconnect",
+      "value": "Disconnect"
     }
   ]
 }

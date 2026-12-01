@@ -5603,6 +5603,78 @@
     {
       "name": "dash_conn_dns",
       "value": "DNS 查询"
+    },
+    {
+      "name": "tools_run",
+      "value": "运行"
+    },
+    {
+      "name": "run_auto_connect",
+      "value": "打开应用时连接"
+    },
+    {
+      "name": "run_auto_connect_footer",
+      "value": "打开 ArkClash 且核心与当前配置就绪后，自动启动 VPN 转发。"
+    },
+    {
+      "name": "run_keep_alive",
+      "value": "后台保活"
+    },
+    {
+      "name": "run_keep_channel",
+      "value": "保活方式"
+    },
+    {
+      "name": "run_channel_task_keeping",
+      "value": "计算任务"
+    },
+    {
+      "name": "run_channel_data_transfer",
+      "value": "数据传输"
+    },
+    {
+      "name": "run_keep_footer_task_keeping",
+      "value": "连接期间申请系统计算类长时任务，避免后台挂起，VPN 进程被系统回收时自动重连。"
+    },
+    {
+      "name": "run_keep_state_active",
+      "value": "运行中"
+    },
+    {
+      "name": "run_keep_state_idle",
+      "value": "连接后启动"
+    },
+    {
+      "name": "run_keep_state_attention",
+      "value": "需要处理"
+    },
+    {
+      "name": "run_keep_retry",
+      "value": "重试保活"
+    },
+    {
+      "name": "run_keep_disconnect_button",
+      "value": "通知栏断开按钮"
+    },
+    {
+      "name": "run_permissions",
+      "value": "权限"
+    },
+    {
+      "name": "run_permission_notification",
+      "value": "通知"
+    },
+    {
+      "name": "run_permission_granted",
+      "value": "已允许"
+    },
+    {
+      "name": "run_permission_denied",
+      "value": "未允许"
+    },
+    {
+      "name": "keep_notification_disconnect",
+      "value": "断开"
     }
   ]
 }
