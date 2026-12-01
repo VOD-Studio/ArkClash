@@ -3,7 +3,6 @@ import { BackgroundKeep, backgroundKeep } from '../../client/BackgroundKeep';
 import { Connection, connection } from '../../client/Connection';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { ListRow } from '../../components/ListRow';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
@@ -51,9 +50,8 @@ export struct RunPage {
     this.keepSaving = true;
     try {
       await this.keep.setEnabled(this.context(), isOn);
-    } catch (error) {
-      this.toast((error as Error).message === 'keep_notification_disabled' ?
-        $r('app.string.network_keep_alive_notification') : $r('app.string.network_save_failed'));
+    } catch (_error) {
+      this.toast($r('app.string.network_save_failed'));
     } finally {
       this.keepSaving = false;
     }
@@ -88,17 +86,10 @@ export struct RunPage {
     }
   }
 
-  private keepChannelText(): ResourceStr {
-    return this.keep.channel === 'taskKeeping' ?
-      $r('app.string.run_channel_task_keeping') : $r('app.string.run_channel_data_transfer');
-  }
-
-  private keepFooterText(): ResourceStr {
-    return this.keep.channel === 'taskKeeping' ?
-      $r('app.string.run_keep_footer_task_keeping') : $r('app.string.network_keep_alive_footer');
-  }
-
   private keepStateText(): ResourceStr {
+    if (this.keep.permissionMissing) {
+      return $r('app.string.run_keep_state_pending_auth');
+    }
     switch (this.keep.state) {
       case 'active': return $r('app.string.run_keep_state_active');
       case 'idle': return $r('app.string.run_keep_state_idle');
@@ -106,13 +97,25 @@ export struct RunPage {
       case 'stopped': return $r('app.string.network_keep_alive_stopped');
       case 'removed': return $r('app.string.network_keep_alive_removed');
       case 'failed': return $r('app.string.network_keep_alive_failed');
-      default: return '';
+      default: return $r('app.string.run_keep_state_idle');
+    }
+  }
+
+  private keepStateDot(): ResourceColor {
+    if (this.keep.permissionMissing) {
+      return $r('app.color.status_error');
+    }
+    switch (this.keep.state) {
+      case 'active': return $r('app.color.status_connected');
+      case 'idle': return $r('app.color.status_idle');
+      case 'suspended': return $r('app.color.warning');
+      default: return $r('app.color.status_error');
     }
   }
 
   private canRetryKeep(): boolean {
     const wantsConnection = this.conn.connected || this.conn.intent === 'started';
-    return this.keep.enabled && wantsConnection &&
+    return this.keep.enabled && !this.keep.permissionMissing && wantsConnection &&
       (this.keep.state === 'suspended' || this.keep.state === 'stopped' ||
         this.keep.state === 'removed' || this.keep.state === 'failed');
   }
@@ -137,6 +140,153 @@ export struct RunPage {
     })
   }
 
+  // 用微缩系统实景预览替代大段说明文字，直观展示当前保活方式在系统里的形态。
+  @Builder
+  KeepPreview() {
+    Column() {
+      Column({ space: 8 }) {
+        if (this.keep.channel === 'taskKeeping') {
+          Row({ space: 8 }) {
+            Stack() {
+              Text('A')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(11)
+                .fontWeight(700)
+                .fontColor(this.appStyle.palette.onBrand)
+            }
+            .width(20)
+            .height(20)
+            .borderRadius(6)
+            .backgroundColor(this.appStyle.palette.brand)
+            Text('ArkClash')
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontWeight(600)
+              .fontColor($r('sys.color.font_primary'))
+              .layoutWeight(1)
+            Row({ space: 5 }) {
+              Circle({ width: 5, height: 5 })
+                .fill($r('app.color.status_connected'))
+                .strokeWidth(0)
+              Text($r('app.string.run_channel_task_keeping'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(11)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+          }
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 10, bottom: 10 })
+          .borderRadius(10)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+
+          Text($r('app.string.run_preview_task_keeping'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(11)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+        } else {
+          Column({ space: 7 }) {
+            Row({ space: 8 }) {
+              Stack() {
+                Text('A')
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(11)
+                  .fontWeight(700)
+                  .fontColor(this.appStyle.palette.onBrand)
+              }
+              .width(20)
+              .height(20)
+              .borderRadius(6)
+              .backgroundColor(this.appStyle.palette.brand)
+              Text('ArkClash')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontWeight(600)
+                .fontColor($r('sys.color.font_primary'))
+                .layoutWeight(1)
+              Text('↑1.2M ↓36M')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(10)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Stack({ alignContent: Alignment.Start }) {
+              Row()
+                .width('100%')
+                .height(3)
+                .borderRadius(1.5)
+                .backgroundColor(this.appStyle.palette.track)
+              Row()
+                .width('42%')
+                .height(3)
+                .borderRadius(1.5)
+                .backgroundColor(this.appStyle.palette.brand)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 8, bottom: 9 })
+          .borderRadius(10)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+
+          Text($r('app.string.run_preview_data_transfer'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(11)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+        }
+      }
+      .width('100%')
+      .padding(10)
+      .borderRadius(12)
+      .backgroundColor(this.appStyle.palette.surfaceBlock)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 2, bottom: 12 })
+  }
+
+  @Builder
+  StatusRow() {
+    Row({ space: 12 }) {
+      Text($r('app.string.network_keep_alive_state'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Row({ space: 10 }) {
+        Row({ space: 6 }) {
+          Circle({ width: 6, height: 6 })
+            .fill(this.keepStateDot())
+            .strokeWidth(0)
+          Text(this.keepStateText())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(VerticalAlign.Center)
+        if (this.canRetryKeep()) {
+          Text($r('app.string.run_keep_retry_inline'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.appStyle.palette.brand)
+            .padding({ left: 4, top: 8, bottom: 8 })
+            .onClick((): void => { this.keep.retry(); })
+        }
+      }
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 56 })
+    .padding({ left: 16, right: 16 })
+  }
+
   @Builder
   BackgroundRows() {
     RunToggleRow({
@@ -146,27 +296,9 @@ export struct RunPage {
       onToggle: (isOn: boolean): void => { this.changeKeep(isOn); }
     })
     if (this.keep.enabled) {
+      this.KeepPreview()
       this.Rule()
-      ListRow({
-        title: $r('app.string.run_keep_channel'),
-        value: this.keepChannelText(),
-        chevron: false
-      })
-      if (this.keepStateText() !== '') {
-        this.Rule()
-        ListRow({
-          title: $r('app.string.network_keep_alive_state'),
-          value: this.keepStateText(),
-          chevron: false
-        })
-      }
-      if (this.canRetryKeep()) {
-        this.Rule()
-        ListRow({
-          title: $r('app.string.run_keep_retry'),
-          onTap: (): void => { this.keep.retry(); }
-        })
-      }
+      this.StatusRow()
       if (this.keep.needsNotification) {
         this.Rule()
         RunToggleRow({
@@ -181,14 +313,52 @@ export struct RunPage {
 
   @Builder
   PermissionRows() {
-    ListRow({
-      title: $r('app.string.run_permission_notification'),
-      value: this.keep.notificationAllowed ?
-        $r('app.string.run_permission_granted') : $r('app.string.run_permission_denied'),
-      chevron: !this.keep.notificationAllowed,
-      busy: this.requestingNotification,
-      onTap: (): void => { this.authorizeNotification(); }
-    })
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text($r('app.string.run_permission_notification'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+        if (!this.keep.notificationAllowed) {
+          Text($r('app.string.run_permission_notification_hint'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      if (this.keep.notificationAllowed) {
+        Text($r('app.string.run_permission_granted'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontColor($r('sys.color.font_secondary'))
+      } else {
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          if (this.requestingNotification) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color(this.appStyle.palette.onBrand)
+          } else {
+            Text($r('app.string.run_permission_authorize'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.appStyle.palette.onBrand)
+          }
+        }
+        .height(32)
+        .padding({ left: 16, right: 16 })
+        .backgroundColor(this.appStyle.palette.brand)
+        .enabled(!this.requestingNotification)
+        .onClick((): void => { this.authorizeNotification(); })
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 56 })
+    .padding({ left: 16, right: 16, top: 8, bottom: 8 })
   }
 
   build() {
@@ -196,22 +366,20 @@ export struct RunPage {
       heading: (): void => this.HeaderTitle(),
       pageShown: (): void => {
         this.active = true;
-        this.keep.refreshNotificationStatus().catch((): void => {});
+        this.keep.foreground();
       },
       pageHidden: (): void => { this.active = false; }
     }) {
       Scroll() {
         Column({ space: 16 }) {
           SettingsSection({
-            footer: $r('app.string.run_auto_connect_footer'),
             rows: (): void => this.StartupRows()
           })
           SettingsSection({
             heading: $r('app.string.network_background'),
-            footer: this.keepFooterText(),
             rows: (): void => this.BackgroundRows()
           })
-          if (this.keep.needsNotification) {
+          if (this.keep.enabled && this.keep.needsNotification) {
             SettingsSection({
               heading: $r('app.string.run_permissions'),
               rows: (): void => this.PermissionRows()

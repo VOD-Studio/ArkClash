@@ -5665,12 +5665,28 @@
       "value": "Starts after connecting"
     },
     {
+      "name": "run_keep_state_pending_auth",
+      "value": "Needs permission"
+    },
+    {
       "name": "run_keep_state_attention",
       "value": "Needs attention"
     },
     {
       "name": "run_keep_retry",
       "value": "Retry keep-alive"
+    },
+    {
+      "name": "run_keep_retry_inline",
+      "value": "Retry"
+    },
+    {
+      "name": "run_preview_data_transfer",
+      "value": "Shows traffic in notification bar"
+    },
+    {
+      "name": "run_preview_task_keeping",
+      "value": "System compute task, no notification needed"
     },
     {
       "name": "run_keep_disconnect_button",
@@ -5683,6 +5699,14 @@
     {
       "name": "run_permission_notification",
       "value": "Notifications"
+    },
+    {
+      "name": "run_permission_notification_hint",
+      "value": "Required for progress notification"
+    },
+    {
+      "name": "run_permission_authorize",
+      "value": "Allow"
     },
     {
       "name": "run_permission_granted",

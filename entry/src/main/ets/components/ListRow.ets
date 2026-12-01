@@ -6,6 +6,7 @@ export struct ListRow {
   @Param icon: Resource | undefined = undefined;
   @Param title: ResourceStr = '';
   @Param value: ResourceStr = '';
+  @Param valueDot: ResourceColor | undefined = undefined;
   @Param trailingIcon: Resource | undefined = undefined;
   @Param chevron: boolean = true;
   @Param busy: boolean = false;
@@ -24,13 +25,21 @@ export struct ListRow {
         .fontColor($r('sys.color.font_primary'))
         .layoutWeight(1)
       if (this.value !== '') {
-        Text(this.value)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '55%' })
+        Row({ space: 6 }) {
+          if (this.valueDot !== undefined) {
+            Circle({ width: 6, height: 6 })
+              .fill(this.valueDot)
+              .strokeWidth(0)
+          }
+          Text(this.value)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(VerticalAlign.Center)
+        .constraintSize({ maxWidth: '55%' })
       }
       if (this.busy) {
         LoadingProgress()

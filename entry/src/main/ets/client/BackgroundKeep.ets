@@ -75,6 +75,11 @@ export class BackgroundKeep {
     return this.channel === 'dataTransfer';
   }
 
+  /** 已开启保活但缺少通知权限，需在「运行」页就地授权。 */
+  get permissionMissing(): boolean {
+    return this.enabled && this.needsNotification && !this.notificationAllowed;
+  }
+
   restore(context: common.UIAbilityContext): void {
     this.context = context;
     this.channel = this.detectChannel();
@@ -82,14 +87,14 @@ export class BackgroundKeep {
     this.enabled = this.prefs.getSync(PREF_KEEP, false) as boolean;
     this.disconnectButton = this.prefs.getSync(PREF_KEEP_DISCONNECT_BUTTON, true) as boolean;
     this.listen(context);
-    this.refreshNotificationStatus().catch((): void => {});
+    this.refreshNotificationStatus().then((): void => { this.reconcile(); }).catch((): void => {});
     this.reconcile();
   }
 
-  /** dataTransfer 通道要求允许通知：实况窗发不出去，任务 10 分钟后会被系统取消。 */
+  /** dataTransfer 通道依赖通知权限；首次开启先弹系统框，未授权时保留开启态并在运行页显示「待授权」与授权按钮。 */
   async setEnabled(context: common.UIAbilityContext, enabled: boolean): Promise<void> {
-    if (enabled && this.needsNotification && !await this.notificationsAllowed(context)) {
-      throw new Error('keep_notification_disabled');
+    if (enabled && this.needsNotification) {
+      await this.notificationsAllowed(context);
     }
     this.prefs?.putSync(PREF_KEEP, enabled);
     await this.prefs?.flush();
@@ -116,12 +121,13 @@ export class BackgroundKeep {
     this.reconcile();
   }
 
-  /** 系统取消或申请失败后，回到前台再申请一次。 */
+  /** 系统取消、申请失败或从系统设置改完通知权限回到前台后，重新同步状态。 */
   foreground(): void {
-    this.refreshNotificationStatus().catch((): void => {});
-    if (this.state === 'stopped' || this.state === 'failed') {
-      this.reconcile();
-    }
+    this.refreshNotificationStatus().then((): void => {
+      if (this.enabled && (this.state === 'stopped' || this.state === 'failed' || this.permissionMissing)) {
+        this.reconcile();
+      }
+    }).catch((): void => {});
   }
 
   /** 允许用户在「运行」页手动重试被暂停、停止或拒绝的保活任务。 */
@@ -187,8 +193,9 @@ export class BackgroundKeep {
   }
 
   private retryAfterPermission(): void {
-    if (this.enabled && this.wanted && (this.state === 'failed' || this.state === 'stopped')) {
-      this.retry();
+    if (this.enabled) {
+      this.removedByUser = false;
+      this.reconcile();
     }
   }
 
@@ -231,14 +238,29 @@ export class BackgroundKeep {
     if (context === undefined) {
       return;
     }
+    if (!this.enabled) {
+      if (this.task !== undefined) {
+        await this.stop(context);
+      }
+      this.state = 'off';
+      return;
+    }
+    if (this.permissionMissing) {
+      if (this.task !== undefined) {
+        await this.stop(context);
+      }
+      this.state = 'failed';
+      return;
+    }
     if (this.desired() && this.task === undefined) {
       await this.start(context);
     } else if (!this.desired() && this.task !== undefined) {
       await this.stop(context);
     }
-    if (!this.enabled) {
-      this.state = 'off';
-    } else if (this.task === undefined && (!this.wanted || this.state === 'active' || this.state === 'suspended')) {
+    if (this.permissionMissing) {
+      this.state = 'failed';
+    } else if (this.task === undefined &&
+      (!this.wanted || this.state === 'active' || this.state === 'suspended' || this.state === 'failed')) {
       this.state = 'idle';
     }
   }

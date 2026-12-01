@@ -5645,12 +5645,28 @@
       "value": "连接后启动"
     },
     {
+      "name": "run_keep_state_pending_auth",
+      "value": "待授权"
+    },
+    {
       "name": "run_keep_state_attention",
       "value": "需要处理"
     },
     {
       "name": "run_keep_retry",
       "value": "重试保活"
+    },
+    {
+      "name": "run_keep_retry_inline",
+      "value": "重试"
+    },
+    {
+      "name": "run_preview_data_transfer",
+      "value": "通知栏显示流量"
+    },
+    {
+      "name": "run_preview_task_keeping",
+      "value": "系统后台计算任务，无需通知栏"
     },
     {
       "name": "run_keep_disconnect_button",
@@ -5663,6 +5679,14 @@
     {
       "name": "run_permission_notification",
       "value": "通知"
+    },
+    {
+      "name": "run_permission_notification_hint",
+      "value": "用于显示通知栏进度"
+    },
+    {
+      "name": "run_permission_authorize",
+      "value": "授权"
     },
     {
       "name": "run_permission_granted",

@@ -295,6 +295,33 @@ test('保活被系统暂停或通知被移除后，retry 可显式恢复运行',
   assert.equal(keep.running, true);
 });
 
+test('dataTransfer 开启时若缺少通知权限则进入待授权态，就地授权后自动转为连接后启动或运行中', async () => {
+  const { env, keep, context } = createKeepFixture({
+    taskKeepingSupported: false,
+    notificationEnabled: false,
+    grantOnSettings: true
+  });
+  await flushQueue();
+
+  await keep.setEnabled(context, true);
+  await flushQueue();
+  assert.equal(keep.enabled, true);
+  assert.equal(keep.permissionMissing, true);
+  assert.equal(keep.state, 'failed');
+  assert.equal(env.startedModes.length, 0);
+
+  const granted = await keep.requestNotificationPermission(context);
+  await flushQueue();
+  assert.equal(granted, true);
+  assert.equal(keep.permissionMissing, false);
+  assert.equal(keep.state, 'idle');
+
+  keep.sync(true);
+  await flushQueue();
+  assert.equal(keep.state, 'active');
+  assert.deepEqual(env.startedModes, [['dataTransfer']]);
+});
+
 test('RunActionInbox 仅接收断开动作并按序号幂等消费', () => {
   const { RunActionInbox } = loadModule('../../entry/src/main/ets/pages/RunActionInbox.ets', {
     '@kit.AbilityKit': {},
