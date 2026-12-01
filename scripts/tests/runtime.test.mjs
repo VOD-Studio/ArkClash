@@ -1292,3 +1292,62 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   assert.equal(connection.routeRevision, stoppedRoute, '保持已停止状态回前台不重复失效路由');
   connection.observe(context, false);
 });
+
+test('打开应用时连接：冷启动预热后自动连接一次，断开或二次 restore 不再重复触发', async () => {
+  state.saved.autoConnect = true;
+  state.status = warm;
+  const connection = new Connection();
+  connection.restore(context);
+  assert.equal(connection.autoConnect, true);
+  connection.foreground = true;
+  await connection.ensureReady(context, true);
+  await settle(() => connection.connected);
+  assert.equal(connection.connected, true);
+  assert.equal(state.commands.filter(command => command.url.endsWith('/connect')).length, 1);
+
+  await connection.disconnect(context);
+  assert.equal(connection.connected, false);
+  connection.restore(context);
+  await connection.ensureReady(context, true);
+  await settle(() => false);
+  assert.equal(connection.connected, false);
+  assert.equal(state.commands.filter(command => command.url.endsWith('/connect')).length, 1);
+});
+
+test('打开应用时连接：空配置时跳过自动连接，不影响预热就绪', async () => {
+  state.saved.autoConnect = true;
+  state.status = { ...warm, profile: '' };
+  const emptyProfile = new Connection();
+  emptyProfile.restore(context);
+  emptyProfile.foreground = true;
+  await emptyProfile.ensureReady(context, true);
+  await settle(() => false);
+  assert.equal(emptyProfile.coreReady, true);
+  assert.equal(emptyProfile.connected, false);
+  assert.equal(state.commands.length, 0);
+});
+
+test('打开应用时连接：预热期间用户主动断开时取消自动连接，开关可正常持久化', async () => {
+  state.saved.autoConnect = true;
+  let release;
+  state.startGate = new Promise(resolve => { release = resolve; });
+  state.status = warm;
+  const interrupted = new Connection();
+  interrupted.restore(context);
+  interrupted.foreground = true;
+  const warming = interrupted.ensureReady(context, true);
+  while (state.started === 0) await Promise.resolve();
+  const stopping = interrupted.disconnect(context);
+  release();
+  await Promise.all([warming, stopping]);
+  await settle(() => false);
+  assert.equal(interrupted.connected, false);
+  assert.equal(state.commands.some(command => command.url.endsWith('/connect')), false);
+
+  await interrupted.setAutoConnect(false);
+  assert.equal(interrupted.autoConnect, false);
+  assert.equal(state.saved.autoConnect, false);
+  await interrupted.setAutoConnect(true);
+  assert.equal(interrupted.autoConnect, true);
+  assert.equal(state.saved.autoConnect, true);
+});
