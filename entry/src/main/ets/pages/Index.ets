@@ -19,7 +19,6 @@ import { ProfileItem, ProfileStore } from '../features/profiles/Profiles';
 import { ProfilesPage } from '../features/profiles/ProfilesPage';
 import { ProfileImportSheet } from '../features/profiles/ProfileImportSheet';
 import { ProfileInstallInbox } from './ProfileInstallInbox';
-import { RunActionInbox } from './RunActionInbox';
 import { ProxiesPage } from '../features/proxies/ProxiesPage';
 import { AboutPage } from '../features/tools/AboutPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
@@ -88,8 +87,6 @@ struct Index {
   @Local profiles: ProfileStore = new ProfileStore();
   @Local private installInbox: ProfileInstallInbox = AppStorageV2.connect(ProfileInstallInbox,
     () => new ProfileInstallInbox())!;
-  @Local private runActions: RunActionInbox = AppStorageV2.connect(RunActionInbox,
-    () => new RunActionInbox())!;
   @Local private installSource: string = '';
   @Local private installShown: boolean = false;
   @Local private installingProfile: boolean = false;
@@ -125,7 +122,6 @@ struct Index {
     }).catch((): void => {});
     this.conn.setDiagnosticsReceiverMounted(true);
     this.syncProfiles();
-    this.handleRunActions();
     this.scrollers.forEach((scroller: Scroller, index: number) => this.tabs.bindScroller(index, scroller));
   }
 
@@ -139,14 +135,6 @@ struct Index {
     this.profiles.setForeground(false);
     this.installInbox.finish();
     appUpdateState.setForeground(this.context, false);
-  }
-
-  @Monitor('runActions.disconnectSeq', 'foreground')
-  handleRunActions(): void {
-    if (!this.runActions.takeDisconnect()) {
-      return;
-    }
-    this.conn.disconnect(this.context).catch((): void => {});
   }
 
   @Monitor('installInbox.pending', 'foreground', 'profiles.loaded', 'profiles.loadError')

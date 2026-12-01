@@ -15,7 +15,6 @@ export struct RunPage {
   @Local private keep: BackgroundKeep = backgroundKeep;
   @Local private autoConnectSaving: boolean = false;
   @Local private keepSaving: boolean = false;
-  @Local private disconnectButtonSaving: boolean = false;
   @Local private requestingNotification: boolean = false;
   private active: boolean = false;
 
@@ -54,20 +53,6 @@ export struct RunPage {
       this.toast($r('app.string.network_save_failed'));
     } finally {
       this.keepSaving = false;
-    }
-  }
-
-  private async changeDisconnectButton(isOn: boolean): Promise<void> {
-    if (this.disconnectButtonSaving || isOn === this.keep.disconnectButton) {
-      return;
-    }
-    this.disconnectButtonSaving = true;
-    try {
-      await this.keep.setDisconnectButton(isOn);
-    } catch (_error) {
-      this.toast($r('app.string.network_save_failed'));
-    } finally {
-      this.disconnectButtonSaving = false;
     }
   }
 
@@ -140,115 +125,6 @@ export struct RunPage {
     })
   }
 
-  // 用微缩系统实景预览替代大段说明文字，直观展示当前保活方式在系统里的形态。
-  @Builder
-  KeepPreview() {
-    Column() {
-      Column({ space: 8 }) {
-        if (this.keep.channel === 'taskKeeping') {
-          Row({ space: 8 }) {
-            Stack() {
-              Text('A')
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(11)
-                .fontWeight(700)
-                .fontColor(this.appStyle.palette.onBrand)
-            }
-            .width(20)
-            .height(20)
-            .borderRadius(6)
-            .backgroundColor(this.appStyle.palette.brand)
-            Text('ArkClash')
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .fontWeight(600)
-              .fontColor($r('sys.color.font_primary'))
-              .layoutWeight(1)
-            Row({ space: 5 }) {
-              Circle({ width: 5, height: 5 })
-                .fill($r('app.color.status_connected'))
-                .strokeWidth(0)
-              Text($r('app.string.run_channel_task_keeping'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(11)
-                .fontColor($r('sys.color.font_secondary'))
-            }
-          }
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 10, bottom: 10 })
-          .borderRadius(10)
-          .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
-
-          Text($r('app.string.run_preview_task_keeping'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .fontColor($r('sys.color.font_secondary'))
-            .width('100%')
-        } else {
-          Column({ space: 7 }) {
-            Row({ space: 8 }) {
-              Stack() {
-                Text('A')
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(11)
-                  .fontWeight(700)
-                  .fontColor(this.appStyle.palette.onBrand)
-              }
-              .width(20)
-              .height(20)
-              .borderRadius(6)
-              .backgroundColor(this.appStyle.palette.brand)
-              Text('ArkClash')
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_primary'))
-                .layoutWeight(1)
-              Text('↑1.2M ↓36M')
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(10)
-                .fontColor($r('sys.color.font_secondary'))
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            Stack({ alignContent: Alignment.Start }) {
-              Row()
-                .width('100%')
-                .height(3)
-                .borderRadius(1.5)
-                .backgroundColor(this.appStyle.palette.track)
-              Row()
-                .width('42%')
-                .height(3)
-                .borderRadius(1.5)
-                .backgroundColor(this.appStyle.palette.brand)
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 8, bottom: 9 })
-          .borderRadius(10)
-          .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
-
-          Text($r('app.string.run_preview_data_transfer'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .fontColor($r('sys.color.font_secondary'))
-            .width('100%')
-        }
-      }
-      .width('100%')
-      .padding(10)
-      .borderRadius(12)
-      .backgroundColor(this.appStyle.palette.surfaceBlock)
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 2, bottom: 12 })
-  }
-
   @Builder
   StatusRow() {
     Row({ space: 12 }) {
@@ -296,18 +172,8 @@ export struct RunPage {
       onToggle: (isOn: boolean): void => { this.changeKeep(isOn); }
     })
     if (this.keep.enabled) {
-      this.KeepPreview()
       this.Rule()
       this.StatusRow()
-      if (this.keep.needsNotification) {
-        this.Rule()
-        RunToggleRow({
-          label: $r('app.string.run_keep_disconnect_button'),
-          checked: this.keep.disconnectButton,
-          available: !this.disconnectButtonSaving,
-          onToggle: (isOn: boolean): void => { this.changeDisconnectButton(isOn); }
-        })
-      }
     }
   }
 
@@ -319,42 +185,33 @@ export struct RunPage {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
           .fontColor($r('sys.color.font_primary'))
-        if (!this.keep.notificationAllowed) {
-          Text($r('app.string.run_permission_notification_hint'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
-        }
+        Text($r('app.string.run_permission_notification_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor($r('sys.color.font_secondary'))
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      if (this.keep.notificationAllowed) {
-        Text($r('app.string.run_permission_granted'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontColor($r('sys.color.font_secondary'))
-      } else {
-        Button({ type: ButtonType.Capsule, stateEffect: true }) {
-          if (this.requestingNotification) {
-            LoadingProgress()
-              .width(16)
-              .height(16)
-              .color(this.appStyle.palette.onBrand)
-          } else {
-            Text($r('app.string.run_permission_authorize'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.appStyle.palette.onBrand)
-          }
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        if (this.requestingNotification) {
+          LoadingProgress()
+            .width(16)
+            .height(16)
+            .color(this.appStyle.palette.onBrand)
+        } else {
+          Text($r('app.string.run_permission_authorize'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.appStyle.palette.onBrand)
         }
-        .height(32)
-        .padding({ left: 16, right: 16 })
-        .backgroundColor(this.appStyle.palette.brand)
-        .enabled(!this.requestingNotification)
-        .onClick((): void => { this.authorizeNotification(); })
       }
+      .height(32)
+      .padding({ left: 16, right: 16 })
+      .backgroundColor(this.appStyle.palette.brand)
+      .enabled(!this.requestingNotification)
+      .onClick((): void => { this.authorizeNotification(); })
     }
     .width('100%')
     .constraintSize({ minHeight: 56 })
@@ -379,7 +236,8 @@ export struct RunPage {
             heading: $r('app.string.network_background'),
             rows: (): void => this.BackgroundRows()
           })
-          if (this.keep.enabled && this.keep.needsNotification) {
+          // 仅在缺少通知权限时展示引导授权入口，已允许时不额外占位。
+          if (this.keep.permissionMissing) {
             SettingsSection({
               heading: $r('app.string.run_permissions'),
               rows: (): void => this.PermissionRows()

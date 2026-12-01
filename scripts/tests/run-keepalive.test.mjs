@@ -48,7 +48,6 @@ function createKeepFixture(options = {}) {
     taskKeepingSupported: options.taskKeepingSupported ?? false,
     taskKeepingRefused: options.taskKeepingRefused ?? false,
     notificationEnabled: options.notificationEnabled ?? true,
-    rejectActionButtons: options.rejectActionButtons ?? false,
     grantOnRequest: options.grantOnRequest ?? false,
     grantOnSettings: options.grantOnSettings ?? false,
     saved: { ...(options.saved ?? {}) },
@@ -72,9 +71,8 @@ function createKeepFixture(options = {}) {
     applicationInfo: { name: 'com.vodstudio.arkclash' },
     resourceManager: {
       getStringByNameSync(name, ...args) {
-        if (name === 'keep_notification_title') return 'ArkClash 运行中';
-        if (name === 'keep_notification_text') return `发送 ${args[0]} · 接收 ${args[1]}`;
-        if (name === 'keep_notification_disconnect') return '断开';
+        if (name === 'keep_notification_title') return 'ArkClash 已连接';
+        if (name === 'keep_notification_text') return `↑ ${args[0]}  ↓ ${args[1]}`;
         return name;
       }
     },
@@ -156,16 +154,9 @@ function createKeepFixture(options = {}) {
           env.settingsOpened++;
         },
         async publish(request) {
-          if (env.rejectActionButtons && request.actionButtons !== undefined) {
-            throw Object.assign(new Error('button rejected'), { code: 1600001 });
-          }
           env.published.push(request);
         }
       }
-    },
-    '../shared/Runtime': {
-      APP_ACTION_PARAM: 'arkclashAction',
-      APP_ACTION_DISCONNECT: 'disconnect'
     }
   }, {
     setInterval(fn, ms) {
@@ -216,6 +207,7 @@ test('taskKeeping 被拒时自动切回 dataTransfer，补齐通知权限后可�
 
   assert.equal(keep.channel, 'dataTransfer');
   assert.equal(keep.needsNotification, true);
+  assert.equal(keep.permissionMissing, true);
   assert.equal(keep.state, 'failed');
   assert.deepEqual(env.startedModes, [['taskKeeping']]);
 
@@ -224,43 +216,13 @@ test('taskKeeping 被拒时自动切回 dataTransfer，补齐通知权限后可�
   assert.equal(granted, true);
   assert.equal(env.settingsOpened, 1);
   assert.equal(keep.notificationAllowed, true);
+  assert.equal(keep.permissionMissing, false);
   assert.deepEqual(env.startedModes, [['taskKeeping'], ['dataTransfer']]);
   assert.equal(keep.state, 'active');
   assert.equal(env.published.length, 1);
-  assert.equal(env.published[0].actionButtons.length, 1);
-  assert.equal(env.published[0].actionButtons[0].title, '断开');
-  assert.equal(env.wantAgents[1].requestCode, 1);
-  assert.equal(env.wantAgents[1].wants[0].parameters.arkclashAction, 'disconnect');
-});
-
-test('dataTransfer 通知栏断开按钮可热切换，固件拒绝动作按钮时自动回退纯进度通知', async () => {
-  const { env, keep, context } = createKeepFixture({
-    taskKeepingSupported: false,
-    notificationEnabled: true
-  });
-  await flushQueue();
-  await keep.setEnabled(context, true);
-  keep.sync(true);
-  await flushQueue();
-
-  assert.equal(keep.channel, 'dataTransfer');
-  assert.equal(env.published.length, 1);
   assert.equal(env.published[0].tapDismissed, false);
-  assert.equal(env.published[0].actionButtons.length, 1);
+  assert.equal('actionButtons' in env.published[0], false);
   assert.equal(env.intervals.length, 1);
-
-  await keep.setDisconnectButton(false);
-  await flushQueue();
-  assert.equal(env.saved.backgroundKeepDisconnectButton, false);
-  assert.equal(env.published.length, 2);
-  assert.equal('actionButtons' in env.published[1], false);
-
-  env.rejectActionButtons = true;
-  await keep.setDisconnectButton(true);
-  await flushQueue();
-  assert.equal(env.saved.backgroundKeepDisconnectButton, true);
-  assert.equal(env.published.length, 3);
-  assert.equal('actionButtons' in env.published[2], false);
 });
 
 test('保活被系统暂停或通知被移除后，retry 可显式恢复运行', async () => {
@@ -320,27 +282,6 @@ test('dataTransfer 开启时若缺少通知权限则进入待授权态，就地�
   await flushQueue();
   assert.equal(keep.state, 'active');
   assert.deepEqual(env.startedModes, [['dataTransfer']]);
-});
-
-test('RunActionInbox 仅接收断开动作并按序号幂等消费', () => {
-  const { RunActionInbox } = loadModule('../../entry/src/main/ets/pages/RunActionInbox.ets', {
-    '@kit.AbilityKit': {},
-    '../shared/Runtime': { APP_ACTION_PARAM: 'arkclashAction', APP_ACTION_DISCONNECT: 'disconnect' }
-  });
-  const inbox = new RunActionInbox();
-  assert.equal(inbox.takeDisconnect(), false);
-  inbox.offerWant({ parameters: { arkclashAction: 'other' } });
-  assert.equal(inbox.disconnectSeq, 0);
-  assert.equal(inbox.takeDisconnect(), false);
-
-  inbox.offerWant({ parameters: { arkclashAction: 'disconnect' } });
-  assert.equal(inbox.disconnectSeq, 1);
-  assert.equal(inbox.takeDisconnect(), true);
-  assert.equal(inbox.takeDisconnect(), false);
-
-  inbox.offerWant({ parameters: { arkclashAction: 'disconnect' } });
-  assert.equal(inbox.disconnectSeq, 2);
-  assert.equal(inbox.takeDisconnect(), true);
 });
 
 test('WindowInsets 在自由多窗与非自由多窗间切换沉浸式布局和避让区，销毁时注销监听', async () => {

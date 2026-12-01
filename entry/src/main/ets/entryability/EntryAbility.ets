@@ -3,7 +3,6 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppStorageV2, window } from '@kit.ArkUI';
 import { AppearanceLifecycle } from '../pages/AppearanceLifecycle';
 import { ProfileInstallInbox } from '../pages/ProfileInstallInbox';
-import { RunActionInbox } from '../pages/RunActionInbox';
 import { observeWindowInsets } from '../pages/WindowInsets';
 
 const DOMAIN = 0x0A11;
@@ -17,13 +16,12 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate');
     this.appearance.load(this.context);
-    this.acceptWant(want);
+    this.acceptInstall(want);
   }
 
-  onNewWant(want: Want): void { this.acceptWant(want); }
+  onNewWant(want: Want): void { this.acceptInstall(want); }
 
-  private acceptWant(want: Want): void {
-    AppStorageV2.connect(RunActionInbox, () => new RunActionInbox())?.offerWant(want);
+  private acceptInstall(want: Want): void {
     if (want.action !== 'ohos.want.action.viewData' || want.uri === undefined) { return; }
     AppStorageV2.connect(ProfileInstallInbox, () => new ProfileInstallInbox())?.offer(want.uri);
   }
