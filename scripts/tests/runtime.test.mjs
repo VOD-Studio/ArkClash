@@ -40,6 +40,7 @@ const kits = {
           if (options.method === 'POST') {
             state.commands.push({ url, body: JSON.parse(options.extraData) });
             await state.commandGate;
+            if (state.commandReply) return state.commandReply;
             if (state.commandError) throw state.commandError;
             state.status = url.endsWith('/disconnect') ? {
               ...state.status, intent: 'stopped', forward: 'stopped', vpnCreated: false,
@@ -118,7 +119,7 @@ function loadConsumer(relative, bindings, modules = new Map()) {
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
-      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {} } }; }
+      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       if (name in bindings) { return bindings[name]; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
@@ -180,6 +181,7 @@ beforeEach(() => {
     active: false, flushError: false, saved: {}, writingRuntime: false,
     instance: { secret: 'fixture-session', instance: 'fixture.instance' },
     random: 0, commands: [], commandGate: Promise.resolve(), commandTimeout: false, commandError: undefined,
+    commandReply: undefined,
     noListeners: false,
     denyAuthorization: false, networkSettings: undefined,
     requestingStatus: false, statusGate: Promise.resolve(), startGate: Promise.resolve(),
@@ -1350,4 +1352,33 @@ test('打开应用时连接：预热期间用户主动断开时取消自动连�
   await interrupted.setAutoConnect(true);
   assert.equal(interrupted.autoConnect, true);
   assert.equal(state.saved.autoConnect, true);
+});
+
+test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 升级停止扩展进程以解除死锁', async () => {
+  const connection = new Connection();
+  connection.restore(context);
+  state.active = true;
+  state.stopCleans = true;
+  state.status = {
+    ...ready, intent: 'stopped', forward: 'failed', tunAttached: false, vpnCreated: false, listenersOpen: false
+  };
+  await connection.recheck(context);
+  assert.equal(connection.hostState, 'running');
+  assert.equal(connection.forward, 'failed');
+  assert.equal(runControls.homeHasPendingCleanup(connection.forward, connection.listenersOpen,
+    connection.tunAttached, connection.vpnCreated, connection.hostState), true);
+
+  state.commandReply = { responseCode: 500, result: JSON.stringify({ message: 'vpn_detach_failed' }) };
+  await connection.disconnect(context);
+  assert.equal(state.stopped, 1);
+  assert.equal(connection.hostState, 'stopped');
+  assert.equal(connection.forward, 'stopped');
+  assert.equal(connection.offlineWritable, true);
+  assert.equal(runControls.homeHasPendingCleanup(connection.forward, connection.listenersOpen,
+    connection.tunAttached, connection.vpnCreated, connection.hostState), false);
+
+  state.commandReply = undefined;
+  state.status = ready;
+  await connection.connect(context);
+  assert.equal(connection.connected, true);
 });

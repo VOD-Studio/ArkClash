@@ -493,10 +493,26 @@ export class Connection {
       await this.readyPending?.catch((): void => {});
       const host = await readCoreHostStatus(context);
       if (host.state === 'running' && host.status !== undefined) {
-        const status = await disconnectVpn(context, host.status,
-          (): boolean => generation === this.generation);
-        if (generation === this.generation) {
-          this.applyStatus(status);
+        try {
+          const status = await disconnectVpn(context, host.status,
+            (): boolean => generation === this.generation);
+          if (generation === this.generation) {
+            this.applyStatus(status);
+          }
+        } catch (error) {
+          const message = (error as Error).message;
+          // Go 内核的 cleanupFailure / tunCloseAttempted 在本进程生命周期内永久锁存，
+          // 同宿主重试 vpn/disconnect 永远返回 vpn_detach_failed；已处于 failed 清理态再次失败同理，
+          // 唯一可靠恢复路径是升级停止扩展进程，让系统回收全部句柄。
+          const unrecoverable = generation === this.generation &&
+            (host.status.forward === 'failed' || message.includes('vpn_detach_failed') ||
+              message.includes('vpn_destroy_failed'));
+          if (!unrecoverable) {
+            throw error as Error;
+          }
+          hilog.warn(0x0A11, 'ArkClashBench', 'vpn_disconnect_escalate_stop %{public}s', message);
+          ++this.coreGeneration;
+          await stopCore(context);
         }
       } else if (host.state === 'unknown') {
         ++this.coreGeneration;

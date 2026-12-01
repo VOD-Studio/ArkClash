@@ -234,7 +234,13 @@ export struct DashboardStatus {
                   this.appStyle.palette.tileBackground)
                 .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(), this.statusError()))
                 .onClick((): void => {
-                  if (this.interactive && this.conn.error !== '') { this.showRuntimeError(this.statusError()); }
+                  if (!this.interactive) { return; }
+                  if ((this.cleanupPending() || this.conn.hostState === 'unknown') &&
+                    this.conn.state !== ConnectionState.Disconnecting) {
+                    this.toggleRun();
+                  } else if (this.conn.error !== '') {
+                    this.showRuntimeError(this.statusError());
+                  }
                 })
               }
               .width('100%')
