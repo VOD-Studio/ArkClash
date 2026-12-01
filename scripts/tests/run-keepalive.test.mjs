@@ -222,6 +222,7 @@ test('taskKeeping 被拒时自动切回 dataTransfer，补齐通知权限后可�
   assert.equal(env.published.length, 1);
   assert.equal(env.published[0].tapDismissed, false);
   assert.equal('actionButtons' in env.published[0], false);
+  assert.equal(keep.lastTrafficText, '↑ 1.0 KB  ↓ 2.0 KB');
   assert.equal(env.intervals.length, 1);
 });
 

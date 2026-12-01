@@ -71,38 +71,30 @@ export struct RunPage {
     }
   }
 
-  private keepStateText(): ResourceStr {
-    if (this.keep.permissionMissing) {
-      return $r('app.string.run_keep_state_pending_auth');
+  private hasKeepIssue(): boolean {
+    if (!this.keep.enabled || this.keep.permissionMissing) {
+      return false;
     }
+    return this.keep.state === 'suspended' || this.keep.state === 'stopped' ||
+      this.keep.state === 'removed' || this.keep.state === 'failed';
+  }
+
+  private keepIssueText(): ResourceStr {
     switch (this.keep.state) {
-      case 'active': return $r('app.string.run_keep_state_active');
-      case 'idle': return $r('app.string.run_keep_state_idle');
       case 'suspended': return $r('app.string.network_keep_alive_suspended');
       case 'stopped': return $r('app.string.network_keep_alive_stopped');
       case 'removed': return $r('app.string.network_keep_alive_removed');
-      case 'failed': return $r('app.string.network_keep_alive_failed');
-      default: return $r('app.string.run_keep_state_idle');
+      default: return $r('app.string.network_keep_alive_failed');
     }
   }
 
-  private keepStateDot(): ResourceColor {
-    if (this.keep.permissionMissing) {
-      return $r('app.color.status_error');
-    }
-    switch (this.keep.state) {
-      case 'active': return $r('app.color.status_connected');
-      case 'idle': return $r('app.color.status_idle');
-      case 'suspended': return $r('app.color.warning');
-      default: return $r('app.color.status_error');
-    }
+  private keepIssueDot(): ResourceColor {
+    return this.keep.state === 'suspended' ? $r('app.color.warning') : $r('app.color.status_error');
   }
 
   private canRetryKeep(): boolean {
     const wantsConnection = this.conn.connected || this.conn.intent === 'started';
-    return this.keep.enabled && !this.keep.permissionMissing && wantsConnection &&
-      (this.keep.state === 'suspended' || this.keep.state === 'stopped' ||
-        this.keep.state === 'removed' || this.keep.state === 'failed');
+    return this.hasKeepIssue() && wantsConnection;
   }
 
   @Builder
@@ -125,42 +117,130 @@ export struct RunPage {
     })
   }
 
+  // 仅在保活任务被系统暂停、停止或拒绝时展示异常说明与重试入口；正常态不额外占行。
   @Builder
-  StatusRow() {
+  IssueRow() {
     Row({ space: 12 }) {
-      Text($r('app.string.network_keep_alive_state'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .fontColor($r('sys.color.font_primary'))
-        .layoutWeight(1)
-      Row({ space: 10 }) {
-        Row({ space: 6 }) {
-          Circle({ width: 6, height: 6 })
-            .fill(this.keepStateDot())
-            .strokeWidth(0)
-          Text(this.keepStateText())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(VerticalAlign.Center)
-        if (this.canRetryKeep()) {
-          Text($r('app.string.run_keep_retry_inline'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.appStyle.palette.brand)
-            .padding({ left: 4, top: 8, bottom: 8 })
-            .onClick((): void => { this.keep.retry(); })
-        }
+      Row({ space: 8 }) {
+        Circle({ width: 6, height: 6 })
+          .fill(this.keepIssueDot())
+          .strokeWidth(0)
+        Text(this.keepIssueText())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontColor($r('sys.color.font_secondary'))
+          .layoutWeight(1)
       }
       .alignItems(VerticalAlign.Center)
+      .layoutWeight(1)
+      if (this.canRetryKeep()) {
+        Text($r('app.string.run_keep_retry_inline'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.appStyle.palette.brand)
+          .padding({ left: 4, top: 8, bottom: 8 })
+          .onClick((): void => { this.keep.retry(); })
+      }
     }
     .width('100%')
-    .constraintSize({ minHeight: 56 })
+    .constraintSize({ minHeight: 52 })
     .padding({ left: 16, right: 16 })
+  }
+
+  private previewProgress(): number {
+    const active = this.keep.state === 'active';
+    const text = this.keep.lastTrafficText;
+    const progress = this.keep.lastProgress;
+    return active && text !== '' ? progress : 42;
+  }
+
+  private previewTraffic(): ResourceStr {
+    const active = this.keep.state === 'active';
+    const text = this.keep.lastTrafficText;
+    return active && text !== '' ? text : $r('app.string.keep_notification_text', '1.2 MB', '36 MB');
+  }
+
+  // 按实机 HarmonyOS 系统实况窗样式渲染预览（左图标、中标题与流量、右环形进度），运行时同步真实数据。
+  @Builder
+  KeepPreview() {
+    Column() {
+      Column() {
+        if (this.keep.channel === 'taskKeeping') {
+          Row({ space: 12 }) {
+            Image($r('app.media.startIcon'))
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+            Column({ space: 2 }) {
+              Text($r('app.string.app_title'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+              Text($r('app.string.run_channel_task_keeping'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+          .borderRadius(22)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+        } else {
+          Row({ space: 12 }) {
+            Image($r('app.media.startIcon'))
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+            Column({ space: 2 }) {
+              Text($r('app.string.keep_notification_title'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.previewTraffic())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFeature('"tnum" on')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Progress({ value: this.previewProgress(), total: 100, type: ProgressType.Ring })
+              .width(38)
+              .height(38)
+              .style({ strokeWidth: 5 })
+              .color(this.appStyle.palette.brand)
+              .backgroundColor(this.appStyle.palette.track)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+          .borderRadius(22)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+        }
+      }
+      .width('100%')
+      .padding(10)
+      .borderRadius(26)
+      .backgroundColor(this.appStyle.palette.surfaceBlock)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 2, bottom: 14 })
   }
 
   @Builder
@@ -172,8 +252,11 @@ export struct RunPage {
       onToggle: (isOn: boolean): void => { this.changeKeep(isOn); }
     })
     if (this.keep.enabled) {
-      this.Rule()
-      this.StatusRow()
+      this.KeepPreview()
+      if (this.hasKeepIssue()) {
+        this.Rule()
+        this.IssueRow()
+      }
     }
   }
 

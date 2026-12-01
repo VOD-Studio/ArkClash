@@ -49,6 +49,8 @@ export class BackgroundKeep {
   @Trace state: BackgroundKeepState = 'off';
   @Trace channel: BackgroundKeepChannel = 'dataTransfer';
   @Trace notificationAllowed: boolean = false;
+  @Trace lastTrafficText: string = '';
+  @Trace lastProgress: number = 0;
   private context?: common.UIAbilityContext;
   private prefs?: preferences.Preferences;
   private wanted: boolean = false;
@@ -63,7 +65,7 @@ export class BackgroundKeep {
 
   /** 界面在后台时回调能否及时执行：任务被暂停时界面同样会被挂起。 */
   get running(): boolean {
-    return this.task !== undefined && this.state === 'active';
+    return this.state === 'active' && this.task !== undefined;
   }
 
   /** 当前保活通道是否依赖系统通知权限与实况窗。 */
@@ -306,6 +308,8 @@ export class BackgroundKeep {
     this.timer = -1;
     this.task = undefined;
     this.activeChannel = undefined;
+    this.lastTrafficText = '';
+    this.lastProgress = 0;
     try {
       await backgroundTaskManager.stopBackgroundRunning(context);
       hilog.info(DOMAIN, TAG, 'continuous task stopped');
@@ -336,6 +340,8 @@ export class BackgroundKeep {
     const text = context.resourceManager.getStringByNameSync('keep_notification_text', formatBytes(sent),
       formatBytes(received));
     const progress = Math.floor(((received + sent) % PROGRESS_WINDOW_BYTES) * 100 / PROGRESS_WINDOW_BYTES);
+    this.lastTrafficText = text;
+    this.lastProgress = progress;
     try {
       await notificationManager.publish({
         id: task.notificationId,
@@ -368,6 +374,8 @@ export class BackgroundKeep {
         this.timer = -1;
         this.task = undefined;
         this.activeChannel = undefined;
+        this.lastTrafficText = '';
+        this.lastProgress = 0;
         const byUser = info.reason === backgroundTaskManager.ContinuousTaskCancelReason.USER_CANCEL ||
           info.reason === backgroundTaskManager.ContinuousTaskCancelReason.USER_CANCEL_REMOVE_NOTIFICATION;
         this.removedByUser = byUser;

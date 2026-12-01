@@ -5617,12 +5617,8 @@
       "value": "后台保活"
     },
     {
-      "name": "run_keep_state_active",
-      "value": "运行中"
-    },
-    {
-      "name": "run_keep_state_idle",
-      "value": "连接后启动"
+      "name": "run_channel_task_keeping",
+      "value": "计算任务"
     },
     {
       "name": "run_keep_state_pending_auth",

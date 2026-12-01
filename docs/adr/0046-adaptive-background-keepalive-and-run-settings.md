@@ -26,7 +26,7 @@ HarmonyOS 7（API 26）平板与 PC 用户反馈后台容易断连（#136），�
 2. **独立「工具 → 设置 → 运行」页与打开应用时连接**：
    - 新增二级页 `RunPage`（路由 `ToolRoute.Run`），置于「工具 → 设置」第一项，从 `NetworkPage` 迁出「后台保持连接」分组。
    - 提供「打开应用时连接」开关（存于 UI `settings` preferences，默认关闭）：冷启动进入前台、核心预热完成且存在当前配置时，异步触发一次自动连接，不进入首帧路径；若期间用户主动连接或断开，则取消本次自动连接。
-   - 「运行」页保持克制与真实：展示打开应用时连接、后台保活开关与带色圆点状态行（含同行内联「重试」）；仅在当前通道缺少系统通知权限（`待授权`）时显示「权限」区和「授权」按钮（先调 `requestEnableNotification`，仍未开启时拉起 `openNotificationSettingsWithResult`），权限已允许时不额外占位。
+   - 「运行」页保持克制与真实：展示打开应用时连接、后台保活开关和与实机系统实况窗一致的胶囊预览卡片（左应用图标、中标题与实时流量、右环形进度圈，无多余文字说明）；正常态不额外占「状态」行，仅在任务被系统暂停/停止/拒绝时显示异常提示与内联「重试」，仅在缺少系统通知权限（`待授权`）时显示「权限」区和「授权」按钮（先调 `requestEnableNotification`，仍未开启时拉起 `openNotificationSettingsWithResult`）。
    - 「打开应用时连接」属于设备运行偏好，和后台保活开关一样不进跨设备备份。
 3. **平板 / PC 运行期兼容加固**：
    - `AccessControlPage` 对 `@kit.DeviceSecurityKit`、`ProfileQrScanner` 对 `@kit.ScanKit` 改为 `import lazy`，避免冷启动在缺失 SysCap 的 `2in1` 设备上同步加载对应模块；扫码与相册识码均补齐 `canIUse('SystemCapability.Multimedia.Scan.ScanBarcode')` 守卫。

@@ -5637,12 +5637,8 @@
       "value": "Background keep-alive"
     },
     {
-      "name": "run_keep_state_active",
-      "value": "Running"
-    },
-    {
-      "name": "run_keep_state_idle",
-      "value": "Starts after connecting"
+      "name": "run_channel_task_keeping",
+      "value": "Background computing"
     },
     {
       "name": "run_keep_state_pending_auth",
