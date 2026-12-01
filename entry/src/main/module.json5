@@ -30,8 +30,8 @@
         "startWindowBackground": "$color:start_window_background",
         "launchType": "singleton",
         "exported": true,
-        // 后台保持连接：用户开启后，连接期间申请数据传输长时任务（ADR-0038）。
-        "backgroundModes": ["dataTransfer"],
+        // 后台保活：PC/2in1 优先免 ACL 的计算任务，其余设备使用数据传输长时任务（ADR-0038、ADR-0046）。
+        "backgroundModes": ["dataTransfer", "taskKeeping"],
         "skills": [
           {
             "entities": [

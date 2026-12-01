@@ -1,6 +1,7 @@
-// 后台保持连接（ADR-0038）。用户开启后，连接期间由界面进程申请数据传输长时任务：
+// 后台保活（ADR-0038、ADR-0046）。用户开启后，连接期间由界面进程申请长时任务：
 // 界面在后台不被挂起，回收优先级降到 200，绑定的 VPN 进程随之降到 300；
-// 宿主被回收时界面能在后台立即恢复连接。默认关闭：任务带常驻通知，且界面进程不再被冻结。
+// 宿主被回收时界面能在后台立即恢复连接。支持 taskKeeping 的设备（如 PC/2in1）优先使用计算任务，
+// 其余设备使用 dataTransfer 并以实况窗展示隧道流量（可选断开按钮）。
 import { AbilityConstant, common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -8,10 +9,12 @@ import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { statistics } from '@kit.NetworkKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { APP_ACTION_DISCONNECT, APP_ACTION_PARAM } from '../shared/Runtime';
 
 const DOMAIN = 0x0A11;
 const TAG = 'BackgroundKeep';
 const PREF_KEEP = 'backgroundKeep';
+const PREF_KEEP_DISCONNECT_BUTTON = 'backgroundKeepDisconnectButton';
 const TUN_NAME = 'vpn-tun';
 // 数据传输长时任务必须在 10 分钟内更新实况窗进度，否则系统取消任务。
 const PROGRESS_INTERVAL_MS = 5 * 60 * 1000;
@@ -26,6 +29,7 @@ const PRESSURE_LEVELS: AbilityConstant.MemoryLevel[] = [
 // off：未开启；idle：已开启但未连接；active：任务运行中；suspended：系统暂停；
 // stopped：系统取消，回到前台重新申请；removed：用户移除通知，下次连接时恢复；failed：申请被拒。
 export type BackgroundKeepState = 'off' | 'idle' | 'active' | 'suspended' | 'stopped' | 'removed' | 'failed';
+export type BackgroundKeepChannel = 'taskKeeping' | 'dataTransfer';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -45,12 +49,17 @@ function formatBytes(bytes: number): string {
 export class BackgroundKeep {
   @Trace enabled: boolean = false;
   @Trace state: BackgroundKeepState = 'off';
+  @Trace channel: BackgroundKeepChannel = 'dataTransfer';
+  @Trace disconnectButton: boolean = true;
+  @Trace notificationAllowed: boolean = false;
   private context?: common.UIAbilityContext;
   private prefs?: preferences.Preferences;
   private wanted: boolean = false;
   private removedByUser: boolean = false;
   private task?: backgroundTaskManager.ContinuousTaskNotification;
+  private activeChannel?: BackgroundKeepChannel;
   private agent?: WantAgent;
+  private disconnectAgent?: WantAgent;
   private timer: number = -1;
   private work: Promise<void> = Promise.resolve();
   private listening: boolean = false;
@@ -61,17 +70,25 @@ export class BackgroundKeep {
     return this.task !== undefined && this.state === 'active';
   }
 
+  /** 当前保活通道是否依赖系统通知权限与实况窗。 */
+  get needsNotification(): boolean {
+    return this.channel === 'dataTransfer';
+  }
+
   restore(context: common.UIAbilityContext): void {
     this.context = context;
+    this.channel = this.detectChannel();
     this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
     this.enabled = this.prefs.getSync(PREF_KEEP, false) as boolean;
+    this.disconnectButton = this.prefs.getSync(PREF_KEEP_DISCONNECT_BUTTON, true) as boolean;
     this.listen(context);
+    this.refreshNotificationStatus().catch((): void => {});
     this.reconcile();
   }
 
-  /** 用户开启时先确认通知可用：实况窗发不出去，任务 10 分钟后就会被系统取消。 */
+  /** dataTransfer 通道要求允许通知：实况窗发不出去，任务 10 分钟后会被系统取消。 */
   async setEnabled(context: common.UIAbilityContext, enabled: boolean): Promise<void> {
-    if (enabled && !await this.notificationsAllowed(context)) {
+    if (enabled && this.needsNotification && !await this.notificationsAllowed(context)) {
       throw new Error('keep_notification_disabled');
     }
     this.prefs?.putSync(PREF_KEEP, enabled);
@@ -79,6 +96,15 @@ export class BackgroundKeep {
     this.enabled = enabled;
     this.removedByUser = false;
     this.reconcile();
+  }
+
+  async setDisconnectButton(enabled: boolean): Promise<void> {
+    this.prefs?.putSync(PREF_KEEP_DISCONNECT_BUTTON, enabled);
+    await this.prefs?.flush();
+    this.disconnectButton = enabled;
+    if (this.task !== undefined && this.activeChannel === 'dataTransfer') {
+      this.work = this.work.then((): Promise<void> => this.publish()).catch((): void => {});
+    }
   }
 
   /** 用户希望保持连接时持有任务；宿主恢复期间保持不变。 */
@@ -92,25 +118,104 @@ export class BackgroundKeep {
 
   /** 系统取消或申请失败后，回到前台再申请一次。 */
   foreground(): void {
+    this.refreshNotificationStatus().catch((): void => {});
     if (this.state === 'stopped' || this.state === 'failed') {
       this.reconcile();
     }
+  }
+
+  /** 允许用户在「运行」页手动重试被暂停、停止或拒绝的保活任务。 */
+  retry(): void {
+    if (!this.enabled || !this.wanted) {
+      return;
+    }
+    this.removedByUser = false;
+    this.work = this.work.then(async (): Promise<void> => {
+      const context = this.context;
+      if (context === undefined) {
+        return;
+      }
+      if (this.task !== undefined && this.state === 'suspended') {
+        await this.stop(context);
+      }
+      await this.apply();
+    }).catch((): void => {});
+  }
+
+  async refreshNotificationStatus(): Promise<boolean> {
+    try {
+      const allowed = await notificationManager.isNotificationEnabled();
+      this.notificationAllowed = allowed;
+      return allowed;
+    } catch (_error) {
+      return this.notificationAllowed;
+    }
+  }
+
+  /** 首次弹系统授权框；此前拒绝过则直接打开应用通知设置页，返回后刷新状态。 */
+  async requestNotificationPermission(context: common.UIAbilityContext): Promise<boolean> {
+    if (await this.refreshNotificationStatus()) {
+      return true;
+    }
+    try {
+      await notificationManager.requestEnableNotification(context);
+    } catch (_error) {
+      // 用户此前拒绝过授权时 requestEnableNotification 不会再次弹窗，改由通知设置页兜底。
+    }
+    if (await this.refreshNotificationStatus()) {
+      this.retryAfterPermission();
+      return true;
+    }
+    try {
+      await notificationManager.openNotificationSettingsWithResult(context);
+    } catch (_error) {
+      try {
+        await notificationManager.openNotificationSettings(context);
+      } catch (_fallbackError) {
+        // 设备未提供通知设置半模态时保持当前状态，由页面提示用户到系统设置开启。
+      }
+    }
+    const allowed = await this.refreshNotificationStatus();
+    if (allowed) {
+      this.retryAfterPermission();
+    }
+    return allowed;
   }
 
   pressureDelayMs(): number {
     return Math.max(0, this.pressureUntil - Date.now());
   }
 
-  private async notificationsAllowed(context: common.UIAbilityContext): Promise<boolean> {
-    try {
-      if (await notificationManager.isNotificationEnabled()) {
-        return true;
-      }
-      await notificationManager.requestEnableNotification(context);
-      return await notificationManager.isNotificationEnabled();
-    } catch (_error) {
-      return false;
+  private retryAfterPermission(): void {
+    if (this.enabled && this.wanted && (this.state === 'failed' || this.state === 'stopped')) {
+      this.retry();
     }
+  }
+
+  private detectChannel(): BackgroundKeepChannel {
+    try {
+      const request = new backgroundTaskManager.ContinuousTaskRequest();
+      request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
+      request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION];
+      if (request.isModeSupported()) {
+        return 'taskKeeping';
+      }
+    } catch (_error) {
+      // 非 2in1 设备未具备计算任务 ACL 时回退到 dataTransfer。
+    }
+    return 'dataTransfer';
+  }
+
+  private async notificationsAllowed(context: common.UIAbilityContext): Promise<boolean> {
+    if (await this.refreshNotificationStatus()) {
+      return true;
+    }
+    try {
+      await notificationManager.requestEnableNotification(context);
+    } catch (_error) {
+      // 忽略拒绝异常，通过下方查询返回真实授权状态。
+    }
+    return await this.refreshNotificationStatus();
   }
 
   private reconcile(): void {
@@ -138,20 +243,62 @@ export class BackgroundKeep {
     }
   }
 
+  private async ensureMainAgent(context: common.UIAbilityContext): Promise<WantAgent> {
+    if (this.agent === undefined) {
+      this.agent = await wantAgent.getWantAgent({
+        wants: [{ bundleName: context.applicationInfo.name, abilityName: 'EntryAbility' }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      });
+    }
+    return this.agent;
+  }
+
+  private async ensureDisconnectAgent(context: common.UIAbilityContext): Promise<WantAgent> {
+    if (this.disconnectAgent === undefined) {
+      const parameters: Record<string, Object> = {};
+      parameters[APP_ACTION_PARAM] = APP_ACTION_DISCONNECT;
+      this.disconnectAgent = await wantAgent.getWantAgent({
+        wants: [{ bundleName: context.applicationInfo.name, abilityName: 'EntryAbility', parameters: parameters }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        // 必须与主通知的 requestCode 区分，避免系统复用同一 WantAgent 冲掉断开参数。
+        requestCode: 1,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      });
+    }
+    return this.disconnectAgent;
+  }
+
   private async start(context: common.UIAbilityContext): Promise<void> {
-    try {
-      if (this.agent === undefined) {
-        this.agent = await wantAgent.getWantAgent({
-          wants: [{ bundleName: context.applicationInfo.name, abilityName: 'EntryAbility' }],
-          actionType: wantAgent.OperationType.START_ABILITY,
-          requestCode: 0,
-          actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-        });
+    const agent = await this.ensureMainAgent(context);
+    if (this.channel === 'taskKeeping') {
+      try {
+        const task = await backgroundTaskManager.startBackgroundRunning(context, ['taskKeeping'], agent);
+        this.task = task;
+        this.activeChannel = 'taskKeeping';
+        this.state = 'active';
+        hilog.info(DOMAIN, TAG, 'continuous task started (taskKeeping)');
+        return;
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'taskKeeping refused %{public}d, checking fallback', (error as BusinessError).code ?? -1);
+        this.channel = 'dataTransfer';
+        if (!await this.refreshNotificationStatus()) {
+          this.state = 'failed';
+          return;
+        }
       }
-      const task = await backgroundTaskManager.startBackgroundRunning(context, ['dataTransfer'], this.agent);
+    }
+    await this.startDataTransfer(context, agent);
+  }
+
+  private async startDataTransfer(context: common.UIAbilityContext, agent: WantAgent): Promise<void> {
+    try {
+      const task = await backgroundTaskManager.startBackgroundRunning(context, ['dataTransfer'], agent);
       this.task = task;
+      this.activeChannel = 'dataTransfer';
       this.state = 'active';
-      hilog.info(DOMAIN, TAG, 'continuous task started');
+      hilog.info(DOMAIN, TAG, 'continuous task started (dataTransfer)');
       await this.publish();
       clearInterval(this.timer);
       this.timer = setInterval((): void => { this.publish(); }, PROGRESS_INTERVAL_MS);
@@ -165,6 +312,7 @@ export class BackgroundKeep {
     clearInterval(this.timer);
     this.timer = -1;
     this.task = undefined;
+    this.activeChannel = undefined;
     try {
       await backgroundTaskManager.stopBackgroundRunning(context);
       hilog.info(DOMAIN, TAG, 'continuous task stopped');
@@ -173,11 +321,31 @@ export class BackgroundKeep {
     }
   }
 
+  private buildLiveViewRequest(notificationId: number, title: string, text: string, progress: number,
+    actionButtons?: notificationManager.NotificationActionButton[]): notificationManager.NotificationRequest {
+    const request: notificationManager.NotificationRequest = {
+      id: notificationId,
+      notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
+      isAlertOnce: true,
+      tapDismissed: false,
+      wantAgent: this.agent,
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
+        systemLiveView: { typeCode: 8, title: title, text: text }
+      },
+      template: { name: 'downloadTemplate', data: { title: title, fileName: text, progressValue: progress } }
+    };
+    if (actionButtons !== undefined) {
+      request.actionButtons = actionButtons;
+    }
+    return request;
+  }
+
   // 实况窗显示隧道累计流量，进度随流量前进，满足数据传输任务的进度更新要求。
   private async publish(): Promise<void> {
     const task = this.task;
     const context = this.context;
-    if (task === undefined || context === undefined) {
+    if (task === undefined || context === undefined || this.activeChannel !== 'dataTransfer') {
       return;
     }
     let received = 0;
@@ -195,19 +363,32 @@ export class BackgroundKeep {
     const text = context.resourceManager.getStringByNameSync('keep_notification_text', formatBytes(sent),
       formatBytes(received));
     const progress = Math.floor(((received + sent) % PROGRESS_WINDOW_BYTES) * 100 / PROGRESS_WINDOW_BYTES);
-    const request: notificationManager.NotificationRequest = {
-      id: task.notificationId,
-      notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
-      isAlertOnce: true,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
-        systemLiveView: { typeCode: 8, title: title, text: text }
-      },
-      template: { name: 'downloadTemplate', data: { title: title, fileName: text, progressValue: progress } }
-    };
+    let actionButtons: notificationManager.NotificationActionButton[] | undefined = undefined;
+    if (this.disconnectButton) {
+      try {
+        const disconnectTitle = context.resourceManager.getStringByNameSync('keep_notification_disconnect');
+        const disconnectAgent = await this.ensureDisconnectAgent(context);
+        actionButtons = [{ title: disconnectTitle, wantAgent: disconnectAgent }];
+      } catch (_error) {
+        hilog.warn(DOMAIN, TAG, 'disconnect action button unavailable');
+      }
+    }
+    const request = this.buildLiveViewRequest(task.notificationId, title, text, progress, actionButtons);
     try {
       await notificationManager.publish(request);
     } catch (error) {
+      // 固件若拒绝给实况窗附带动作按钮，必须回退为纯进度通知，否则 10 分钟后长时任务会被系统取消。
+      if (actionButtons !== undefined) {
+        try {
+          await notificationManager.publish(this.buildLiveViewRequest(task.notificationId, title, text, progress));
+          hilog.warn(DOMAIN, TAG, 'live view action button rejected %{public}d, published without button',
+            (error as BusinessError).code ?? -1);
+          return;
+        } catch (fallbackError) {
+          hilog.warn(DOMAIN, TAG, 'progress update failed %{public}d', (fallbackError as BusinessError).code ?? -1);
+          return;
+        }
+      }
       hilog.warn(DOMAIN, TAG, 'progress update failed %{public}d', (error as BusinessError).code ?? -1);
     }
   }
@@ -225,6 +406,7 @@ export class BackgroundKeep {
         clearInterval(this.timer);
         this.timer = -1;
         this.task = undefined;
+        this.activeChannel = undefined;
         const byUser = info.reason === backgroundTaskManager.ContinuousTaskCancelReason.USER_CANCEL ||
           info.reason === backgroundTaskManager.ContinuousTaskCancelReason.USER_CANCEL_REMOVE_NOTIFICATION;
         this.removedByUser = byUser;
