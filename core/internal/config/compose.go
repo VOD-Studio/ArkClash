@@ -159,7 +159,7 @@ func ApplyOverrides(rawCfg *mihomoConfig.RawConfig, opts StartOptions) {
 	confineHTTPProviders(rawCfg.RuleProvider, opts.HomeDir, "rules")
 
 	if opts.General.Ports == nil {
-		sanitizeProfilePorts(rawCfg)
+		sanitizeProfilePorts(rawCfg, opts.General.ControllerSecret != "")
 	}
 
 	// Process lookup scans /proc for every connection and cannot map to apps on
@@ -255,12 +255,15 @@ func safeProviderPath(home, rawPath string) bool {
 	return true
 }
 
-func sanitizeProfilePorts(rawCfg *mihomoConfig.RawConfig) {
+func sanitizeProfilePorts(rawCfg *mihomoConfig.RawConfig, reservePanelPort bool) {
 	// 鸿蒙非 root 沙箱无 CAP_NET_ADMIN / iptables，tproxy 的 IP_TRANSPARENT 必报 EPERM；
-	// 特权端口、重复端口与内部控制端口同样无法绑定，避免连接阶段因桌面/路由配置失败回滚。
+	// 特权端口、重复端口与内部控制/面板端口同样无法绑定，避免连接阶段因桌面/路由配置失败回滚。
 	rawCfg.RedirPort = 0
 	rawCfg.TProxyPort = 0
 	seen := map[int]bool{19090: true}
+	if reservePanelPort {
+		seen[PanelPort] = true
+	}
 	for _, port := range []*int{&rawCfg.MixedPort, &rawCfg.Port, &rawCfg.SocksPort} {
 		if *port < 1024 || *port > 65535 || seen[*port] {
 			*port = 0

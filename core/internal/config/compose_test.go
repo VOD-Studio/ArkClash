@@ -184,3 +184,31 @@ func TestComposeRawConfigPreservesUnprivilegedDNSListen(t *testing.T) {
 		t.Fatalf("unprivileged dns.listen should be preserved, got %q", rawCfg.DNS.Listen)
 	}
 }
+
+func TestComposeRawConfigReservesPanelPortWhenEnabled(t *testing.T) {
+	rawWithPanel := mihomoConfig.DefaultRawConfig()
+	rawWithPanel.MixedPort = PanelPort
+	rawWithPanel.Port = PanelPort
+	rawWithPanel.SocksPort = 7891
+	ApplyOverrides(rawWithPanel, StartOptions{
+		HomeDir: t.TempDir(),
+		Profile: "p1",
+		General: GeneralSettings{ControllerSecret: "panel-secret"},
+		Geo:     geo.DefaultSettings(),
+	})
+	if rawWithPanel.MixedPort != 0 || rawWithPanel.Port != 0 || rawWithPanel.SocksPort != 7891 {
+		t.Fatalf("panel port %d not reserved: mixed=%d port=%d socks=%d",
+			PanelPort, rawWithPanel.MixedPort, rawWithPanel.Port, rawWithPanel.SocksPort)
+	}
+
+	rawWithoutPanel := mihomoConfig.DefaultRawConfig()
+	rawWithoutPanel.MixedPort = PanelPort
+	ApplyOverrides(rawWithoutPanel, StartOptions{
+		HomeDir: t.TempDir(),
+		Profile: "p1",
+		Geo:     geo.DefaultSettings(),
+	})
+	if rawWithoutPanel.MixedPort != PanelPort {
+		t.Fatalf("port %d should be preserved when panel is disabled, got %d", PanelPort, rawWithoutPanel.MixedPort)
+	}
+}
