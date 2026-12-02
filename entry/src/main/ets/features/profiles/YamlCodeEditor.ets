@@ -322,7 +322,7 @@ export struct YamlCodeEditor {
         this.toast($r('app.string.copied'));
       }
     } catch (_error) {
-      this.toast($r('app.string.err_io', ''));
+      this.toast($r('app.string.err_io'));
     }
   }
 
