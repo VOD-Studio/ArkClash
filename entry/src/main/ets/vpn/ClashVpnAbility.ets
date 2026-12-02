@@ -10,8 +10,8 @@ import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProf
   yamlPath } from '../shared/profiles/Store';
 import { UpdateEnv, UpdateScheduler } from '../shared/profiles/Updater';
 import { rpc } from '@kit.IPCKit';
-import { beginRuntimeInstance, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime, RuntimeConfig, writeCoreError,
-  writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
+import { beginRuntimeInstance, clearLastCoreError, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime, RuntimeConfig,
+  writeCoreError, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
 import {
   normalizeVpnNetworkSettings, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS, VpnNetworkSettings, VpnRoutePrefix,
   vpnRoutePrefixes
@@ -330,6 +330,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       throw new Error('core warmup failed');
     }
     this.bootId = status.bootId;
+    clearLastCoreError(filesDir).catch((): void => {});
     hilog.info(DOMAIN, TAG, 'core started without VPN');
     scheduler.start();
     this.prefetchTimer = setTimeout(() => {
