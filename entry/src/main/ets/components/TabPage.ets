@@ -39,6 +39,8 @@ export struct TabPage {
   @Param customTitle: boolean = false;
   @BuilderParam titleContent: () => void = emptyContent;
   @BuilderParam headerAction: () => void = emptyContent;
+  // 紧跟标题的附加内容（如首页的实时速率），标题过长时先截断标题。
+  @BuilderParam titleAccessory: () => void = emptyContent;
   @BuilderParam content: () => void = emptyContent;
   // 滚动方向变化时回调：true = 往下看内容（页签栏该收起），false = 往回滚或回到顶部。
   @Event onScrollDirection: (down: boolean) => void = () => {};
@@ -92,6 +94,9 @@ export struct TabPage {
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        this.titleAccessory()
+        Blank()
           .layoutWeight(1)
         this.headerAction()
         Repeat($$.menus).each((menu: RepeatItem<HdsNavigationMenuItemOptions>): void => {

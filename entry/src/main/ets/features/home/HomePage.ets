@@ -23,6 +23,7 @@ import { DashboardExit } from './DashboardExit';
 import { DashboardHero } from './DashboardHero';
 import { MaskPower } from './DashboardHeroColors';
 import { DashboardSky } from './DashboardSky';
+import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 
@@ -31,6 +32,8 @@ const HERO_SCROLL_LIMIT = 320;
 // 卡片面板顶部圆角，从首屏下方盖上来。
 const SHEET_RADIUS = 28;
 const CONTENT_MAX_WIDTH = 560;
+// 卡片面板顶边离标题栏不到这个距离时，眼罩已滚出视野，标题旁改显示实时速率。
+const HERO_PIN_MARGIN = 40;
 
 @ComponentV2
 export struct HomePage {
@@ -73,6 +76,7 @@ export struct HomePage {
   @Local conn: Connection = connection;
   @Local heroScroll: number = 0;
   @Local pageWidth: number = 0;
+  private heroHeight: number = 0;
   private readonly cardTransition: TransitionEffect = TransitionEffect.opacity(0)
     .combine(TransitionEffect.translate({ y: 8 }))
     .animation({ curve: curves.springMotion(0.3, 0.9) });
@@ -98,6 +102,7 @@ export struct HomePage {
 
   aboutToDisappear(): void {
     this.appeared = false;
+    heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
   }
@@ -376,6 +381,10 @@ export struct HomePage {
   }
 
   private trackScroll(offset: number): void {
+    const pinned = this.heroHeight > 0 && offset > this.heroHeight - HERO_PIN_MARGIN;
+    if (pinned !== heroPin.pinned) {
+      heroPin.pinned = pinned;
+    }
     const next = Math.max(0, Math.min(HERO_SCROLL_LIMIT, offset));
     if (next !== this.heroScroll) {
       this.heroScroll = next;
@@ -393,6 +402,7 @@ export struct HomePage {
         .width('100%')
         .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+        .onAreaChange((_previous: Area, current: Area): void => { this.heroHeight = Number(current.height); })
       Column() {
         this.Cards()
       }
@@ -437,6 +447,13 @@ export struct HomePage {
     }
 
   @Builder
+  TitleRate() {
+    if (!this.editing) {
+      DashboardMiniRate({ motionEnabled: this.visible && !this.reduceMotion })
+    }
+  }
+
+  @Builder
   LiveStatusAction() {
     if (!this.editing) {
       DashboardLiveStatus({ visible: this.visible, onOpenResources: (): void => this.onOpenResources() })
@@ -450,6 +467,7 @@ export struct HomePage {
       TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
         gutter: 0, menus: this.menus(), headerAction: (): void => this.LiveStatusAction(),
+        titleAccessory: (): void => this.TitleRate(),
         onScrollDirection: (down: boolean): void => { this.onScrollDirection(down); },
         onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
     }
