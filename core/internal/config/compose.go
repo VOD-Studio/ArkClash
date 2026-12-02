@@ -6,8 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/VOD-Studio/ArkClash/core/internal/geo"
@@ -87,7 +90,7 @@ func BuildRawConfigWithHash(ctx context.Context, path string, opts StartOptions)
 		rawCfg, err := ScriptRawConfig(ctx, buf, opts.Script)
 		return rawCfg, hash, err
 	}
-	rawCfg, err := mihomoConfig.UnmarshalRawConfig(buf)
+	rawCfg, err := decodeRawConfigYAML(buf)
 	return rawCfg, hash, err
 }
 
@@ -143,6 +146,21 @@ func ApplyOverrides(rawCfg *mihomoConfig.RawConfig, opts StartOptions) {
 	rawCfg.ExternalControllerUnix = ""
 	rawCfg.ExternalControllerPipe = ""
 	rawCfg.ExternalUI = ""
+	rawCfg.ExternalUIName = ""
+	rawCfg.ExternalUIURL = ""
+
+	// 鸿蒙禁用了 netlink，也不能按外置网卡/路由标记绑定或改系统时钟（见 platform-pitfalls.md）。
+	rawCfg.Interface = ""
+	rawCfg.RoutingMark = 0
+	rawCfg.NTP.WriteToSystem = false
+
+	// 把越界、Windows 风格或同 URL 碰撞的 HTTP provider 路径收敛到沙箱内，避免 IsSafePath 拒载。
+	confineHTTPProviders(rawCfg.ProxyProvider, opts.HomeDir, "proxies")
+	confineHTTPProviders(rawCfg.RuleProvider, opts.HomeDir, "rules")
+
+	if opts.General.Ports == nil {
+		sanitizeProfilePorts(rawCfg)
+	}
 
 	// Process lookup scans /proc for every connection and cannot map to apps on
 	// HarmonyOS anyway; it only costs battery.
@@ -155,9 +173,13 @@ func ApplyOverrides(rawCfg *mihomoConfig.RawConfig, opts StartOptions) {
 	}
 	if opts.Profile != "" {
 		opts.DNS.Entries.Apply(&rawCfg.DNS)
-		if opts.General.AppendSystemDNS {
-			AppendSystemDNS(&rawCfg.DNS)
-		}
+	}
+	if opts.DNS.Entries.Listen == nil && rawCfg.DNS.Listen != "" && !validUnprivilegedListen(rawCfg.DNS.Listen) {
+		rawCfg.DNS.Listen = ""
+	}
+	ensureDNSBaseline(&rawCfg.DNS)
+	if opts.Profile != "" && opts.General.AppendSystemDNS {
+		AppendSystemDNS(&rawCfg.DNS)
 	}
 
 	// 用户在界面上选过的出站模式和局域网代理优先于配置，热切换后不会被新配置改回去（ADR-0010）。
@@ -166,6 +188,106 @@ func ApplyOverrides(rawCfg *mihomoConfig.RawConfig, opts StartOptions) {
 	}
 	if opts.AllowLan != nil {
 		rawCfg.AllowLan = *opts.AllowLan
+	}
+}
+
+func confineHTTPProviders(providers map[string]map[string]any, home, kind string) {
+	if len(providers) == 0 {
+		return
+	}
+	urlCounts := make(map[string]int, len(providers))
+	names := make([]string, 0, len(providers))
+	for name, mapping := range providers {
+		names = append(names, name)
+		kindStr, _ := mapping["type"].(string)
+		if !strings.EqualFold(kindStr, "http") {
+			continue
+		}
+		rawPath, _ := mapping["path"].(string)
+		rawURL, _ := mapping["url"].(string)
+		if rawPath == "" && rawURL != "" {
+			urlCounts[rawURL]++
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		mapping := providers[name]
+		kindStr, _ := mapping["type"].(string)
+		if !strings.EqualFold(kindStr, "http") {
+			continue
+		}
+		rawPath, _ := mapping["path"].(string)
+		rawURL, _ := mapping["url"].(string)
+		needsConfine := false
+		if rawPath == "" {
+			needsConfine = rawURL != "" && urlCounts[rawURL] > 1
+		} else {
+			needsConfine = !safeProviderPath(home, rawPath)
+		}
+		if needsConfine {
+			sum := sha256.Sum256([]byte(name + "@" + rawURL))
+			mapping["path"] = filepath.Join("providers", kind, hex.EncodeToString(sum[:12]))
+		}
+	}
+}
+
+func safeProviderPath(home, rawPath string) bool {
+	if rawPath == "" || strings.ContainsRune(rawPath, '\\') || strings.ContainsRune(rawPath, '\x00') {
+		return false
+	}
+	if home == "" {
+		if filepath.IsAbs(rawPath) {
+			return false
+		}
+		cleaned := filepath.Clean(rawPath)
+		return cleaned != "." && cleaned != ".." && !strings.HasPrefix(cleaned, ".."+string(filepath.Separator))
+	}
+	homeClean := filepath.Clean(home)
+	resolved := rawPath
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(homeClean, resolved)
+	}
+	resolved = filepath.Clean(resolved)
+	rel, err := filepath.Rel(homeClean, resolved)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
+}
+
+func sanitizeProfilePorts(rawCfg *mihomoConfig.RawConfig) {
+	// 鸿蒙非 root 沙箱无 CAP_NET_ADMIN / iptables，tproxy 的 IP_TRANSPARENT 必报 EPERM；
+	// 特权端口、重复端口与内部控制端口同样无法绑定，避免连接阶段因桌面/路由配置失败回滚。
+	rawCfg.RedirPort = 0
+	rawCfg.TProxyPort = 0
+	seen := map[int]bool{19090: true}
+	for _, port := range []*int{&rawCfg.MixedPort, &rawCfg.Port, &rawCfg.SocksPort} {
+		if *port < 1024 || *port > 65535 || seen[*port] {
+			*port = 0
+			continue
+		}
+		seen[*port] = true
+	}
+}
+
+func validUnprivilegedListen(address string) bool {
+	_, portText, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	port, err := strconv.Atoi(portText)
+	return err == nil && port >= 1024 && port <= 65535
+}
+
+func ensureDNSBaseline(raw *mihomoConfig.RawDNS) {
+	if len(raw.NameServer) == 0 {
+		raw.NameServer = []string{"https://doh.pub/dns-query", "tls://223.5.5.5:853"}
+	}
+	if len(raw.DefaultNameserver) == 0 {
+		raw.DefaultNameserver = []string{"114.114.114.114", "223.5.5.5", "8.8.8.8", "1.0.0.1"}
+	}
+	if raw.EnhancedMode == constant.DNSFakeIP && raw.FakeIPRange == "" && raw.FakeIPRange6 == "" {
+		raw.FakeIPRange = "198.18.0.1/16"
 	}
 }
 

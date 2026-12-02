@@ -144,7 +144,7 @@ func ReadProfileScript(home, profile string) (ProfileScript, error) {
 }
 
 func ScriptRawConfig(ctx context.Context, buf []byte, selection ProfileScript) (*mihomoConfig.RawConfig, error) {
-	raw, err := decodeScriptYAML(buf)
+	raw, err := decodeRawConfigYAML(buf)
 	if err != nil {
 		return nil, ErrScriptConfig
 	}
@@ -183,20 +183,24 @@ func ScriptRawConfig(ctx context.Context, buf []byte, selection ProfileScript) (
 	return output, nil
 }
 
-func decodeScriptYAML(buf []byte) (*mihomoConfig.RawConfig, error) {
-	if !bytes.Contains(buf, []byte("short-id")) {
-		return mihomoConfig.UnmarshalRawConfig(buf)
-	}
+func decodeRawConfigYAML(buf []byte) (*mihomoConfig.RawConfig, error) {
 	plain, err := age.DecryptBytes(buf)
 	if err != nil {
 		return nil, err
+	}
+	if !bytes.Contains(plain, []byte("short-id")) {
+		raw := mihomoConfig.DefaultRawConfig()
+		return raw, yaml.Unmarshal(plain, raw)
 	}
 	var document yaml.Node
 	if err := yaml.Unmarshal(plain, &document); err != nil {
 		return nil, err
 	}
-	preserveShortIDs(&document)
 	raw := mihomoConfig.DefaultRawConfig()
+	if document.Kind == 0 {
+		return raw, nil
+	}
+	preserveShortIDs(&document)
 	return raw, document.Decode(raw)
 }
 

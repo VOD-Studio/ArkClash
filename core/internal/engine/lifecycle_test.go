@@ -413,3 +413,71 @@ func TestTunNetworkOptionsIgnoresAppAccessFields(t *testing.T) {
 		t.Fatalf("decoded tunNetworkOptions = %+v, want %+v", got, want)
 	}
 }
+
+func TestParseConfigAcceptsSanitizedDesktopConfig(t *testing.T) {
+	options := lifecycleOptions(t)
+	options.Profile = "desktop"
+	options.ConfigPath = lifecycleWriteProfile(t, options, "desktop", `mode: rule
+mixed-port: 7890
+port: 7890
+socks-port: 80
+redir-port: 7892
+tproxy-port: 7893
+interface-name: eth0
+routing-mark: 6666
+external-ui: /usr/share/metacubexd
+external-ui-name: ../ui
+external-ui-url: https://example.com/ui.zip
+ntp:
+  enable: true
+  write-to-system: true
+dns:
+  enable: false
+  listen: 0.0.0.0:53
+  nameserver: []
+  default-nameserver: []
+  fake-ip-range: ""
+proxies:
+  - name: reality-node
+    type: vless
+    server: 198.51.100.1
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    tls: true
+    network: tcp
+    servername: example.com
+    reality-opts:
+      public-key: 6b48802222222222222222222222222222222222222
+      short-id: 0123
+proxy-providers:
+  abs:
+    type: http
+    url: https://example.com/abs.yaml
+    path: /etc/mihomo/abs.yaml
+rule-providers:
+  escape:
+    type: http
+    behavior: domain
+    url: https://example.com/rules.yaml
+    path: ../escape.yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [abs]
+    proxies: [reality-node, DIRECT]
+rules:
+  - RULE-SET,escape,Proxy
+  - MATCH,Proxy
+`)
+	cfg, err := parseConfig(options.ConfigPath, options)
+	if err != nil {
+		t.Fatalf("parseConfig rejected sanitized desktop config: %v", err)
+	}
+	if cfg.DNS.Listen != "" || !cfg.DNS.Enable || len(cfg.DNS.NameServer) == 0 {
+		t.Fatalf("unexpected parsed DNS: %+v", cfg.DNS)
+	}
+	if cfg.General.TProxyPort != 0 || cfg.General.RedirPort != 0 || cfg.General.Port != 0 ||
+		cfg.General.SocksPort != 0 || cfg.General.MixedPort != 7890 {
+		t.Fatalf("unexpected parsed ports: %+v", cfg.General.Inbound)
+	}
+}
