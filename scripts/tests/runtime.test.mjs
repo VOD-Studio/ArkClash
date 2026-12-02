@@ -40,6 +40,7 @@ const kits = {
           if (options.method === 'POST') {
             state.commands.push({ url, body: JSON.parse(options.extraData) });
             await state.commandGate;
+            if (state.commandReply) return state.commandReply;
             if (state.commandError) throw state.commandError;
             state.status = url.endsWith('/disconnect') ? {
               ...state.status, intent: 'stopped', forward: 'stopped', vpnCreated: false,
@@ -118,7 +119,7 @@ function loadConsumer(relative, bindings, modules = new Map()) {
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
-      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {} } }; }
+      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       if (name in bindings) { return bindings[name]; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
@@ -180,6 +181,7 @@ beforeEach(() => {
     active: false, flushError: false, saved: {}, writingRuntime: false,
     instance: { secret: 'fixture-session', instance: 'fixture.instance' },
     random: 0, commands: [], commandGate: Promise.resolve(), commandTimeout: false, commandError: undefined,
+    commandReply: undefined,
     noListeners: false,
     denyAuthorization: false, networkSettings: undefined,
     requestingStatus: false, statusGate: Promise.resolve(), startGate: Promise.resolve(),
@@ -1291,4 +1293,92 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   await settle();
   assert.equal(connection.routeRevision, stoppedRoute, '保持已停止状态回前台不重复失效路由');
   connection.observe(context, false);
+});
+
+test('打开应用时连接：冷启动预热后自动连接一次，断开或二次 restore 不再重复触发', async () => {
+  state.saved.autoConnect = true;
+  state.status = warm;
+  const connection = new Connection();
+  connection.restore(context);
+  assert.equal(connection.autoConnect, true);
+  connection.foreground = true;
+  await connection.ensureReady(context, true);
+  await settle(() => connection.connected);
+  assert.equal(connection.connected, true);
+  assert.equal(state.commands.filter(command => command.url.endsWith('/connect')).length, 1);
+
+  await connection.disconnect(context);
+  assert.equal(connection.connected, false);
+  connection.restore(context);
+  await connection.ensureReady(context, true);
+  await settle(() => false);
+  assert.equal(connection.connected, false);
+  assert.equal(state.commands.filter(command => command.url.endsWith('/connect')).length, 1);
+});
+
+test('打开应用时连接：空配置时跳过自动连接，不影响预热就绪', async () => {
+  state.saved.autoConnect = true;
+  state.status = { ...warm, profile: '' };
+  const emptyProfile = new Connection();
+  emptyProfile.restore(context);
+  emptyProfile.foreground = true;
+  await emptyProfile.ensureReady(context, true);
+  await settle(() => false);
+  assert.equal(emptyProfile.coreReady, true);
+  assert.equal(emptyProfile.connected, false);
+  assert.equal(state.commands.length, 0);
+});
+
+test('打开应用时连接：预热期间用户主动断开时取消自动连接，开关可正常持久化', async () => {
+  state.saved.autoConnect = true;
+  let release;
+  state.startGate = new Promise(resolve => { release = resolve; });
+  state.status = warm;
+  const interrupted = new Connection();
+  interrupted.restore(context);
+  interrupted.foreground = true;
+  const warming = interrupted.ensureReady(context, true);
+  while (state.started === 0) await Promise.resolve();
+  const stopping = interrupted.disconnect(context);
+  release();
+  await Promise.all([warming, stopping]);
+  await settle(() => false);
+  assert.equal(interrupted.connected, false);
+  assert.equal(state.commands.some(command => command.url.endsWith('/connect')), false);
+
+  await interrupted.setAutoConnect(false);
+  assert.equal(interrupted.autoConnect, false);
+  assert.equal(state.saved.autoConnect, false);
+  await interrupted.setAutoConnect(true);
+  assert.equal(interrupted.autoConnect, true);
+  assert.equal(state.saved.autoConnect, true);
+});
+
+test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 升级停止扩展进程以解除死锁', async () => {
+  const connection = new Connection();
+  connection.restore(context);
+  state.active = true;
+  state.stopCleans = true;
+  state.status = {
+    ...ready, intent: 'stopped', forward: 'failed', tunAttached: false, vpnCreated: false, listenersOpen: false
+  };
+  await connection.recheck(context);
+  assert.equal(connection.hostState, 'running');
+  assert.equal(connection.forward, 'failed');
+  assert.equal(runControls.homeHasPendingCleanup(connection.forward, connection.listenersOpen,
+    connection.tunAttached, connection.vpnCreated, connection.hostState), true);
+
+  state.commandReply = { responseCode: 500, result: JSON.stringify({ message: 'vpn_detach_failed' }) };
+  await connection.disconnect(context);
+  assert.equal(state.stopped, 1);
+  assert.equal(connection.hostState, 'stopped');
+  assert.equal(connection.forward, 'stopped');
+  assert.equal(connection.offlineWritable, true);
+  assert.equal(runControls.homeHasPendingCleanup(connection.forward, connection.listenersOpen,
+    connection.tunAttached, connection.vpnCreated, connection.hostState), false);
+
+  state.commandReply = undefined;
+  state.status = ready;
+  await connection.connect(context);
+  assert.equal(connection.connected, true);
 });

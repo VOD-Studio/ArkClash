@@ -15,8 +15,10 @@
 
 | 文件 | 适用于 |
 |---|---|
-| `ArkClash-<版本>-unsigned.hap` | 用匹配包名、证书和设备的调试 Profile 签名后安装 |
-| `ArkClash-<版本>-debug-signed.hap` | 仅限维护者调试 Profile 中登记的设备 |
+| `ArkClash-<版本>-unsigned.hap` | 手机 / 通用：用匹配包名、证书和设备的调试 Profile（含 `USE_FRAUD_APP_PICKER`）签名后安装 |
+| `ArkClash-<版本>-debug-signed.hap` | 手机 / 通用：仅限维护者调试 Profile 中登记的设备 |
+| `ArkClash-<版本>-tablet-pc-unsigned.hap` | 平板 / PC（`2in1`）：不含 `phone` 声明与受限 ACL，免受限权限即可自行签名安装 |
+| `ArkClash-<版本>-tablet-pc-debug-signed.hap` | 平板 / PC（`2in1`）：仅限维护者调试 Profile 中登记的设备 |
 
 下载后可用同一版本的 `SHA256SUMS` 校验文件。[发布包签名与安装](docs/usage.md#安装发布包)
 
@@ -36,7 +38,7 @@
 - 可用附加规则和 JavaScript 覆写配置，管理本地节点库、规则集、筛选预设及代理组图标。
 - 仪表盘显示实时速率、连接统计和出口 IP，支持检查连通性与应用更新。工具页提供实时连接、近期请求、DNS 查询和日志。
 - 内置 MMDB 和 GEOSITE，支持自定义 Geo 下载源和自动更新。可调整 VPN 网络设置、应用黑白名单（可从系统应用选择器直接选已安装应用）和主题，并通过本地 ZIP 或 WebDAV 备份与恢复。
-- VPN 进程被系统回收后自动重连。在「工具 → 进阶配置 → 网络」开启「后台保持连接」后，退到后台也能立即重连，代价是常驻一条流量通知、耗电增加。
+- VPN 进程被系统回收后自动重连。在「工具 → 运行」可开启「打开应用时连接」与「后台保活」（手机与平板使用数据传输实况窗，PC/2in1 自动优先使用计算任务），退到后台也能立即重连。
 
 ## 真机验证
 
@@ -55,7 +57,7 @@ make hap       # 打包 HAP 到 dist/
 make run       # 安装到连着的手机并启动
 ```
 
-默认构建 ARM64。针对 x86_64 模拟器，给 `make core`、`make hap` 和 `make run` 加上 `ABI=x86_64`。不同架构需依次打包。`make help` 列出全部命令。[模拟器验证记录](docs/adr/0014-x86-emulator-toolchain.md#验证与边界)
+默认构建 ARM64 通用包。需要不含 `phone` 声明与受限 ACL 的平板/PC 专用包时，为 `make hap` 与 `make run` 加上 `VARIANT=tablet-pc`。针对 x86_64 模拟器，给 `make core`、`make hap` 和 `make run` 加上 `ABI=x86_64`。不同架构需依次打包。`make help` 列出全部命令。[模拟器验证记录](docs/adr/0014-x86-emulator-toolchain.md#验证与边界)
 
 ## 文档
 

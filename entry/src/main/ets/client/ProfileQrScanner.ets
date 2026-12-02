@@ -1,11 +1,15 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { detectBarcode, scanBarcode, scanCore } from '@kit.ScanKit';
+import lazy { detectBarcode, scanBarcode, scanCore } from '@kit.ScanKit';
 import { validSubscriptionUrl } from '../shared/profiles/Download';
 import { ProfileError } from '../shared/profiles/Errors';
 import { installConfigSource } from '../shared/profiles/InstallConfig';
 import { isProxyShareLink } from '../shared/profiles/ShareProfile';
+
+export function qrScanSupported(): boolean {
+  return canIUse('SystemCapability.Multimedia.Scan.ScanBarcode');
+}
 
 function sourceFromResults(results: scanBarcode.ScanResult[]): string {
   for (const result of results) {
@@ -18,6 +22,7 @@ function sourceFromResults(results: scanBarcode.ScanResult[]): string {
 }
 
 export async function scanProfileQr(context: common.UIAbilityContext): Promise<string | undefined> {
+  if (!qrScanSupported()) { throw new ProfileError('qr_camera'); }
   let result: scanBarcode.ScanResult;
   try {
     if (!scanCore.isDefaultScanSupported()) { throw new Error('unsupported'); }
@@ -30,6 +35,7 @@ export async function scanProfileQr(context: common.UIAbilityContext): Promise<s
 }
 
 export async function readProfileQrPhoto(): Promise<string | undefined> {
+  if (!qrScanSupported()) { throw new ProfileError('qr_photo'); }
   let results: scanBarcode.ScanResult[];
   try {
     const options = new photoAccessHelper.PhotoSelectOptions();

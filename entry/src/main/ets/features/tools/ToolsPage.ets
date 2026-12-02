@@ -1,3 +1,4 @@
+import { BackgroundKeep, backgroundKeep } from '../../client/BackgroundKeep';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ListRow } from '../../components/ListRow';
 import { TabPage } from '../../components/TabPage';
@@ -7,10 +8,41 @@ import { ToolRoute } from './ToolRoutes';
 @ComponentV2
 export struct ToolsPage {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private keep: BackgroundKeep = backgroundKeep;
   @Param @Require scroller: Scroller;
   @Event onScrollDirection: (down: boolean) => void = () => {};
   @Param topInset: number = 0;
   @Event onOpen: (route: ToolRoute) => void = () => {};
+
+  private entryValue(route: ToolRoute): ResourceStr {
+    if (route !== ToolRoute.Run || !this.keep.enabled) {
+      return '';
+    }
+    if (this.keep.permissionMissing) {
+      return $r('app.string.run_keep_state_pending_auth');
+    }
+    switch (this.keep.state) {
+      case 'active':
+      case 'idle': return $r('app.string.run_keep_alive');
+      case 'suspended': return $r('app.string.network_keep_alive_suspended');
+      default: return $r('app.string.run_keep_state_attention');
+    }
+  }
+
+  private entryValueDot(route: ToolRoute): ResourceColor | undefined {
+    if (route !== ToolRoute.Run || !this.keep.enabled) {
+      return undefined;
+    }
+    if (this.keep.permissionMissing) {
+      return $r('app.color.status_error');
+    }
+    switch (this.keep.state) {
+      case 'active': return $r('app.color.status_connected');
+      case 'idle': return $r('app.color.status_idle');
+      case 'suspended': return $r('app.color.warning');
+      default: return $r('app.color.status_error');
+    }
+  }
 
   @Builder
   Content() {
@@ -21,6 +53,7 @@ export struct ToolsPage {
       new Entry(ToolRoute.Logs, $r('sys.symbol.doc_text'), $r('app.string.tools_logs'))
     ]) })
     SettingsSection({ heading: $r('app.string.tools_settings'), rows: (): void => this.Rows([
+      new Entry(ToolRoute.Run, $r('sys.symbol.play_circle'), $r('app.string.tools_run')),
       new Entry(ToolRoute.General, $r('sys.symbol.slider_horizontal_2'), $r('app.string.tools_general')),
       new Entry(ToolRoute.Theme, $r('sys.symbol.paintpalette'), $r('app.string.tools_theme')),
       new Entry(ToolRoute.AccessControl, $r('sys.symbol.checkmark_shield'), $r('app.string.access_control_title')),
@@ -50,8 +83,14 @@ export struct ToolsPage {
           .color(this.appStyle.palette.divider)
           .margin({ left: 50, right: 16 })
       }
-      ListRow({ icon: entry.icon, title: entry.title, onTap: () => this.onOpen(entry.route) })
-    }, (entry: Entry) => entry.route)
+      ListRow({
+        icon: entry.icon,
+        title: entry.title,
+        value: this.entryValue(entry.route),
+        valueDot: this.entryValueDot(entry.route),
+        onTap: (): void => this.onOpen(entry.route)
+      })
+    }, (entry: Entry): string => entry.route)
   }
 }
 

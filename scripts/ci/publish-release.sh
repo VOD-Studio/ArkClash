@@ -16,9 +16,13 @@ case "$STEP" in
     rm -rf "$OUT"
     mkdir -p "$OUT"
     cp "$ROOT/dist/ArkClash-$VERSION-release-unsigned.hap" "$OUT/ArkClash-$VERSION-unsigned.hap"
+    cp "$ROOT/dist/ArkClash-$VERSION-release-tablet-pc-unsigned.hap" "$OUT/ArkClash-$VERSION-tablet-pc-unsigned.hap"
     # 用维护者的调试证书签名：文件名按证书类型叫 debug-signed，包本身是 release 模式构建的。
     if [[ -f "$ROOT/dist/ArkClash-$VERSION-release-signed.hap" ]]; then
       cp "$ROOT/dist/ArkClash-$VERSION-release-signed.hap" "$OUT/ArkClash-$VERSION-debug-signed.hap"
+    fi
+    if [[ -f "$ROOT/dist/ArkClash-$VERSION-release-tablet-pc-signed.hap" ]]; then
+      cp "$ROOT/dist/ArkClash-$VERSION-release-tablet-pc-signed.hap" "$OUT/ArkClash-$VERSION-tablet-pc-debug-signed.hap"
     fi
     (cd "$OUT" && sha256sum ./*.hap > SHA256SUMS && cat SHA256SUMS)
     ;;

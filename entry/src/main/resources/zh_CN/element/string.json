@@ -5603,6 +5603,50 @@
     {
       "name": "dash_conn_dns",
       "value": "DNS 查询"
+    },
+    {
+      "name": "tools_run",
+      "value": "运行"
+    },
+    {
+      "name": "run_auto_connect",
+      "value": "打开应用时连接"
+    },
+    {
+      "name": "run_keep_alive",
+      "value": "后台保活"
+    },
+    {
+      "name": "run_channel_task_keeping",
+      "value": "计算任务"
+    },
+    {
+      "name": "run_keep_state_pending_auth",
+      "value": "待授权"
+    },
+    {
+      "name": "run_keep_state_attention",
+      "value": "需要处理"
+    },
+    {
+      "name": "run_keep_retry_inline",
+      "value": "重试"
+    },
+    {
+      "name": "run_permissions",
+      "value": "权限"
+    },
+    {
+      "name": "run_permission_notification",
+      "value": "通知"
+    },
+    {
+      "name": "run_permission_notification_hint",
+      "value": "用于显示通知栏进度"
+    },
+    {
+      "name": "run_permission_authorize",
+      "value": "授权"
     }
   ]
 }

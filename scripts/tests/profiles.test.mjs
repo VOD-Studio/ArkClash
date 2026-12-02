@@ -1494,7 +1494,8 @@ test('配置批量失败在后台保留，恢复可见后只展示一次', async
   const resources = (key) => key;
   const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
   const Page = componentControl('ProfilesPage', {
-    ListSource, describeError, $r: resources, appAppearance: testAppearance, setInterval: () => 1, clearInterval: () => {}
+    ListSource, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance,
+    setInterval: () => 1, clearInterval: () => {}
   });
   for (const count of [1, 2]) {
     let finish;

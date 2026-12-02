@@ -161,9 +161,11 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 
 1. 功能和修复按 Conventional Commits 合并到 `main`。
 2. release-please 自动开（或更新）发版 PR，里面是新版本号、`AppScope/app.json5` 的 `versionName` 和 CHANGELOG，并触发它的 CI。`feat` 升次版本号，`fix` 和 `perf` 升修订号；`docs`、`ci`、`build`、`chore` 不触发发版。
-3. 审核后合并发版 PR。随后 `release.yml` 从 tag 干净构建一次 release 模式的 HAP，上传到 Release：
-   - `ArkClash-<版本>-unsigned.hap`：给其他人用自己的华为账号签名后安装。
+3. 审核后合并发版 PR。随后 `release.yml` 从 tag 干净构建一次 release 模式的通用包与平板/PC 专用包，上传到 Release：
+   - `ArkClash-<版本>-unsigned.hap`：手机/通用未签名包，用自己的华为账号签名后安装（需要 `USE_FRAUD_APP_PICKER` 受限权限）。
    - `ArkClash-<版本>-debug-signed.hap`：配置维护者的调试签名时生成，仅适用于调试 Profile 已登记的设备。
+   - `ArkClash-<版本>-tablet-pc-unsigned.hap`：平板与 PC（`2in1`）专用未签名包，不含 `phone` 声明与受限 ACL，免申请受限权限即可自行签名。
+   - `ArkClash-<版本>-tablet-pc-debug-signed.hap`：配置维护者的调试签名时生成的平板/PC 专用调试签名包。
    - `SHA256SUMS`，以及已生成安装包的来源证明。发版说明末尾会附上校验命令。
 4. 某次上传失败时，在 Actions 里手动运行 Release 补传：「Use workflow from」选这个 tag 本身，再填同一个 tag。这样 workflow、脚本和代码都来自同一个提交；选错了会直接报错。勾选 dry-run 时可以在任意分支上运行，只构建不上传，用来测试发版流程。
 

@@ -11,16 +11,17 @@ const TAG = 'EntryAbility';
 export default class EntryAbility extends UIAbility {
   private appearance: AppearanceLifecycle = new AppearanceLifecycle();
   private activeStage?: window.WindowStage;
+  private detachInsets?: () => void;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate');
     this.appearance.load(this.context);
-    this.acceptInstallLink(want);
+    this.acceptInstall(want);
   }
 
-  onNewWant(want: Want): void { this.acceptInstallLink(want); }
+  onNewWant(want: Want): void { this.acceptInstall(want); }
 
-  private acceptInstallLink(want: Want): void {
+  private acceptInstall(want: Want): void {
     if (want.action !== 'ohos.want.action.viewData' || want.uri === undefined) { return; }
     AppStorageV2.connect(ProfileInstallInbox, () => new ProfileInstallInbox())?.offer(want.uri);
   }
@@ -35,22 +36,21 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     this.activeStage = undefined;
+    this.detachInsets?.();
+    this.detachInsets = undefined;
     this.appearance.detach();
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     this.activeStage = windowStage;
-    // 沉浸式布局：页面铺满整个窗口，状态栏和手势条由页面按 WindowInsets 自己避让。
-    // 避让区域在首帧前同步取好，避免页面先按 0 布局再跳一下。
+    // 沉浸式与避让区在首帧前同步取好，自由多窗下自动关闭全屏布局并随模式切换更新。
     const win = windowStage.getMainWindowSync();
+    this.detachInsets?.();
     try {
-      observeWindowInsets(win);
+      this.detachInsets = observeWindowInsets(win);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'avoid area unavailable: %{public}s', JSON.stringify(e));
     }
-    win.setWindowLayoutFullScreen(true).catch((e: Error) => {
-      hilog.error(DOMAIN, TAG, 'setWindowLayoutFullScreen failed: %{public}s', e.message);
-    });
     this.appearance.ready().then((): void => {
       if (this.activeStage !== windowStage) { return; }
       this.appearance.attach(win);

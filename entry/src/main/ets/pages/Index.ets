@@ -24,6 +24,7 @@ import { AboutPage } from '../features/tools/AboutPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
 import { AdvancedConfigPage } from '../features/tools/AdvancedConfigPage';
 import { NetworkPage } from '../features/tools/NetworkPage';
+import { RunPage } from '../features/tools/RunPage';
 import { ThemePage } from '../features/tools/ThemePage';
 import { ToolRoute } from '../features/tools/ToolRoutes';
 import { ToolsPage } from '../features/tools/ToolsPage';
@@ -295,7 +296,9 @@ struct Index {
 
   @Builder
   Routes(name: string, param: Object) {
-    if (name === ToolRoute.Theme) {
+    if (name === ToolRoute.Run) {
+      RunPage({ foreground: this.foreground })
+    } else if (name === ToolRoute.Theme) {
       ThemePage({ reduceMotion: this.reduceMotion })
     } else if (name === ToolRoute.AccessControl) {
       AccessControlPage({ foreground: this.foreground, reduceMotion: this.reduceMotion,

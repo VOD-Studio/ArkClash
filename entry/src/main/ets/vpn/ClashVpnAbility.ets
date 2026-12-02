@@ -1,6 +1,7 @@
 // VPN 扩展持有内核与 TUN；系统销毁扩展后不承诺继续运行。
 import { refreshDueScripts } from './ScriptUpdates';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { connection as networkConnection, vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import core from 'libarkclash.so';
@@ -567,7 +568,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       try {
         const detaching: Promise<void> = core.detachTun();
         await detaching;
-      } catch (_error) {
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'cleanup detachTun failed: %{public}s', (error as Error).message);
         result.errors.push('vpn_detach_failed');
       }
       await this.observeCleanup(operation, result);
@@ -578,7 +580,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
         await connection.destroy();
         this.vpnCreated = false;
         this.platformNeedsCleanup = false;
-      } catch (_error) {
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'cleanup destroy failed: %{public}d', (error as BusinessError).code ?? -1);
         result.errors.push('vpn_destroy_failed');
       }
       await this.observeCleanup(operation, result);

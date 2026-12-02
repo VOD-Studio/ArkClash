@@ -5623,6 +5623,50 @@
     {
       "name": "dash_conn_dns",
       "value": "DNS"
+    },
+    {
+      "name": "tools_run",
+      "value": "Run"
+    },
+    {
+      "name": "run_auto_connect",
+      "value": "Connect on launch"
+    },
+    {
+      "name": "run_keep_alive",
+      "value": "Background keep-alive"
+    },
+    {
+      "name": "run_channel_task_keeping",
+      "value": "Background computing"
+    },
+    {
+      "name": "run_keep_state_pending_auth",
+      "value": "Needs permission"
+    },
+    {
+      "name": "run_keep_state_attention",
+      "value": "Needs attention"
+    },
+    {
+      "name": "run_keep_retry_inline",
+      "value": "Retry"
+    },
+    {
+      "name": "run_permissions",
+      "value": "Permissions"
+    },
+    {
+      "name": "run_permission_notification",
+      "value": "Notifications"
+    },
+    {
+      "name": "run_permission_notification_hint",
+      "value": "Required for progress notification"
+    },
+    {
+      "name": "run_permission_authorize",
+      "value": "Allow"
     }
   ]
 }

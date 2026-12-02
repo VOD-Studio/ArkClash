@@ -19,6 +19,7 @@ import { flushGeoSettings } from '../shared/GeoResources';
 const PREF_CONNECT_DURATION = 'lastConnectDuration';
 const PREF_MODE = 'outboundMode';
 const PREF_ALLOW_LAN = 'allowLan';
+const PREF_AUTO_CONNECT = 'autoConnect';
 // 宿主退出后的恢复间隔。内存不足时刚拉起的宿主可能再次被回收，按次数逐步拉长，
 // 30 分钟内最多恢复 4 次，之后等用户回到前台（ADR-0037）。
 const RECOVERY_DELAYS_MS: number[] = [2000, 15000, 60000, 300000];
@@ -61,6 +62,9 @@ export class Connection {
   @Trace vpnCreated: boolean = false;
   @Trace coreReady: boolean = false;
   @Trace coreStarting: boolean = false;
+  @Trace autoConnect: boolean = false;
+  private autoConnectPending: boolean = false;
+  private activeCoreProfile: string = '';
   private automaticFailed: boolean = false;
   private resumeVpn: boolean = false;
   private context?: common.UIAbilityContext;
@@ -122,6 +126,7 @@ export class Connection {
   }
 
   restore(context: common.UIAbilityContext): void {
+    const initial = this.prefs === undefined;
     this.context = context;
     vpnHostBinding.setListener((bootId: string): void => { this.hostLost(bootId); });
     backgroundKeep.restore(context);
@@ -131,7 +136,20 @@ export class Connection {
     this.mode = saved === 'rule' || saved === 'global' || saved === 'direct' ? saved : '';
     this.connectDuration = this.prefs.getSync(PREF_CONNECT_DURATION, 0) as number;
     this.allowLan = this.prefs.hasSync(PREF_ALLOW_LAN) ? this.prefs.getSync(PREF_ALLOW_LAN, false) as boolean : undefined;
+    this.autoConnect = this.prefs.getSync(PREF_AUTO_CONNECT, false) as boolean;
+    if (initial) {
+      this.autoConnectPending = this.autoConnect;
+    }
     // 历史连接标记不能证明当前隧道存在；首帧只恢复用户偏好。
+  }
+
+  async setAutoConnect(enabled: boolean): Promise<void> {
+    this.prefs?.putSync(PREF_AUTO_CONNECT, enabled);
+    await this.prefs?.flush();
+    this.autoConnect = enabled;
+    if (!enabled) {
+      this.autoConnectPending = false;
+    }
   }
 
   setDiagnosticsReceiverMounted(mounted: boolean): void {
@@ -182,6 +200,7 @@ export class Connection {
       }
     }
     if (automatic && this.coreReady && this.hostState === 'running') {
+      this.triggerAutoConnect(context);
       return;
     }
     const generation = this.coreGeneration;
@@ -202,6 +221,28 @@ export class Connection {
       }
     }
     this.resumeInterrupted(context);
+    if (automatic) {
+      this.triggerAutoConnect(context);
+    }
+  }
+
+  // 打开应用时自动连接：冷启动核心就绪后触发一次，不进入首帧路径；无当前配置或用户已介入则跳过。
+  private triggerAutoConnect(context: common.UIAbilityContext): void {
+    if (!this.autoConnectPending) {
+      return;
+    }
+    this.autoConnectPending = false;
+    if (!this.foreground || this.busy || this.connected || !this.coreReady || this.hostState !== 'running' ||
+      this.activeCoreProfile === '') {
+      return;
+    }
+    hilog.info(0x0A11, 'ArkClashBench', 'vpn_auto_connect');
+    const generation = this.generation + 1;
+    this.connect(context).catch((): void => {
+      if (generation === this.generation && !this.busy) {
+        this.error = '';
+      }
+    });
   }
 
   // 系统只在后台回收 VPN 进程，不会自己重新拉起；回到前台、内核就绪后恢复一次，失败后等用户手动连接。
@@ -354,6 +395,7 @@ export class Connection {
     }
   }
   async connect(context: common.UIAbilityContext): Promise<void> {
+    this.autoConnectPending = false;
     if (this.busy || this.connected) {
       return;
     }
@@ -435,6 +477,7 @@ export class Connection {
   }
 
   async disconnect(context: common.UIAbilityContext): Promise<void> {
+    this.autoConnectPending = false;
     if (this.state === ConnectionState.Disconnecting) {
       throw new Error('代理正在停止，请稍后重试');
     }
@@ -450,10 +493,26 @@ export class Connection {
       await this.readyPending?.catch((): void => {});
       const host = await readCoreHostStatus(context);
       if (host.state === 'running' && host.status !== undefined) {
-        const status = await disconnectVpn(context, host.status,
-          (): boolean => generation === this.generation);
-        if (generation === this.generation) {
-          this.applyStatus(status);
+        try {
+          const status = await disconnectVpn(context, host.status,
+            (): boolean => generation === this.generation);
+          if (generation === this.generation) {
+            this.applyStatus(status);
+          }
+        } catch (error) {
+          const message = (error as Error).message;
+          // Go 内核的 cleanupFailure / tunCloseAttempted 在本进程生命周期内永久锁存，
+          // 同宿主重试 vpn/disconnect 永远返回 vpn_detach_failed；已处于 failed 清理态再次失败同理，
+          // 唯一可靠恢复路径是升级停止扩展进程，让系统回收全部句柄。
+          const unrecoverable = generation === this.generation &&
+            (host.status.forward === 'failed' || message.includes('vpn_detach_failed') ||
+              message.includes('vpn_destroy_failed'));
+          if (!unrecoverable) {
+            throw error as Error;
+          }
+          hilog.warn(0x0A11, 'ArkClashBench', 'vpn_disconnect_escalate_stop %{public}s', message);
+          ++this.coreGeneration;
+          await stopCore(context);
         }
       } else if (host.state === 'unknown') {
         ++this.coreGeneration;
@@ -576,6 +635,7 @@ export class Connection {
     this.forward = 'stopped';
     this.connectedAt = 0;
     this.configRevision = 0;
+    this.activeCoreProfile = '';
     this.listenersOpen = false;
     this.tunAttached = false;
     this.vpnCreated = false;
@@ -599,6 +659,7 @@ export class Connection {
     this.bootId = status.bootId;
     this.revision = status.revision;
     this.configRevision = status.configRevision;
+    this.activeCoreProfile = status.profile;
     this.coreVersion = status.version;
     this.hostState = status.running ? 'running' : 'stopped';
     this.coreReady = status.running;
