@@ -90,6 +90,29 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.6.5](https://github.com/VOD-Studio/ArkClash/compare/v0.6.4...v0.6.5) (2026-12-02)
+
+
+### 新增
+
+* **client:** 按安装包能力适配平板/PC 应用选择器与更新源 ([5d42c63](https://github.com/VOD-Studio/ArkClash/commit/5d42c6379488a69a273f5bbc1639be17c80c8d65))
+* **client:** 支持设备自适应后台保活、通知栏断开与启动自动连接 ([73ca2f3](https://github.com/VOD-Studio/ArkClash/commit/73ca2f30c7917c0d31070ce083d2922d7c8c9b2c))
+* **client:** 新增运行设置页、设备自适应后台保活与平板/PC 兼容 ([cc1a7b5](https://github.com/VOD-Studio/ArkClash/commit/cc1a7b5eae4ba946020f3583789503d4b5aa4252))
+* **ui:** 按实机通知样式对齐运行页后台保活预览卡片 ([c455c0c](https://github.com/VOD-Studio/ArkClash/commit/c455c0c0b3ba7e35c9896e1170eb36734310c743))
+* **ui:** 按设计稿对齐运行页预览卡片、状态点与工具页入口 ([6edb977](https://github.com/VOD-Studio/ArkClash/commit/6edb9779c93c1a7764309a268491972bd2cc1e87))
+* **ui:** 新增运行设置页并从网络页迁出后台保活 ([ca68b8a](https://github.com/VOD-Studio/ArkClash/commit/ca68b8a271b7104d6148f29dfb261014a1b5a170))
+
+
+### 修复
+
+* **ui:** 兼容平板与 PC 自由多窗布局并懒加载可选系统能力 ([146087c](https://github.com/VOD-Studio/ArkClash/commit/146087c13f6a8f41e40acbedd39ae0afa68ea841))
+* **vpn:** 断开遇内核锁存清理失败时升级停止扩展进程以解除死锁 ([c9eae67](https://github.com/VOD-Studio/ArkClash/commit/c9eae6788e575e3da5e284dd699cc31bd6ca214f))
+
+
+### 重构
+
+* **ui:** 精简运行页并移除系统实况窗不支持的通知栏断开按钮 ([14a1782](https://github.com/VOD-Studio/ArkClash/commit/14a178291c092304a09a2cc115c4f5dd7ea761c1))
+
 ## [0.6.4](https://github.com/VOD-Studio/ArkClash/compare/v0.6.3...v0.6.4) (2026-11-28)
 
 
