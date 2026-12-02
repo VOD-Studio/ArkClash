@@ -1,3 +1,4 @@
+import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { clearColor, MaskPower, skyColors, SkyColors } from './DashboardHeroColors';
 
@@ -6,6 +7,8 @@ const SKY_HEIGHT = 446;
 const MASK_CENTER = 134;
 const EAR_X = 34;
 const EAR_Y = 14;
+// 入场：光晕从 1.08 倍收回并淡入，像眼罩的光亮起来。
+const ENTER_CURVE = curves.cubicBezierCurve(0.2, 0.7, 0.2, 1);
 
 /**
  * 首页背后静态的径向光晕，画面是一张抽象的浣熊脸：浅色底是脸，眼罩下透出主题色的光，
@@ -18,6 +21,12 @@ export struct DashboardSky {
   @Param contentTop: number = 0;
   @Param skyWidth: number = 0;
   @Param motionEnabled: boolean = false;
+  @Param entering: boolean = false;
+  @Local private shown: boolean = true;
+
+  aboutToAppear(): void {
+    this.shown = !this.entering;
+  }
 
   private colors(): SkyColors {
     return skyColors(this.appStyle.palette.brand, this.appStyle.isDark, this.appStyle.palette.pageBackground);
@@ -73,6 +82,11 @@ export struct DashboardSky {
     .width('100%')
     .height(this.contentTop + SKY_HEIGHT)
     .clip(true)
+    .opacity(this.shown ? 1 : 0)
+    .scale({ x: this.shown ? 1 : 1.08, y: this.shown ? 1 : 1.08, centerX: '50%',
+      centerY: this.contentTop + MASK_CENTER })
+    .animation({ duration: this.entering ? 800 : 0, curve: ENTER_CURVE })
+    .onAppear((): void => { this.shown = true; })
     .hitTestBehavior(HitTestMode.None)
     .accessibilityLevel('no')
   }

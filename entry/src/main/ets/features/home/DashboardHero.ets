@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { CapsuleSegmentButtonV2, ColorMetrics, LengthMetrics, SegmentButtonV2Items, TextModifier } from '@kit.ArkUI';
+import { CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2Items, TextModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { uiResourceText } from '../../components/ResourceText';
@@ -24,6 +24,12 @@ const MASK_SIDE = 27;
 const PARALLAX_RANGE = 200;
 const PARALLAX_SHIFT = 0.42;
 const PARALLAX_SHRINK = 0.06;
+// 入场（设计稿 v2.7）：节点行 60ms、眼罩 120ms、速率 240ms、出站模式 300ms 依次上浮出现，
+// 眼罩带一点回弹放大到位。只动 opacity / transform，第一帧就是真实内容、可以点。
+const ENTER_RISE = 12;
+const ENTER_MASK_SCALE = 0.92;
+const ENTER_CURVE = curves.cubicBezierCurve(0.2, 0.8, 0.2, 1);
+const ENTER_MASK_CURVE = curves.cubicBezierCurve(0.22, 1.25, 0.36, 1);
 
 // 本次运行最后一次拿到的主代理组，断开后仍显示上次的节点和延迟。
 let lastGroup: GroupSummary | undefined = undefined;
@@ -49,6 +55,7 @@ export struct DashboardHero {
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param scrollOffset: number = 0;
+  @Param entering: boolean = false;
   @Event onOpenProxies: () => void = () => {};
   @Local conn: Connection = connection;
   @Local stats: Traffic = traffic;
@@ -56,6 +63,7 @@ export struct DashboardHero {
   @Local group: GroupSummary | undefined = lastGroup;
   @Local clock: number = Date.now();
   @Local heroWidth: number = 0;
+  @Local private shown: boolean = true;
   private timer: number = -1;
   private appeared: boolean = false;
   private groupGeneration: number = 0;
@@ -72,6 +80,7 @@ export struct DashboardHero {
   }
 
   aboutToAppear(): void {
+    this.shown = !this.entering;
     this.appeared = true;
     this.sync();
     this.refreshGroup();
@@ -448,9 +457,19 @@ export struct DashboardHero {
     return this.conn.connected && this.stats.stale ? '' : ` ${this.rateValue(upload).unit}`;
   }
 
+  private enterMotion(duration: number, delay: number, curve: ICurve = ENTER_CURVE): AnimateParam {
+    return this.entering ? { duration: duration, delay: delay, curve: curve } : { duration: 0 };
+  }
+
   build() {
     Column() {
-      this.NodeRow()
+      Column() {
+        this.NodeRow()
+      }
+      .width('100%')
+      .opacity(this.shown ? 1 : 0)
+      .translate({ y: this.shown ? 0 : ENTER_RISE })
+      .animation(this.enterMotion(500, 60))
       Row() {
         DashboardMask({
           power: this.power(),
@@ -460,6 +479,7 @@ export struct DashboardHero {
           maskWidth: this.maskWidth(),
           label: homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
             this.conn.vpnCreated, this.conn.hostState),
+          entering: this.entering,
           onToggle: (): void => { this.toggleRun(); }
         })
       }
@@ -467,6 +487,9 @@ export struct DashboardHero {
       .height(this.maskWidth() * MASK_VIEW_HEIGHT / MASK_VIEW_WIDTH)
       .justifyContent(FlexAlign.Center)
       .margin({ top: 18 })
+      .opacity(this.shown ? 1 : 0)
+      .scale({ x: this.shown ? 1 : ENTER_MASK_SCALE, y: this.shown ? 1 : ENTER_MASK_SCALE })
+      .animation(this.enterMotion(700, 120, ENTER_MASK_CURVE))
       Row() {
         this.Rate(false)
         this.Rate(true)
@@ -474,26 +497,36 @@ export struct DashboardHero {
       .width('100%')
       .padding({ left: MASK_SIDE - 16, right: MASK_SIDE - 16 })
       .margin({ top: 8 })
-      CapsuleSegmentButtonV2({
-        items: this.modeItems,
-        selectedIndex: Math.max(0, HERO_MODES.indexOf(this.conn.mode as OutboundMode)),
-        $selectedIndex: (index: number): void => { this.chooseMode(index); },
-        enableStateAnimation: this.motionEnabled,
-        buttonMinHeight: LengthMetrics.vp(48),
-        itemSelectedBackgroundColor: ColorMetrics.numeric(this.appStyle.palette.cardBackground),
-        itemSelectedFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
-          ColorMetrics.resourceColor($r('sys.color.font_primary')),
-        itemSelectedSymbolFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
-          ColorMetrics.resourceColor($r('sys.color.font_primary')),
-        backgroundSystemMaterial: this.appStyle.regularMaterial()
-      })
-        .width('100%')
-        .margin({ top: 18 })
-        .enabled(this.visible && this.interactive && !this.conn.modePending && !this.conn.busy)
-        .accessibilityDescription(this.conn.modeError)
+      .opacity(this.shown ? 1 : 0)
+      .translate({ y: this.shown ? 0 : ENTER_RISE })
+      .animation(this.enterMotion(500, 240))
+      Column() {
+        CapsuleSegmentButtonV2({
+          items: this.modeItems,
+          selectedIndex: Math.max(0, HERO_MODES.indexOf(this.conn.mode as OutboundMode)),
+          $selectedIndex: (index: number): void => { this.chooseMode(index); },
+          enableStateAnimation: this.motionEnabled,
+          buttonMinHeight: LengthMetrics.vp(48),
+          itemSelectedBackgroundColor: ColorMetrics.numeric(this.appStyle.palette.cardBackground),
+          itemSelectedFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
+            ColorMetrics.resourceColor($r('sys.color.font_primary')),
+          itemSelectedSymbolFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
+            ColorMetrics.resourceColor($r('sys.color.font_primary')),
+          backgroundSystemMaterial: this.appStyle.regularMaterial()
+        })
+          .width('100%')
+          .enabled(this.visible && this.interactive && !this.conn.modePending && !this.conn.busy)
+          .accessibilityDescription(this.conn.modeError)
+      }
+      .width('100%')
+      .margin({ top: 18 })
+      .opacity(this.shown ? 1 : 0)
+      .translate({ y: this.shown ? 0 : ENTER_RISE })
+      .animation(this.enterMotion(500, 300))
     }
     .width('100%')
     .padding({ bottom: 12 })
+    .onAppear((): void => { this.shown = true; })
     .translate({ y: this.scrollOffset > 0 ? Math.min(this.scrollOffset, PARALLAX_RANGE * 1.5) * PARALLAX_SHIFT : 0 })
     .scale({ x: 1 - this.parallax() * PARALLAX_SHRINK, y: 1 - this.parallax() * PARALLAX_SHRINK, centerY: 0 })
     .opacity(1 - this.parallax())

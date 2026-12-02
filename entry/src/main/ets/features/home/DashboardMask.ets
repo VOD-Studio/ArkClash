@@ -21,6 +21,10 @@ const STROKE_CENTER_Y = 62.4;
 const FILL_CURVE = curves.cubicBezierCurve(0.3, 0.1, 0.2, 1);
 const DRAIN_CURVE = curves.cubicBezierCurve(0.55, 0, 0.35, 1);
 const DRAW_CURVE = curves.cubicBezierCurve(0.3, 0.7, 0.2, 1);
+// 入场：白色笔触在 400ms 时从左到右写出，未连接时刻痕淡入，鼻子随后出现。
+const ENTER_DRAW_DELAY = 400;
+const ENTER_ETCH_DELAY = 350;
+const ENTER_NOSE_DELAY = 500;
 
 /** 液面波浪：每个实例只按一种速度循环，速度变化时由父组件换实例，避免改写进行中的无限动画。 */
 @ComponentV2
@@ -61,12 +65,20 @@ export struct DashboardMask {
   @Param interactive: boolean = true;
   @Param maskWidth: number = 304;
   @Param label: Resource = $r('app.string.action_connect');
+  // 冷启动首次显示首页时为 true：笔触、刻痕和鼻子从未出现状态过渡到当前状态。
+  @Param entering: boolean = false;
   @Event onToggle: () => void = () => {};
   @Local private faceClip: string = '';
   @Local private swooshClip: string = '';
+  @Local private drawn: boolean = true;
 
   aboutToAppear(): void {
+    this.drawn = !this.entering;
     this.updateClips();
+  }
+
+  private swooshShown(): boolean {
+    return this.drawn && this.power === 'on';
   }
 
   @Monitor('maskWidth')
@@ -164,8 +176,9 @@ export struct DashboardMask {
     }
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
-    .opacity(this.power === 'on' ? 0 : this.power === 'busy' ? 0.55 : 1)
-    .animation({ duration: this.duration(400), curve: Curve.EaseOut })
+    .opacity(!this.drawn || this.power === 'on' ? 0 : this.power === 'busy' ? 0.55 : 1)
+    .animation(this.entering ? { duration: 500, delay: ENTER_ETCH_DELAY, curve: Curve.EaseOut } :
+      { duration: this.duration(400), curve: Curve.EaseOut })
     .scale({ x: STROKE_SCALE_X, y: STROKE_SCALE_Y, centerX: STROKE_CENTER_X * this.unit(),
       centerY: STROKE_CENTER_Y * this.unit() })
   }
@@ -193,14 +206,14 @@ export struct DashboardMask {
         }
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
-        .translate({ x: this.power === 'on' ? 0 : this.maskWidth })
+        .translate({ x: this.swooshShown() ? 0 : this.maskWidth })
         .animation(this.swooshMotion())
       }
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
       .clip(true)
-      .translate({ x: this.power === 'on' ? 0 : -this.maskWidth })
-      .opacity(this.power === 'on' ? colors.swooshOpacity : 0)
+      .translate({ x: this.swooshShown() ? 0 : -this.maskWidth })
+      .opacity(this.swooshShown() ? colors.swooshOpacity : 0)
       .animation(this.swooshMotion())
     }
     .width(this.maskWidth)
@@ -210,7 +223,10 @@ export struct DashboardMask {
   }
 
   private swooshMotion(): AnimateParam {
-    // 注满后再写出；断开时先快速收起，让液面退下去。
+    // 注满后再写出；断开时先快速收起，让液面退下去。入场时液体已满，直接写出。
+    if (this.entering && this.power === 'on') {
+      return { duration: 700, delay: ENTER_DRAW_DELAY, curve: DRAW_CURVE };
+    }
     return this.power === 'on' ?
       { duration: this.duration(1000), delay: this.duration(750), curve: DRAW_CURVE } :
       { duration: this.duration(350), curve: Curve.EaseOut };
@@ -257,6 +273,9 @@ export struct DashboardMask {
       .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
+      .opacity(this.drawn ? 1 : 0)
+      .animation({ duration: this.entering ? 400 : 0, delay: this.entering ? ENTER_NOSE_DELAY : 0,
+        curve: Curve.EaseOut })
     }
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
@@ -264,5 +283,6 @@ export struct DashboardMask {
     .accessibilityGroup(true)
     .accessibilityText(this.label)
     .onClick((): void => { if (this.interactive) { this.onToggle(); } })
+    .onAppear((): void => { this.drawn = true; })
   }
 }

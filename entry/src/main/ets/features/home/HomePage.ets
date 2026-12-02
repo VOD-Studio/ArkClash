@@ -34,6 +34,12 @@ const SHEET_RADIUS = 28;
 const CONTENT_MAX_WIDTH = 560;
 // 卡片面板顶边离标题栏不到这个距离时，眼罩已滚出视野，标题旁改显示实时速率。
 const HERO_PIN_MARGIN = 40;
+// 入场动画总长约 0.9 秒；结束后把各属性的动画参数还原，不影响之后的状态过渡和滚动跟手。
+const ENTER_WINDOW = 1300;
+const ENTER_SHEET_CURVE = curves.cubicBezierCurve(0.2, 0.8, 0.2, 1);
+
+// 入场只在本次进程首次构建首页时播放，切页签回来走原生页签转场。
+let homeEnterPlayed = false;
 
 @ComponentV2
 export struct HomePage {
@@ -76,7 +82,10 @@ export struct HomePage {
   @Local conn: Connection = connection;
   @Local heroScroll: number = 0;
   @Local pageWidth: number = 0;
+  @Local entering: boolean = false;
+  @Local private sheetShown: boolean = true;
   private heroHeight: number = 0;
+  private enterTimer: number = -1;
   private readonly cardTransition: TransitionEffect = TransitionEffect.opacity(0)
     .combine(TransitionEffect.translate({ y: 8 }))
     .animation({ curve: curves.springMotion(0.3, 0.9) });
@@ -96,12 +105,27 @@ export struct HomePage {
     this.appeared = true;
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     accessibility.onAnimationReduceStateChange(this.reductionListener);
+    if (!homeEnterPlayed) {
+      homeEnterPlayed = true;
+      this.entering = !this.reduceMotion;
+      this.sheetShown = !this.entering;
+      if (this.entering) {
+        this.enterTimer = setTimeout((): void => {
+          this.enterTimer = -1;
+          this.entering = false;
+        }, ENTER_WINDOW);
+      }
+    }
     this.displayedCards = this.settings.cards;
     this.loadSettings();
   }
 
   aboutToDisappear(): void {
     this.appeared = false;
+    if (this.enterTimer !== -1) {
+      clearTimeout(this.enterTimer);
+      this.enterTimer = -1;
+    }
     heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
@@ -397,6 +421,7 @@ export struct HomePage {
       DashboardHero({
         visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion,
         profileReady: this.profileReady, profileId: this.profileId, scrollOffset: this.heroScroll,
+        entering: this.entering,
         onOpenProxies: (): void => { this.onOpenProxies(); }
       })
         .width('100%')
@@ -410,6 +435,10 @@ export struct HomePage {
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER })
       .borderRadius({ topLeft: SHEET_RADIUS, topRight: SHEET_RADIUS })
       .backgroundColor(this.appStyle.palette.pageBackground)
+      .opacity(this.sheetShown ? 1 : 0)
+      .translate({ y: this.sheetShown ? 0 : 28 })
+      .animation({ duration: this.entering ? 600 : 0, delay: this.entering ? 360 : 0, curve: ENTER_SHEET_CURVE })
+      .onAppear((): void => { this.sheetShown = true; })
     }
     .width('100%')
   }
@@ -463,7 +492,7 @@ export struct HomePage {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
-        motionEnabled: this.visible && !this.reduceMotion })
+        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering })
       TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
         gutter: 0, menus: this.menus(), headerAction: (): void => this.LiveStatusAction(),
