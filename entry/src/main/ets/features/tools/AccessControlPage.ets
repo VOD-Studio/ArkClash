@@ -1,4 +1,4 @@
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import lazy { antifraudPicker } from '@kit.DeviceSecurityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -71,7 +71,7 @@ export struct AccessControlPage {
   @Local private leaveChanges: AccessControlChanges = { fromMode: 'off', toMode: 'off', lists: [] };
   @Local private leaveIssue: ResourceStr = '';
   @Local private picking: boolean = false;
-  private readonly pickerSupported: boolean = canIUse('SystemCapability.Security.Antifraud');
+  @Local private pickerSupported: boolean = false;
   private draft: AccessControlDraft = new AccessControlDraft(peekVpnNetworkSettings() ?? new VpnNetworkSettings(),
     peekAccessAppLabels());
   private rows: KeyedListSource<AccessListEntry> = new KeyedListSource<AccessListEntry>();
@@ -85,6 +85,21 @@ export struct AccessControlPage {
     const cached = peekVpnNetworkSettings();
     if (cached !== undefined) {
       this.applyLoaded(cached);
+    }
+    if (canIUse('SystemCapability.Security.Antifraud')) {
+      this.detectPickerPermission();
+    }
+  }
+
+  // 平板/PC 专用包去掉了 USE_FRAUD_APP_PICKER，仅在当前包实际声明该权限时显示系统选择器入口。
+  private async detectPickerPermission(): Promise<void> {
+    try {
+      const info = await bundleManager.getBundleInfoForSelf(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_REQUESTED_PERMISSION);
+      this.pickerSupported = info.reqPermissionDetails.some(
+        (item: bundleManager.ReqPermissionDetail): boolean => item.name === 'ohos.permission.USE_FRAUD_APP_PICKER');
+    } catch (_error) {
+      this.pickerSupported = false;
     }
   }
 

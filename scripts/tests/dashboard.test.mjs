@@ -27,6 +27,7 @@ let legacyPreferences = {};
 let failRename = false;
 let updatePreference = true;
 let updateDistribution = 'none';
+let updateDeviceTypes = ['phone', 'tablet', '2in1'];
 let galleryUpdates = 0;
 let saveTarget = '';
 const transfers = new Map();
@@ -117,8 +118,12 @@ function load(file) {
   }).outputText;
   const scopedRequire = (name) => {
     if (name === '@kit.AbilityKit') { return { bundleManager: {
-      BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1 },
-      getBundleInfoForSelf: async () => ({ versionName: '0.5.1', appInfo: { appDistributionType: updateDistribution } })
+      BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+      getBundleInfoForSelf: async () => ({
+        versionName: '0.5.1',
+        appInfo: { appDistributionType: updateDistribution },
+        hapModulesInfo: [{ name: 'entry', deviceTypes: updateDeviceTypes }]
+      })
     } }; }
     if (name === '@kit.AppGalleryKit') { return { updateManager: appGallery }; }
     if (name === '@kit.BasicServicesKit') { return { request: transfer }; }
@@ -261,6 +266,21 @@ try {
   await updates.install(updateContext);
   assert.equal(galleryUpdates, 1);
   updateDistribution = 'none';
+  // 平板/PC 专用包优先选择对应的 tablet-pc 发布资产，不回落到含 phone 声明的通用包。
+  updateDeviceTypes = ['tablet', '2in1'];
+  const tabletCheck = updates.check(updateContext);
+  await flush();
+  respond(requests.at(-1), { tag_name: 'v0.6.5', assets: [
+    { name: 'ArkClash-0.6.5-unsigned.hap', digest: `sha256:${digest}`, size: packageBytes.length },
+    { name: 'ArkClash-0.6.5-tablet-pc-unsigned.hap', digest: `sha256:${digest}`, size: packageBytes.length },
+    { name: 'ArkClash-0.6.5-tablet-pc-debug-signed.hap', digest: `sha256:${digest}`, size: packageBytes.length }
+  ] });
+  await tabletCheck;
+  assert.deepEqual(plain(updates.release.assets.map((item) => item.name)), [
+    'ArkClash-0.6.5-tablet-pc-unsigned.hap',
+    'ArkClash-0.6.5-tablet-pc-debug-signed.hap'
+  ]);
+  updateDeviceTypes = ['phone', 'tablet', '2in1'];
   requests.length = 0;
   timers.clear();
   const runControls = load(path.join(homeSource, 'HomeRunControls.ets'));

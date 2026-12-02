@@ -58,10 +58,19 @@ export function isNewerRelease(installed: string, release: string): boolean {
   return false;
 }
 
-function releaseAssets(release: AppReleaseResponse): AppReleaseAsset[] {
+function isTabletPcBundle(bundle: bundleManager.BundleInfo): boolean {
+  const modules = bundle.hapModulesInfo;
+  if (!Array.isArray(modules) || modules.length === 0) {
+    return false;
+  }
+  const entry = modules.find((item: bundleManager.HapModuleInfo): boolean => item.name === 'entry') ?? modules[0];
+  return Array.isArray(entry?.deviceTypes) && entry.deviceTypes.length > 0 && !entry.deviceTypes.includes('phone');
+}
+
+function collectReleaseAssets(release: AppReleaseResponse, variants: string[]): AppReleaseAsset[] {
   const version = release.tag_name.replace(/^v/, '');
   const assets: AppReleaseAsset[] = [];
-  for (const variant of ['unsigned', 'debug-signed']) {
+  for (const variant of variants) {
     const name = `ArkClash-${version}-${variant}.hap`;
     const entry = release.assets.find((item: AppReleaseResponseAsset): boolean => item?.name === name);
     if (entry === undefined || typeof entry.digest !== 'string' || !SHA256.test(entry.digest) ||
@@ -72,14 +81,27 @@ function releaseAssets(release: AppReleaseResponse): AppReleaseAsset[] {
   return assets;
 }
 
+function releaseAssets(release: AppReleaseResponse, tabletPc: boolean): AppReleaseAsset[] {
+  if (tabletPc) {
+    const dedicated = collectReleaseAssets(release, ['tablet-pc-unsigned', 'tablet-pc-debug-signed']);
+    if (dedicated.length > 0) {
+      return dedicated;
+    }
+  }
+  return collectReleaseAssets(release, ['unsigned', 'debug-signed']);
+}
+
 async function checkAppRelease(context: common.UIAbilityContext): Promise<AppReleaseStatus> {
-  const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+  const bundle = await bundleManager.getBundleInfoForSelf(
+    bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION |
+      bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_HAP_MODULE);
   const installed = bundle.versionName;
   if (bundle.appInfo.appDistributionType === 'app_gallery') {
     const result = await updateManager.checkAppUpdate(context);
     return { installed: installed, available: '', assets: [],
       galleryUpdate: result.updateAvailable === updateManager.UpdateAvailableCode.LATER_VERSION_EXIST };
   }
+  const tabletPc = isTabletPcBundle(bundle);
   const request = http.createHttp();
   try {
     const response = await request.request(LATEST_RELEASE, {
@@ -94,7 +116,7 @@ async function checkAppRelease(context: common.UIAbilityContext): Promise<AppRel
     }
     const available = isNewerRelease(installed, release.tag_name) ? release.tag_name : '';
     return { installed: installed, available: available, galleryUpdate: false,
-      assets: available === '' ? [] : releaseAssets(release) };
+      assets: available === '' ? [] : releaseAssets(release, tabletPc) };
   } finally {
     request.destroy();
   }
