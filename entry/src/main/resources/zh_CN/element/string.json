@@ -497,16 +497,20 @@
       "value": "连接后显示"
     },
     {
-      "name": "card_status",
-      "value": "状态"
+      "name": "dash_last_latency",
+      "value": "上次延迟"
     },
     {
-      "name": "card_speed",
-      "value": "网络速度"
+      "name": "dash_latency",
+      "value": "延迟"
     },
     {
-      "name": "card_mode",
-      "value": "出站模式"
+      "name": "dash_card_description_exit",
+      "value": "出口 IP、类型与质量"
+    },
+    {
+      "name": "card_exit",
+      "value": "出口"
     },
     {
       "name": "card_profile",
@@ -563,14 +567,6 @@
     {
       "name": "bar_tap_to_connect",
       "value": "点左边的按钮连接"
-    },
-    {
-      "name": "chip_running",
-      "value": "运行中"
-    },
-    {
-      "name": "uptime_label",
-      "value": "运行时长"
     },
     {
       "name": "connect_time_label",
@@ -1001,10 +997,6 @@
       "value": "模式未能生效，仍显示最后确认的模式"
     },
     {
-      "name": "dash_mode_pending",
-      "value": "正在应用模式…"
-    },
-    {
       "name": "dash_move_down",
       "value": "下移"
     },
@@ -1043,10 +1035,6 @@
     {
       "name": "dash_profile_usage",
       "value": "已用 %d%%"
-    },
-    {
-      "name": "dash_proxy_running",
-      "value": "本地代理运行中"
     },
     {
       "name": "dash_remove",
@@ -1167,10 +1155,6 @@
     {
       "name": "dash_traffic_window",
       "value": "最近 30 秒 · 空白区为未采样时段"
-    },
-    {
-      "name": "dash_tun_running",
-      "value": "VPN 运行中"
     },
     {
       "name": "dash_ui_pss_swap",
@@ -1875,10 +1859,6 @@
     {
       "name": "dash_ip_organization",
       "value": "IP 归属机构"
-    },
-    {
-      "name": "dash_card_description_status",
-      "value": "出口 IP 与运行状态"
     },
     {
       "name": "dash_card_description_connections",

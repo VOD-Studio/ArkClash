@@ -1,0 +1,502 @@
+import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { CapsuleSegmentButtonV2, ColorMetrics, LengthMetrics, SegmentButtonV2Items, TextModifier } from '@kit.ArkUI';
+import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { AppGlyph } from '../../components/AppGlyph';
+import { uiResourceText } from '../../components/ResourceText';
+import { connection, Connection, ConnectionState } from '../../client/Connection';
+import { getMainGroup, GroupSummary, OutboundMode } from '../../client/Controller';
+import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { traffic, Traffic } from '../../client/Traffic';
+import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
+import { MaskPower } from './DashboardHeroColors';
+import { DashboardMask } from './DashboardMask';
+import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, NODE_BADGE, NODE_BADGE_VIEW } from './DashboardMaskPaths';
+import {
+  homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
+} from './HomeRunControls';
+
+const HERO_MODES: OutboundMode[] = ['rule', 'global', 'direct'];
+// 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
+const MASK_MAX_WIDTH = 304;
+const MASK_SIDE = 27;
+// 滚动 200vp 内首屏带视差淡出：位移取滚动距离的 42%，同时缩小 6%。
+const PARALLAX_RANGE = 200;
+const PARALLAX_SHIFT = 0.42;
+const PARALLAX_SHRINK = 0.06;
+
+// 本次运行最后一次拿到的主代理组，断开后仍显示上次的节点和延迟。
+let lastGroup: GroupSummary | undefined = undefined;
+
+function heroUptime(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(seconds / 3600);
+  if (hours > 999) { return '999:59:59'; }
+  const pad = (number: number): string => number.toString().padStart(2, '0');
+  return `${pad(hours)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
+
+/**
+ * 首页首屏：节点行、眼罩开关、实时速率和出站模式。下方卡片面板从它后面盖上来，
+ * 首屏随滚动带视差淡出。只在页面可见时订阅流量和刷新计时。
+ */
+@ComponentV2
+export struct DashboardHero {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param visible: boolean = false;
+  @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
+  @Param profileReady: boolean = false;
+  @Param profileId: string = '';
+  @Param scrollOffset: number = 0;
+  @Event onOpenProxies: () => void = () => {};
+  @Local conn: Connection = connection;
+  @Local stats: Traffic = traffic;
+  @Local probe: ExitIpProbe = exitIpProbe;
+  @Local group: GroupSummary | undefined = lastGroup;
+  @Local clock: number = Date.now();
+  @Local heroWidth: number = 0;
+  private timer: number = -1;
+  private appeared: boolean = false;
+  private groupGeneration: number = 0;
+  private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+
+  @Computed
+  get modeItems(): SegmentButtonV2Items {
+    const labelStyle = new TextModifier().fontFamily(this.appStyle.fontFamily);
+    return new SegmentButtonV2Items([
+      { text: $r('app.string.mode_rule'), symbol: $r('sys.symbol.list_bullet'), textModifier: labelStyle },
+      { text: $r('app.string.mode_global'), symbol: $r('sys.symbol.paperplane'), textModifier: labelStyle },
+      { text: $r('app.string.mode_direct'), symbol: $r('sys.symbol.arrow_right'), textModifier: labelStyle }
+    ]);
+  }
+
+  aboutToAppear(): void {
+    this.appeared = true;
+    this.sync();
+    this.refreshGroup();
+  }
+
+  aboutToDisappear(): void {
+    this.appeared = false;
+    this.groupGeneration++;
+    this.probe.cancel();
+    this.stats.stop('dashboard-hero');
+    this.stopTimer();
+  }
+
+  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.forward', 'conn.mode', 'conn.sessionMode', 'conn.state',
+    'conn.intent')
+  sync(): void {
+    if (!this.appeared) { return; }
+    const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
+      `${this.conn.sessionMode}:${this.conn.forward}`;
+    this.probe.observe(this.context.filesDir, route, this.conn.connected, this.visible && !this.conn.busy);
+    if (this.visible && this.conn.connected) {
+      this.stats.start(this.context.filesDir, 'dashboard-hero');
+    } else {
+      this.stats.stop('dashboard-hero');
+    }
+    if (this.conn.forward === 'stopped' && this.conn.intent === 'stopped') {
+      this.stats.reset();
+    }
+    if (this.visible && this.timer === -1) {
+      this.clock = Date.now();
+      this.timer = setInterval((): void => { this.clock = Date.now(); }, 1000);
+    } else if (!this.visible) {
+      this.stopTimer();
+    }
+  }
+
+  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state')
+  refreshGroup(): void {
+    const generation = ++this.groupGeneration;
+    if (this.profileId === '') {
+      lastGroup = undefined;
+      this.group = undefined;
+      return;
+    }
+    if (!this.appeared || !this.visible || !this.conn.coreReady) { return; }
+    getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
+      if (generation === this.groupGeneration && this.appeared) {
+        lastGroup = group;
+        this.group = group;
+      }
+    }).catch((): void => {});
+  }
+
+  private stopTimer(): void {
+    if (this.timer !== -1) {
+      clearInterval(this.timer);
+      this.timer = -1;
+    }
+  }
+
+  private power(): MaskPower {
+    if (this.conn.connected) { return 'on'; }
+    return this.conn.busy && this.conn.state !== ConnectionState.Disconnecting ? 'busy' : 'off';
+  }
+
+  private cleanupPending(): boolean {
+    return homeHasPendingCleanup(this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
+      this.conn.vpnCreated, this.conn.hostState);
+  }
+
+  private shouldStop(): boolean {
+    return homeShouldStopRuntime(this.conn.intent, this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
+      this.conn.vpnCreated, this.conn.hostState);
+  }
+
+  private canToggle(): boolean {
+    return this.interactive && (this.profileReady || this.shouldStop()) &&
+      this.conn.state !== ConnectionState.Disconnecting;
+  }
+
+  private showError(message: ResourceStr): void {
+    if (this.appeared && this.visible) {
+      this.getUIContext().getPromptAction().showToast({ message: message, duration: 4000 });
+    }
+  }
+
+  private async toggleRun(): Promise<void> {
+    if (!this.canToggle() || (this.conn.busy && !this.shouldStop())) {
+      return;
+    }
+    const shouldStop = this.shouldStop();
+    try {
+      if (shouldStop) {
+        await this.conn.disconnect(this.context);
+      } else {
+        hilog.info(0x0A11, 'ArkClashBench', 'vpn_connect_click');
+        await this.conn.connect(this.context);
+      }
+    } catch (e) {
+      this.showError(homeRunFailureMessage((e as Error).message, this.cleanupPending(),
+        shouldStop ? $r('app.string.dash_vpn_stop_failed') : $r('app.string.dash_vpn_connect_failed')));
+    }
+  }
+
+  private statusText(): ResourceStr {
+    if (this.conn.hostState === 'unknown' && !this.conn.busy) {
+      return $r('app.string.dash_runtime_unknown');
+    }
+    if (this.cleanupPending() && this.conn.state !== ConnectionState.Disconnecting) {
+      return $r('app.string.dash_cleanup_required');
+    }
+    if (this.conn.forward === 'paused') {
+      return $r('app.string.dash_paused');
+    }
+    if (this.conn.connected) {
+      return $r('app.string.status_connected');
+    }
+    if (this.conn.state === ConnectionState.Disconnecting) {
+      return $r('app.string.status_disconnecting');
+    }
+    if (this.conn.forward === 'preparing' || this.conn.state === ConnectionState.Connecting) {
+      return $r('app.string.status_connecting');
+    }
+    return this.conn.forward === 'failed' ? $r('app.string.dash_start_failed') : $r('app.string.status_disconnected');
+  }
+
+  private statusColor(): ResourceColor {
+    if (this.cleanupPending() || this.conn.forward === 'failed' ||
+      (this.conn.hostState === 'unknown' && !this.conn.busy)) {
+      return $r('app.color.warning');
+    }
+    if (this.conn.connected) {
+      return $r('app.color.success_foreground');
+    }
+    return this.power() === 'busy' ? this.appStyle.palette.brand : $r('sys.color.font_secondary');
+  }
+
+  private statusTap(): void {
+    if (!this.interactive) { return; }
+    if ((this.cleanupPending() || this.conn.hostState === 'unknown') &&
+      this.conn.state !== ConnectionState.Disconnecting) {
+      this.toggleRun();
+    } else if (this.conn.error !== '') {
+      this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
+        $r('app.string.dash_runtime_error')));
+    }
+  }
+
+  private nodeName(): ResourceStr {
+    if (!this.profileReady) {
+      return $r('app.string.home_no_profile');
+    }
+    if (this.conn.mode === 'direct') {
+      return $r('app.string.mode_direct');
+    }
+    if (this.group !== undefined && this.group.node !== '') {
+      return this.group.node;
+    }
+    return $r('app.string.node_after_connect');
+  }
+
+  private statusDetail(): string {
+    if (this.conn.connected && this.conn.connectedAt > 0) {
+      return heroUptime(this.clock - this.conn.connectedAt);
+    }
+    return this.group?.group ?? '';
+  }
+
+  private latency(): string {
+    const delay = this.group?.delay ?? 0;
+    return delay > 0 ? `${delay}` : '—';
+  }
+
+  private countryCode(): string {
+    return this.conn.connected ? (this.probe.result?.countryCode ?? '').toUpperCase() : '';
+  }
+
+  private maskWidth(): number {
+    if (this.heroWidth <= 0) { return MASK_MAX_WIDTH; }
+    return Math.min(MASK_MAX_WIDTH, this.heroWidth - MASK_SIDE * 2);
+  }
+
+  private parallax(): number {
+    return Math.max(0, Math.min(1, this.scrollOffset / PARALLAX_RANGE));
+  }
+
+  private async chooseMode(index: number): Promise<void> {
+    const mode = HERO_MODES[index];
+    if (!this.appeared || !this.visible || !this.interactive || mode === undefined || mode === this.conn.mode ||
+      this.conn.modePending || this.conn.busy) {
+      return;
+    }
+    try {
+      await this.conn.changeMode(mode);
+    } catch (e) {
+      this.showError($r('app.string.dash_mode_failed'));
+    }
+  }
+
+  @Builder
+  NodeBadge() {
+    Stack() {
+      Shape() {
+        Path().commands(NODE_BADGE)
+          .fill(this.conn.connected ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
+          .strokeWidth(0)
+          .animation({ duration: this.motionEnabled ? 500 : 0, curve: Curve.EaseOut })
+      }
+      .viewPort({ x: 0, y: 0, width: NODE_BADGE_VIEW, height: NODE_BADGE_VIEW })
+      .width(52)
+      .height(52)
+      if (this.countryCode() === '') {
+        AppGlyph({ name: 'proxies', iconSize: 22,
+          iconColor: this.conn.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary') })
+      } else {
+        Text(this.countryCode())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .letterSpacing(0.4)
+          .fontColor(this.conn.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+          .maxLines(1)
+      }
+    }
+    .width(52)
+    .height(52)
+    .accessibilityLevel('no')
+  }
+
+  @Builder
+  NodeRow() {
+    Row({ space: 14 }) {
+      this.NodeBadge()
+      Column({ space: 2 }) {
+        Row({ space: 4 }) {
+          Text(this.nodeName())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(24)
+            .lineHeight(30)
+            .fontWeight(600)
+            .letterSpacing(0.2)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          if (this.profileReady && this.conn.mode !== 'direct') {
+            AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
+          }
+        }
+        .onClick((): void => {
+          if (this.interactive && this.profileReady && this.conn.mode !== 'direct') { this.onOpenProxies(); }
+        })
+        .accessibilityGroup(true)
+        Row({ space: 6 }) {
+          Row({ space: 5 }) {
+            Circle({ width: 6, height: 6 }).fill(this.statusColor()).strokeWidth(0)
+            Text(this.statusText())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(18)
+              .fontWeight(600)
+              .fontColor(this.statusColor())
+              .maxLines(1)
+          }
+          .onClick((): void => { this.statusTap(); })
+          .accessibilityGroup(true)
+          .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(),
+            homeRunFailureMessage(this.conn.error, this.cleanupPending(), $r('app.string.dash_runtime_error'))))
+          Text(this.statusDetail())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .lineHeight(18)
+            .fontColor($r('sys.color.font_secondary'))
+            .fontFeature('"tnum" on')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Column({ space: 1 }) {
+        Text() {
+          Span(this.latency())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(20)
+            .fontWeight(600)
+            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+          Span(' ms')
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontWeight(500)
+            .fontColor($r('sys.color.font_secondary'))
+        }
+        .lineHeight(24)
+        .fontFeature('"tnum" on')
+        .maxLines(1)
+        Text(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11.5)
+          .fontColor($r('sys.color.font_tertiary'))
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.End)
+      .accessibilityGroup(true)
+    }
+    .width('100%')
+    .padding({ left: 4, right: 4 })
+  }
+
+  @Builder
+  Rate(upload: boolean) {
+    Column({ space: 3 }) {
+      Row({ space: 4 }) {
+        AppGlyph({ name: upload ? 'arrowUp' : 'arrowDown', iconSize: 12,
+          iconColor: !upload && this.conn.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary') })
+        Text(upload ? $r('app.string.traffic_upload') : $r('app.string.traffic_download'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .lineHeight(16)
+          .letterSpacing(0.4)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+        if (this.conn.connected) {
+          Text('·')
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(16)
+            .fontColor($r('sys.color.font_tertiary'))
+          Text($r('app.string.traffic_total', dashboardTraffic(upload ? this.stats.upTotal : this.stats.downTotal)))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(16)
+            .fontColor($r('sys.color.font_tertiary'))
+            .fontFeature('"tnum" on')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+        }
+      }
+      .justifyContent(FlexAlign.Center)
+      Text() {
+        Span(this.rateAmount(upload))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(30)
+          .fontWeight(600)
+          .letterSpacing(-0.5)
+          .fontColor(this.conn.connected && !this.stats.stale ? $r('sys.color.font_primary') :
+            $r('sys.color.font_tertiary'))
+        Span(this.rateUnit(upload))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12.5)
+          .fontWeight(500)
+          .fontColor($r('sys.color.font_secondary'))
+      }
+      .lineHeight(34)
+      .fontFeature('"tnum" on')
+      .maxLines(1)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Center)
+    .accessibilityGroup(true)
+  }
+
+  private rateValue(upload: boolean): DashboardTrafficValue {
+    return dashboardRateValue(this.conn.connected ? (upload ? this.stats.up : this.stats.down) : 0);
+  }
+
+  private rateAmount(upload: boolean): string {
+    return this.conn.connected && this.stats.stale ? '—' : this.rateValue(upload).amount;
+  }
+
+  private rateUnit(upload: boolean): string {
+    return this.conn.connected && this.stats.stale ? '' : ` ${this.rateValue(upload).unit}`;
+  }
+
+  build() {
+    Column() {
+      this.NodeRow()
+      Row() {
+        DashboardMask({
+          power: this.power(),
+          stale: this.conn.connected && this.stats.stale,
+          motionEnabled: this.motionEnabled,
+          interactive: this.canToggle(),
+          maskWidth: this.maskWidth(),
+          label: homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
+            this.conn.vpnCreated, this.conn.hostState),
+          onToggle: (): void => { this.toggleRun(); }
+        })
+      }
+      .width('100%')
+      .height(this.maskWidth() * MASK_VIEW_HEIGHT / MASK_VIEW_WIDTH)
+      .justifyContent(FlexAlign.Center)
+      .margin({ top: 18 })
+      Row() {
+        this.Rate(false)
+        this.Rate(true)
+      }
+      .width('100%')
+      .padding({ left: MASK_SIDE - 16, right: MASK_SIDE - 16 })
+      .margin({ top: 8 })
+      CapsuleSegmentButtonV2({
+        items: this.modeItems,
+        selectedIndex: Math.max(0, HERO_MODES.indexOf(this.conn.mode as OutboundMode)),
+        $selectedIndex: (index: number): void => { this.chooseMode(index); },
+        enableStateAnimation: this.motionEnabled,
+        buttonMinHeight: LengthMetrics.vp(48),
+        itemSelectedBackgroundColor: ColorMetrics.numeric(this.appStyle.palette.cardBackground),
+        itemSelectedFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
+          ColorMetrics.resourceColor($r('sys.color.font_primary')),
+        itemSelectedSymbolFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
+          ColorMetrics.resourceColor($r('sys.color.font_primary')),
+        backgroundSystemMaterial: this.appStyle.regularMaterial()
+      })
+        .width('100%')
+        .margin({ top: 18 })
+        .enabled(this.visible && this.interactive && !this.conn.modePending && !this.conn.busy)
+        .accessibilityDescription(this.conn.modeError)
+    }
+    .width('100%')
+    .padding({ bottom: 12 })
+    .translate({ y: this.scrollOffset > 0 ? Math.min(this.scrollOffset, PARALLAX_RANGE * 1.5) * PARALLAX_SHIFT : 0 })
+    .scale({ x: 1 - this.parallax() * PARALLAX_SHRINK, y: 1 - this.parallax() * PARALLAX_SHRINK, centerY: 0 })
+    .opacity(1 - this.parallax())
+    .onAreaChange((_previous: Area, current: Area): void => { this.heroWidth = Number(current.width); })
+  }
+}

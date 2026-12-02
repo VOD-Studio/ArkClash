@@ -12,16 +12,25 @@ import { DashboardLan } from './DashboardLan';
 import { dashboardCardDescription, dashboardCardGlyph, dashboardCardTitle, DASHBOARD_CARDS,
   dashboardCardMotionSeed, movedDashboardCards } from './DashboardLayout';
 import { DashboardMemory } from './DashboardMemory';
-import { DashboardMode } from './DashboardMode';
 import { DashboardProfile } from './DashboardProfile';
 import { DashboardServices } from './DashboardServices';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
-import { DashboardSpeed } from './DashboardSpeed';
-import { DashboardStatus } from './DashboardStatus';
 import { DashboardVpn } from './DashboardVpn';
 import { AppGlyph } from '../../components/AppGlyph';
 import { DashboardEditMotion } from './DashboardEditMotion';
 import { DashboardLiveStatus } from './DashboardLiveStatus';
+import { DashboardExit } from './DashboardExit';
+import { DashboardHero } from './DashboardHero';
+import { MaskPower } from './DashboardHeroColors';
+import { DashboardSky } from './DashboardSky';
+import { connection, Connection, ConnectionState } from '../../client/Connection';
+import { PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
+
+// 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏。
+const HERO_SCROLL_LIMIT = 320;
+// 卡片面板顶部圆角，从首屏下方盖上来。
+const SHEET_RADIUS = 28;
+const CONTENT_MAX_WIDTH = 560;
 
 @ComponentV2
 export struct HomePage {
@@ -61,6 +70,9 @@ export struct HomePage {
   @Local displayedCards: string[] = [];
   @Local reduceMotion: boolean = true;
   @Local loadingSettings: boolean = false;
+  @Local conn: Connection = connection;
+  @Local heroScroll: number = 0;
+  @Local pageWidth: number = 0;
   private readonly cardTransition: TransitionEffect = TransitionEffect.opacity(0)
     .combine(TransitionEffect.translate({ y: 8 }))
     .animation({ curve: curves.springMotion(0.3, 0.9) });
@@ -295,7 +307,7 @@ export struct HomePage {
         Column() { this.Card(id) }
           .width('100%')
           .enabled(!this.editing)
-        if (this.editing && id !== 'status') {
+        if (this.editing) {
           Button({ type: ButtonType.Circle }) {
             AppGlyph({ name: 'remove', iconSize: 16, iconColor: $r('app.color.status_error') })
           }
@@ -326,14 +338,8 @@ export struct HomePage {
 
   @Builder
   Card(id: string) {
-    if (id === 'status') {
-      DashboardStatus({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,
-        profileId: this.profileId, motionEnabled: this.visible && !this.reduceMotion })
-    } else if (id === 'speed') {
-      DashboardSpeed({ visible: this.visible })
-    } else if (id === 'mode') {
-      DashboardMode({ visible: this.visible, interactive: !this.editing,
-        motionEnabled: this.visible && !this.reduceMotion })
+    if (id === 'exit') {
+      DashboardExit({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'profile') {
       DashboardProfile({
         visible: this.visible, interactive: !this.editing, profileReady: this.profileReady, profileName: this.profileName,
@@ -364,10 +370,44 @@ export struct HomePage {
     }
   }
 
+  private power(): MaskPower {
+    if (this.conn.connected) { return 'on'; }
+    return this.conn.busy && this.conn.state !== ConnectionState.Disconnecting ? 'busy' : 'off';
+  }
+
+  private trackScroll(offset: number): void {
+    const next = Math.max(0, Math.min(HERO_SCROLL_LIMIT, offset));
+    if (next !== this.heroScroll) {
+      this.heroScroll = next;
+    }
+  }
+
   @Builder
   DashboardContent() {
+    Column() {
+      DashboardHero({
+        visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion,
+        profileReady: this.profileReady, profileId: this.profileId, scrollOffset: this.heroScroll,
+        onOpenProxies: (): void => { this.onOpenProxies(); }
+      })
+        .width('100%')
+        .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+      Column() {
+        this.Cards()
+      }
+      .width('100%')
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER })
+      .borderRadius({ topLeft: SHEET_RADIUS, topRight: SHEET_RADIUS })
+      .backgroundColor(this.appStyle.palette.pageBackground)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  Cards() {
       if (this.settings.ready) {
-        Column({ space: 8 }) {
+        Column({ space: 12 }) {
           ForEach(this.displayedCards, (id: string): void => {
             this.EditableCard(id)
           }, (id: string): string => id)
@@ -390,7 +430,7 @@ export struct HomePage {
           }
         }
         .width('100%')
-        .constraintSize({ maxWidth: 560 })
+        .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
       } else if (this.settings.failure === '') {
         LoadingProgress().width(32).height(32)
       }
@@ -404,9 +444,17 @@ export struct HomePage {
   }
 
   build() {
-    TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
-      topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
-      menus: this.menus(), headerAction: (): void => this.LiveStatusAction(),
-      onScrollDirection: (down: boolean): void => { this.onScrollDirection(down); } })
+    Stack({ alignContent: Alignment.TopStart }) {
+      DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
+        motionEnabled: this.visible && !this.reduceMotion })
+      TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
+        topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
+        gutter: 0, menus: this.menus(), headerAction: (): void => this.LiveStatusAction(),
+        onScrollDirection: (down: boolean): void => { this.onScrollDirection(down); },
+        onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
+    }
+    .width('100%')
+    .height('100%')
+    .onAreaChange((_previous: Area, current: Area): void => { this.pageWidth = Number(current.width); })
   }
 }

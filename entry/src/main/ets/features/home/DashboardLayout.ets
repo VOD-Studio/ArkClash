@@ -1,11 +1,11 @@
-export const DEFAULT_DASHBOARD_CARDS: string[] = ['status', 'speed', 'mode', 'profile', 'groups'];
-export const LEGACY_DASHBOARD_CARDS: string[] = ['status', 'speed', 'mode', 'lan', 'services', 'profile', 'groups',
-  'connections', 'memory'];
-export const DASHBOARD_CARDS: string[] = ['status', 'speed', 'mode', 'vpn', 'services', 'profile', 'groups',
-  'connections', 'lan', 'memory'];
+// 节点、开关、速率和出站模式固定在首屏，不再作为卡片；旧布局里的 speed、mode 读取时丢弃，status 改为出口卡。
+export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups'];
+export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
+export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
+  'memory'];
 
 const CARD_NAMES: Record<string, string> = {
-  'currentOutbound': 'status', 'networkSpeed': 'speed', 'outboundMode': 'mode', 'outboundModeV2': 'mode',
+  'status': 'exit', 'currentOutbound': 'exit', 'networkSpeed': 'speed', 'outboundMode': 'mode', 'outboundModeV2': 'mode',
   'profiles': 'profile', 'proxyGroups': 'groups', 'vpnButton': 'vpn', 'serviceStatus': 'services',
   'connectionStats': 'connections', 'intranetIp': 'lan', 'memoryInfo': 'memory',
   'connections': 'connections', 'requests': 'connections', 'dnsQueries': 'connections',
@@ -19,9 +19,6 @@ export function dashboardCards(stored: string[]): string[] {
     if (DASHBOARD_CARDS.includes(id) && !cards.includes(id)) {
       cards.push(id);
     }
-  }
-  if (!cards.includes('status')) {
-    cards.unshift('status');
   }
   return cards;
 }
@@ -38,9 +35,7 @@ export function movedDashboardCards(cards: string[], from: number, to: number): 
 
 export function dashboardCardTitle(id: string): ResourceStr {
   switch (id) {
-    case 'status': return $r('app.string.card_status');
-    case 'speed': return $r('app.string.card_speed');
-    case 'mode': return $r('app.string.card_mode');
+    case 'exit': return $r('app.string.card_exit');
     case 'profile': return $r('app.string.card_profile');
     case 'groups': return $r('app.string.card_group');
     case 'vpn': return $r('app.string.dash_vpn');
@@ -54,9 +49,7 @@ export function dashboardCardTitle(id: string): ResourceStr {
 
 export function dashboardCardGlyph(id: string): string {
   switch (id) {
-    case 'status': return 'status';
-    case 'speed': return 'speed';
-    case 'mode': return 'split';
+    case 'exit': return 'locate';
     case 'profile': return 'profiles';
     case 'groups': return 'layers';
     case 'vpn': return 'vpn';
@@ -69,14 +62,14 @@ export function dashboardCardGlyph(id: string): string {
 
 export function dashboardCardDescription(id: string): ResourceStr {
   switch (id) {
-    case 'status': return $r('app.string.dash_card_description_status');
+    case 'exit': return $r('app.string.dash_card_description_exit');
     case 'connections': return $r('app.string.dash_card_description_connections');
     case 'memory': return $r('app.string.dash_card_description_memory');
     default: return '';
   }
 }
 
-const DASHBOARD_CARD_SEEDS: Record<string, number> = { 'status': 0, 'speed': 1, 'mode': 2, 'vpn': 3, 'services': 5,
+const DASHBOARD_CARD_SEEDS: Record<string, number> = { 'exit': 0, 'vpn': 3, 'services': 5,
   'profile': 6, 'groups': 7, 'connections': 8, 'lan': 9, 'memory': 10 };
 
 export function dashboardCardMotionSeed(id: string): number {

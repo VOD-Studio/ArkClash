@@ -329,13 +329,16 @@ try {
   const freshContext = await makeContext('fresh');
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'mode', 'profile', 'groups']);
+  assert.deepEqual(plain(fresh.cards), ['services', 'exit', 'profile', 'groups']);
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
-  await fresh.commit({ cards: ['speed', 'groups'] }, fresh.revision);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'groups']);
-  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 2)), ['speed', 'groups', 'status']);
+  // 首屏固定的速率与出站模式不再是卡片，旧的状态卡改为出口卡，也允许移除。
+  await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), ['exit', 'groups']);
+  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['groups', 'exit']);
+  await fresh.commit({ cards: [] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), []);
 
   const legacyIds = ['google', 'youtube', 'github', 'telegram', 'x', 'instagram', 'netflix', 'spotify', 'wikipedia',
     'reddit', 'discord', 'tiktok', 'chatgpt', 'claude', 'gemini', 'perplexity', 'deepseek', 'poe', 'huggingface',
@@ -366,18 +369,18 @@ try {
   const external = JSON.parse(await fs.readFile(documentPath, 'utf8'));
   external.revision++; external.futureField = { keep: true };
   await fs.writeFile(documentPath, JSON.stringify(external));
-  await assert.rejects(reopened.commit({ cards: ['status', 'memory'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'memory'] }, reopened.revision));
   assert.equal(reopened.failure, 'conflict'); assert.equal(reopened.hasDraft, true);
   await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   assert.deepEqual(JSON.parse(await fs.readFile(documentPath, 'utf8')).futureField, { keep: true });
   const stable = await fs.readFile(documentPath, 'utf8');
   failRename = true;
-  await assert.rejects(reopened.commit({ cards: ['status', 'services'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'services'] }, reopened.revision));
   assert.equal(await fs.readFile(documentPath, 'utf8'), stable);
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   failRename = false; await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'services']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'services']);
   const retained = await fs.readFile(documentPath, 'utf8');
   failRename = true;
   const unsaved = reopened.commit({ hideIp: false }, reopened.revision);

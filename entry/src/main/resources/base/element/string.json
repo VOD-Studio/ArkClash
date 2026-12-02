@@ -517,16 +517,20 @@
       "value": "Available after connecting"
     },
     {
-      "name": "card_status",
-      "value": "Status"
+      "name": "dash_last_latency",
+      "value": "Last latency"
     },
     {
-      "name": "card_speed",
-      "value": "Network speed"
+      "name": "dash_latency",
+      "value": "Latency"
     },
     {
-      "name": "card_mode",
-      "value": "Outbound mode"
+      "name": "dash_card_description_exit",
+      "value": "Exit IP, type and quality"
+    },
+    {
+      "name": "card_exit",
+      "value": "Exit"
     },
     {
       "name": "card_profile",
@@ -583,14 +587,6 @@
     {
       "name": "bar_tap_to_connect",
       "value": "Tap the button to connect"
-    },
-    {
-      "name": "chip_running",
-      "value": "Running"
-    },
-    {
-      "name": "uptime_label",
-      "value": "Uptime"
     },
     {
       "name": "connect_time_label",
@@ -1021,10 +1017,6 @@
       "value": "Mode change failed. The last confirmed mode is shown."
     },
     {
-      "name": "dash_mode_pending",
-      "value": "Applying mode…"
-    },
-    {
       "name": "dash_move_down",
       "value": "Move down"
     },
@@ -1063,10 +1055,6 @@
     {
       "name": "dash_profile_usage",
       "value": "%d%% used"
-    },
-    {
-      "name": "dash_proxy_running",
-      "value": "Local proxy running"
     },
     {
       "name": "dash_remove",
@@ -1187,10 +1175,6 @@
     {
       "name": "dash_traffic_window",
       "value": "Last 30 seconds · blank sections were not sampled"
-    },
-    {
-      "name": "dash_tun_running",
-      "value": "VPN running"
     },
     {
       "name": "dash_ui_pss_swap",
@@ -1895,10 +1879,6 @@
     {
       "name": "dash_ip_organization",
       "value": "IP organization"
-    },
-    {
-      "name": "dash_card_description_status",
-      "value": "Outbound IP and runtime status"
     },
     {
       "name": "dash_card_description_connections",

@@ -18,6 +18,21 @@ export function dashboardTrafficValue(bytes: number): DashboardTrafficValue {
     unit: DASHBOARD_TRAFFIC_UNITS[unit] };
 }
 
+const DASHBOARD_RATE_UNITS: string[] = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+
+/** 首页实时速率：最多三位有效数字，满 1000 进位，数字宽度有上限，每秒跳动不抖。 */
+export function dashboardRateValue(bytesPerSecond: number): DashboardTrafficValue {
+  let amount = Math.max(0, bytesPerSecond);
+  let unit = 0;
+  while (amount >= 1000 && unit < DASHBOARD_RATE_UNITS.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+  const text = amount >= 100 || unit === 0 ? Math.round(amount).toString() :
+    amount >= 10 ? amount.toFixed(1) : amount.toFixed(2);
+  return { amount: text, unit: DASHBOARD_RATE_UNITS[unit] };
+}
+
 export function dashboardTraffic(bytes: number): string {
   const show = dashboardTrafficValue(bytes);
   return `${show.amount} ${show.unit}`;

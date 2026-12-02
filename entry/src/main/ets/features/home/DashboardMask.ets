@@ -1,0 +1,267 @@
+import { curves, PathShape } from '@kit.ArkUI';
+import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { clearColor, maskColors, MaskColors, MaskPower } from './DashboardHeroColors';
+import {
+  MASK_NOSE, MASK_OUTLINE, MASK_SWOOSH, MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, MASK_WAVE, MASK_WAVE_HEIGHT, MASK_WAVE_WIDTH,
+  scalePath
+} from './DashboardMaskPaths';
+
+// 液体容器高 152（设计坐标），未连接沉到眼罩下方，连接中半满，已连接把波浪推出上沿。
+const LIQUID_HEIGHT = 152;
+const LIQUID_BODY_TOP = 15;
+const LIQUID_OFF = 152;
+const LIQUID_BUSY = 64;
+const LIQUID_ON = -19;
+// 笔触按设计稿 v2.6 横向 90%、纵向 68%，以笔触中心缩放；未连接的刻痕同步。
+const STROKE_SCALE_X = 0.9;
+const STROKE_SCALE_Y = 0.68;
+const STROKE_CENTER_X = 164;
+const STROKE_CENTER_Y = 62.4;
+
+const FILL_CURVE = curves.cubicBezierCurve(0.3, 0.1, 0.2, 1);
+const DRAIN_CURVE = curves.cubicBezierCurve(0.55, 0, 0.35, 1);
+const DRAW_CURVE = curves.cubicBezierCurve(0.3, 0.7, 0.2, 1);
+
+/** 液面波浪：每个实例只按一种速度循环，速度变化时由父组件换实例，避免改写进行中的无限动画。 */
+@ComponentV2
+struct MaskWave {
+  @Param duration: number = 0;
+  @Param unit: number = 1;
+  @Param color: ResourceColor = Color.Transparent;
+  @Local private looping: boolean = false;
+
+  build() {
+    Shape() {
+      Path().commands(MASK_WAVE).fill(this.color).strokeWidth(0)
+    }
+    .viewPort({ x: 0, y: 0, width: MASK_WAVE_WIDTH, height: MASK_WAVE_HEIGHT })
+    .width(MASK_WAVE_WIDTH * this.unit)
+    .height(MASK_WAVE_HEIGHT * this.unit)
+    .translate({ x: this.looping ? -MASK_VIEW_WIDTH * this.unit : 0 })
+    .animation({
+      duration: this.looping ? this.duration : 0,
+      curve: Curve.Linear,
+      iterations: this.looping ? -1 : 1
+    })
+    .onAppear((): void => { this.looping = this.duration > 0; })
+    .onDisAppear((): void => { this.looping = false; })
+  }
+}
+
+/**
+ * 首页的连接开关：App 图标里浣熊的眼罩。凹槽嵌在背景里，连接时主题色液体带着波浪从底部注满，
+ * 注满后白色笔触从左往右写出；断开时笔触先收起，液面退下去。只动 transform / opacity / 填充色。
+ */
+@ComponentV2
+export struct DashboardMask {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param power: MaskPower = 'off';
+  @Param stale: boolean = false;
+  @Param motionEnabled: boolean = false;
+  @Param interactive: boolean = true;
+  @Param maskWidth: number = 304;
+  @Param label: Resource = $r('app.string.action_connect');
+  @Event onToggle: () => void = () => {};
+  @Local private faceClip: string = '';
+  @Local private swooshClip: string = '';
+
+  aboutToAppear(): void {
+    this.updateClips();
+  }
+
+  @Monitor('maskWidth')
+  updateClips(): void {
+    // clipShape 的路径按 px 解释，先把设计坐标换算到当前尺寸。
+    const factor = this.getUIContext().vp2px(this.maskWidth / MASK_VIEW_WIDTH);
+    this.faceClip = scalePath(MASK_OUTLINE, factor);
+    this.swooshClip = scalePath(MASK_SWOOSH, factor);
+  }
+
+  private unit(): number {
+    return this.maskWidth / MASK_VIEW_WIDTH;
+  }
+
+  private colors(): MaskColors {
+    return maskColors(this.appStyle.palette.brand, this.appStyle.isDark, this.power);
+  }
+
+  private duration(milliseconds: number): number {
+    return this.motionEnabled ? milliseconds : 0;
+  }
+
+  private liquidOffset(): number {
+    return this.power === 'on' ? LIQUID_ON : this.power === 'busy' ? LIQUID_BUSY : LIQUID_OFF;
+  }
+
+  private waveDuration(): number {
+    if (!this.motionEnabled || this.stale || this.power === 'off') {
+      return 0;
+    }
+    return this.power === 'busy' ? 1400 : 2400;
+  }
+
+  @Builder
+  Wave(colors: MaskColors) {
+    if (this.waveDuration() === 1400) {
+      MaskWave({ duration: 1400, unit: this.unit(), color: colors.liquidTop })
+    } else if (this.waveDuration() === 2400) {
+      MaskWave({ duration: 2400, unit: this.unit(), color: colors.liquidTop })
+    } else {
+      MaskWave({ duration: 0, unit: this.unit(), color: colors.liquidTop })
+    }
+  }
+
+  @Builder
+  Liquid(colors: MaskColors) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      this.Wave(colors)
+      Stack() {
+        // 液体中下部一团柔光，让液面有厚度
+        Column()
+          .width(this.maskWidth * 0.84)
+          .height(this.maskWidth * 0.84)
+          .radialGradient({
+            center: ['50%', '50%'],
+            radius: this.maskWidth * 0.42,
+            colors: [[colors.liquidGlow, 0], [clearColor(colors.liquidGlow), 0.7]]
+          })
+          .scale({ y: (LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit() * 0.49 / (this.maskWidth * 0.42) })
+          .position({ x: this.maskWidth * 0.08,
+            y: (LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit() * 0.75 - this.maskWidth * 0.42 })
+      }
+      .width('100%')
+      .height((LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit())
+      .margin({ top: LIQUID_BODY_TOP * this.unit() })
+      .linearGradient({ angle: 180, colors: [[colors.liquidTop, 0], [colors.liquidBottom, 1]] })
+    }
+    .width(this.maskWidth)
+    .height(LIQUID_HEIGHT * this.unit())
+    .translate({ y: this.liquidOffset() * this.unit() })
+    .opacity(this.power === 'on' ? 1 : 0.55)
+    .animation({
+      duration: this.duration(this.power === 'on' ? 1300 : this.power === 'busy' ? 1400 : 1100),
+      delay: this.power === 'off' ? this.duration(250) : 0,
+      curve: this.power === 'off' ? DRAIN_CURVE : FILL_CURVE
+    })
+  }
+
+  @Builder
+  Etch(colors: MaskColors) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Shape() {
+        Path().commands(MASK_SWOOSH).fill(colors.etchLight).strokeWidth(0)
+      }
+      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+      .translate({ y: 1.2 * this.unit() })
+      Shape() {
+        Path().commands(MASK_SWOOSH).fill(colors.etchInk).strokeWidth(0)
+      }
+      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+    }
+    .width(this.maskWidth)
+    .height(MASK_VIEW_HEIGHT * this.unit())
+    .opacity(this.power === 'on' ? 0 : this.power === 'busy' ? 0.55 : 1)
+    .animation({ duration: this.duration(400), curve: Curve.EaseOut })
+    .scale({ x: STROKE_SCALE_X, y: STROKE_SCALE_Y, centerX: STROKE_CENTER_X * this.unit(),
+      centerY: STROKE_CENTER_Y * this.unit() })
+  }
+
+  @Builder
+  Swoosh(colors: MaskColors) {
+    // 外层只负责缩放；揭开窗口与内容做等距反向平移，笔触不动、可见范围从左往右扩展。
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack({ alignContent: Alignment.TopStart }) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          Shape() {
+            Path().commands(MASK_SWOOSH).fill(colors.swooshShadow).strokeWidth(0)
+          }
+          .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+          .width(this.maskWidth)
+          .height(MASK_VIEW_HEIGHT * this.unit())
+          .translate({ y: this.unit() })
+          .blur(2)
+          Column()
+            .width(this.maskWidth)
+            .height(MASK_VIEW_HEIGHT * this.unit())
+            .linearGradient({ angle: 90, colors: [[colors.swooshEdge, 0], ['#FFFFFFFF', 0.4], ['#FFFFFFFF', 0.7],
+              [colors.swooshEdge, 1]] })
+            .clipShape(new PathShape({ commands: this.swooshClip }))
+        }
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
+        .translate({ x: this.power === 'on' ? 0 : this.maskWidth })
+        .animation(this.swooshMotion())
+      }
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+      .clip(true)
+      .translate({ x: this.power === 'on' ? 0 : -this.maskWidth })
+      .opacity(this.power === 'on' ? colors.swooshOpacity : 0)
+      .animation(this.swooshMotion())
+    }
+    .width(this.maskWidth)
+    .height(MASK_VIEW_HEIGHT * this.unit())
+    .scale({ x: STROKE_SCALE_X, y: STROKE_SCALE_Y, centerX: STROKE_CENTER_X * this.unit(),
+      centerY: STROKE_CENTER_Y * this.unit() })
+  }
+
+  private swooshMotion(): AnimateParam {
+    // 注满后再写出；断开时先快速收起，让液面退下去。
+    return this.power === 'on' ?
+      { duration: this.duration(1000), delay: this.duration(750), curve: DRAW_CURVE } :
+      { duration: this.duration(350), curve: Curve.EaseOut };
+  }
+
+  @Builder
+  Outline(color: ResourceColor, width: number, offset: number, blur: number) {
+    Shape() {
+      Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(color).strokeWidth(width)
+    }
+    .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+    .width(this.maskWidth)
+    .height(MASK_VIEW_HEIGHT * this.unit())
+    .translate({ y: offset * this.unit() })
+    .blur(blur * this.unit())
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 凹槽：比背景略深，上沿内阴影、下沿接光；液体也盛在里面，上沿仍压着阴影。
+      Stack({ alignContent: Alignment.TopStart }) {
+        this.Liquid(this.colors())
+        this.Etch(this.colors())
+        this.Swoosh(this.colors())
+        this.Outline(this.colors().cavityInk, 16, 7, 6)
+        this.Outline(this.colors().cavityLight, 8, -4, 3)
+      }
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+      .backgroundColor(this.colors().cavity)
+      .clipShape(new PathShape({ commands: this.faceClip }))
+      Shape() {
+        Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(this.colors().rim).strokeWidth(1)
+      }
+      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+      Shape() {
+        Path().commands(MASK_NOSE).fill(this.colors().nose).strokeWidth(0)
+          .animation({ duration: this.duration(600), delay: this.power === 'on' ? this.duration(600) : 0,
+            curve: Curve.EaseOut })
+      }
+      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+    }
+    .width(this.maskWidth)
+    .height(MASK_VIEW_HEIGHT * this.unit())
+    .clickEffect(this.interactive ? { level: ClickEffectLevel.LIGHT, scale: 0.97 } : null)
+    .accessibilityGroup(true)
+    .accessibilityText(this.label)
+    .onClick((): void => { if (this.interactive) { this.onToggle(); } })
+  }
+}

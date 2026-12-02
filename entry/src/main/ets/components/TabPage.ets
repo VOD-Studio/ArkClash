@@ -34,12 +34,16 @@ export struct TabPage {
   @Param listLanes: number = 1;
   @Param listGutter: number = 0;
   @Param contentOwnsScroll: boolean = false;
+  // 正文左右留白；首页的卡片面板要铺满整宽，由页面自己留白。
+  @Param gutter: number = PAGE_GUTTER;
   @Param customTitle: boolean = false;
   @BuilderParam titleContent: () => void = emptyContent;
   @BuilderParam headerAction: () => void = emptyContent;
   @BuilderParam content: () => void = emptyContent;
   // 滚动方向变化时回调：true = 往下看内容（页签栏该收起），false = 往回滚或回到顶部。
   @Event onScrollDirection: (down: boolean) => void = () => {};
+  // 普通滚动模式下每次滚动后的纵向偏移，供首屏视差等跟手效果使用。
+  @Event onScrollOffset: (offset: number) => void = (_offset: number): void => {};
   private down: boolean = false;
 
   private scrollDirection(offset: number, source: ScrollSource): void {
@@ -138,8 +142,8 @@ export struct TabPage {
         }
         .width('100%')
         .padding({
-          left: PAGE_GUTTER,
-          right: PAGE_GUTTER,
+          left: this.gutter,
+          right: this.gutter,
           top: this.topInset + TAB_HEADER_HEIGHT,
           bottom: (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
         })
@@ -152,6 +156,7 @@ export struct TabPage {
       .onWillScroll((_x: number, y: number, _state: ScrollState, source: ScrollSource) => {
         this.scrollDirection(y, source);
       })
+      .onDidScroll((): void => { this.onScrollOffset(this.scroller.currentOffset().yOffset); })
       }
     }
     .titleBar({
