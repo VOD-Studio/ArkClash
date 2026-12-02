@@ -882,19 +882,19 @@
     },
     {
       "name": "err_invalid_yaml",
-      "value": "YAML 格式错误：%s"
+      "value": "YAML 格式错误"
     },
     {
       "name": "err_rejected",
-      "value": "内核无法加载：%s"
+      "value": "内核无法加载"
     },
     {
       "name": "err_network",
-      "value": "网络错误：%s"
+      "value": "网络错误"
     },
     {
       "name": "err_io",
-      "value": "文件读写失败：%s"
+      "value": "文件读写失败"
     },
     {
       "name": "err_not_found",

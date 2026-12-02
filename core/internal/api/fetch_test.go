@@ -1,12 +1,15 @@
 package api
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/VOD-Studio/ArkClash/core/internal/subfetch"
+	"github.com/metacubex/http"
+	"github.com/metacubex/http/httptest"
 )
 
 func TestFetchAndPrefetchPathCheckConcurrentWithReload(t *testing.T) {
@@ -68,4 +71,54 @@ func TestFetchAndPrefetchPathCheckConcurrentWithReload(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+func TestPrefetchHTTPProvidersWithoutForwarding(t *testing.T) {
+	options := apiLifecycleOptions(t)
+	firstPath := apiWriteProfile(t, options, "one", apiLifecycleProfile)
+	options.Profile = "one"
+	options.ConfigPath = firstPath
+	if err := testEng.Start(options); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := testEng.Stop(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/prefetch.yaml" {
+			_, _ = w.Write([]byte("payload:\n  - 'prefetched.example.test'\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	cachePath := filepath.Join(options.HomeDir, "prefetched-rules.yaml")
+	prefetchCfg := fmt.Sprintf(`mode: rule
+rule-providers:
+  prefetched:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/prefetch.yaml
+    path: %s
+rules:
+  - RULE-SET,prefetched,DIRECT
+  - MATCH,DIRECT
+`, srv.URL, cachePath)
+	secondPath := apiWriteProfile(t, options, "two", prefetchCfg)
+
+	n, err := subfetch.Prefetch(secondPath, testSrv.subfetchView)
+	if err != nil {
+		t.Fatalf("prefetch without forwarding failed: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("prefetch count=%d, want 1", n)
+	}
+	if _, err := os.Stat(cachePath); err != nil {
+		t.Fatalf("expected prefetched provider cache file: %v", err)
+	}
 }

@@ -23,8 +23,10 @@ REQUIRED = [
     "libs/arm64-v8a/libarkstore.so",
     "libs/arm64-v8a/libarkstore_impl.so",
     "libs/arm64-v8a/libc++_shared.so",
-    "resources/rawfile/geo/geoip.metadb",
-    "resources/rawfile/geo/geosite.dat",
+    "resources/rawfile/geo/geoip.metadb.zip",
+    "resources/rawfile/geo/geosite.dat.zip",
+    "resources/rawfile/geo/GeoIP.dat.zip",
+    "resources/rawfile/geo/ASN.mmdb.zip",
     "resources/rawfile/geo/VERSION",
     "resources/rawfile/licenses/quickjs.txt",
     "resources/rawfile/script-editor/index.html",
@@ -40,7 +42,8 @@ BUDGET = {
     "libs/arm64-v8a/libarkstore_impl.so": 8_000_000,
 }
 TRACKED = ["HAP", "libs/arm64-v8a/libclash.so", "libs/arm64-v8a/libarkstore_impl.so",
-           "resources/rawfile/geo/geoip.metadb", "resources/rawfile/geo/geosite.dat"]
+           "resources/rawfile/geo/geoip.metadb.zip", "resources/rawfile/geo/geosite.dat.zip",
+           "resources/rawfile/geo/GeoIP.dat.zip", "resources/rawfile/geo/ASN.mmdb.zip"]
 
 
 def mb(n: int) -> str:

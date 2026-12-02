@@ -559,7 +559,7 @@ export class ProfileStore {
     this.refresh().catch((error: Error): void => { this.loadError = errorString(error); });
   }
   private onEvent(event: ProfileEvent): void {
-    if (!this.coreReady || !this.foreground || connection.busy) { return; }
+    if (!this.coreReady || !this.foreground || connection.busy || event.type === 'providers') { return; }
     const status = event.status;
     if (event.type === 'runtime' && status !== undefined) {
       if (this.retiredRuntimeBoots.has(status.bootId)) { return; }

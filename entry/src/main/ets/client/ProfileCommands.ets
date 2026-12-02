@@ -67,7 +67,8 @@ export class ProfileEvents {
     this.socket = new ControllerSocket('/arkclash/events', (text: string): void => {
       try {
         const event = JSON.parse(text) as ProfileEvent;
-        if (event.type === 'updated' || event.type === 'reloaded' || event.type === 'runtime') { onEvent(event); }
+        if (event.type === 'updated' || event.type === 'reloaded' || event.type === 'runtime' ||
+          event.type === 'providers') { onEvent(event); }
       } catch (e) {
         // 事件损坏不改本地实体；重新进入前台会从磁盘和运行状态恢复。
       }

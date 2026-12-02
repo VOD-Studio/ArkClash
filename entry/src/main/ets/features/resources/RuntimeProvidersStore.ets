@@ -101,7 +101,7 @@ export class RuntimeProvidersStore {
   }
 
   get canRefreshRemote(): boolean {
-    return this.visible && this.ready && this.connected && this.bootId !== '' && this.configRevision > 0;
+    return this.visible && this.ready && this.bootId !== '' && this.configRevision > 0;
   }
 
   get canReplaceLocal(): boolean {

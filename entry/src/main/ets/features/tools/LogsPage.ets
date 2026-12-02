@@ -18,6 +18,7 @@ import {
   PAGE_GUTTER, SHEET_HEADER_HEIGHT
 } from '../../components/Theme';
 import { GeneralSettings, GENERAL_LEVELS } from '../../shared/GeneralSettings';
+import { clearLastCoreError, CoreStartFailure, readLastCoreError } from '../../shared/Runtime';
 import { LatestPill } from './LatestPill';
 import { LogHistory, LogListRow } from './LogHistory';
 import { logCopyText, logLevelLabel, logSummaryLabel } from './LogLabels';
@@ -90,10 +91,12 @@ export struct LogsPage {
   @Local private selected?: LogListRow;
   @Local private shownCount: number = 0;
   @Local private recordCount: number = 0;
+  @Local private showingStartupFailure: boolean = false;
   private socket?: ControllerSocket;
   private boot: string = '';
   private session: string = '';
   private seq: number = 0;
+  private startupErrorSeq: number = 0;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
@@ -147,8 +150,9 @@ export struct LogsPage {
 
   @Computed
   get canClear(): boolean {
-    return this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '' &&
-      this.recordCount > 0 && !this.isClearing;
+    if (this.isClearing || this.recordCount === 0) { return false; }
+    if (this.showingStartupFailure) { return true; }
+    return this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '';
   }
 
   private emptyTitle(): ResourceStr {
@@ -186,18 +190,10 @@ export struct LogsPage {
     return '';
   }
 
-  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'settings.saved')
+  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.error', 'settings.saved')
   sync(): void {
-    if (!this.settings.saved.captureLogs) {
-      cachedLogsState = undefined;
-      this.viewport.activate(false);
-      this.dismissOverlays();
-      this.stop();
-      this.clear();
-      this.boot = '';
-      return;
-    }
     if (!this.shown || !this.foreground) {
+      this.startupErrorSeq++;
       this.viewport.activate(false);
       this.dismissOverlays();
       this.stop();
@@ -206,9 +202,19 @@ export struct LogsPage {
     this.viewport.activate(true);
     if (!this.conn.coreReady || this.conn.bootId === '') {
       this.stop();
+      this.loadStartupFailure();
       return;
     }
-    if (this.boot !== this.conn.bootId) {
+    this.startupErrorSeq++;
+    if (!this.settings.saved.captureLogs) {
+      cachedLogsState = undefined;
+      this.dismissOverlays();
+      this.stop();
+      this.clear();
+      this.boot = '';
+      return;
+    }
+    if (this.showingStartupFailure || this.boot !== this.conn.bootId) {
       if (cachedLogsState !== undefined && cachedLogsState.bootId !== this.conn.bootId) {
         cachedLogsState = undefined;
       }
@@ -227,6 +233,36 @@ export struct LogsPage {
     }
   }
 
+  private loadStartupFailure(): void {
+    const seq = ++this.startupErrorSeq;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    readLastCoreError(context.filesDir).then((failure: CoreStartFailure | undefined): void => {
+      if (seq !== this.startupErrorSeq || !this.shown || !this.foreground ||
+        (this.conn.coreReady && this.conn.bootId !== '')) {
+        return;
+      }
+      if (failure === undefined) {
+        if (this.showingStartupFailure || !this.settings.saved.captureLogs) {
+          this.clear();
+          this.boot = '';
+        }
+        return;
+      }
+      this.boot = '';
+      this.showingStartupFailure = true;
+      const record: LogRecord = {
+        id: `core-start-error:${failure.time}`,
+        time: failure.time,
+        level: 'error',
+        tag: 'Core',
+        message: failure.message
+      };
+      this.history.receive([record], 'snapshot', true);
+      this.recordCount = this.history.window.latestCount;
+      this.refreshRows(false, true);
+    }).catch((): void => {});
+  }
+
   private dismissOverlays(): void {
     this.moreShown = false;
     this.filtering = false;
@@ -242,6 +278,7 @@ export struct LogsPage {
   }
 
   private clear(): void {
+    this.showingStartupFailure = false;
     this.labels.clear();
     this.followingBeforeDetail = false;
     this.selected = undefined;
@@ -446,12 +483,18 @@ export struct LogsPage {
   }
 
   private async clearCoreLogs(): Promise<void> {
-    const bootId = this.conn.bootId;
-    if (!this.canClear || bootId === '') { return; }
+    if (!this.canClear) { return; }
     this.isClearing = true;
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      await clearDiagnosticLogs(context.filesDir, bootId);
+      if (this.showingStartupFailure) {
+        await clearLastCoreError(context.filesDir);
+        this.clear();
+      } else {
+        const bootId = this.conn.bootId;
+        if (bootId === '') { return; }
+        await clearDiagnosticLogs(context.filesDir, bootId);
+      }
       this.toast($r('app.string.logs_cleared'));
     } catch (_error) {
       this.toast($r('app.string.logs_clear_failed'));

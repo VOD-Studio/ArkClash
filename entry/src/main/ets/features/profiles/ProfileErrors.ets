@@ -10,11 +10,11 @@ export function describeError(error: string): ResourceStr {
         const parts = detail.split(':');
         return $r('app.string.err_invalid_yaml_position', parts[0], parts[1]);
       }
-      return $r('app.string.err_invalid_yaml', '');
+      return $r('app.string.err_invalid_yaml');
     }
-    case 'rejected': return $r('app.string.err_rejected', '');
-    case 'network': return $r('app.string.err_network', '');
-    case 'io': return $r('app.string.err_io', '');
+    case 'rejected': return $r('app.string.err_rejected');
+    case 'network': return $r('app.string.err_network');
+    case 'io': return $r('app.string.err_io');
     case 'not_found': return $r('app.string.err_not_found');
     case 'busy': return $r('app.string.err_busy');
     case 'host_unknown': return $r('app.string.profile_err_host_unknown');
@@ -54,6 +54,6 @@ export function describeError(error: string): ResourceStr {
     case 'preview_invalid_profile': return $r('app.string.profile_preview_err_build');
     case 'metadata_saved': return $r('app.string.profile_metadata_saved');
     case 'unsupported_input': return $r('app.string.profile_err_unsupported_input');
-    default: return $r('app.string.err_network', '');
+    default: return $r('app.string.err_network');
   }
 }

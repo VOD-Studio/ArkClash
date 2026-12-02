@@ -56,7 +56,7 @@ export class ProxyBrowser {
   }, (notice: string): void => { this.notice = notice; });
   private events: ProfileEvents = new ProfileEvents((event: ProfileEvent): void => {
     if ((event.type === 'updated' && event.ok === true) ||
-      (event.type === 'reloaded' && event.profile === this.input?.profile)) {
+      ((event.type === 'reloaded' || event.type === 'providers') && event.profile === this.input?.profile)) {
       this.refresh();
     }
   });
