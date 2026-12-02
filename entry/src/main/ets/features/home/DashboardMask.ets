@@ -34,7 +34,7 @@ struct MaskWave {
     Shape() {
       Path().commands(MASK_WAVE).fill(this.color).strokeWidth(0)
     }
-    .viewPort({ x: 0, y: 0, width: MASK_WAVE_WIDTH, height: MASK_WAVE_HEIGHT })
+    .viewPort({ x: '0px', y: '0px', width: `${MASK_WAVE_WIDTH}px`, height: `${MASK_WAVE_HEIGHT}px` })
     .width(MASK_WAVE_WIDTH * this.unit)
     .height(MASK_WAVE_HEIGHT * this.unit)
     .translate({ x: this.looping ? -MASK_VIEW_WIDTH * this.unit : 0 })
@@ -151,14 +151,14 @@ export struct DashboardMask {
       Shape() {
         Path().commands(MASK_SWOOSH).fill(colors.etchLight).strokeWidth(0)
       }
-      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
       .translate({ y: 1.2 * this.unit() })
       Shape() {
         Path().commands(MASK_SWOOSH).fill(colors.etchInk).strokeWidth(0)
       }
-      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
     }
@@ -179,7 +179,7 @@ export struct DashboardMask {
           Shape() {
             Path().commands(MASK_SWOOSH).fill(colors.swooshShadow).strokeWidth(0)
           }
-          .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+          .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
           .width(this.maskWidth)
           .height(MASK_VIEW_HEIGHT * this.unit())
           .translate({ y: this.unit() })
@@ -219,9 +219,9 @@ export struct DashboardMask {
   @Builder
   Outline(color: ResourceColor, width: number, offset: number, blur: number) {
     Shape() {
-      Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(color).strokeWidth(width)
+      Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(color).strokeWidth(`${width}px`)
     }
-    .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+    .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
     .translate({ y: offset * this.unit() })
@@ -229,6 +229,7 @@ export struct DashboardMask {
   }
 
   build() {
+    // 路径坐标按 px 解释、viewPort 也用 px 写，才能把设计坐标整体映射到组件尺寸；描边宽度同理。
     Stack({ alignContent: Alignment.TopStart }) {
       // 凹槽：比背景略深，上沿内阴影、下沿接光；液体也盛在里面，上沿仍压着阴影。
       Stack({ alignContent: Alignment.TopStart }) {
@@ -243,9 +244,9 @@ export struct DashboardMask {
       .backgroundColor(this.colors().cavity)
       .clipShape(new PathShape({ commands: this.faceClip }))
       Shape() {
-        Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(this.colors().rim).strokeWidth(1)
+        Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(this.colors().rim).strokeWidth('1px')
       }
-      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
       Shape() {
@@ -253,7 +254,7 @@ export struct DashboardMask {
           .animation({ duration: this.duration(600), delay: this.power === 'on' ? this.duration(600) : 0,
             curve: Curve.EaseOut })
       }
-      .viewPort({ x: 0, y: 0, width: MASK_VIEW_WIDTH, height: MASK_VIEW_HEIGHT })
+      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
     }

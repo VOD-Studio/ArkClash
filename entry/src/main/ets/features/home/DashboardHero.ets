@@ -280,7 +280,7 @@ export struct DashboardHero {
           .strokeWidth(0)
           .animation({ duration: this.motionEnabled ? 500 : 0, curve: Curve.EaseOut })
       }
-      .viewPort({ x: 0, y: 0, width: NODE_BADGE_VIEW, height: NODE_BADGE_VIEW })
+      .viewPort({ x: '0px', y: '0px', width: `${NODE_BADGE_VIEW}px`, height: `${NODE_BADGE_VIEW}px` })
       .width(52)
       .height(52)
       if (this.countryCode() === '') {
