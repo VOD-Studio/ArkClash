@@ -703,10 +703,6 @@ export struct ResourcesPage {
     } else {
       this.RuntimeProviderList($r('app.string.provider_proxy_section'), this.providers.proxyItems)
       this.RuntimeProviderList($r('app.string.provider_rule_section'), this.providers.ruleItems)
-      if (!this.providers.connected) {
-        Text($r('app.string.provider_connect_to_refresh')).fontFamily(this.appStyle.fontFamily).fontSize(13)
-          .fontColor($r('sys.color.font_secondary')).width('100%').padding({ left: 16, right: 16 })
-      }
     }
   }
 

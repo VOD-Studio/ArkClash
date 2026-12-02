@@ -1190,3 +1190,31 @@ test('本地文件替换暂存并自动清理候选文件，失败时保留安�
   assert.equal(h.store.ruleItems[0].error, 'provider_invalid_content');
   assert.equal(h.store.notice?.kind, 'error');
 }));
+
+test('核心已就绪但未连接 VPN 时仍允许手动刷新远程 HTTP Provider', async () => sandbox(async dir => {
+  const h = runtimeProvidersHarness(dir);
+  const snap = {
+    bootId: 'boot-3', configRevision: 1, profile: 'p1', revision: 1,
+    items: [
+      { kind: 'proxy', name: 'remote-p', vehicleType: 'http', count: 0, updatedAt: 0, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' }
+    ]
+  };
+  h.server.get = async () => JSON.stringify(snap);
+  h.store.load(h.context);
+  h.store.setVisible(true);
+  h.store.setConnection(true, false, 'boot-3', 1);
+  await untilResource(() => h.store.loaded);
+
+  assert.equal(h.store.canRefreshRemote, true);
+  h.server.update = async body => {
+    assert.equal(body.kind, 'proxy');
+    assert.equal(body.name, 'remote-p');
+    return JSON.stringify({
+      bootId: 'boot-3', configRevision: 1, profile: 'p1', revision: 2,
+      items: [{ ...snap.items[0], count: 4, updatedAt: 3000, outcome: 'updated' }]
+    });
+  };
+  await h.store.refreshProvider('proxy', 'remote-p');
+  assert.equal(h.store.proxyItems[0].count, 4);
+  assert.equal(h.store.notice?.kind, 'updated');
+}));
