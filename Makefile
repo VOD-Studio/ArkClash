@@ -2,7 +2,8 @@
 .DEFAULT_GOAL := help
 MODE ?= debug
 ABI ?= arm64-v8a
-export ABI
+VARIANT ?= default
+export ABI VARIANT
 CHECKS ?= all
 
 help: ## 列出所有目标
@@ -23,10 +24,10 @@ geodata: ## 按 geodata.lock 下载 Geo 数据到 rawfile/geo/，随 HAP 打包
 geodata-update: ## 把上游最新 Geo 数据镜像到 Release 并更新 geodata.lock（需要写权限，平时由每周任务做）
 	scripts/geodata/update.sh
 
-hap: ## 打包 HAP 到 dist/（MODE=debug|release，ABI=arm64-v8a|x86_64）
+hap: ## 打包 HAP 到 dist/（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
 	scripts/build-hap.sh $(MODE)
 
-install: ## 安装当前版本签名包（MODE=debug|release，ABI=arm64-v8a|x86_64）
+install: ## 安装当前版本签名包（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
 	scripts/device.sh install $(MODE)
 
 run: install ## 安装并启动

@@ -85,7 +85,10 @@ jobs:
           else
             echo "没有 HARMONYOS_SIGNING_BUNDLE，只产出未签名包"
           fi
-      - run: make hap MODE="$MODE"
+      - name: 打包 HAP（通用包与平板/PC 专用包）
+        run: |
+          make hap MODE="$MODE"
+          make hap MODE="$MODE" VARIANT=tablet-pc
       # 上一次 main 构建的体积，用来在摘要里显示增减。干净构建不读缓存。
       - if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -97,8 +100,14 @@ jobs:
         run: |
           shopt -s nullglob
           haps=(dist/*-"$MODE"-unsigned.hap)
-          python3 scripts/ci/check-hap.py "${haps[0]}" --baseline .ci/hap-sizes.json --write .ci/hap-sizes.json >> "$GITHUB_STEP_SUMMARY"
-          signed=(dist/*-"$MODE"-signed.hap)
+          tablet_haps=(dist/*-"$MODE"-tablet-pc-unsigned.hap)
+          if [[ ${#haps[@]} -ne 1 || ${#tablet_haps[@]} -ne 1 ]]; then
+            echo "::error::未找到预期的未签名 HAP（default=${#haps[@]}，tablet-pc=${#tablet_haps[@]}）"
+            exit 1
+          fi
+          python3 scripts/ci/check-hap.py "${haps[0]}" --variant default --baseline .ci/hap-sizes.json --write .ci/hap-sizes.json >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/check-hap.py "${tablet_haps[0]}" --variant tablet-pc >> "$GITHUB_STEP_SUMMARY"
+          signed=(dist/*-"$MODE"-signed.hap dist/*-"$MODE"-tablet-pc-signed.hap)
           echo "签名包：${#signed[@]} 个" >> "$GITHUB_STEP_SUMMARY"
       - if: inputs.save-baseline
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

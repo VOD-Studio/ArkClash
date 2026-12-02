@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""检查 HAP 的内容和体积，输出 Markdown 表格（CI 里追加到运行摘要）。
+"""检查 HAP 的内容、清单与体积，输出 Markdown 表格（CI 里追加到运行摘要）。
 
-用法：check-hap.py <hap> [--baseline <sizes.json>] [--write <sizes.json>]
+用法：check-hap.py <hap> [--variant default|tablet-pc] [--baseline <sizes.json>] [--write <sizes.json>]
+  --variant   校验 module.json 的 deviceTypes 与权限声明（默认 default）
   --baseline  上一次 main 构建的体积，用来显示增减
   --write     把这次的体积写出去，main 上保存为下一次的基线
 
@@ -55,9 +56,40 @@ def delta(now: int, before: int | None) -> str:
     return f"{'+' if d > 0 else '−'}{abs(d) / 1_000_000:.2f} MB"
 
 
+RESTRICTED_APP_PICKER = "ohos.permission.USE_FRAUD_APP_PICKER"
+
+
+def check_manifest(z: zipfile.ZipFile, variant: str) -> list[str]:
+    if "module.json" not in z.namelist():
+        return []
+    manifest = json.loads(z.read("module.json"))
+    module = manifest.get("module") or {}
+    devices = set(module.get("deviceTypes") or [])
+    perms = {item.get("name") for item in (module.get("requestPermissions") or []) if isinstance(item, dict)}
+    abilities = {item.get("name"): item for item in (module.get("abilities") or []) if isinstance(item, dict)}
+    bg_modes = set((abilities.get("EntryAbility") or {}).get("backgroundModes") or [])
+    errors: list[str] = []
+
+    if not {"dataTransfer", "taskKeeping"}.issubset(bg_modes):
+        errors.append(f"`EntryAbility.backgroundModes` 缺少预期保活模式：{sorted(bg_modes)}")
+
+    if variant == "tablet-pc":
+        if devices != {"tablet", "2in1"}:
+            errors.append(f"`tablet-pc` 包的 `deviceTypes` 应仅为 tablet/2in1，实际为 {sorted(devices)}")
+        if RESTRICTED_APP_PICKER in perms:
+            errors.append(f"`tablet-pc` 包不得声明受限权限 `{RESTRICTED_APP_PICKER}`")
+    else:
+        if not {"phone", "tablet", "2in1"}.issubset(devices):
+            errors.append(f"`default` 包的 `deviceTypes` 缺少预期设备类型：{sorted(devices)}")
+        if RESTRICTED_APP_PICKER not in perms:
+            errors.append(f"`default` 包缺少预期权限 `{RESTRICTED_APP_PICKER}`")
+    return errors
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("hap")
+    ap.add_argument("--variant", choices=["default", "tablet-pc"], default="default")
     ap.add_argument("--baseline")
     ap.add_argument("--write")
     args = ap.parse_args()
@@ -65,6 +97,7 @@ def main() -> int:
     hap = pathlib.Path(args.hap)
     with zipfile.ZipFile(hap) as z:
         entries = {i.filename: i.file_size for i in z.infolist()}
+        manifest_errors = check_manifest(z, args.variant)
     sizes = {"HAP": hap.stat().st_size, **{k: v for k, v in entries.items() if k in TRACKED}}
 
     baseline = {}
@@ -72,6 +105,7 @@ def main() -> int:
         baseline = json.loads(pathlib.Path(args.baseline).read_text())
 
     errors = [f"缺少 `{name}`" for name in REQUIRED if name not in entries]
+    errors.extend(manifest_errors)
     print(f"### {hap.name}\n")
     print("| 内容 | 大小 | 相比 main | 上限 |")
     print("|---|---|---|---|")

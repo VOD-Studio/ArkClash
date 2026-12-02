@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包 HAP，产物复制到 dist/。用法：ABI=arm64-v8a|x86_64 build-hap.sh [debug|release]
+# 打包 HAP，产物复制到 dist/。用法：VARIANT=default|tablet-pc ABI=arm64-v8a|x86_64 build-hap.sh [debug|release]
 # build-profile.json5 里配置了签名时，同时产出签名版。
 set -euo pipefail
 
@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 MODE="${1:-debug}"
 use_abi
+use_variant
 cd "$ROOT"
 
 for native_lib in libclash.so libarkstore_impl.so; do
