@@ -34,6 +34,7 @@ const APP_GLYPHS: Record<string, Resource> = {
   'split': $r('sys.symbol.route'),
   'speed': $r('sys.symbol.gauge_with_dots_needle_33percent'),
   'memory': $r('sys.symbol.memory_module'),
+  'usage': $r('sys.symbol.histogram'),
   'devices': $r('sys.symbol.nearby_devices'),
   'vpn': $r('sys.symbol.key_shield'),
   'wifi': $r('sys.symbol.wifi'),

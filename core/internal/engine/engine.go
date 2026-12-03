@@ -15,6 +15,7 @@ import (
 	"github.com/VOD-Studio/ArkClash/core/internal/diagnostics"
 	"github.com/VOD-Studio/ArkClash/core/internal/geo"
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
+	"github.com/VOD-Studio/ArkClash/core/internal/usage"
 	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
@@ -132,6 +133,7 @@ type Engine struct {
 	// 5. 下游独立子系统、并发槽与路线监听
 	providers       *providers.Hub
 	diag            *diagnostics.Hub
+	usage           *usage.Recorder
 	geo             atomic.Pointer[geo.Manager]
 	routes          atomic.Pointer[runtimeRouteWatch]
 	ruleSetMutation chan struct{}
@@ -159,6 +161,7 @@ func New() *Engine {
 		delays:          activeDelayRegistry{active: make(map[*delayToken]context.CancelFunc)},
 		providers:       providers.NewHub(),
 		diag:            diagnostics.NewHub(),
+		usage:           usage.New(usage.Options{}),
 		ruleSetMutation: make(chan struct{}, 1),
 		delaySlots:      make(chan struct{}, 8),
 	}
@@ -202,6 +205,10 @@ func (e *Engine) Providers() *providers.Hub {
 
 func (e *Engine) Diagnostics() *diagnostics.Hub {
 	return e.diag
+}
+
+func (e *Engine) Usage() *usage.Recorder {
+	return e.usage
 }
 
 func (e *Engine) GeoManager() *geo.Manager {

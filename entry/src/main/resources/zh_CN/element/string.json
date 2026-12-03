@@ -701,6 +701,14 @@
       "value": "内存信息"
     },
     {
+      "name": "card_traffic_usage",
+      "value": "流量使用"
+    },
+    {
+      "name": "dash_usage_today",
+      "value": "今日"
+    },
+    {
       "name": "mem_core",
       "value": "内核"
     },

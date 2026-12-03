@@ -112,6 +112,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/local-proxies/{operation}", s.postLocalProxies)
 		r.Post("/proxy-filters/validate", s.postProxyFilterValidation)
 		s.eng.Diagnostics().RegisterRoutes(r)
+		r.Get("/usage", s.eng.Usage().ServeHTTP)
 		r.Post("/profiles/{name}", ctrl.ForwardCommand)
 		r.Post("/vpn/connect", ctrl.ForwardCommand)
 		r.Post("/vpn/disconnect", ctrl.ForwardCommand)

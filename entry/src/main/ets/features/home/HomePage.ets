@@ -13,6 +13,7 @@ import { DashboardLanProxy } from './DashboardLanProxy';
 import { dashboardCardHalf, DASHBOARD_CARDS,
   movedDashboardCards } from './DashboardLayout';
 import { DashboardMemory } from './DashboardMemory';
+import { DashboardUsage } from './DashboardUsage';
 import { DashboardProfile } from './DashboardProfile';
 import { DashboardServices } from './DashboardServices';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
@@ -400,6 +401,8 @@ export struct HomePage {
       DashboardLanProxy({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'memory') {
       DashboardMemory({ visible: this.visible, interactive: !this.editing })
+    } else if (id === 'traffic') {
+      DashboardUsage({ visible: this.visible })
     }
   }
 

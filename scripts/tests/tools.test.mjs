@@ -1564,6 +1564,57 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(h.timers.size, 0);
 }));
 
+test('TrafficUsage 按本地日期汇总七天，先显示缓存，内核就绪才订阅推送，页面隐藏即退订', async () => {
+  const files = new Map();
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async path => files.has(path), readText: async path => files.get(path) } } });
+  try {
+    const { TrafficUsage, dailyTrafficUsage, parseTrafficUsage } = h.load('client/TrafficUsage.ets');
+    // 夹具时钟停在 2026-01-01T00:00:00Z，桶按本地时间构造，结果与时区无关。
+    const now = Date.parse('2026-01-01T00:00:00Z');
+    const local = new Date(now);
+    const bucket = (back, hour, upload, download) => ({
+      hour: Math.ceil(new Date(local.getFullYear(), local.getMonth(), local.getDate() - back, hour).getTime() / 3600000),
+      upload, download });
+    const hours = [bucket(7, 12, 1000, 1000), bucket(6, 12, 1, 2), bucket(1, 22, 10, 0), bucket(0, 1, 100, 20),
+      bucket(0, 2, 0, 3)];
+    assert.deepEqual(Array.from(dailyTrafficUsage(hours, now)), [3, 0, 0, 0, 0, 10, 123]);
+    for (const bad of ['{broken', '{"version":2,"hours":[]}', '{"version":1,"hours":null}',
+      '{"version":1,"hours":[{"hour":1,"upload":-1,"download":0}]}']) {
+      assert.throws(() => parseTrafficUsage(bad));
+    }
+
+    const usage = h.track(new TrafficUsage());
+    usage.observe(h.context.filesDir, true, false, '');
+    await h.flush();
+    assert.deepEqual(Array.from(usage.days), [0, 0, 0, 0, 0, 0, 0], '没有缓存文件时按零用量显示');
+    assert.equal(h.sockets.length, 0);
+    files.set(`${h.context.filesDir}/traffic-usage.json`, JSON.stringify({ version: 1, hours }));
+    usage.observe(h.context.filesDir, true, false, '');
+    await h.flush();
+    assert.equal(usage.days[6], 123);
+
+    usage.observe(h.context.filesDir, true, true, 'boot-a');
+    await h.flush();
+    assert.equal(h.sockets.length, 1);
+    const socket = h.sockets[0];
+    assert.ok(socket.address.endsWith('/arkclash/usage'));
+    socket.open();
+    socket.emit({ type: 'usage', version: 1, hours: [bucket(0, 3, 400, 100)] });
+    assert.equal(usage.days[6], 500);
+    usage.observe(h.context.filesDir, false, true, 'boot-a');
+    assert.equal(socket.closed, true);
+    assert.equal(usage.days[6], 500);
+    assert.equal(h.timers.size, 0);
+
+    usage.observe(h.context.filesDir, true, true, 'boot-b');
+    await h.flush();
+    h.sockets[1].open();
+    h.sockets[1].emit('{broken');
+    assert.equal(h.sockets[1].closed, true);
+  } finally { await h.cleanup(); }
+});
+
 test('仪表盘跳入连接页指定 initialFeed 不被异步偏好覆盖，普通打开仍恢复上次偏好', async () => toolsCase(async h => {
   h.controls.preferences.set('diagnostics.requestFeed', 'live');
   h.controls.preferences.set('diagnostics.grouping', 'rule');

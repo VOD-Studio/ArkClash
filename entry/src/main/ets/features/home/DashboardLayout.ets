@@ -3,7 +3,7 @@ export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile',
   'lan', 'memory'];
 export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
 export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
-  'memory', 'lanp'];
+  'memory', 'traffic', 'lanp'];
 
 // 设计稿里占半宽的卡片：相邻的两张并排成一行，其余整行。
 const HALF_WIDTH_CARDS: string[] = ['exit', 'profile', 'vpn', 'lan', 'lanp'];
@@ -17,7 +17,7 @@ const CARD_NAMES: Record<string, string> = {
   'profiles': 'profile', 'proxyGroups': 'groups', 'vpnButton': 'vpn', 'serviceStatus': 'services',
   'connectionStats': 'connections', 'intranetIp': 'lan', 'memoryInfo': 'memory',
   'connections': 'connections', 'requests': 'connections', 'dnsQueries': 'connections',
-  'trafficUsage': 'speed', 'networkDetection': 'lan'
+  'trafficUsage': 'traffic', 'networkDetection': 'lan'
 };
 
 export function dashboardCards(stored: string[]): string[] {
@@ -52,6 +52,7 @@ export function dashboardCardTitle(id: string): ResourceStr {
     case 'lan': return $r('app.string.card_lan_ip');
     case 'lanp': return $r('app.string.lan_proxy');
     case 'memory': return $r('app.string.card_memory');
+    case 'traffic': return $r('app.string.card_traffic_usage');
     default: return id;
   }
 }
@@ -66,6 +67,7 @@ export function dashboardCardGlyph(id: string): string {
     case 'connections': return 'connections';
     case 'lan': return 'devices';
     case 'lanp': return 'wifi';
+    case 'traffic': return 'usage';
     default: return 'memory';
   }
 }

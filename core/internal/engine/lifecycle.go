@@ -85,6 +85,7 @@ func (e *Engine) Start(opts corecfg.StartOptions) error {
 			return errors.Join(err, e.cleanupFailure)
 		}
 		e.geo.Store(manager)
+		e.usage.Start(opts.HomeDir)
 		if opts.General.ControllerSecret != "" {
 			if err := e.setPanelControllerLocked(opts.General.ControllerSecret); err != nil {
 				log.Warnln("[ArkClash] external controller port unavailable")
@@ -297,6 +298,8 @@ func (e *Engine) DetachTun() error {
 		e.cleanupFailure = errors.Join(e.cleanupFailure, err)
 		// URLTest 直接拨指定节点，不登记到转发 tracker，断开不能取消其上下文。
 		resolver.ResetConnection()
+		// 断开后系统可能随时回收扩展，不等下一个采样周期。
+		e.usage.Flush()
 		e.publishRuntimeLocked()
 		return e.cleanupFailure
 	})
@@ -316,6 +319,7 @@ func (e *Engine) Stop() error {
 			return e.cleanupFailure
 		}
 		tx.deferUnlock(e.diag.Stop())
+		tx.deferUnlock(e.usage.Stop())
 		manager := e.geo.Swap(nil)
 		if manager != nil {
 			manager.Close()

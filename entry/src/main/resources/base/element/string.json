@@ -721,6 +721,14 @@
       "value": "Memory"
     },
     {
+      "name": "card_traffic_usage",
+      "value": "Data usage"
+    },
+    {
+      "name": "dash_usage_today",
+      "value": "Today"
+    },
+    {
       "name": "mem_core",
       "value": "Core"
     },
