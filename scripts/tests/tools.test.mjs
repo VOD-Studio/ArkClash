@@ -1479,14 +1479,17 @@ test('旧代次close响应不能覆盖新代次pending动作或通知，clearCac
 
 test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断开、代次变更归零且拒绝非法帧', async () => toolsCase(async h => {
   const { DiagnosticStats, parseDiagnosticStats } = h.load('client/Diagnostics.ets');
+  const counts = (live, recent, dns, extra = {}) =>
+    ({ live, recent, dns, opened: recent, failed: 0, queried: dns, dnsCached: 0, ...extra });
+  const frame = (bootId, configRevision, live, recent, dns, extra) =>
+    ({ type: 'stats', bootId, configRevision, ...counts(live, recent, dns, extra) });
   assert.throws(() => parseDiagnosticStats('{"type":"connections"}', { bootId: 'boot-a', configRevision: 1 }),
     /diagnostics_invalid_data/);
-  assert.throws(() => parseDiagnosticStats(JSON.stringify({
-    type: 'stats', bootId: 'boot-a', configRevision: 1, live: -1, recent: 0, dns: 0
-  }), { bootId: 'boot-a', configRevision: 1 }), /diagnostics_invalid_data/);
-  assert.throws(() => parseDiagnosticStats(JSON.stringify({
-    type: 'stats', bootId: 'boot-b', configRevision: 1, live: 0, recent: 0, dns: 0
-  }), { bootId: 'boot-a', configRevision: 1 }), /diagnostics_invalid_data/);
+  for (const bad of [frame('boot-a', 1, -1, 0, 0), frame('boot-b', 1, 0, 0, 0),
+    frame('boot-a', 1, 0, 0, 0, { failed: -1 }), frame('boot-a', 1, 0, 0, 0, { queried: undefined })]) {
+    assert.throws(() => parseDiagnosticStats(JSON.stringify(bad), { bootId: 'boot-a', configRevision: 1 }),
+      /diagnostics_invalid_data/);
+  }
 
   const stats = h.track(new DiagnosticStats());
   stats.observe(h.context.filesDir, false, true, 'boot-a', 1);
@@ -1501,8 +1504,18 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.ok(first.address.includes('/arkclash/diagnostics/stats?expectedBootId=boot-a&expectedConfigRevision=1'));
   const staleEmit = first.capture('message');
   first.open();
-  first.emit({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 3, recent: 12, dns: 25 });
+  first.emit(frame('boot-a', 1, 3, 12, 25, { failed: 2, dnsCached: 18 }));
   assert.equal(stats.synced, true);
+  assert.equal(stats.failed, 2);
+  assert.equal(stats.dnsCached, 18);
+  // 首帧只对齐基线；之后每次采样记录新增量，没有新帧的周期记 0。
+  stats.sample();
+  first.emit(frame('boot-a', 1, 3, 15, 26));
+  stats.sample();
+  stats.sample();
+  assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0]);
+  assert.deepEqual(Array.from(stats.dnsTrend), [0, 1, 0]);
+  first.emit(frame('boot-a', 1, 3, 12, 25));
   assert.equal(stats.live, 3);
   assert.equal(stats.recent, 12);
   assert.equal(stats.dns, 25);
@@ -1514,16 +1527,21 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.recent, 12);
   assert.equal(stats.dns, 25);
   assert.equal(h.timers.size, 0);
+  stats.sample();
+  assert.equal(stats.requestTrend.length, 3);
 
   // 重新显示时按同一代次重连并接受刷新；旧 socket 回调无效。
   stats.observe(h.context.filesDir, true, true, 'boot-a', 1);
   await h.flush();
   assert.equal(h.sockets.length, 2);
-  staleEmit(undefined, JSON.stringify({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 99, recent: 99, dns: 99 }));
+  staleEmit(undefined, JSON.stringify(frame('boot-a', 1, 99, 99, 99)));
   assert.equal(stats.live, 3);
   const second = h.sockets[1];
   second.open();
-  second.emit({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 4, recent: 15, dns: 30 });
+  second.emit(frame('boot-a', 1, 4, 15, 30, { opened: 500 }));
+  // 离页期间的增量不能在回来时画成尖峰。
+  stats.sample();
+  assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0, 0]);
   assert.equal(stats.live, 4);
   assert.equal(stats.recent, 15);
   assert.equal(stats.dns, 30);
@@ -1534,6 +1552,7 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.live, 0);
   assert.equal(stats.recent, 0);
   assert.equal(stats.dns, 0);
+  assert.equal(stats.requestTrend.length, 0);
   assert.equal(stats.synced, false);
   await h.flush();
   const third = h.sockets[2];

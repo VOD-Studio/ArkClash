@@ -5557,6 +5557,14 @@
       "value": "DNS"
     },
     {
+      "name": "dash_conn_failed",
+      "value": "失败 %d"
+    },
+    {
+      "name": "dash_conn_cached",
+      "value": "缓存 %s"
+    },
+    {
       "name": "tools_run",
       "value": "运行"
     },

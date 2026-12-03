@@ -1,0 +1,49 @@
+--- a/tunnel/statistic/observation.go
++++ b/tunnel/statistic/observation.go
+@@ -6,6 +6,8 @@ import "sync/atomic"
+ type TrackerObserver struct {
+ 	Open  func(Tracker)
+ 	Close func(Tracker)
++	// 业务连接的出站拨号最终失败，不会产生 tracker。
++	Fail func()
+ }
+ 
+ var trackerObserver atomic.Pointer[TrackerObserver]
+@@ -20,6 +22,13 @@ func notifyTrackerOpen(tracker Tracker) {
+ 	}
+ }
+ 
++// NotifyDialFailure 由 tunnel 在放弃一次业务拨号时调用。
++func NotifyDialFailure() {
++	if observer := trackerObserver.Load(); observer != nil && observer.Fail != nil {
++		observer.Fail()
++	}
++}
++
+ func notifyTrackerClose(tracker Tracker) {
+ 	if observer := trackerObserver.Load(); observer != nil && observer.Close != nil {
+ 		observer.Close(tracker)
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -498,6 +498,10 @@ func handleUDPConn(packet C.PacketAdapter, generation *arkClashForwardingGenerat
+ 				logMetadataErr(metadata, rule, proxy, err)
+ 			})
+ 			if err != nil {
++				// 断开或热切换取消的拨号不是节点失败。
++				if !errors.Is(ctx.Err(), context.Canceled) {
++					statistic.NotifyDialFailure()
++				}
+ 				return nil, nil, err
+ 			}
+ 			rawPc = arkClashOwnForwardingPacketConn(generation, rawPc)
+@@ -687,6 +691,10 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		logMetadataErr(metadata, rule, proxy, err)
+ 	})
+ 	if err != nil {
++		// 断开或热切换取消的拨号不是节点失败。
++		if !errors.Is(ctx.Err(), context.Canceled) {
++			statistic.NotifyDialFailure()
++		}
+ 		return
+ 	}
+ 	logMetadata(metadata, rule, remoteConn)

@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { call } from './Controller';
 import { ControllerSocket, ControllerSocketState } from './ControllerSocket';
+import { HISTORY_SIZE } from './Traffic';
 
 export type DiagnosticFeedTarget = 'live' | 'recent' | 'dns';
 
@@ -14,6 +15,11 @@ export interface DiagnosticStatsFrame extends DiagnosticRuntime {
   live: number;
   recent: number;
   dns: number;
+  // opened、queried 是内核本次采集以来的累计值，不受历史上限影响。
+  opened: number;
+  failed: number;
+  queried: number;
+  dnsCached: number;
 }
 
 export interface DiagnosticMetadata {
@@ -207,7 +213,9 @@ export function parseDiagnosticStats(text: string, runtime: DiagnosticRuntime): 
   const frame = diagnosticJson(text) as DiagnosticStatsFrame;
   if (frame.type !== 'stats' || !validDiagnosticRuntime(frame) ||
     frame.bootId !== runtime.bootId || frame.configRevision !== runtime.configRevision ||
-    !diagnosticCount(frame.live) || !diagnosticCount(frame.recent) || !diagnosticCount(frame.dns)) {
+    !diagnosticCount(frame.live) || !diagnosticCount(frame.recent) || !diagnosticCount(frame.dns) ||
+    !diagnosticCount(frame.opened) || !diagnosticCount(frame.failed) || !diagnosticCount(frame.queried) ||
+    !diagnosticCount(frame.dnsCached)) {
     throw new Error('diagnostics_invalid_data');
   }
   return frame;
@@ -236,6 +244,11 @@ export class DiagnosticStats {
   @Trace live: number = 0;
   @Trace recent: number = 0;
   @Trace dns: number = 0;
+  @Trace failed: number = 0;
+  @Trace dnsCached: number = 0;
+  // 每个采样周期新增的请求数和 DNS 查询数，供首页画走势。
+  @Trace requestTrend: number[] = [];
+  @Trace dnsTrend: number[] = [];
   @Trace synced: boolean = false;
   @Trace streamState: ControllerSocketState = 'closed';
   private visible: boolean = false;
@@ -244,6 +257,22 @@ export class DiagnosticStats {
   private runtime: DiagnosticRuntime = { bootId: '', configRevision: 0 };
   private socket?: ControllerSocket;
   private generation: number = 0;
+  private opened: number = 0;
+  private queried: number = 0;
+  // 上次采样时的累计值；换流后先对齐，不把离页期间的增量算成一个尖峰。
+  private sampledOpened?: number;
+  private sampledQueried?: number;
+
+  /** 由首页按流量推送的节奏调用；统计帧只在有变化时到达，不能直接当时间轴。 */
+  sample(): void {
+    if (!this.synced) { return; }
+    if (this.sampledOpened !== undefined && this.sampledQueried !== undefined) {
+      this.requestTrend = [...this.requestTrend, Math.max(0, this.opened - this.sampledOpened)].slice(-HISTORY_SIZE);
+      this.dnsTrend = [...this.dnsTrend, Math.max(0, this.queried - this.sampledQueried)].slice(-HISTORY_SIZE);
+    }
+    this.sampledOpened = this.opened;
+    this.sampledQueried = this.queried;
+  }
 
   observe(filesDir: string, visible: boolean, ready: boolean, bootId: string, configRevision: number): void {
     this.filesDir = filesDir;
@@ -279,6 +308,14 @@ export class DiagnosticStats {
         this.live = frame.live;
         this.recent = frame.recent;
         this.dns = frame.dns;
+        this.failed = frame.failed;
+        this.dnsCached = frame.dnsCached;
+        this.opened = frame.opened;
+        this.queried = frame.queried;
+        if (this.sampledOpened === undefined) {
+          this.sampledOpened = frame.opened;
+          this.sampledQueried = frame.queried;
+        }
         this.synced = true;
       },
       (state: ControllerSocketState): void => {
@@ -295,6 +332,8 @@ export class DiagnosticStats {
     const socket = this.socket;
     this.socket = undefined;
     socket?.stop();
+    this.sampledOpened = undefined;
+    this.sampledQueried = undefined;
     this.synced = false;
     this.streamState = 'closed';
   }
@@ -303,6 +342,14 @@ export class DiagnosticStats {
     this.live = 0;
     this.recent = 0;
     this.dns = 0;
+    this.failed = 0;
+    this.dnsCached = 0;
+    this.opened = 0;
+    this.queried = 0;
+    this.sampledOpened = undefined;
+    this.sampledQueried = undefined;
+    this.requestTrend = [];
+    this.dnsTrend = [];
     this.synced = false;
   }
 }

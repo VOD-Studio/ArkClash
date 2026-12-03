@@ -76,10 +76,17 @@ func (c *diagnosticCollector) observeDNS(record dns.QueryRecord) {
 		c.dnsRecords = append(c.dnsRecords, query)
 	} else {
 		c.evicted++
+		if c.dnsRecords[c.dnsHead].Cached {
+			c.dnsCachedAtomic.Add(-1)
+		}
 		c.dnsRecords[c.dnsHead] = query
 		c.dnsHead = (c.dnsHead + 1) % diagnosticDNSLimit
 	}
+	if query.Cached {
+		c.dnsCachedAtomic.Add(1)
+	}
 	c.dnsAtomic.Store(int64(len(c.dnsRecords)))
+	c.queriedAtomic.Add(1)
 	c.hub.notifyStats()
 	if len(c.sessions) != 0 {
 		c.broadcastLocked(diagnosticEvent{kind: "dns", dns: query})

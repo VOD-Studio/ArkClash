@@ -67,6 +67,7 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - `CORE_RACE=1 make test TESTS=core` 揭示 File provider 文件监听与手动更新并发读取/写入 Fetcher hash 的竞态。`scripts/core/patches/mihomo/provider-hash.patch` 在已有 loadBufMutex 下取得 hash 快照，网络读取仍在锁外；不改变更新与通知语义。
 - `scripts/core/patches/mihomo/provider-manage.patch` 为运行中 Provider 管理与节点入库补充三组最小钩子：在 `adapter.ParseProxy` 保存节点原始配置深拷贝（`ArkClashRawDefinition`，直接节点与 provider 成员统一经过该入口），为 `ProxySetProvider` / `RuleSetProvider` 暴露返回变化标记的 `ArkClashUpdate`、`ArkClashReplace`、`ArkClashFormat` 与无锁原子时间戳 `ArkClashUpdatedAt`，并将 `rules/provider.baseProvider.strategy` 改为原子指针以避免替换与并发规则匹配产生数据竞态。升级 mihomo 后需确认该补丁可干净应用并通过 `CORE_RACE=1` 宿主测试。
 - `scripts/core/patches/mihomo/provider-reuse.patch` 让热切换复用定义未变、已加载的 Domain/IPCIDR rule-provider：`config.parseRuleProviders` 新建前经 `ArkClashSetRuleProviderReuse` 登记的判断询问内核，`executor.loadProvider` 经 `ArkClashSetProviderLoaded` 登记的判断跳过复用实例的 `Initial`。替换必须发生在解析阶段，DNS 策略、fake-ip 过滤和嗅探此时就拿走了 provider 引用。升级 mihomo 后确认这两处仍是 rule-provider 的唯一构造和初始化入口、`RULE-SET` 仍按名字从 tunnel 取 provider，并跑 `TestRuleProviderReuseAcrossReload`（[ADR-0043](../adr/0043-reuse-unchanged-rule-providers.md)）。
+- `scripts/core/patches/mihomo/dial-failure.patch` 给首页连接统计补拨号失败通知：`tunnel` 的 TCP、UDP 业务拨号重试用尽后调用 `statistic.NotifyDialFailure`，断开或热切换取消的拨号不计。升级 mihomo 后确认这两处仍是业务拨号的唯一失败出口，并跑 `TestForwardingReportsExhaustedDialAsFailure` 和 `TestForwardingDetachCancelsAndJoinsPreTrackerDial`。它依赖 `observation.patch` 和 `forward-lifecycle.patch`，在 `series` 里排在两者之后。
 
 ## 7. 系统与 Go 不能共同关闭同一个 TUN fd
 

@@ -391,6 +391,15 @@ func TestDiagnosticsDNSOverflowBoundaryConversionAndRetirement(t *testing.T) {
 			t.Fatal("initiator changed")
 		}
 	}
+	if cached := c.dnsCachedAtomic.Load(); cached != 1 {
+		t.Fatalf("cached count=%d want 1", cached)
+	}
+	for index := range diagnosticDNSLimit {
+		c.observeDNS(diagnosticTestRecord(index + 10000))
+	}
+	if cached, queried := c.dnsCachedAtomic.Load(), c.queriedAtomic.Load(); cached != 0 || queried != 3005+257+1+diagnosticDNSLimit {
+		t.Fatalf("evicted cached record still counted: cached=%d queried=%d", cached, queried)
+	}
 	release()
 	testHub.mu.Lock()
 	if testHub.dns != c {

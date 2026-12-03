@@ -12,6 +12,8 @@ import { DashboardSparkline } from './DashboardSparkline';
 
 // 下行走势图的满刻度至少 16 KB/s。
 const MIN_RATE_PEAK = 16 * 1024;
+// 请求和 DNS 走势的满刻度至少为每秒 4 次，零星一次不顶满。
+const MIN_COUNT_PEAK = 4;
 
 @ComponentV2
 export struct DashboardConnections {
@@ -31,6 +33,11 @@ export struct DashboardConnections {
   aboutToDisappear(): void {
     this.stats.stop();
     this.flow.stop('dashboard-connections');
+  }
+
+  @Monitor('flow.sampledAt')
+  sample(): void {
+    if (this.visible && this.conn.connected) { this.stats.sample(); }
   }
 
   @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision')
@@ -62,6 +69,23 @@ export struct DashboardConnections {
     return this.flow.samples.map((sample: TrafficSample): number => sample.available ? sample.down : 0);
   }
 
+  private failedCaption(): ResourceStr {
+    return this.conn.connected ? $r('app.string.dash_conn_failed', this.stats.failed) : '—';
+  }
+
+  private cachedCaption(): ResourceStr {
+    if (!this.conn.connected || this.stats.dns === 0) {
+      return '—';
+    }
+    // 两个计数分别读取，极端时缓存数可能比总数多一条。
+    const percent = Math.min(100, Math.round(this.stats.dnsCached * 100 / this.stats.dns));
+    return $r('app.string.dash_conn_cached', `${percent}%`);
+  }
+
+  private trendColor(connected: ResourceColor): ResourceColor {
+    return this.conn.connected ? connected : $r('sys.color.font_tertiary');
+  }
+
   build() {
     Column({ space: 12 }) {
       DashboardCardHeader({ title: $r('app.string.card_conn_stats'), glyph: 'connections' })
@@ -70,9 +94,11 @@ export struct DashboardConnections {
           label: $r('app.string.dash_conn_live'),
           count: this.stats.live,
           caption: this.liveCaption(),
-          active: this.conn.connected,
-          charted: true,
+          captionColor: this.trendColor(this.appStyle.palette.brand),
+          trendColor: this.trendColor(this.appStyle.palette.brand),
+          filled: this.conn.connected,
           trend: this.liveTrend(),
+          minPeak: MIN_RATE_PEAK,
           interactive: this.interactive,
           onPress: (): void => { this.onOpen('live'); }
         })
@@ -80,6 +106,13 @@ export struct DashboardConnections {
         ConnectionStatTile({
           label: $r('app.string.dash_conn_recent'),
           count: this.stats.recent,
+          caption: this.failedCaption(),
+          captionColor: this.conn.connected && this.stats.failed > 0 ? $r('app.color.status_error') :
+            $r('sys.color.font_tertiary'),
+          trendColor: this.trendColor($r('app.color.warning')),
+          filled: this.conn.connected,
+          trend: this.conn.connected ? this.stats.requestTrend : [],
+          minPeak: MIN_COUNT_PEAK,
           interactive: this.interactive,
           onPress: (): void => { this.onOpen('recent'); }
         })
@@ -87,6 +120,12 @@ export struct DashboardConnections {
         ConnectionStatTile({
           label: $r('app.string.dash_conn_dns'),
           count: this.stats.dns,
+          caption: this.cachedCaption(),
+          captionColor: $r('sys.color.font_tertiary'),
+          trendColor: this.trendColor(this.appStyle.palette.brand),
+          filled: this.conn.connected,
+          trend: this.conn.connected ? this.stats.dnsTrend : [],
+          minPeak: MIN_COUNT_PEAK,
           interactive: this.interactive,
           onPress: (): void => { this.onOpen('dns'); }
         })
@@ -106,23 +145,19 @@ struct ConnectionStatTile {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require label: ResourceStr;
   @Param count: number = 0;
-  // 数值下面的说明行和走势图只有部分统计块有数据，没有的也占着位置，三块等高、数字对齐。
   @Param caption: ResourceStr = '';
-  @Param charted: boolean = false;
+  @Param captionColor: ResourceColor = Color.Transparent;
   @Param trend: number[] = [];
-  @Param active: boolean = false;
+  @Param trendColor: ResourceColor = Color.Transparent;
+  @Param filled: boolean = false;
+  @Param minPeak: number = 1;
   @Param interactive: boolean = true;
   @Event onPress: () => void = (): void => {};
 
-  private accent(): ResourceColor {
-    return this.active ? this.appStyle.palette.brand : $r('sys.color.font_tertiary');
-  }
-
   private spoken(): string {
     const context = this.getUIContext();
-    const caption = this.charted ? ` ${typeof this.caption === 'string' ? this.caption :
-      uiResourceText(context, this.caption)}` : '';
-    return `${uiResourceText(context, this.label)} ${dashboardCount(this.count)}${caption}`;
+    return `${uiResourceText(context, this.label)} ${dashboardCount(this.count)} ` +
+      uiResourceText(context, this.caption);
   }
 
   build() {
@@ -160,18 +195,15 @@ struct ConnectionStatTile {
           .minFontSize(9)
           .maxFontSize(12)
           .height(16)
-          .fontColor(this.accent())
+          .fontColor(this.captionColor)
           .fontFeature('"tnum" on')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Stack() {
-          if (this.charted) {
-            DashboardSparkline({ values: this.trend, color: this.accent(), filled: this.active,
-              minPeak: MIN_RATE_PEAK })
-          }
+        Column() {
+          DashboardSparkline({ values: this.trend, color: this.trendColor, filled: this.filled,
+            minPeak: this.minPeak })
         }
         .width('100%')
-        .height(22)
         .margin({ top: 4 })
       }
       .width('100%')

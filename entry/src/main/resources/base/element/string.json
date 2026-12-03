@@ -5577,6 +5577,14 @@
       "value": "DNS"
     },
     {
+      "name": "dash_conn_failed",
+      "value": "Failed %d"
+    },
+    {
+      "name": "dash_conn_cached",
+      "value": "Cached %s"
+    },
+    {
       "name": "tools_run",
       "value": "Run"
     },

@@ -89,16 +89,21 @@ type diagnosticCollector struct {
 	recent       []*diagnosticConnectionEntry
 	recentHead   int
 	recentAtomic atomic.Int64
-	dnsRecords   []DNSRecord
-	dnsHead      int
-	dnsAtomic    atomic.Int64
-	logs         []LogRecord
-	logHead      int
-	logDropped   atomic.Uint64
-	logDone      chan struct{}
-	sampleDue    time.Time
-	timer        *time.Timer
-	initializing bool
+	// 以下累计值不受历史上限影响，供仪表盘按差值画趋势。
+	openedAtomic    atomic.Int64
+	failedAtomic    atomic.Int64
+	queriedAtomic   atomic.Int64
+	dnsRecords      []DNSRecord
+	dnsHead         int
+	dnsAtomic       atomic.Int64
+	dnsCachedAtomic atomic.Int64
+	logs            []LogRecord
+	logHead         int
+	logDropped      atomic.Uint64
+	logDone         chan struct{}
+	sampleDue       time.Time
+	timer           *time.Timer
+	initializing    bool
 }
 
 type diagnosticCaptureLease struct {
@@ -290,7 +295,7 @@ func (h *Hub) ensureCollectorLocked(owner **diagnosticCollector, feed string) *d
 	if feed == "connections" {
 		c.connections = make(map[string]*diagnosticConnectionEntry)
 		c.initializing = true
-		statistic.SetTrackerObserver(&statistic.TrackerObserver{Open: c.openConnection, Close: c.closeConnection})
+		statistic.SetTrackerObserver(&statistic.TrackerObserver{Open: c.openConnection, Close: c.closeConnection, Fail: c.failConnection})
 		// Join 的通知早于 Store；Range 只能补基线，不能覆盖通知的建立/关闭事实。
 		statistic.DefaultManager.Range(func(tracker statistic.Tracker) bool { c.baselineConnection(tracker); return true })
 		c.mu.Lock()
@@ -587,8 +592,12 @@ func (c *diagnosticCollector) retireLocked() {
 	c.liveAtomic.Store(0)
 	c.recent = nil
 	c.recentAtomic.Store(0)
+	c.openedAtomic.Store(0)
+	c.failedAtomic.Store(0)
 	c.dnsRecords = nil
 	c.dnsAtomic.Store(0)
+	c.dnsCachedAtomic.Store(0)
+	c.queriedAtomic.Store(0)
 	c.logs = nil
 }
 
