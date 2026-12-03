@@ -1017,10 +1017,6 @@
       "value": "订阅配置"
     },
     {
-      "name": "dash_profile_switch",
-      "value": "切换"
-    },
-    {
       "name": "dash_profile_updated",
       "value": "更新于 %s"
     },
@@ -1943,10 +1939,6 @@
     {
       "name": "dash_used_short",
       "value": "已用"
-    },
-    {
-      "name": "dash_profile_updated_prefix",
-      "value": "更新于"
     },
     {
       "name": "dash_service_shown",
@@ -5715,6 +5707,14 @@
     {
       "name": "dash_vpn_off",
       "value": "未开启"
+    },
+    {
+      "name": "dash_quota_with_days",
+      "value": "共 %s · %d 天"
+    },
+    {
+      "name": "dash_profile_hint",
+      "value": "点按打开配置页，长按查看详情"
     },
     {
       "name": "dash_records",

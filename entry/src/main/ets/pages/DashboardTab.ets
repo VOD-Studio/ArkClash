@@ -23,7 +23,6 @@ export struct DashboardTab {
   @Param visible: boolean = false;
   @Param closeEditSignal: number = 0;
   @Event onEditingChanged: (editing: boolean) => void = () => {};
-  @Event onSwitchProfile: () => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
   @Event onOpenProxies: () => void = () => {};
   @Event onOpenResources: () => void = () => {};
@@ -140,8 +139,6 @@ export struct DashboardTab {
             closeEditSignal: this.closeEditSignal,
             onEditingChanged: (editing: boolean): void => this.onEditingChanged(editing),
             profileReady: this.store.ready,
-            canSwitchProfile: this.store.items.length > 1,
-            onSwitchProfile: (): void => this.onSwitchProfile(),
             profileId: this.activeProfile?.id ?? '',
             profileProxyCount: this.store.summary?.proxies ?? -1,
             profileSource: this.activeProfile?.isSubscription === true ? 'url' : 'local',
@@ -151,8 +148,6 @@ export struct DashboardTab {
               this.detailShown = this.detailItem !== undefined;
             },
             profileName: this.activeProfile?.name ?? '',
-            profileUpdatedAt: this.activeProfile?.state.updatedAt ?? 0,
-            profileUpdating: this.activeProfile?.updating ?? false,
             profileUpdatable: this.activeProfile?.isSubscription ?? false,
             usedBytes: (this.activeProfile?.state.usage?.upload ?? 0) +
               (this.activeProfile?.state.usage?.download ?? 0),
@@ -161,10 +156,6 @@ export struct DashboardTab {
             summaryGroups: this.store.summary?.groups.map((group: SummaryGroup): string => group.name) ?? [],
             onAddProfile: (): void => { this.addShown = true; },
             onOpenProfiles: (): void => this.onOpenProfiles(),
-            onUpdateProfile: (): void => {
-              const active = this.activeProfile;
-              if (active !== undefined) { this.store.update(active.id); }
-            },
             onOpenProxies: (): void => this.onOpenProxies(),
             onOpenNodes: (group: string): void => {
               this.nodeGroup = group;

@@ -32,7 +32,6 @@ export struct ProfilesPage {
   @Event onRuntimePreview: (profile: string, name: string) => void = (_profile: string, _name: string): void => {};
   @Event onScrollDirection: (down: boolean) => void = (): void => {};
   @Param topInset: number = 0;
-  @Param pickerMode: boolean = false;
   @Param visible: boolean = true;
   @Local detailShown: boolean = false;
   @Local detailItem: ProfileItem | undefined = undefined;
@@ -308,23 +307,10 @@ export struct ProfilesPage {
 
   @Builder
   Content() {
-    if (this.pickerMode) {
-      List({ scroller: this.scroller, space: 8 }) {
-        this.ProfileList()
-      }
-      .width('100%').height('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-      .contentStartOffset(8).contentEndOffset(24)
-      .lanes(this.profileColumns, 8)
-      .cachedCount(2)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
-    } else {
-      TabPage({ title: $r('app.string.tab_profiles'), topInset: this.topInset, scroller: this.scroller,
-        listMode: true, listSpacing: 8, listLanes: this.profileColumns, listGutter: 8,
-        menus: this.menus(), onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
-        content: (): void => this.ProfileList() })
-    }
+    TabPage({ title: $r('app.string.tab_profiles'), topInset: this.topInset, scroller: this.scroller,
+      listMode: true, listSpacing: 8, listLanes: this.profileColumns, listGutter: 8,
+      menus: this.menus(), onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
+      content: (): void => this.ProfileList() })
   }
 
   @Builder
@@ -358,9 +344,9 @@ export struct ProfilesPage {
               onCopy: (): void => { this.copyLink(item.url); }, onExport: (): void => { this.export(item); },
               onShare: (): void => { this.qrShareSource = item.url; this.qrShareShown = true; },
               onUpdate: (): void => { this.update(item); },
-              extensionAvailable: !this.pickerMode && item.type !== 'custom',
+              extensionAvailable: item.type !== 'custom',
               onExtension: (): void => this.onExtension(item.id),
-              runtimePreviewAvailable: !this.pickerMode,
+              runtimePreviewAvailable: true,
               onRuntimePreview: (): void => this.onRuntimePreview(item.id, item.name),
               onDetails: (): void => { this.detailItem = item; this.detailShown = true; } })
           }
@@ -432,7 +418,7 @@ export struct ProfilesPage {
   DetailSheet() {
     if (this.detailItem !== undefined) {
       ProfileDetails({ store: this.store, item: this.detailItem,
-        runtimePreviewAvailable: !this.pickerMode,
+        runtimePreviewAvailable: true,
         onRuntimePreview: (): void => {
           const item = this.detailItem;
           this.detailShown = false;

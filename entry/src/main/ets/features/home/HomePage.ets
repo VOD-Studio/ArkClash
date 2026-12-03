@@ -49,11 +49,8 @@ export struct HomePage {
   @Param @Require scroller: Scroller;
   @Param topInset: number = 0;
   @Param profileReady: boolean = false;
-  @Param canSwitchProfile: boolean = false;
   @Param profileId: string = '';
   @Param profileName: string = '';
-  @Param profileUpdatedAt: number = 0;
-  @Param profileUpdating: boolean = false;
   @Param profileUpdatable: boolean = true;
   @Param profileSource: string = '';
   @Param profileProxyCount: number = -1;
@@ -68,8 +65,6 @@ export struct HomePage {
   @Event onAddProfile: () => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
   @Event onOpenProfile: () => void = (): void => { this.onOpenProfiles(); };
-  @Event onSwitchProfile: () => void = () => {};
-  @Event onUpdateProfile: () => void = () => {};
   @Event onOpenProxies: () => void = () => {};
   @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
   @Event onTestLatency: (group: string) => void = (_group: string): void => {};
@@ -383,13 +378,11 @@ export struct HomePage {
     } else if (id === 'profile') {
       DashboardProfile({
         visible: this.visible, interactive: !this.editing, profileReady: this.profileReady, profileName: this.profileName,
-        canSwitchProfile: this.canSwitchProfile,
-        profileUpdatedAt: this.profileUpdatedAt, profileUpdating: this.profileUpdating,
         profileUpdatable: this.profileUpdatable, profileSource: this.profileSource, usedBytes: this.usedBytes,
         totalBytes: this.totalBytes, expireAt: this.expireAt, groupCount: this.profileReady ? this.summaryGroups.length : -1,
         proxyCount: this.profileProxyCount, ruleCount: this.profileRuleCount,
-        onAdd: (): void => { this.onAddProfile(); }, onOpen: (): void => { this.onOpenProfile(); },
-        onSwitch: (): void => { this.onSwitchProfile(); }, onUpdate: (): void => { this.onUpdateProfile(); }
+        onAdd: (): void => { this.onAddProfile(); }, onOpen: (): void => { this.onOpenProfiles(); },
+        onDetails: (): void => { this.onOpenProfile(); }
       })
     } else if (id === 'groups') {
       DashboardGroups({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,

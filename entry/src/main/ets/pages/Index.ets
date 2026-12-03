@@ -91,7 +91,6 @@ struct Index {
   @Local private installShown: boolean = false;
   @Local private installingProfile: boolean = false;
   @Local proxyPicker: boolean = false;
-  @Local profilePicker: boolean = false;
   @Local homeEditing: boolean = false;
   @Local closeEditSignal: number = 0;
   @Local conn: Connection = connection;
@@ -106,7 +105,6 @@ struct Index {
   };
   private tabs: HdsTabsController = new HdsTabsController();
   private pickerScroller: ListScroller = new ListScroller();
-  private profilePickerScroller: ListScroller = new ListScroller();
   // 每个页签一个 Scroller，绑定给 HdsTabs：首页之外的页面滚动时页签栏收起、连接条展开。
   private scrollers: Scroller[] = [new Scroller(), new ListScroller(), new ListScroller(), new Scroller()];
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -204,10 +202,6 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.profilePicker) {
-      this.profilePicker = false;
-      return true;
-    }
     if (this.proxyPicker) {
       this.proxyPicker = false;
       return true;
@@ -380,7 +374,6 @@ struct Index {
               store: this.profiles, scroller: this.scrollers[Tab.Home], topInset: this.topInset(),
               visible: this.tab === Tab.Home && this.foreground && this.mainVisible, closeEditSignal: this.closeEditSignal,
               onEditingChanged: (editing: boolean) => { this.homeEditing = editing; },
-              onSwitchProfile: (): void => { this.profilePicker = true; },
               onOpenProfiles: () => this.tabs.changeIndex(Tab.Profiles),
               onOpenProxies: () => { this.proxyPicker = true; },
               onOpenResources: (): void => { this.stack.pushPath({ name: ToolRoute.Resources }); },
@@ -452,12 +445,6 @@ struct Index {
         .safeAreaPadding({ bottom: this.appStyle.floating ? 0 : this.getUIContext().px2vp(this.insets.bottom) })
         .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.appStyle.floating ?
           [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] : [LayoutSafeAreaEdge.TOP])
-        .bindSheet($$this.profilePicker, this.ProfilePicker(), {
-          title: { title: $r('app.string.tab_profiles') },
-          height: SheetSize.LARGE,
-          systemMaterial: this.appStyle.sheetMaterial(),
-          showClose: true
-        })
       }
       .expandSafeArea([SafeAreaType.KEYBOARD])
       // 转场蒙层跟随整页铺到状态栏背后，标题和按钮在各个 NavDestination 内避让。
@@ -494,17 +481,6 @@ struct Index {
       onOpen: () => this.tabs.changeIndex(Tab.Proxies)
     })
   }
-  @Builder
-  ProfilePicker() {
-    ProfilesPage({
-      store: this.profiles,
-      scroller: this.profilePickerScroller,
-      pickerMode: true,
-      visible: this.foreground && this.profilePicker
-    })
-  }
-
-
   @Builder
   ProxyPicker() {
     ProxiesPage({

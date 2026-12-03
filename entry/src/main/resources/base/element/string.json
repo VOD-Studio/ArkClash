@@ -1037,10 +1037,6 @@
       "value": "Subscription profile"
     },
     {
-      "name": "dash_profile_switch",
-      "value": "Switch"
-    },
-    {
       "name": "dash_profile_updated",
       "value": "Updated %s"
     },
@@ -1963,10 +1959,6 @@
     {
       "name": "dash_used_short",
       "value": "used"
-    },
-    {
-      "name": "dash_profile_updated_prefix",
-      "value": "Updated "
     },
     {
       "name": "dash_service_shown",
@@ -5735,6 +5727,14 @@
     {
       "name": "dash_vpn_off",
       "value": "Off"
+    },
+    {
+      "name": "dash_quota_with_days",
+      "value": "of %s · %d d"
+    },
+    {
+      "name": "dash_profile_hint",
+      "value": "Tap to open profiles, long press for details"
     },
     {
       "name": "dash_records",
