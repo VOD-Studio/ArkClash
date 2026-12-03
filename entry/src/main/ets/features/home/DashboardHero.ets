@@ -1,6 +1,8 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2Items, TextModifier } from '@kit.ArkUI';
+import {
+  CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2ItemOptions, SegmentButtonV2Items, TextModifier
+} from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { uiResourceText } from '../../components/ResourceText';
@@ -64,24 +66,16 @@ export struct DashboardHero {
   @Local clock: number = Date.now();
   @Local heroWidth: number = 0;
   @Local private shown: boolean = true;
+  @Local private modeItems: SegmentButtonV2Items = new SegmentButtonV2Items([]);
   private timer: number = -1;
   private appeared: boolean = false;
   private groupGeneration: number = 0;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
-  @Computed
-  get modeItems(): SegmentButtonV2Items {
-    const labelStyle = new TextModifier().fontFamily(this.appStyle.fontFamily);
-    return new SegmentButtonV2Items([
-      { text: $r('app.string.mode_rule'), symbol: $r('sys.symbol.list_bullet'), textModifier: labelStyle },
-      { text: $r('app.string.mode_global'), symbol: $r('sys.symbol.paperplane'), textModifier: labelStyle },
-      { text: $r('app.string.mode_direct'), symbol: $r('sys.symbol.arrow_right'), textModifier: labelStyle }
-    ]);
-  }
-
   aboutToAppear(): void {
     this.shown = !this.entering;
     this.appeared = true;
+    this.buildModeItems();
     this.sync();
     this.refreshGroup();
   }
@@ -132,6 +126,26 @@ export struct DashboardHero {
         this.group = group;
       }
     }).catch((): void => {});
+  }
+
+  // 分段组件同时给图标和文字时固定上下排；设计稿是同一行，所以把系统图标的字符拼在文字前面。
+  // 拼出的字符串不随资源自动更新，页面重新可见时按当前语言重取。
+  @Monitor('visible', 'appStyle.fontFamily')
+  buildModeItems(): void {
+    this.modeItems = new SegmentButtonV2Items([
+      this.modeItem($r('sys.symbol.list_bullet'), $r('app.string.mode_rule')),
+      this.modeItem($r('sys.symbol.worldclock'), $r('app.string.mode_global')),
+      this.modeItem($r('sys.symbol.arrow_right'), $r('app.string.mode_direct'))
+    ]);
+  }
+
+  private modeItem(symbol: Resource, label: Resource): SegmentButtonV2ItemOptions {
+    const manager = this.context.resourceManager;
+    return {
+      text: `${String.fromCodePoint(manager.getSymbol(symbol.id))} ${manager.getStringSync(label.id)}`,
+      accessibilityText: label,
+      textModifier: new TextModifier().fontFamily(this.appStyle.fontFamily)
+    };
   }
 
   private stopTimer(): void {
@@ -325,11 +339,15 @@ export struct DashboardHero {
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            // 按字符截断，省略号紧挨着下拉箭头。
+            .wordBreak(WordBreak.BREAK_ALL)
             .flexShrink(1)
           if (this.profileReady && this.conn.mode !== 'direct') {
             AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
           }
         }
+        // 给定整行宽度，长节点名才会让出箭头的位置，不压到右侧延迟上。
+        .width('100%')
         .onClick((): void => {
           if (this.interactive && this.profileReady && this.conn.mode !== 'direct') { this.onOpenProxies(); }
         })
@@ -495,7 +513,7 @@ export struct DashboardHero {
         this.Rate(true)
       }
       .width('100%')
-      .padding({ left: MASK_SIDE - 16, right: MASK_SIDE - 16 })
+      .padding({ left: MASK_SIDE, right: MASK_SIDE })
       .margin({ top: 8 })
       .opacity(this.shown ? 1 : 0)
       .translate({ y: this.shown ? 0 : ENTER_RISE })
@@ -507,6 +525,13 @@ export struct DashboardHero {
           $selectedIndex: (index: number): void => { this.chooseMode(index); },
           enableStateAnimation: this.motionEnabled,
           buttonMinHeight: LengthMetrics.vp(48),
+          buttonPadding: LengthMetrics.vp(4),
+          itemMinHeight: LengthMetrics.vp(40),
+          itemFontSize: LengthMetrics.fp(14.5),
+          itemSelectedFontSize: LengthMetrics.fp(14.5),
+          itemFontWeight: FontWeight.Medium,
+          itemSelectedFontWeight: FontWeight.Medium,
+          itemFontColor: ColorMetrics.resourceColor($r('sys.color.font_secondary')),
           itemSelectedBackgroundColor: ColorMetrics.numeric(this.appStyle.palette.cardBackground),
           itemSelectedFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
             ColorMetrics.resourceColor($r('sys.color.font_primary')),
@@ -525,7 +550,7 @@ export struct DashboardHero {
       .animation(this.enterMotion(500, 300))
     }
     .width('100%')
-    .padding({ bottom: 12 })
+    .padding({ bottom: 22 })
     .onAppear((): void => { this.shown = true; })
     .translate({ y: this.scrollOffset > 0 ? Math.min(this.scrollOffset, PARALLAX_RANGE * 1.5) * PARALLAX_SHIFT : 0 })
     .scale({ x: 1 - this.parallax() * PARALLAX_SHRINK, y: 1 - this.parallax() * PARALLAX_SHRINK, centerY: 0 })

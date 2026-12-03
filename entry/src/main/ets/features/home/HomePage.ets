@@ -441,6 +441,9 @@ export struct HomePage {
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER })
       .borderRadius({ topLeft: SHEET_RADIUS, topRight: SHEET_RADIUS })
       .backgroundColor(this.appStyle.palette.pageBackground)
+      // 上沿一道发丝线加柔影，面板和首屏背景同色时仍能看出是盖上来的一层；编辑态首屏收起，不需要。
+      .border({ width: { top: this.editing ? 0 : 0.5 }, color: this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C' })
+      .shadow({ radius: this.editing ? 0 : 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C' })
       .opacity(this.sheetShown ? 1 : 0)
       .translate({ y: this.sheetShown ? 0 : 28 })
       .animation({ duration: this.entering ? 600 : 0, delay: this.entering ? 360 : 0, curve: ENTER_SHEET_CURVE })

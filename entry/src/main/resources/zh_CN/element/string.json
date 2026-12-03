@@ -230,7 +230,7 @@
     },
     {
       "name": "traffic_total",
-      "value": "累计 %s"
+      "value": "共 %s"
     },
     {
       "name": "usage_used",
