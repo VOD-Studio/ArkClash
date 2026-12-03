@@ -10,8 +10,8 @@ import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProf
   yamlPath } from '../shared/profiles/Store';
 import { UpdateEnv, UpdateScheduler } from '../shared/profiles/Updater';
 import { rpc } from '@kit.IPCKit';
-import { beginRuntimeInstance, clearLastCoreError, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime, RuntimeConfig,
-  writeCoreError, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
+import { beginRuntimeInstance, clearCoreStartupStage, clearLastCoreError, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime,
+  RuntimeConfig, writeCoreError, writeCoreStartupStage, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
 import {
   normalizeVpnNetworkSettings, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS, VpnNetworkSettings, VpnRoutePrefix,
   vpnRoutePrefixes
@@ -275,15 +275,18 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       return saved;
     });
     this.checkGeneration(generation);
+    writeCoreStartupStage(filesDir, this.runtimeSecret, 'profile_check');
     // 用哪份配置以列表为准，空选择只预热内核；损坏的已选配置不能降级为空配置。
     const profile = (await readListAsync(filesDir)).current;
     this.checkGeneration(generation);
     if (profile !== '' && !hasFile(yamlPath(filesDir, profile))) {
       throw new Error('selected profile is missing');
     }
+    writeCoreStartupStage(filesDir, this.runtimeSecret, 'geo_install');
     await installGeoData(this.context, filesDir);
     this.checkGeneration(generation);
 
+    writeCoreStartupStage(filesDir, this.runtimeSecret, 'protect_net');
     const connection = vpnExtension.createVpnConnection(this.context);
     this.connection = connection;
     // ArkTS/libc 的出站用进程保护；Go 的 socket 在 core/socket.go 单独绑定物理网络。
@@ -321,15 +324,18 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     this.coreTouched = true;
     this.nativeInitialized = true;
     this.watchMemoryPressure();
+    writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_start');
     const starting: Promise<void> = core.start(JSON.stringify(options));
     await starting;
     this.checkGeneration(generation);
+    writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_status');
     const status = await this.nativeStatus();
     this.checkGeneration(generation);
     if (!status.running || status.bootId === '' || status.tunAttached || status.listenersOpen || status.vpnCreated) {
       throw new Error('core warmup failed');
     }
     this.bootId = status.bootId;
+    clearCoreStartupStage(filesDir).catch((): void => {});
     clearLastCoreError(filesDir).catch((): void => {});
     hilog.info(DOMAIN, TAG, 'core started without VPN');
     scheduler.start();

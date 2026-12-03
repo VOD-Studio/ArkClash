@@ -1,5 +1,5 @@
 // 配置内容检查和摘要提取。是纯函数，在 TaskPool 里跑（见 Summary.ets），不能引用模块级变量。
-import { parse } from 'yaml';
+import { parse, SchemaOptions } from 'yaml';
 
 /** 代理组的成员里有要内核计算的部分（proxy-providers、include-all、filter 等），未连接时列不全。 */
 export interface SummaryGroup {
@@ -76,7 +76,9 @@ function yamlErrorCode(error: Object): string {
 export function analyzeText(text: string): AnalyzeResult {
   let doc: Object | undefined | null;
   try {
-    doc = parse(text) as Object | undefined | null;
+    // 兼容 Clash/mihomo 常见的 YAML 1.1 锚点合并键（<<: *anchor），与内核 yaml.v3 解析保持一致。
+    const options: SchemaOptions = { merge: true };
+    doc = parse(text, options) as Object | undefined | null;
   } catch (e) {
     return { error: yamlErrorCode(e as Object), summary: '' };
   }

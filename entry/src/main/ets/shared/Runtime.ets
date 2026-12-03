@@ -34,6 +34,15 @@ function lastErrorPath(filesDir: string): string {
   return `${filesDir}/last-core-error.json`;
 }
 
+function startupStagePath(filesDir: string): string {
+  return `${filesDir}/core-startup-stage.json`;
+}
+
+interface CoreStartupStage {
+  secret: string;
+  stage: string;
+}
+
 export interface CoreStartFailure {
   time: number;
   message: string;
@@ -200,6 +209,46 @@ export async function readLastCoreError(filesDir: string): Promise<CoreStartFail
 export async function clearLastCoreError(filesDir: string): Promise<void> {
   try {
     await fs.unlink(lastErrorPath(filesDir));
+  } catch (_error) {
+    // 文件不存在或删除失败不阻断正常启动。
+  }
+}
+
+/** 记录当前启动代次所处阶段，启动超时时用于定位卡住步骤，仅含固定阶段名不含隐私。 */
+export function writeCoreStartupStage(filesDir: string, secret: string, stage: string): void {
+  if (secret === '' || stage === '') {
+    return;
+  }
+  try {
+    const record: CoreStartupStage = { secret: secret, stage: stage };
+    writeText(startupStagePath(filesDir), JSON.stringify(record));
+  } catch (_error) {
+    // 诊断标记写入失败不阻断启动流程。
+  }
+}
+
+export async function readCoreStartupStage(filesDir: string, secret: string): Promise<string | undefined> {
+  if (secret === '') {
+    return undefined;
+  }
+  try {
+    const text = await readText(startupStagePath(filesDir));
+    if (text === undefined) {
+      return undefined;
+    }
+    const parsed = JSON.parse(text) as CoreStartupStage;
+    if (parsed.secret !== secret || typeof parsed.stage !== 'string' || parsed.stage === '') {
+      return undefined;
+    }
+    return parsed.stage;
+  } catch (_error) {
+    return undefined;
+  }
+}
+
+export async function clearCoreStartupStage(filesDir: string): Promise<void> {
+  try {
+    await fs.unlink(startupStagePath(filesDir));
   } catch (_error) {
     // 文件不存在或删除失败不阻断正常启动。
   }
