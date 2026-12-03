@@ -31,6 +31,10 @@ export class ProxyTestSession {
     this.onNotice = onNotice;
   }
 
+  running(): boolean {
+    return this.activeBatches.size > 0;
+  }
+
   completedFor(groupName: string): Map<string, number> {
     return this.frozenCompleted.get(groupName) ?? this.completed;
   }

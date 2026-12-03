@@ -5629,6 +5629,18 @@
       "value": "另有 %d 个代理组"
     },
     {
+      "name": "dash_node_count",
+      "value": "%d 个节点"
+    },
+    {
+      "name": "dash_test_all",
+      "value": "全部测速"
+    },
+    {
+      "name": "dash_test_after_connect",
+      "value": "连接后可测速"
+    },
+    {
       "name": "dash_records",
       "value": "连接记录"
     }

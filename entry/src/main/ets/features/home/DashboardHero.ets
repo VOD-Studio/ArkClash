@@ -12,6 +12,7 @@ import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { traffic, Traffic } from '../../client/Traffic';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
 import { MaskPower } from './DashboardHeroColors';
+import { DashboardDots } from './DashboardDots';
 import { DashboardMask } from './DashboardMask';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, NODE_BADGE, NODE_BADGE_VIEW } from './DashboardMaskPaths';
 import {
@@ -58,7 +59,11 @@ export struct DashboardHero {
   @Param profileId: string = '';
   @Param scrollOffset: number = 0;
   @Param entering: boolean = false;
-  @Event onOpenProxies: () => void = () => {};
+  @Param latencyTesting: boolean = false;
+  // 测速结束后递增，首屏重读内核里的最新延迟。
+  @Param latencyRevision: number = 0;
+  @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
+  @Event onTestLatency: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
   @Local stats: Traffic = traffic;
   @Local probe: ExitIpProbe = exitIpProbe;
@@ -111,7 +116,7 @@ export struct DashboardHero {
     }
   }
 
-  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state')
+  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state', 'latencyRevision')
   refreshGroup(): void {
     const generation = ++this.groupGeneration;
     if (this.profileId === '') {
@@ -244,7 +249,8 @@ export struct DashboardHero {
   }
 
   private nodeName(): ResourceStr {
-    if (!this.profileReady) {
+    // 内核刚就绪、运行中的配置还没查到时 profileReady 暂为 false，这段时间不能说没有配置。
+    if (!this.profileReady && !this.conn.busy && !this.conn.coreReady) {
       return $r('app.string.home_no_profile');
     }
     if (this.conn.mode === 'direct') {
@@ -254,6 +260,10 @@ export struct DashboardHero {
       return this.group.node;
     }
     return $r('app.string.node_after_connect');
+  }
+
+  private nodeKey(): string {
+    return this.conn.mode === 'direct' ? '' : this.group?.node ?? '';
   }
 
   private statusDetail(): string {
@@ -266,6 +276,21 @@ export struct DashboardHero {
   private latency(): string {
     const delay = this.group?.delay ?? 0;
     return delay > 0 ? `${delay}` : '—';
+  }
+
+  private openNodes(): void {
+    if (this.interactive && this.profileReady && this.conn.mode !== 'direct') {
+      this.onOpenNodes(this.group?.group ?? '');
+    }
+  }
+
+  private testLatency(): void {
+    if (!this.interactive || this.latencyTesting || this.conn.mode === 'direct') { return; }
+    if (!this.conn.connected || this.group === undefined) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_test_after_connect') });
+      return;
+    }
+    this.onTestLatency(this.group.group);
   }
 
   private countryCode(): string {
@@ -330,27 +355,34 @@ export struct DashboardHero {
       this.NodeBadge()
       Column({ space: 2 }) {
         Row({ space: 4 }) {
-          Text(this.nodeName())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(24)
-            .lineHeight(30)
-            .fontWeight(600)
-            .letterSpacing(0.2)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            // 按字符截断，省略号紧挨着下拉箭头。
-            .wordBreak(WordBreak.BREAK_ALL)
-            .flexShrink(1)
+          // 以节点名为键：换节点时旧名上移淡出、新名从下方翻入。占位文案之间切换不换键，避免叠影。
+          Stack({ alignContent: Alignment.Start }) {
+            ForEach([this.nodeKey()], (_key: string): void => {
+              Text(this.nodeName())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(24)
+                .lineHeight(30)
+                .fontWeight(600)
+                .letterSpacing(0.2)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                // 按字符截断，省略号紧挨着下拉箭头。
+                .wordBreak(WordBreak.BREAK_ALL)
+                .transition(this.motionEnabled ? TransitionEffect.asymmetric(
+                  TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 12 })),
+                  TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -12 })))
+                  .animation({ duration: 350, curve: ENTER_CURVE }) : TransitionEffect.IDENTITY)
+            }, (key: string): string => key)
+          }
+          .flexShrink(1)
           if (this.profileReady && this.conn.mode !== 'direct') {
             AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
           }
         }
         // 给定整行宽度，长节点名才会让出箭头的位置，不压到右侧延迟上。
         .width('100%')
-        .onClick((): void => {
-          if (this.interactive && this.profileReady && this.conn.mode !== 'direct') { this.onOpenProxies(); }
-        })
+        .onClick((): void => { this.openNodes(); })
         .accessibilityGroup(true)
         Row({ space: 6 }) {
           Row({ space: 5 }) {
@@ -381,21 +413,26 @@ export struct DashboardHero {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       Column({ space: 1 }) {
-        Text() {
-          Span(this.latency())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(20)
-            .fontWeight(600)
-            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
-          Span(' ms')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontWeight(500)
-            .fontColor($r('sys.color.font_secondary'))
+        if (this.latencyTesting) {
+          Row() { DashboardDots({ motionEnabled: this.motionEnabled }) }
+            .height(24)
+        } else {
+          Text() {
+            Span(this.latency())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(20)
+              .fontWeight(600)
+              .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+            Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontWeight(500)
+              .fontColor($r('sys.color.font_secondary'))
+          }
+          .lineHeight(24)
+          .fontFeature('"tnum" on')
+          .maxLines(1)
         }
-        .lineHeight(24)
-        .fontFeature('"tnum" on')
-        .maxLines(1)
         Text(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(11.5)
@@ -404,6 +441,7 @@ export struct DashboardHero {
       }
       .alignItems(HorizontalAlign.End)
       .accessibilityGroup(true)
+      .onClick((): void => { this.testLatency(); })
     }
     .width('100%')
     .padding({ left: 4, right: 4 })

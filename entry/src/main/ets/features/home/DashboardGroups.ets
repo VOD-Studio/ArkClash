@@ -18,7 +18,9 @@ export struct DashboardGroups {
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param summaryGroups: string[] = [];
+  @Param latencyRevision: number = 0;
   @Event onOpen: () => void = () => {};
+  @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
   @Local rows: GroupRow[] | undefined = undefined;
   @Local loading: boolean = false;
@@ -35,7 +37,7 @@ export struct DashboardGroups {
     this.generation++;
   }
 
-  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode')
+  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode', 'latencyRevision')
   sync(): void {
     if (this.profileId !== this.target || !this.conn.coreReady) {
       this.rows = undefined;
@@ -108,14 +110,13 @@ export struct DashboardGroups {
 
   build() {
     Column({ space: 8 }) {
-      DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers',
-        chevron: this.names().length > 0 })
+      DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers' })
       if (this.names().length > 0) {
         Column() {
           ForEach(this.displayRows().slice(0, MAX_ROWS), (row: GroupRow): void => {
             DashboardGroupRow({ groupName: row.name, nodeName: row.node, delay: row.delay,
               active: this.conn.connected, interactive: this.interactive,
-              onPress: (): void => { this.onOpen(); } })
+              onPress: (): void => { this.onOpenGroup(row.name); } })
           // 键带上节点和延迟：只用组名时，占位行和内核数据的键相同，行不会重新渲染。
           }, (row: GroupRow): string => `${row.name}\n${row.node}\n${row.delay}`)
           if (this.displayRows().length > MAX_ROWS) {

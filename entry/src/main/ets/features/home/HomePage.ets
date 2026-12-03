@@ -71,6 +71,10 @@ export struct HomePage {
   @Event onSwitchProfile: () => void = () => {};
   @Event onUpdateProfile: () => void = () => {};
   @Event onOpenProxies: () => void = () => {};
+  @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
+  @Event onTestLatency: (group: string) => void = (_group: string): void => {};
+  @Param latencyTesting: boolean = false;
+  @Param latencyRevision: number = 0;
   @Event onOpenResources: () => void = () => {};
   @Event onOpenDiagnostic: (target: DiagnosticFeedTarget) => void = (_target: DiagnosticFeedTarget): void => {};
   @Event onEditingChanged: (editing: boolean) => void = () => {};
@@ -389,8 +393,9 @@ export struct HomePage {
       })
     } else if (id === 'groups') {
       DashboardGroups({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,
-        profileId: this.profileId, summaryGroups: this.summaryGroups,
-        onOpen: (): void => { this.onOpenProxies(); } })
+        profileId: this.profileId, summaryGroups: this.summaryGroups, latencyRevision: this.latencyRevision,
+        onOpen: (): void => { this.onOpenProxies(); },
+        onOpenGroup: (group: string): void => { this.onOpenNodes(group); } })
     } else if (id === 'vpn') {
       DashboardVpn({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'services') {
@@ -428,7 +433,9 @@ export struct HomePage {
         visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion,
         profileReady: this.profileReady, profileId: this.profileId, scrollOffset: this.heroScroll,
         entering: this.entering,
-        onOpenProxies: (): void => { this.onOpenProxies(); }
+        latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
+        onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
+        onTestLatency: (group: string): void => { this.onTestLatency(group); }
       })
         .width('100%')
         .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })

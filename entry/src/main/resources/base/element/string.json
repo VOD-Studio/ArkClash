@@ -5649,6 +5649,18 @@
       "value": "%d more groups"
     },
     {
+      "name": "dash_node_count",
+      "value": "%d nodes"
+    },
+    {
+      "name": "dash_test_all",
+      "value": "Test all"
+    },
+    {
+      "name": "dash_test_after_connect",
+      "value": "Connect before testing"
+    },
+    {
       "name": "dash_records",
       "value": "Connection log"
     }
