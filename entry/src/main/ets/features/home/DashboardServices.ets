@@ -6,10 +6,13 @@ import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, DASHBOARD_CARD, HEADER_A
   HEADER_ICON_SIZE, PAGE_GUTTER, SHEET_HEADER_HEIGHT } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { DashboardCardHeader } from './DashboardCardHeader';
-import { DashboardServiceRow, serviceConnectivityLabel } from './DashboardServiceRow';
+import { DashboardServiceRow, serviceConnectivityLabel, serviceFailed, serviceLatency } from './DashboardServiceRow';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { serviceInfo, ServiceSlot } from './Services';
+
+// 延迟达到这个值（毫秒）就按偏慢显示。
+const SLOW_LATENCY_MS = 200;
 
 @ComponentV2
 export struct DashboardServices {
@@ -198,62 +201,91 @@ export struct DashboardServices {
     .padding({ top: 8, bottom: 24 })
   }
 
-  build() {
-    Column({ space: 12 }) {
-      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: true })
-      Column({ space: 8 }) {
-        ForEach([0, 2], (first: number): void => {
-          if (first < this.enabledSlots().length) {
-            Row({ space: 8 }) {
-              ForEach(this.enabledSlots().slice(first, first + 2), (slot: ServiceSlot): void => {
-                Row({ space: 8 }) {
-                  Stack({ alignContent: Alignment.BottomEnd }) {
-                    Stack() {
-                      if (serviceInfo(slot.id) !== undefined) {
-                        Image(serviceInfo(slot.id)?.icon)
-                          .width(18)
-                          .height(18)
-                          .objectFit(ImageFit.Contain)
-                      } else {
-                        Text(slot.id.slice(0, 1).toUpperCase()).fontFamily(this.appStyle.fontFamily).fontSize(14)
-                      }
-                    }
-                    .width(30)
-                    .height(30)
-                    .borderRadius(9)
-                    .backgroundColor($r('app.color.service_icon_background'))
-                    Circle({ width: 7, height: 7 })
-                      .fill(this.state.busyIds.includes(slot.id) ? $r('sys.color.font_tertiary') :
-                        this.state.results[slot.id]?.reachability === 'reachable' ? $r('app.color.status_connected') :
-                        this.state.results[slot.id] === undefined && !this.state.failed ?
-                          $r('sys.color.font_tertiary') : $r('app.color.warning'))
-                      .stroke(this.appStyle.palette.tileBackground)
-                      .strokeWidth(2)
-                  }
-                  Text(this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_probe_failed') :
-                    serviceConnectivityLabel(this.state.results[slot.id], this.state.busyIds.includes(slot.id)))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(12)
-                    .lineHeight(16)
-                    .fontWeight(600)
-                    .fontFeature('"tnum" on')
-                    .fontColor(this.state.results[slot.id]?.reachability === 'reachable' ? $r('app.color.success_foreground') :
-                      $r('sys.color.font_secondary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                }
-                .layoutWeight(1)
-                .height(44)
-                .padding({ left: 7, right: 12 })
-                .borderRadius(16)
-                .backgroundColor(this.appStyle.palette.tileBackground)
-                .accessibilityText(uiResourceText(this.getUIContext(), serviceInfo(slot.id)?.name ?? slot.id))
-              }, (slot: ServiceSlot): string => slot.id)
-            }
-            .width('100%')
+  private dotColor(slot: ServiceSlot): ResourceColor {
+    if (this.state.busyIds.includes(slot.id)) { return $r('sys.color.font_tertiary'); }
+    const result = this.state.results[slot.id];
+    if (result?.reachability === 'reachable') { return $r('app.color.status_connected'); }
+    return result === undefined && !this.state.failed ? $r('sys.color.font_tertiary') : $r('app.color.warning');
+  }
+
+  // 数字延迟 200ms 以内用主色，更慢用告警色；没有延迟时显示状态文字，不可用类用错误色。
+  private valueColor(slot: ServiceSlot, latency: number): ResourceColor {
+    if (latency > 0) {
+      return latency < SLOW_LATENCY_MS ? $r('sys.color.font_primary') : $r('app.color.warning');
+    }
+    const result = this.state.results[slot.id];
+    if (result === undefined || this.state.busyIds.includes(slot.id)) { return $r('sys.color.font_tertiary'); }
+    return serviceFailed(result) ? $r('app.color.status_error') : $r('app.color.warning');
+  }
+
+  /** 首页卡片里的单个服务：品牌图标带状态点，下面是大号延迟。 */
+  @Builder
+  ServiceCell(slot: ServiceSlot) {
+    Column({ space: 8 }) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Stack() {
+          if (serviceInfo(slot.id) !== undefined) {
+            Image(serviceInfo(slot.id)?.icon)
+              .width(22)
+              .height(22)
+              .objectFit(ImageFit.Contain)
+          } else {
+            Text(slot.id.slice(0, 1).toUpperCase()).fontFamily(this.appStyle.fontFamily).fontSize(16)
           }
-        }, (first: number): string => first.toString())
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(13)
+        .backgroundColor($r('app.color.service_icon_background'))
+        Circle({ width: 11, height: 11 })
+          .fill(this.dotColor(slot))
+          .stroke(this.appStyle.palette.cardBackground)
+          .strokeWidth(2.5)
+          .offset({ x: 3, y: 3 })
+      }
+      .width(40)
+      .height(40)
+      Row({ space: 1 }) {
+        if (serviceLatency(this.state.results[slot.id]) > 0 && !this.state.busyIds.includes(slot.id)) {
+          Text(serviceLatency(this.state.results[slot.id]).toString())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(serviceLatency(this.state.results[slot.id]) < SLOW_LATENCY_MS ? 17 : 14)
+            .lineHeight(20)
+            .fontWeight(600)
+            .fontFeature('"tnum" on')
+            .fontColor(this.valueColor(slot, serviceLatency(this.state.results[slot.id])))
+            .maxLines(1)
+          Text('ms')
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(11)
+            .lineHeight(20)
+            .fontColor($r('sys.color.font_tertiary'))
+        } else {
+          Text(this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_probe_failed') :
+            serviceConnectivityLabel(this.state.results[slot.id], this.state.busyIds.includes(slot.id)))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .lineHeight(20)
+            .fontWeight(500)
+            .fontColor(this.valueColor(slot, 0))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .constraintSize({ maxWidth: '100%' })
+    }
+    .width('25%')
+    .padding({ left: 2, right: 2 })
+    .accessibilityText(uiResourceText(this.getUIContext(), serviceInfo(slot.id)?.name ?? slot.id))
+  }
+
+  build() {
+    Column({ space: 14 }) {
+      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: true })
+      Row() {
+        ForEach(this.enabledSlots().slice(0, 4), (slot: ServiceSlot): void => {
+          this.ServiceCell(slot)
+        }, (slot: ServiceSlot): string => slot.id)
       }
       .width('100%')
     }

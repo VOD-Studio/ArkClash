@@ -50,6 +50,33 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
   }
 }
 
+/** 首页卡片显示的延迟毫秒数；没有可用延迟返回 0。「可达」判定与 serviceConnectivityLabel 保持一致。 */
+export function serviceLatency(result: ServiceResult | undefined): number {
+  if (result === undefined || result.delay <= 0) { return 0; }
+  if (result.availability === 'available') { return result.delay; }
+  if (result.availability !== 'unknown') { return 0; }
+  if (result.failure === 'capacity' || result.failure === 'controller' || result.failure === 'invalidResponse' ||
+    result.controlStatus > 0) {
+    return 0;
+  }
+  return result.reachability === 'reachable' ? result.delay : 0;
+}
+
+/** 服务确实不可用（区别于受限、未检测）：用错误色显示。 */
+export function serviceFailed(result: ServiceResult): boolean {
+  switch (result.availability) {
+    case 'unavailable':
+    case 'blocked':
+    case 'failed':
+    case 'timeout':
+      return true;
+    case 'unknown':
+      return result.reachability === 'unreachable' || result.reachability === 'timeout' || result.reachability === 'failed';
+    default:
+      return false;
+  }
+}
+
 @ComponentV2
 export struct DashboardServiceRow {
   @Local private appStyle: AppearanceState = appAppearance;
