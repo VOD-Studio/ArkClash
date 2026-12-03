@@ -7,7 +7,6 @@ import { DASHBOARD_CARD } from '../../components/Theme';
 import { lanAddress } from './LanAddress';
 import { AppGlyph } from '../../components/AppGlyph';
 import { DashboardHeaderAction } from './DashboardHeaderAction';
-import { DASHBOARD_COOKIE6 } from './DashboardShapePaths';
 
 @ComponentV2
 export struct DashboardLan {
@@ -127,72 +126,67 @@ export struct DashboardLan {
     }
   }
 
+  @Builder
+  Header() {
+    Row({ space: 6 }) {
+      AppGlyph({ name: 'devices', iconSize: 16, iconColor: $r('sys.color.font_secondary') })
+      Text($r('app.string.card_lan_ip'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(13)
+        .lineHeight(18)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_secondary'))
+        .maxLines(1)
+        .layoutWeight(1)
+      DashboardHeaderAction({ glyph: 'copy', actionLabel: $r('app.string.dash_copy_address'), xShift: 8,
+        active: this.interactive && this.address !== '' && !this.failed,
+        onPress: (): void => { this.copy(); } })
+        .margin({ top: -4, bottom: -4 })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 18 })
+  }
+
   build() {
     Column() {
-      Row({ space: 8 }) {
-        AppGlyph({ name: 'devices', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
-        Text($r('app.string.card_lan_ip'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(20)
-          .fontWeight(600)
-          .layoutWeight(1)
-        DashboardHeaderAction({ glyph: 'copy', actionLabel: $r('app.string.dash_copy_address'), xShift: 8,
-          active: this.interactive && this.address !== '' && !this.failed,
-          onPress: (): void => { this.copy(); } })
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 26 })
+      this.Header()
       if (!this.initialized && this.loading) {
         Row()
-          .width('58%')
-          .height(28)
+          .width('70%')
+          .height(24)
           .borderRadius(6)
           .backgroundColor(this.appStyle.palette.track)
           .opacity(0.55)
-          .margin({ top: 15, bottom: 3 })
+          .margin({ top: 14 })
       } else {
         Text(this.failed && this.address === '' ? $r('app.string.dash_lan_failed') :
           this.address || $r('app.string.no_network'))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(28)
-          .minFontSize(21)
-          .maxFontSize(28)
-          .lineHeight(34)
-          .fontWeight(FontWeight.Bold)
+          .fontSize(19)
+          .minFontSize(14)
+          .maxFontSize(19)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+          .lineHeight(24)
+          .fontWeight(600)
+          .letterSpacing(-0.2)
           .fontFeature('"tnum" on')
-          .maxLines(1)
+          .maxLines(this.failed && this.address === '' ? 2 : 1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 12 })
+          .margin({ top: 14 })
       }
-      Row({ space: 12 }) {
-        Stack() {
-          if (this.desired()) {
-            Shape() {
-              Path().commands(DASHBOARD_COOKIE6).fill(this.appStyle.palette.brand).strokeWidth(0)
-            }
-            .viewPort({ x: '0px', y: '0px', width: '100px', height: '100px' })
-            .width(38)
-            .height(38)
-          } else {
-            Circle({ width: 38, height: 38 }).fill(this.appStyle.palette.cardBackground).strokeWidth(0)
-          }
-          AppGlyph({ name: 'wifi', iconSize: 19,
-            iconColor: this.desired() ? Color.White : $r('sys.color.font_secondary') })
-        }
-        .width(38)
-        .height(38)
+      Row({ space: 8 }) {
         Column() {
           Text($r('app.string.lan_proxy'))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
+            .fontSize(12.5)
+            .lineHeight(17)
             .fontWeight(600)
+            .maxLines(1)
           Text(this.proxyReady() ? `${this.address}:${this.port}` : this.desired() ?
             $r('app.string.lan_proxy_pending') : $r('app.string.lan_proxy_off'))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
+            .fontSize(11.5)
+            .lineHeight(15)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -201,13 +195,11 @@ export struct DashboardLan {
         .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.desired() })
           .enabled(this.interactive && !this.changing)
+          .accessibilityText($r('app.string.lan_proxy'))
           .onChange((allow: boolean): void => { this.changeAllow(allow); })
       }
       .width('100%')
-      .padding({ left: 10, right: 12, top: 10, bottom: 10 })
-      .borderRadius(20)
-      .backgroundColor(this.appStyle.palette.tileBackground)
-      .margin({ top: 14 })
+      .margin({ top: 10 })
       if (this.failed && this.address === '') {
         Button($r('app.string.dash_retry'))
           .fontFamily(this.appStyle.fontFamily)

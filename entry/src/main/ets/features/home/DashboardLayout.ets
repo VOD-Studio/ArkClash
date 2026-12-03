@@ -5,7 +5,7 @@ export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups
   'memory'];
 
 // 设计稿里占半宽的卡片：相邻的两张并排成一行，其余整行。
-const HALF_WIDTH_CARDS: string[] = ['exit', 'profile'];
+const HALF_WIDTH_CARDS: string[] = ['exit', 'profile', 'vpn', 'lan'];
 
 export function dashboardCardHalf(id: string): boolean {
   return HALF_WIDTH_CARDS.includes(id);
