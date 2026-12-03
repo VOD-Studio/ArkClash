@@ -56,7 +56,8 @@ export class HeaderActionModifier implements AttributeModifier<ButtonAttribute> 
 }
 
 export const CARD: CardModifier = new CardModifier();
-export const DASHBOARD_CARD: CardModifier = new CardModifier(34, 20, 18, $r('app.color.dashboard_shadow'));
+// 首页卡片：圆角 28、内边距 16，对齐设计稿「首页」的卡片规范。
+export const DASHBOARD_CARD: CardModifier = new CardModifier(28, 16, 16, $r('app.color.dashboard_shadow'));
 export const HEADER_ACTION: HeaderActionModifier = new HeaderActionModifier();
 
 const HDS_NO_GLASS: SystemMaterialParams = { materialType: hdsMaterial.MaterialType.NONE };

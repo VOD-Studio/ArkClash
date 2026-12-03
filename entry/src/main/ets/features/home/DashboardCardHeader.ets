@@ -9,22 +9,22 @@ export struct DashboardCardHeader {
   @Param chevron: boolean = false;
 
   build() {
-    Row({ space: 8 }) {
-      AppGlyph({ name: this.glyph, iconSize: 18, iconColor: $r('sys.color.font_secondary') })
+    Row({ space: 6 }) {
+      AppGlyph({ name: this.glyph, iconSize: 16, iconColor: $r('sys.color.font_secondary') })
       Text(this.title)
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(15)
-        .lineHeight(20)
+        .fontSize(13)
+        .lineHeight(18)
         .fontWeight(600)
-        .fontColor($r('sys.color.font_primary'))
+        .fontColor($r('sys.color.font_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.chevron) {
-        AppGlyph({ name: 'chevronForward', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
+        AppGlyph({ name: 'chevronForward', iconSize: 14, iconColor: $r('sys.color.font_tertiary') })
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 26 })
+    .constraintSize({ minHeight: 18 })
   }
 }
