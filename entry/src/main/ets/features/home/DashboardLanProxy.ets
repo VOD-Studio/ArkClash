@@ -112,14 +112,16 @@ export struct DashboardLanProxy {
 
   build() {
     Column() {
-      Row({ space: 6 }) {
+      Row({ space: 4 }) {
         Column() {
           DashboardCardHeader({ title: $r('app.string.lan_proxy'), glyph: 'wifi' })
         }
         .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.desired() })
-          .width(44)
-          .height(26)
+          // 窄屏半宽卡要放下完整标题：开关略小，并借用一点右侧内边距。
+          .width(40)
+          .height(24)
+          .margin({ right: -8 })
           .selectedColor(this.appStyle.palette.brand)
           .enabled(this.interactive && !this.changing)
           // 编辑态右上角让给拖动提示点。
