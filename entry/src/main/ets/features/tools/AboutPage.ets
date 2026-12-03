@@ -7,6 +7,7 @@ import { ListRow } from '../../components/ListRow';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 
 const SOURCE_URL = 'https://github.com/VOD-Studio/ArkClash';
+const TELEGRAM_URL = 'https://t.me/+lPRXbR-vjiNkODU1';
 
 @ComponentV2
 export struct AboutPage {
@@ -65,6 +66,14 @@ struct AboutContent {
           value: 'GitHub',
           onTap: () => {
             this.context.openLink(SOURCE_URL).catch(() => {});
+          }
+        })
+        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+        ListRow({
+          title: $r('app.string.about_telegram'),
+          value: 'Telegram',
+          onTap: () => {
+            this.context.openLink(TELEGRAM_URL).catch(() => {});
           }
         })
       }
