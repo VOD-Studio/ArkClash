@@ -221,7 +221,7 @@ export struct DashboardMask {
             .width(this.maskWidth)
             .height(MASK_VIEW_HEIGHT * this.unit())
             .translate({ y: this.unit() })
-            .blur(2)
+            .foregroundEffect({ radius: 2 })
           Column()
             .width(this.maskWidth)
             .height(MASK_VIEW_HEIGHT * this.unit())
@@ -260,15 +260,21 @@ export struct DashboardMask {
   @Builder
   Outline(shade: boolean) {
     // 上沿内阴影宽 16、下移 7；下沿接光宽 8、上移 4。
-    Path()
-      .commands(this.outlinePath)
-      .fillOpacity(0)
-      .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
-      .strokeWidth(`${(shade ? 16 : 8) * this.pixels}px`)
-      .width(this.maskWidth)
-      .height(MASK_VIEW_HEIGHT * this.unit())
-      .translate({ y: (shade ? 7 : -4) * this.unit() })
-      .blur((shade ? 6 : 3) * this.unit())
+    // 只能用 foregroundEffect 柔化描边本身：blur 会连同它盖住的液体和笔触一起模糊。
+    // 效果只在组件范围内生效，下移加在内层，否则凹槽顶部会缺一条阴影。
+    Stack({ alignContent: Alignment.TopStart }) {
+      Path()
+        .commands(this.outlinePath)
+        .fillOpacity(0)
+        .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
+        .strokeWidth(`${(shade ? 16 : 8) * this.pixels}px`)
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
+        .translate({ y: (shade ? 7 : -4) * this.unit() })
+    }
+    .width(this.maskWidth)
+    .height(MASK_VIEW_HEIGHT * this.unit())
+    .foregroundEffect({ radius: (shade ? 6 : 3) * this.unit() })
   }
 
   build() {
