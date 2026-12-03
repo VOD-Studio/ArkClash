@@ -5627,6 +5627,10 @@
     {
       "name": "run_permission_authorize",
       "value": "授权"
+    },
+    {
+      "name": "dash_quota_total",
+      "value": "共 %s"
     }
   ]
 }

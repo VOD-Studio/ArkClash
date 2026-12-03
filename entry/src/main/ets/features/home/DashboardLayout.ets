@@ -4,6 +4,13 @@ export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'pro
 export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
   'memory'];
 
+// 设计稿里占半宽的卡片：相邻的两张并排成一行，其余整行。
+const HALF_WIDTH_CARDS: string[] = ['exit', 'profile'];
+
+export function dashboardCardHalf(id: string): boolean {
+  return HALF_WIDTH_CARDS.includes(id);
+}
+
 const CARD_NAMES: Record<string, string> = {
   'status': 'exit', 'currentOutbound': 'exit', 'networkSpeed': 'speed', 'outboundMode': 'mode', 'outboundModeV2': 'mode',
   'profiles': 'profile', 'proxyGroups': 'groups', 'vpnButton': 'vpn', 'serviceStatus': 'services',

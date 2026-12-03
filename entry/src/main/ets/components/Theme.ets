@@ -25,16 +25,21 @@ export class CardModifier implements AttributeModifier<ColumnAttribute> {
   private readonly horizontalPadding: number;
   private readonly verticalPadding: number;
   private readonly shadowColor: ResourceColor;
+  private readonly fillHeight: boolean;
 
   constructor(radius: number = CARD_RADIUS, horizontalPadding: number = CARD_PADDING,
-    verticalPadding: number = CARD_PADDING, shadowColor: ResourceColor = '#0D000000') {
+    verticalPadding: number = CARD_PADDING, shadowColor: ResourceColor = '#0D000000', fillHeight: boolean = false) {
     this.radius = radius;
     this.horizontalPadding = horizontalPadding;
     this.verticalPadding = verticalPadding;
     this.shadowColor = shadowColor;
+    this.fillHeight = fillHeight;
   }
 
   applyNormalAttribute(instance: ColumnAttribute): void {
+    if (this.fillHeight) {
+      instance.alignSelf(ItemAlign.Stretch);
+    }
     instance
       .width('100%')
       .padding({ left: this.horizontalPadding, right: this.horizontalPadding,
@@ -56,8 +61,8 @@ export class HeaderActionModifier implements AttributeModifier<ButtonAttribute> 
 }
 
 export const CARD: CardModifier = new CardModifier();
-// 首页卡片：圆角 28、内边距 16，对齐设计稿「首页」的卡片规范。
-export const DASHBOARD_CARD: CardModifier = new CardModifier(28, 16, 16, $r('app.color.dashboard_shadow'));
+// 首页卡片：圆角 28、内边距 16，对齐设计稿「首页」的卡片规范；高度铺满所在行，半宽并排的两张等高。
+export const DASHBOARD_CARD: CardModifier = new CardModifier(28, 16, 16, $r('app.color.dashboard_shadow'), true);
 export const HEADER_ACTION: HeaderActionModifier = new HeaderActionModifier();
 
 const HDS_NO_GLASS: SystemMaterialParams = { materialType: hdsMaterial.MaterialType.NONE };

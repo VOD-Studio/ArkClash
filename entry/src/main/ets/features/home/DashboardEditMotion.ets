@@ -14,7 +14,7 @@ export struct DashboardEditMotion {
   }
 
   build() {
-    Column() {
+    Row() {
       this.content()
     }
     .rotate({ angle: this.looping ? (this.seed % 2 === 0 ? 0.7 : -0.7) : 0 })
@@ -26,6 +26,7 @@ export struct DashboardEditMotion {
       playMode: this.looping ? PlayMode.Alternate : PlayMode.Normal
     })
     .width('100%')
+    .alignSelf(ItemAlign.Stretch)
     .onAppear((): void => {
       // 首次节点先以零变换出现，再切换播放目标，确保编辑态新加入的卡片也有动画起点。
       this.appeared = true;

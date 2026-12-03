@@ -1,7 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
-import { curves, UIUtils } from '@kit.ArkUI';
+import { curves, LengthMetrics, UIUtils } from '@kit.ArkUI';
 import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { TabPage } from '../../components/TabPage';
 import { uiResourceText } from '../../components/ResourceText';
@@ -9,7 +9,7 @@ import { DiagnosticFeedTarget } from '../../client/Diagnostics';
 import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
-import { dashboardCardDescription, dashboardCardGlyph, dashboardCardTitle, DASHBOARD_CARDS,
+import { dashboardCardDescription, dashboardCardGlyph, dashboardCardHalf, dashboardCardTitle, DASHBOARD_CARDS,
   dashboardCardMotionSeed, movedDashboardCards } from './DashboardLayout';
 import { DashboardMemory } from './DashboardMemory';
 import { DashboardProfile } from './DashboardProfile';
@@ -31,6 +31,8 @@ import { PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 const HERO_SCROLL_LIMIT = 320;
 // 卡片面板顶部圆角，从首屏下方盖上来。
 const SHEET_RADIUS = 28;
+// 卡片之间的横纵间距，设计稿「首页」是 12。
+const CARD_GAP = 12;
 const CONTENT_MAX_WIDTH = 560;
 // 卡片面板顶边离标题栏不到这个距离时，眼罩已滚出视野，标题旁改显示实时速率。
 const HERO_PIN_MARGIN = 40;
@@ -328,15 +330,18 @@ export struct HomePage {
     .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
   }
 
+  // 卡片自上而下每层都是单子项的 Row，子项 alignSelf(Stretch) 撑满所在行：半宽并排的两张据此等高。
   @Builder
   EditableCard(id: string) {
     DashboardEditMotion({ active: this.editing && this.visible, seed: dashboardCardMotionSeed(id),
       reduceMotion: this.reduceMotion }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        Column() { this.Card(id) }
+      Row() {
+        Row() { this.Card(id) }
           .width('100%')
+          .alignSelf(ItemAlign.Stretch)
           .enabled(!this.editing)
         if (this.editing) {
+          // 绝对定位到卡片右上角，不占行内空间，也不依赖卡片高度。
           Button({ type: ButtonType.Circle }) {
             AppGlyph({ name: 'remove', iconSize: 16, iconColor: $r('app.color.status_error') })
           }
@@ -346,6 +351,8 @@ export struct HomePage {
           .backgroundColor($r('app.color.dash_remove_background'))
           .enabled(!this.settings.saving && !this.settings.hasDraft)
           .accessibilityText($r('app.string.dash_remove'))
+          .position({ x: '100%', y: 0 })
+          .markAnchor({ x: '100%', y: 0 })
           .onClick((): void => {
             this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
           })
@@ -353,6 +360,7 @@ export struct HomePage {
         }
       }
       .width('100%')
+      .alignSelf(ItemAlign.Stretch)
       .draggable(this.editing && !this.settings.saving && !this.settings.hasDraft)
       .onDragStart((): DragItemInfo => {
         this.dragging = id;
@@ -447,9 +455,14 @@ export struct HomePage {
   Cards() {
       if (this.settings.ready) {
         Column({ space: 12 }) {
-          ForEach(this.displayedCards, (id: string): void => {
-            this.EditableCard(id)
-          }, (id: string): string => id)
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Stretch,
+            space: { cross: LengthMetrics.vp(CARD_GAP) } }) {
+            ForEach(this.displayedCards, (id: string): void => {
+              Row() { this.EditableCard(id) }
+                .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
+            }, (id: string): string => id)
+          }
+          .width('100%')
           if (this.editing && this.availableCards().length > 0) {
             Column({ space: 8 }) {
               Text($r('app.string.dash_add_cards'))

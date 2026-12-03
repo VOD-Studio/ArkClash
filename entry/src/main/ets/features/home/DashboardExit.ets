@@ -6,6 +6,7 @@ import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
+import { DashboardLeaf } from './DashboardLeaf';
 
 /** 出口卡：当前出口 IP、归属和类型质量；点开看详情和重新检测。探测由首屏统一驱动。 */
 @ComponentV2
@@ -75,6 +76,19 @@ export struct DashboardExit {
     }
   }
 
+  private countryCode(): string {
+    const code = this.probe.result?.countryCode ?? '';
+    return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
+  }
+
+  // 地区码和连接状态作为参数传入：overlay 内容只在属性重新求值时刷新，直接读状态不会随之更新。
+  @Builder
+  Leaf(code: string, active: boolean) {
+    if (code !== '') {
+      DashboardLeaf({ code: code, leafSize: 30, codeSize: 10, active: active })
+    }
+  }
+
   @Builder
   Details() {
     DashboardExitDetails({ visible: this.visible && this.details, onRefresh: (): void => { this.refresh(); } })
@@ -82,7 +96,7 @@ export struct DashboardExit {
 
   build() {
     Column() {
-      DashboardCardHeader({ title: $r('app.string.card_exit'), glyph: 'locate', chevron: true })
+      DashboardCardHeader({ title: $r('app.string.card_exit'), glyph: 'locate' })
       if (this.probe.result === undefined && !this.probe.failed && !this.settings.hideIp) {
         Row()
           .width('64%')
@@ -94,20 +108,21 @@ export struct DashboardExit {
       } else {
         Text(this.address())
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(17.5)
+          .fontSize(19)
           .minFontSize(14)
-          .maxFontSize(17.5)
+          .maxFontSize(19)
           .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
-          .lineHeight(22)
-          .height(22)
+          .lineHeight(24)
+          .height(24)
           .width('100%')
           .fontWeight(600)
+          .letterSpacing(-0.2)
           .fontFeature('"tnum" on')
           .fontColor(this.probe.failed && this.probe.result === undefined ? $r('app.color.status_error') :
             $r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 12 })
+          .margin({ top: 14 })
       }
       Text(this.origin())
         .fontFamily(this.appStyle.fontFamily)
@@ -124,6 +139,7 @@ export struct DashboardExit {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
+    .overlay(this.Leaf(this.countryCode(), this.conn.connected), { align: Alignment.TopEnd, offset: { x: -14, y: 12 } })
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
       title: { title: $r('app.string.dash_exit_details') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],

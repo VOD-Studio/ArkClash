@@ -2,7 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { dashboardCount, dashboardTraffic } from './DashboardFormat';
 import { formatUpdatedAgo } from '../../components/Format';
 import { DASHBOARD_CARD } from '../../components/Theme';
-import { DashboardUsageMeter } from './DashboardUsageMeter';
+import { DashboardUsageRing } from './DashboardUsageRing';
 import { AppGlyph } from '../../components/AppGlyph';
 import { DashboardFigure } from './DashboardFigure';
 import { DashboardHeaderAction } from './DashboardHeaderAction';
@@ -76,59 +76,61 @@ export struct DashboardProfile {
 
   @Builder
   Usage() {
-    Column({ space: 8 }) {
-      Row({ space: 12 }) {
-        Text() {
-          Span(`${Math.round(this.usedRatio() * 100)}%`)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(20)
-            .fontWeight(600)
-          Span(' ')
-            .fontFamily(this.appStyle.fontFamily)
-          Span($r('app.string.dash_used_short'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_secondary'))
-        }
-        .lineHeight(25)
-        .fontFeature('"tnum" on')
-        Text(`${dashboardTraffic(Math.max(0, this.usedBytes))} / ${dashboardTraffic(this.totalBytes)}`)
+    Row({ space: 10 }) {
+      DashboardUsageRing({ share: this.usedRatio(), ringSize: 40 })
+      Column() {
+        Text(dashboardTraffic(Math.max(0, this.usedBytes)))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
+          .fontSize(14)
           .lineHeight(18)
+          .fontWeight(600)
           .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .textAlign(TextAlign.End)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
+        Text($r('app.string.dash_quota_total', dashboardTraffic(this.totalBytes)))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11.5)
+          .lineHeight(15)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.expireAt > 0) {
+          Text($r('app.string.days_left', this.daysLeft()))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(11.5)
+            .lineHeight(15)
+            .fontColor(this.daysLeft() <= 7 ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
       }
-      .width('100%')
-      DashboardUsageMeter({ share: this.usedRatio() })
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
     }
     .width('100%')
   }
 
-
   build() {
     Column() {
-      Row({ space: 8 }) {
-        AppGlyph({ name: 'profiles', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
+      Row({ space: 6 }) {
+        AppGlyph({ name: 'profiles', iconSize: 16, iconColor: $r('sys.color.font_secondary') })
         Text($r('app.string.card_profile'))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(20)
+          .fontSize(13)
+          .lineHeight(18)
           .fontWeight(600)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
           .layoutWeight(1)
         if (this.profileReady && this.profileUpdatable) {
-          DashboardHeaderAction({ glyph: 'sync', actionLabel: $r('app.string.action_update'),
+          DashboardHeaderAction({ glyph: 'sync', actionLabel: $r('app.string.action_update'), xShift: 8,
             busy: this.profileUpdating, active: this.interactive, onPress: (): void => { this.onUpdate(); } })
+            .margin({ top: -4, bottom: -4 })
         }
-        AppGlyph({ name: 'chevronForward', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
       }
       .width('100%')
-      .constraintSize({ minHeight: 26 })
+      .constraintSize({ minHeight: 18 })
       Row() {
         Text(this.profileReady ? this.profileName : $r('app.string.action_add_subscription'))
           .fontFamily(this.appStyle.fontFamily)
@@ -153,41 +155,39 @@ export struct DashboardProfile {
         }
       }
       .width('100%')
-      .margin({ top: 12 })
+      .margin({ top: 14 })
       if (this.profileReady) {
-        Row({ space: 12 }) {
-          Text() {
-            if (this.profileUpdatedAt > 0) {
-              Span($r('app.string.dash_profile_updated_prefix'))
-                .fontFamily(this.appStyle.fontFamily)
-              Span(formatUpdatedAgo(this.profileUpdatedAt, this.clock))
-                .fontFamily(this.appStyle.fontFamily)
-            } else {
-              Span('—')
-                .fontFamily(this.appStyle.fontFamily)
-            }
+        Text() {
+          if (this.profileUpdatedAt > 0) {
+            Span($r('app.string.dash_profile_updated_prefix'))
+              .fontFamily(this.appStyle.fontFamily)
+            Span(formatUpdatedAgo(this.profileUpdatedAt, this.clock))
+              .fontFamily(this.appStyle.fontFamily)
+          } else {
+            Span('—')
+              .fontFamily(this.appStyle.fontFamily)
           }
-            .accessibilityDescription(this.profileUpdatedAt > 0 ? new Date(this.profileUpdatedAt).toLocaleString() : '—')
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          Text(this.expireAt > 0 ? $r('app.string.days_left', this.daysLeft()) : this.source())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor(this.expireAt > 0 && this.daysLeft() <= 7 ? $r('app.color.warning') :
-              $r('sys.color.font_secondary'))
-            .maxLines(1)
         }
-        .width('100%')
+          .accessibilityDescription(this.profileUpdatedAt > 0 ? new Date(this.profileUpdatedAt).toLocaleString() : '—')
+          .fontSize(12)
+          .lineHeight(16)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
         Column() {
           if (this.totalBytes > 0) {
             this.Usage()
           } else {
-            Row({ space: 16 }) {
+            Text(this.expireAt > 0 ? $r('app.string.days_left', this.daysLeft()) : this.source())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .lineHeight(16)
+              .fontColor(this.expireAt > 0 && this.daysLeft() <= 7 ? $r('app.color.warning') :
+                $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .margin({ bottom: 8 })
+            Row({ space: 8 }) {
               DashboardFigure({ figureText: dashboardCount(this.groupCount),
                 label: $r('app.string.card_group') })
               DashboardFigure({ figureText: dashboardCount(this.proxyCount),
@@ -200,7 +200,8 @@ export struct DashboardProfile {
           }
         }
         .width('100%')
-        .margin({ top: 14 })
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 12 })
       }
     }
     .alignItems(HorizontalAlign.Start)

@@ -5647,6 +5647,10 @@
     {
       "name": "run_permission_authorize",
       "value": "Allow"
+    },
+    {
+      "name": "dash_quota_total",
+      "value": "%s total"
     }
   ]
 }
