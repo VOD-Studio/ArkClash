@@ -13,7 +13,9 @@ import { connection, Connection } from '../client/Connection';
 import { DiagnosticFeedTarget } from '../client/Diagnostics';
 import { traffic } from '../client/Traffic';
 import { AppearanceState, appAppearance } from '../components/AppearanceState';
-import { hdsGlass } from '../components/Theme';
+import {
+  DOCKED_BAR_HEIGHT, FLOATING_BAR_HEIGHT, FLOATING_BAR_MARGIN, TAB_LABEL_SIZE, hdsGlass
+} from '../components/Theme';
 import { ConnectionBar } from '../features/home/ConnectionBar';
 import { ProfileItem, ProfileStore } from '../features/profiles/Profiles';
 import { ProfilesPage } from '../features/profiles/ProfilesPage';
@@ -55,9 +57,13 @@ enum Tab {
 function tabBar(icon: Resource, selectedIcon: Resource, label: Resource, accent: number,
   family: string): BottomTabBarStyle {
   return new BottomTabBarStyle({
-    normal: new SymbolGlyphModifier(icon),
+    normal: new SymbolGlyphModifier(icon).fontColor([$r('sys.color.font_secondary')]),
     selected: new SymbolGlyphModifier(selectedIcon).fontColor([accent])
-  }, label).labelStyle({ selectedColor: accent, font: { family: family } });
+  }, label).labelStyle({
+    selectedColor: accent,
+    unselectedColor: $r('sys.color.font_secondary'),
+    font: { size: TAB_LABEL_SIZE, weight: 600, family: family }
+  });
 }
 
 interface IconSetRouteArgument {
@@ -227,8 +233,7 @@ struct Index {
   private floatingStyle(): HdsTabsFloatingStyle | undefined {
     if (!this.appStyle.floating) { return undefined; }
     return {
-      // 悬浮页签保持原来的位置、系统材质及滚动迷你栏。
-      barBottomMargin: 28,
+      barBottomMargin: FLOATING_BAR_MARGIN,
       adaptToHandedness: true,
       systemMaterialEffect: hdsGlass(this.appStyle.glass),
       miniBar: {
@@ -373,7 +378,7 @@ struct Index {
   }
 
   build() {
-    // 窗口是沉浸式布局（EntryAbility）：背景和 Tabs 铺满整个窗口，悬浮栏的 barBottomMargin（默认 28vp）
+    // 窗口是沉浸式布局（EntryAbility）：背景和 Tabs 铺满整个窗口，悬浮栏的 barBottomMargin
     // 从屏幕底边算起；各页签用 TabPage 让开状态栏，内容从标题栏下面滚过去。
     Stack() {
       this.Backdrop()
@@ -445,6 +450,7 @@ struct Index {
         .scrollable(false)
         .animationDuration(this.reduceMotion || this.appStyle.motion === 'fade' ? 0 : 300)
         .barOverlap(this.appStyle.floating)
+        .barHeight(this.appStyle.floating ? FLOATING_BAR_HEIGHT : DOCKED_BAR_HEIGHT)
         .barBackgroundColor(this.appStyle.floating ? Color.Transparent : this.appStyle.palette.cardBackground)
         .vertical(false)
         .barFloatingStyle(this.floatingStyle())
@@ -488,6 +494,7 @@ struct Index {
     ConnectionBar({
       expanded: this.miniBarExpanded,
       visible: this.foreground && this.mainVisible,
+      profileId: this.activeProfile()?.id ?? '',
       onOpen: () => this.tabs.changeIndex(Tab.Proxies)
     })
   }

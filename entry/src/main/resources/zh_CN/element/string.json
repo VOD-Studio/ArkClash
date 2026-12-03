@@ -565,6 +565,10 @@
       "value": "点左边的按钮连接"
     },
     {
+      "name": "bar_traffic_stale",
+      "value": "流量暂未更新"
+    },
+    {
       "name": "connect_time_label",
       "value": "连接用时"
     },

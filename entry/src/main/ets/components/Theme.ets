@@ -18,6 +18,10 @@ export const CARD_PADDING = 16;
 
 // 悬浮页签栏盖在内容上，可滚动内容的底部要让出它的高度（栏高 + 离底距离 + 手势条）。
 export const FLOATING_BAR_INSET = 112;
+export const FLOATING_BAR_HEIGHT = 60;
+export const FLOATING_BAR_MARGIN = 20; // 从屏幕底边算起
+export const DOCKED_BAR_HEIGHT = 48; // 固定页签栏的系统默认高度，不含底部安全区
+export const TAB_LABEL_SIZE = 10.5;
 
 /** 阴影使用原生绘制边界；内容圆角裁剪只放在卡片内部，不能包住阴影层。 */
 export class CardModifier implements AttributeModifier<ColumnAttribute> {

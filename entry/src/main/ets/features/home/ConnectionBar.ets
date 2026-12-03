@@ -13,6 +13,10 @@ const PLAY_SIZE = 22;
 const STOP_SIZE = 16;
 const STOP_RADIUS = 4;
 
+// 迷你栏会随页签栏重建，切换中要显示的节点名按配置缓存在模块里。
+let lastNode: string = '';
+let lastNodeProfile: string = '';
+
 /**
  * 悬浮页签栏旁的迷你栏，对应音乐应用的「正在播放」。收起时只露出最左边的连接按钮；
  * 页面滚动、页签栏收起时展开，显示状态、当前节点和实时速率。
@@ -22,6 +26,7 @@ export struct ConnectionBar {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param expanded: boolean = false;
   @Param visible: boolean = false;
+  @Param profileId: string = '';
   @Event onOpen: () => void = () => {};
   @Local conn: Connection = connection;
   @Local stats: Traffic = traffic;
@@ -29,14 +34,19 @@ export struct ConnectionBar {
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private generation: number = 0;
 
-  @Monitor('expanded', 'conn.state', 'conn.coreReady', 'conn.routeRevision', 'conn.mode')
+  @Monitor('expanded', 'profileId', 'conn.state', 'conn.coreReady', 'conn.routeRevision', 'conn.mode')
   refresh(): void {
     const generation = ++this.generation;
+    const profile = this.profileId;
     this.group = undefined;
     if (this.expanded && this.conn.coreReady) {
       getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
         if (generation === this.generation && this.expanded && this.conn.coreReady) {
           this.group = group;
+          if (group !== undefined && group.node !== '') {
+            lastNode = group.node;
+            lastNodeProfile = profile;
+          }
         }
       }).catch(() => {});
     }
@@ -71,7 +81,7 @@ export struct ConnectionBar {
           } else {
             SymbolGlyph($r('sys.symbol.play_fill'))
               .fontSize(PLAY_SIZE)
-              .fontColor([this.expanded ? this.appStyle.palette.brand : $r('sys.color.icon_primary')])
+              .fontColor([this.appStyle.palette.brand])
           }
         }
         // 单独露出时整个圆钮就是按钮，连接后整圆填主题色；展开成迷你栏时缩成左端的小圆。
@@ -104,7 +114,7 @@ export struct ConnectionBar {
           Text(this.primaryText())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(14)
-            .fontWeight(FontWeight.Medium)
+            .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -114,6 +124,7 @@ export struct ConnectionBar {
             .fontColor($r('sys.color.font_secondary'))
             .fontFeature('"tnum" on')
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -142,7 +153,8 @@ export struct ConnectionBar {
     if (this.cleanupPending() && this.conn.state !== ConnectionState.Disconnecting) {
       return $r('app.string.dash_cleanup_required');
     }
-    if (this.conn.coreReady && this.group !== undefined) {
+    // 断开后内核可能仍在运行，第一行只在已连接时放节点名。
+    if (this.conn.connected && this.group !== undefined) {
       return this.group.node;
     }
     switch (this.conn.state) {
@@ -161,13 +173,17 @@ export struct ConnectionBar {
     if (this.conn.hostState === 'unknown' && !this.conn.busy) {
       return $r('app.string.dash_runtime_tap_to_confirm');
     }
-    if (this.cleanupPending()) {
+    if (this.cleanupPending() && this.conn.state !== ConnectionState.Disconnecting) {
       return $r('app.string.dash_stop_retry');
+    }
+    // 切换中第一行是状态，这一行放节点名。
+    if (this.conn.busy) {
+      return lastNodeProfile === this.profileId && lastNode !== '' ? lastNode : $r('app.string.node_after_connect');
     }
     if (!this.conn.connected) {
       return $r('app.string.bar_tap_to_connect');
     }
-    return this.stats.stale ? $r('app.string.dash_traffic_stale') :
+    return this.stats.stale ? $r('app.string.bar_traffic_stale') :
       `↓ ${formatSpeed(this.stats.down)}  ↑ ${formatSpeed(this.stats.up)}`;
   }
 }

@@ -585,6 +585,10 @@
       "value": "Tap the button to connect"
     },
     {
+      "name": "bar_traffic_stale",
+      "value": "Traffic not updated"
+    },
+    {
       "name": "connect_time_label",
       "value": "Connect time"
     },
