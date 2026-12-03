@@ -107,7 +107,7 @@ struct Index {
   private tabs: HdsTabsController = new HdsTabsController();
   private pickerScroller: ListScroller = new ListScroller();
   private profilePickerScroller: ListScroller = new ListScroller();
-  // 每个页签一个 Scroller，绑定给 HdsTabs：页面滚动时页签栏收起、连接条展开。
+  // 每个页签一个 Scroller，绑定给 HdsTabs：首页之外的页面滚动时页签栏收起、连接条展开。
   private scrollers: Scroller[] = [new Scroller(), new ListScroller(), new ListScroller(), new Scroller()];
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private warmRequested: boolean = false;
@@ -379,7 +379,6 @@ struct Index {
             DashboardTab({
               store: this.profiles, scroller: this.scrollers[Tab.Home], topInset: this.topInset(),
               visible: this.tab === Tab.Home && this.foreground && this.mainVisible, closeEditSignal: this.closeEditSignal,
-              onScrollDirection: (down: boolean) => this.onScrollDirection(down),
               onEditingChanged: (editing: boolean) => { this.homeEditing = editing; },
               onSwitchProfile: (): void => { this.profilePicker = true; },
               onOpenProfiles: () => this.tabs.changeIndex(Tab.Profiles),

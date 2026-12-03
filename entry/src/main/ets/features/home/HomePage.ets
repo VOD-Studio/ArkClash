@@ -47,7 +47,6 @@ let homeEnterPlayed = false;
 export struct HomePage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require scroller: Scroller;
-  @Event onScrollDirection: (down: boolean) => void = () => {};
   @Param topInset: number = 0;
   @Param profileReady: boolean = false;
   @Param canSwitchProfile: boolean = false;
@@ -534,7 +533,6 @@ export struct HomePage {
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
         gutter: 0, menus: this.menus(), headerAction: (): void => this.HeaderActions(),
         titleAccessory: (): void => this.TitleRate(),
-        onScrollDirection: (down: boolean): void => { this.onScrollDirection(down); },
         onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
     }
     .width('100%')

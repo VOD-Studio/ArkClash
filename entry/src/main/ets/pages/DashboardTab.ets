@@ -15,7 +15,6 @@ export struct DashboardTab {
   @Param topInset: number = 0;
   @Param visible: boolean = false;
   @Param closeEditSignal: number = 0;
-  @Event onScrollDirection: (down: boolean) => void = () => {};
   @Event onEditingChanged: (editing: boolean) => void = () => {};
   @Event onSwitchProfile: () => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
@@ -61,7 +60,6 @@ export struct DashboardTab {
         HomePage({
           scroller: this.scroller, topInset: this.topInset, visible: this.visible,
           closeEditSignal: this.closeEditSignal,
-          onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
           onEditingChanged: (editing: boolean): void => this.onEditingChanged(editing),
           profileReady: this.store.ready,
           canSwitchProfile: this.store.items.length > 1,

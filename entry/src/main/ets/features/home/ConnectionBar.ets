@@ -9,6 +9,9 @@ import {
 } from './HomeRunControls';
 
 const BUTTON_SIZE = 40;
+const PLAY_SIZE = 22;
+const STOP_SIZE = 16;
+const STOP_RADIUS = 4;
 
 /**
  * 悬浮页签栏旁的迷你栏，对应音乐应用的「正在播放」。收起时只露出最左边的连接按钮；
@@ -45,19 +48,38 @@ export struct ConnectionBar {
       Stack({ alignContent: Alignment.Center }) {
         Button({ type: ButtonType.Circle }) {
           if (this.conn.busy) {
-            LoadingProgress()
-              .width(22)
-              .height(22)
-              .color(this.connectedLike() ? this.appStyle.palette.onBrand : this.appStyle.palette.brand)
+            // 切换中：淡色播放图标外面套一圈原生进度环。
+            Stack() {
+              SymbolGlyph($r('sys.symbol.play_fill'))
+                .fontSize(PLAY_SIZE)
+                .fontColor([this.appStyle.palette.brand])
+                .opacity(0.35)
+              LoadingProgress()
+                .width('100%')
+                .height('100%')
+                .color(this.appStyle.palette.brand)
+            }
+            .width(BUTTON_SIZE)
+            .height(BUTTON_SIZE)
+          } else if (this.connectedLike()) {
+            // 系统图标库没有实心停止图标，直接画圆角方块。
+            Row()
+              .width(STOP_SIZE)
+              .height(STOP_SIZE)
+              .borderRadius(STOP_RADIUS)
+              .backgroundColor(this.appStyle.palette.onBrand)
           } else {
-            SymbolGlyph(this.connectedLike() ? $r('sys.symbol.pause') : $r('sys.symbol.power'))
-              .fontSize(20)
-              .fontColor([this.connectedLike() ? this.appStyle.palette.onBrand : this.appStyle.palette.brand])
+            SymbolGlyph($r('sys.symbol.play_fill'))
+              .fontSize(PLAY_SIZE)
+              .fontColor([this.expanded ? this.appStyle.palette.brand : $r('sys.color.icon_primary')])
           }
         }
-        .width(BUTTON_SIZE)
-        .height(BUTTON_SIZE)
-        .backgroundColor(this.connectedLike() ? this.appStyle.palette.brand : this.appStyle.palette.brandSoft)
+        // 单独露出时整个圆钮就是按钮，连接后整圆填主题色；展开成迷你栏时缩成左端的小圆。
+        .width(this.expanded ? BUTTON_SIZE : '100%')
+        .height(this.expanded ? BUTTON_SIZE : '100%')
+        .padding(0)
+        .backgroundColor(!this.conn.busy && this.connectedLike() ? this.appStyle.palette.brand :
+          this.expanded ? this.appStyle.palette.brandSoft : Color.Transparent)
         .enabled(this.conn.state !== ConnectionState.Disconnecting)
         .accessibilityText(homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
           this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState))
