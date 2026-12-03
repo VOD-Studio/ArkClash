@@ -97,7 +97,12 @@ export struct HomePage {
   @Local pageWidth: number = 0;
   @Local entering: boolean = false;
   @Local private sheetShown: boolean = true;
+  // 首屏展开时的高度；编辑态首屏收起后仍保留，进出编辑态靠它换算滚动位置。
   private heroHeight: number = 0;
+  // 进入编辑态前后的滚动位置，退出时用来判断编辑期间有没有滚动过。
+  private browseOffset: number = 0;
+  private editOffset: number = 0;
+  private closeTimer: number = -1;
   private enterTimer: number = -1;
   private addCloseTimer: number = -1;
   private readonly cardTransition: TransitionEffect = TransitionEffect.opacity(0)
@@ -151,6 +156,10 @@ export struct HomePage {
       this.jiggleTimer = -1;
     }
     this.drag.reset();
+    if (this.closeTimer !== -1) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = -1;
+    }
     heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
@@ -158,8 +167,12 @@ export struct HomePage {
 
   @Monitor('closeEditSignal')
   closeEditing(): void {
-    this.drag.finish(false);
-    this.editing = false;
+    if (!this.editing || this.closeTimer !== -1) { return; }
+    // 退出时要同步刷新界面并换算滚动位置，@Monitor 里做不了，挪到下一轮。
+    this.closeTimer = setTimeout((): void => {
+      this.closeTimer = -1;
+      if (this.editing) { this.setEditing(false); }
+    }, 0);
   }
 
   @Monitor('editing')
@@ -307,23 +320,39 @@ export struct HomePage {
     }, ADD_CLOSE_DELAY);
   }
 
-  // 编辑态收起首屏和浮动栏；进入时先回到顶部，卡片不会因首屏收起而跳走。
+  // 编辑态收起首屏和浮动栏。进出时按首屏高度换算滚动位置，眼前的卡片留在原处。
   private setEditing(editing: boolean): void {
     this.drag.finish();
     if (!editing) {
       this.drag.jiggle([], false, false);
     }
+    const offset = Math.max(0, this.scroller.currentOffset().yOffset);
+    let target = 0;
+    // 首屏还在视野里时没有可保持的卡片位置，沿用收起、展开的过渡。
+    let animated = false;
     if (editing) {
-      this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+      animated = offset < this.heroHeight;
+      target = animated ? 0 : offset - this.heroHeight;
+      this.browseOffset = offset;
+      this.editOffset = target;
+    } else {
+      // 从首屏处进入且编辑期间没滚动过，回到进入前的位置。
+      const untouched = this.browseOffset < this.heroHeight && Math.abs(offset - this.editOffset) < 1;
+      target = untouched ? this.browseOffset : offset + this.heroHeight;
+      animated = target < 1;
     }
-    if (this.reduceMotion) {
-      this.editing = editing;
+    if (animated && !this.reduceMotion) {
+      this.scroller.scrollTo({ xOffset: 0, yOffset: target });
+      this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.95) }, (): void => {
+        this.editing = editing;
+        UIUtils.flushUIUpdates();
+      });
       return;
     }
-    this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.95) }, (): void => {
-      this.editing = editing;
-      UIUtils.flushUIUpdates();
-    });
+    // 首屏增减和滚动补偿要落在同一帧，布局不能带动画。
+    this.editing = editing;
+    UIUtils.flushUIUpdates();
+    this.scroller.scrollTo({ xOffset: 0, yOffset: target });
   }
 
   private pickUp(id: string, event: GestureEvent): void {
@@ -513,7 +542,9 @@ export struct HomePage {
         .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
         .visibility(this.editing ? Visibility.None : Visibility.Visible)
-        .onAreaChange((_previous: Area, current: Area): void => { this.heroHeight = Number(current.height); })
+        .onAreaChange((_previous: Area, current: Area): void => {
+          if (Number(current.height) > 0) { this.heroHeight = Number(current.height); }
+        })
       Column() {
         this.Cards()
       }
