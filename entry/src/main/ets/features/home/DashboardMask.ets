@@ -6,6 +6,9 @@ import {
   scalePath
 } from './DashboardMaskPaths';
 
+// 失败时的晃动：每帧 [位移, 时长]，对应设计稿 550ms 的关键帧。
+const SHAKE_FRAMES: number[][] = [[-7, 83], [6, 83], [-4, 83], [3, 83], [-1, 83], [0, 135]];
+const SHAKE_DELAY = 150;
 // 液体容器高 152（设计坐标），未连接沉到眼罩下方，连接中半满，已连接把波浪推出上沿。
 const LIQUID_HEIGHT = 152;
 const LIQUID_BODY_TOP = 15;
@@ -64,6 +67,8 @@ export struct DashboardMask {
   @Param stale: boolean = false;
   @Param motionEnabled: boolean = false;
   @Param interactive: boolean = true;
+  // 连接失败：描边转红并左右轻晃一下。
+  @Param failed: boolean = false;
   @Param maskWidth: number = 304;
   @Param label: Resource = $r('app.string.action_connect');
   // 冷启动首次显示首页时为 true：笔触、刻痕和鼻子从未出现状态过渡到当前状态。
@@ -76,6 +81,18 @@ export struct DashboardMask {
   // 一个设计单位对应的物理像素数，描边宽度跟着路径一起缩放。
   @Local private pixels: number = 1;
   @Local private drawn: boolean = true;
+  @Local private shift: number = 0;
+
+  @Monitor('failed')
+  shake(): void {
+    if (!this.failed || !this.motionEnabled) {
+      return;
+    }
+    const frames: KeyframeState[] = SHAKE_FRAMES.map((frame: number[]): KeyframeState => ({
+      duration: frame[1], curve: Curve.EaseInOut, event: (): void => { this.shift = frame[0]; }
+    }));
+    this.getUIContext().keyframeAnimateTo({ delay: SHAKE_DELAY, iterations: 1 }, frames);
+  }
 
   aboutToAppear(): void {
     this.drawn = !this.entering;
@@ -271,7 +288,7 @@ export struct DashboardMask {
       Path()
         .commands(this.outlinePath)
         .fillOpacity(0)
-        .stroke(this.colors().rim)
+        .stroke(this.failed ? $r('app.color.mask_rim_failed') : this.colors().rim)
         .strokeWidth(`${this.pixels}px`)
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
@@ -292,6 +309,7 @@ export struct DashboardMask {
     }
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
+    .translate({ x: this.shift })
     .clickEffect(this.interactive ? { level: ClickEffectLevel.LIGHT, scale: 0.97 } : null)
     .accessibilityGroup(true)
     .accessibilityText(this.label)

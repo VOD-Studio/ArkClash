@@ -17,6 +17,13 @@ export struct DashboardVpn {
     if (!this.visible) { this.details = false; }
   }
 
+  private title(): ResourceStr {
+    if (!this.conn.connected && !this.conn.tunAttached) {
+      return $r('app.string.dash_vpn_off');
+    }
+    return this.conn.sessionMode === 'tun' ? $r('app.string.dash_vpn_mode_tun') : $r('app.string.dash_vpn_mode_proxy');
+  }
+
   @Builder
   Details() {
     Scroll() {
@@ -56,8 +63,7 @@ export struct DashboardVpn {
   build() {
     Column() {
       DashboardCardHeader({ title: $r('app.string.dash_vpn'), glyph: 'vpn' })
-      Text(this.conn.sessionMode === 'tun' ? $r('app.string.dash_vpn_mode_tun') :
-        $r('app.string.dash_vpn_mode_proxy'))
+      Text(this.title())
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(17.5)
         .lineHeight(22)

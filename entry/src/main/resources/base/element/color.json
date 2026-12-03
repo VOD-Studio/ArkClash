@@ -13,6 +13,10 @@
       "value": "#16A34A"
     },
     {
+      "name": "mask_rim_failed",
+      "value": "#66E5484D"
+    },
+    {
       "name": "status_error",
       "value": "#E5484D"
     },

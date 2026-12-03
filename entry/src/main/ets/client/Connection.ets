@@ -75,6 +75,8 @@ export class Connection {
   private readyPending?: Promise<void>;
   private recheckPending?: Promise<boolean>;
   @Trace modePending: boolean = false;
+  // 最近一次连接尝试失败。error 会被随后的状态推送清掉，首页的失败提示和重试看这个。
+  @Trace connectFailed: boolean = false;
   @Trace modeError: string = '';
   @Trace routeRevision: string = '';
   private coreGeneration: number = 0;
@@ -410,6 +412,7 @@ export class Connection {
     this.setWantConnected(true);
     this.intent = 'started';
     this.error = '';
+    this.connectFailed = false;
     this.forward = 'preparing';
     this.state = ConnectionState.Connecting;
     this.events.stop();
@@ -466,6 +469,7 @@ export class Connection {
         this.markUnknown((error as Error).message);
       }
       this.error = (error as Error).message;
+      this.connectFailed = true;
       throw error as Error;
     }
     try {
@@ -485,6 +489,7 @@ export class Connection {
     this.setWantConnected(false);
     this.intent = 'stopped';
     this.error = '';
+    this.connectFailed = false;
     this.state = ConnectionState.Disconnecting;
     this.events.stop();
     const pending = this.startPending;
@@ -679,6 +684,9 @@ export class Connection {
     if (!hold) {
       this.state = status.running && status.forward === 'running' && status.vpnCreated &&
         status.tunAttached ? ConnectionState.Connected : ConnectionState.Disconnected;
+    }
+    if (this.state === ConnectionState.Connected) {
+      this.connectFailed = false;
     }
     this.routeRevision = `${this.bootId}/${this.revision}/${this.routeEpoch}`;
     if (status.running && !switching && !this.recovering) {

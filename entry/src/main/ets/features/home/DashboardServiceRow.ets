@@ -50,6 +50,27 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
   }
 }
 
+/** 首页卡片格子里没有延迟时的短状态词；完整说明在抽屉里。 */
+export function serviceShortLabel(result: ServiceResult | undefined): ResourceStr {
+  if (result === undefined) { return $r('app.string.dash_svc_untested'); }
+  switch (result.availability) {
+    case 'restricted':
+    case 'disallowed-isp': return $r('app.string.dash_svc_restricted');
+    case 'blocked': return $r('app.string.dash_svc_blocked');
+    case 'unsupported-region': return $r('app.string.dash_svc_region');
+    case 'originals-only': return $r('app.string.dash_svc_originals');
+    case 'coming-soon': return $r('app.string.dash_svc_soon');
+    case 'unavailable': return $r('app.string.dash_svc_unavailable');
+    case 'timeout': return $r('app.string.dash_service_timeout');
+    case 'available': return $r('app.string.dash_svc_available');
+    default: break;
+  }
+  if (result.failure === 'capacity') { return $r('app.string.dash_svc_busy'); }
+  if (result.failure === 'timeout' || result.reachability === 'timeout') { return $r('app.string.dash_service_timeout'); }
+  if (result.reachability === 'restricted') { return $r('app.string.dash_svc_restricted'); }
+  return result.reachability === 'reachable' ? $r('app.string.dash_svc_available') : $r('app.string.dash_svc_failed');
+}
+
 /** 首页卡片显示的延迟毫秒数；没有可用延迟返回 0。「可达」判定与 serviceConnectivityLabel 保持一致。 */
 export function serviceLatency(result: ServiceResult | undefined): number {
   if (result === undefined || result.delay <= 0) { return 0; }
@@ -89,6 +110,8 @@ export struct DashboardServiceRow {
   @Param shownOnDashboard: boolean = false;
   @Param failed: boolean = false;
   @Param canRun: boolean = true;
+  // 未连接：不展示结果，点按只提示连接后可检测。
+  @Param off: boolean = false;
   @Event onToggle: (visible: boolean) => void = () => {};
   @Event onRun: () => void = () => {};
 
@@ -101,11 +124,13 @@ export struct DashboardServiceRow {
   }
 
   private statusLabel(): ResourceStr {
+    if (this.off) { return $r('app.string.dash_service_untested'); }
     return this.failed && this.result === undefined && !this.checking ?
       $r('app.string.dash_probe_failed') : serviceConnectivityLabel(this.result, this.checking);
   }
 
   private statusColor(): ResourceColor {
+    if (this.off) { return $r('sys.color.font_tertiary'); }
     if (this.result === undefined) {
       return this.failed ? $r('app.color.status_error') : $r('sys.color.font_tertiary');
     }
@@ -151,7 +176,7 @@ export struct DashboardServiceRow {
             .height(16)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
-        } else if (this.result !== undefined && this.result.region !== '') {
+        } else if (!this.off && this.result !== undefined && this.result.region !== '') {
           Text(this.result.region)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)

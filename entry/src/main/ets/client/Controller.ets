@@ -76,6 +76,7 @@ interface ProxiesResponse {
 export interface GroupSummary {
   group: string;
   node: string;
+  type: string; // 节点协议
   delay: number;
   retired: boolean;
   groups: string[]; // 按配置顺序
@@ -161,6 +162,8 @@ async function loadGroupGraph(filesDir: string): Promise<GroupGraph | undefined>
 
 interface ResolvedNode {
   node?: ProxyInfo;
+  // 链条停在没有当前节点的组上（如负载均衡）时，记下这个组，界面用它代替节点名。
+  through?: ProxyInfo;
   retired: boolean;
 }
 
@@ -170,17 +173,20 @@ function resolveSelectedNode(graph: ProxiesResponse, group: string): ResolvedNod
   let node: ProxyInfo | undefined = graph.nodes[actualId];
   let retired = graph.retired?.[actualId] === true;
   const seen: Set<string> = new Set<string>([group]);
+  let through: ProxyInfo | undefined = undefined;
   while (node !== undefined && GROUP_TYPES.includes(node.type)) {
     if (seen.has(node.name)) {
       node = undefined;
+      through = undefined;
       break;
     }
     seen.add(node.name);
     actualId = graph.actual[node.name] ?? '';
     retired = retired || graph.retired?.[actualId] === true;
+    through = node;
     node = graph.nodes[actualId];
   }
-  return { node: node, retired: retired };
+  return { node: node, through: node === undefined ? through : undefined, retired: retired };
 }
 
 // 测速结果按测试地址分开记在 extra 里（代理页也读它），默认 history 往往是空的；取时间最新的一条。
@@ -211,8 +217,9 @@ export async function getMainGroup(filesDir: string): Promise<GroupSummary | und
   }
   const group = loaded.groups[0];
   const resolved = resolveSelectedNode(loaded.graph, group);
-  return { group: group, node: resolved.node?.name ?? '', delay: lastDelay(resolved.node),
-    retired: resolved.retired, groups: loaded.groups };
+  const shown = resolved.node ?? resolved.through;
+  return { group: group, node: shown?.name ?? '', type: shown?.type ?? '',
+    delay: lastDelay(shown), retired: resolved.retired, groups: loaded.groups };
 }
 
 /** 首页代理组卡的一行：组名、当前选中的节点和它最近一次的延迟（0 表示没测过或超时）。 */
@@ -229,6 +236,7 @@ export async function getGroupRows(filesDir: string): Promise<GroupRow[] | undef
   }
   return loaded.groups.map((name: string): GroupRow => {
     const resolved = resolveSelectedNode(loaded.graph, name);
-    return { name: name, node: resolved.node?.name ?? '', delay: lastDelay(resolved.node) };
+    const shown = resolved.node ?? resolved.through;
+    return { name: name, node: shown?.name ?? '', delay: lastDelay(shown) };
   });
 }

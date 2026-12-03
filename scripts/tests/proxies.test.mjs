@@ -941,7 +941,7 @@ test('实际Controller首页摘要保留自动组第二同名实例历史，只�
       { id: 'first', name: 'Shared' }, { id: 'second', name: 'Shared' }
     ] }, actual: { Auto: 'second' }
   }));
-  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', delay: 123, retired: false,
+  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
     groups: ['Auto'] });
 });
 

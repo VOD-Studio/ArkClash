@@ -5641,6 +5641,82 @@
       "value": "连接后可测速"
     },
     {
+      "name": "dash_connect_failed",
+      "value": "连接失败"
+    },
+    {
+      "name": "dash_svc_untested",
+      "value": "未测"
+    },
+    {
+      "name": "dash_svc_restricted",
+      "value": "受限"
+    },
+    {
+      "name": "dash_svc_blocked",
+      "value": "封禁"
+    },
+    {
+      "name": "dash_svc_region",
+      "value": "地区不支持"
+    },
+    {
+      "name": "dash_svc_originals",
+      "value": "仅自制剧"
+    },
+    {
+      "name": "dash_svc_soon",
+      "value": "即将上线"
+    },
+    {
+      "name": "dash_svc_unavailable",
+      "value": "不可用"
+    },
+    {
+      "name": "dash_svc_available",
+      "value": "可用"
+    },
+    {
+      "name": "dash_svc_busy",
+      "value": "繁忙"
+    },
+    {
+      "name": "dash_svc_failed",
+      "value": "失败"
+    },
+    {
+      "name": "dash_check_after_connect",
+      "value": "连接后可检测"
+    },
+    {
+      "name": "dash_service_count",
+      "value": "%d 项检测"
+    },
+    {
+      "name": "dash_service_manage_title",
+      "value": "管理服务"
+    },
+    {
+      "name": "dash_service_manage_hint",
+      "value": "前 4 个显示在首页"
+    },
+    {
+      "name": "dash_exit_after_connect",
+      "value": "连接后获取"
+    },
+    {
+      "name": "dash_exit_hint",
+      "value": "点按复制出口 IP，长按查看详情"
+    },
+    {
+      "name": "dash_copied_value",
+      "value": "已复制 %s"
+    },
+    {
+      "name": "dash_vpn_off",
+      "value": "未开启"
+    },
+    {
       "name": "dash_records",
       "value": "连接记录"
     }

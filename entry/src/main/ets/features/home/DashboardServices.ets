@@ -2,11 +2,11 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
-import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP,
-  HEADER_ICON_SIZE, PAGE_GUTTER, SHEET_HEADER_HEIGHT } from '../../components/Theme';
+import { DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP,
+  HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { DashboardCardHeader } from './DashboardCardHeader';
-import { DashboardServiceRow, serviceConnectivityLabel, serviceFailed, serviceLatency } from './DashboardServiceRow';
+import { DashboardServiceRow, serviceFailed, serviceLatency, serviceShortLabel } from './DashboardServiceRow';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { serviceInfo, ServiceSlot } from './Services';
@@ -44,8 +44,10 @@ export struct DashboardServices {
     const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
       `${this.conn.sessionMode}:${this.conn.forward}`;
     const ids = this.enabledIds();
+    // 未连接时不检测，卡片和抽屉都显示未测。
     this.state.observe(this.context.filesDir, route, this.conn.connected,
-      this.visible && this.interactive && this.settings.ready && !this.conn.busy && !this.conn.modePending && !this.managing,
+      this.visible && this.interactive && this.conn.connected && this.settings.ready && !this.conn.busy &&
+        !this.conn.modePending && !this.managing,
       this.details ? ids : ids.slice(0, 4));
     if (!this.visible) {
       this.details = false;
@@ -91,6 +93,10 @@ export struct DashboardServices {
     if (!this.visible || !this.details || !this.interactive || this.conn.busy || this.conn.modePending || this.state.busy) {
       return;
     }
+    if (!this.conn.connected) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_check_after_connect') });
+      return;
+    }
     const generation = ++this.manualGeneration;
     await this.state.run(ids);
     if (generation === this.manualGeneration && this.visible && this.details && this.state.failed) {
@@ -105,6 +111,7 @@ export struct DashboardServices {
       slot: slot,
       result: this.state.results[slot.id],
       checking: this.state.busy && (this.state.busyIds.includes(slot.id) || this.state.results[slot.id] === undefined),
+      off: !this.conn.connected,
       failed: this.state.failed,
       canRun: !this.state.busy && !this.conn.busy && !this.conn.modePending,
       managing: this.managing,
@@ -119,15 +126,25 @@ export struct DashboardServices {
   @Builder
   SheetHeader() {
     Row({ space: HEADER_GAP }) {
-      Text(this.managing ? $r('app.string.dash_service_manage') : $r('app.string.card_services'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(COMPACT_TITLE_SIZE)
-        .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
-        .fontWeight(600)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+      Column({ space: 1 }) {
+        Text(this.managing ? $r('app.string.dash_service_manage_title') : $r('app.string.card_services'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(20)
+          .lineHeight(26)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.managing ? $r('app.string.dash_service_manage_hint') :
+          $r('app.string.dash_service_count', this.enabledSlots().length))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12.5)
+          .lineHeight(17)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
       if (!this.managing) {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
           if (this.state.busy) {
@@ -159,17 +176,9 @@ export struct DashboardServices {
       .enabled(!this.settings.saving && !this.settings.hasDraft)
       .accessibilityText(this.managing ? $r('app.string.dash_done') : $r('app.string.dash_service_manage'))
       .onClick((): void => { this.managing = !this.managing; })
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
-        AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.action_close'))
-      .onClick((): void => { this.details = false; })
     }
     .width('100%')
-    .height(SHEET_HEADER_HEIGHT)
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 8 })
   }
 
   @Builder
@@ -201,8 +210,22 @@ export struct DashboardServices {
     .padding({ top: 8, bottom: 24 })
   }
 
+  private checking(slot: ServiceSlot): boolean {
+    return this.conn.connected && this.state.busyIds.includes(slot.id);
+  }
+
+  private latencyOf(slot: ServiceSlot): number {
+    return this.conn.connected && !this.checking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
+  }
+
+  private statusWord(slot: ServiceSlot): ResourceStr {
+    if (!this.conn.connected) { return $r('app.string.dash_svc_untested'); }
+    return this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_svc_failed') :
+      serviceShortLabel(this.state.results[slot.id]);
+  }
+
   private dotColor(slot: ServiceSlot): ResourceColor {
-    if (this.state.busyIds.includes(slot.id)) { return $r('sys.color.font_tertiary'); }
+    if (!this.conn.connected || this.checking(slot)) { return $r('sys.color.font_tertiary'); }
     const result = this.state.results[slot.id];
     if (result?.reachability === 'reachable') { return $r('app.color.status_connected'); }
     return result === undefined && !this.state.failed ? $r('sys.color.font_tertiary') : $r('app.color.warning');
@@ -214,7 +237,7 @@ export struct DashboardServices {
       return latency < SLOW_LATENCY_MS ? $r('sys.color.font_primary') : $r('app.color.warning');
     }
     const result = this.state.results[slot.id];
-    if (result === undefined || this.state.busyIds.includes(slot.id)) { return $r('sys.color.font_tertiary'); }
+    if (!this.conn.connected || result === undefined) { return $r('sys.color.font_tertiary'); }
     return serviceFailed(result) ? $r('app.color.status_error') : $r('app.color.warning');
   }
 
@@ -245,15 +268,19 @@ export struct DashboardServices {
       }
       .width(40)
       .height(40)
+      .grayscale(this.conn.connected ? 0 : 1)
+      .opacity(this.conn.connected ? 1 : 0.55)
       Row({ space: 1 }) {
-        if (serviceLatency(this.state.results[slot.id]) > 0 && !this.state.busyIds.includes(slot.id)) {
-          Text(serviceLatency(this.state.results[slot.id]).toString())
+        if (this.checking(slot)) {
+          LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
+        } else if (this.latencyOf(slot) > 0) {
+          Text(this.latencyOf(slot).toString())
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(serviceLatency(this.state.results[slot.id]) < SLOW_LATENCY_MS ? 17 : 14)
+            .fontSize(this.latencyOf(slot) < SLOW_LATENCY_MS ? 17 : 14)
             .lineHeight(20)
             .fontWeight(600)
             .fontFeature('"tnum" on')
-            .fontColor(this.valueColor(slot, serviceLatency(this.state.results[slot.id])))
+            .fontColor(this.valueColor(slot, this.latencyOf(slot)))
             .maxLines(1)
           Text('ms')
             .fontFamily(this.appStyle.fontFamily)
@@ -261,8 +288,7 @@ export struct DashboardServices {
             .lineHeight(20)
             .fontColor($r('sys.color.font_tertiary'))
         } else {
-          Text(this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_probe_failed') :
-            serviceConnectivityLabel(this.state.results[slot.id], this.state.busyIds.includes(slot.id)))
+          Text(this.statusWord(slot))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .lineHeight(20)
@@ -272,6 +298,7 @@ export struct DashboardServices {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
+      .height(20)
       .constraintSize({ maxWidth: '100%' })
     }
     .width('25%')
@@ -294,7 +321,7 @@ export struct DashboardServices {
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], preferType: SheetType.BOTTOM,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.managing = false; }
     })

@@ -5661,6 +5661,82 @@
       "value": "Connect before testing"
     },
     {
+      "name": "dash_connect_failed",
+      "value": "Connection failed"
+    },
+    {
+      "name": "dash_svc_untested",
+      "value": "Untested"
+    },
+    {
+      "name": "dash_svc_restricted",
+      "value": "Limited"
+    },
+    {
+      "name": "dash_svc_blocked",
+      "value": "Blocked"
+    },
+    {
+      "name": "dash_svc_region",
+      "value": "No region"
+    },
+    {
+      "name": "dash_svc_originals",
+      "value": "Originals"
+    },
+    {
+      "name": "dash_svc_soon",
+      "value": "Soon"
+    },
+    {
+      "name": "dash_svc_unavailable",
+      "value": "Unavailable"
+    },
+    {
+      "name": "dash_svc_available",
+      "value": "OK"
+    },
+    {
+      "name": "dash_svc_busy",
+      "value": "Busy"
+    },
+    {
+      "name": "dash_svc_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "dash_check_after_connect",
+      "value": "Connect before checking"
+    },
+    {
+      "name": "dash_service_count",
+      "value": "%d checks"
+    },
+    {
+      "name": "dash_service_manage_title",
+      "value": "Manage services"
+    },
+    {
+      "name": "dash_service_manage_hint",
+      "value": "The first 4 show on the home page"
+    },
+    {
+      "name": "dash_exit_after_connect",
+      "value": "Shown after connecting"
+    },
+    {
+      "name": "dash_exit_hint",
+      "value": "Tap to copy the exit IP, long press for details"
+    },
+    {
+      "name": "dash_copied_value",
+      "value": "Copied %s"
+    },
+    {
+      "name": "dash_vpn_off",
+      "value": "Off"
+    },
+    {
       "name": "dash_records",
       "value": "Connection log"
     }

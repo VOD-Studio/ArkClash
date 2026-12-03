@@ -1,4 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { DASHBOARD_CARD } from '../../components/Theme';
@@ -36,6 +37,9 @@ export struct DashboardExit {
   }
 
   private address(): ResourceStr {
+    if (!this.conn.connected) {
+      return '—';
+    }
     if (this.settings.hideIp) {
       return '*****';
     }
@@ -45,7 +49,8 @@ export struct DashboardExit {
     return this.probe.busy ? $r('app.string.exit_ip_loading') : $r('app.string.dash_exit_failed');
   }
 
-  private origin(): string {
+  private origin(): ResourceStr {
+    if (!this.conn.connected) { return $r('app.string.dash_exit_after_connect'); }
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
     const owner = result.org || result.asn;
@@ -76,7 +81,26 @@ export struct DashboardExit {
     }
   }
 
+  // 点按复制出口 IP；IP 已隐藏或还没查到时打开详情。未连接时没有出口可看。
+  private async tap(): Promise<void> {
+    if (!this.interactive || !this.conn.connected) {
+      return;
+    }
+    const result = this.probe.result;
+    if (result === undefined || this.settings.hideIp) {
+      this.details = true;
+      return;
+    }
+    try {
+      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, result.ip));
+      this.showError($r('app.string.dash_copied_value', result.ip));
+    } catch (e) {
+      this.showError($r('app.string.dash_copy_failed'));
+    }
+  }
+
   private countryCode(): string {
+    if (!this.conn.connected) { return ''; }
     const code = this.probe.result?.countryCode ?? '';
     return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
   }
@@ -97,7 +121,7 @@ export struct DashboardExit {
   build() {
     Column() {
       DashboardCardHeader({ title: $r('app.string.card_exit'), glyph: 'locate' })
-      if (this.probe.result === undefined && !this.probe.failed && !this.settings.hideIp) {
+      if (this.conn.connected && this.probe.result === undefined && !this.probe.failed && !this.settings.hideIp) {
         Row()
           .width('64%')
           .height(18)
@@ -118,8 +142,8 @@ export struct DashboardExit {
           .fontWeight(600)
           .letterSpacing(-0.2)
           .fontFeature('"tnum" on')
-          .fontColor(this.probe.failed && this.probe.result === undefined ? $r('app.color.status_error') :
-            $r('sys.color.font_primary'))
+          .fontColor(this.conn.connected && this.probe.failed && this.probe.result === undefined ?
+            $r('app.color.status_error') : $r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 14 })
@@ -132,15 +156,21 @@ export struct DashboardExit {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ top: 2 })
-      DashboardIpQuality({ quality: this.probe.quality,
-        busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy || this.conn.busy) })
-        .margin({ top: 10 })
+      if (this.conn.connected) {
+        DashboardIpQuality({ quality: this.probe.quality,
+          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
+          .margin({ top: 10 })
+      }
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
     .overlay(this.Leaf(this.countryCode(), this.conn.connected), { align: Alignment.TopEnd, offset: { x: -14, y: 12 } })
-    .onClick((): void => { if (this.interactive) { this.details = true; } })
+    .onClick((): void => { this.tap(); })
+    .gesture(LongPressGesture().onAction((): void => {
+      if (this.interactive && this.conn.connected) { this.details = true; }
+    }))
+    .accessibilityDescription($r('app.string.dash_exit_hint'))
     .bindSheet($$this.details, this.Details, {
       title: { title: $r('app.string.dash_exit_details') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true

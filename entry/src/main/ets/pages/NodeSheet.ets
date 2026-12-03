@@ -1,6 +1,5 @@
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
-import { i18n } from '@kit.LocalizationKit';
 import { connection, Connection } from '../client/Connection';
 import { generalSettingsState, GeneralSettingsState } from '../client/GeneralSettings';
 import { AppearanceState, appAppearance } from '../components/AppearanceState';
@@ -9,7 +8,7 @@ import { HEADER_ACTION, HEADER_ICON_SIZE } from '../components/Theme';
 import { DashboardDots } from '../features/home/DashboardDots';
 import { DashboardLeaf } from '../features/home/DashboardLeaf';
 import { dashboardGroupMonogram } from '../features/home/GroupMonogram';
-import { nodeRegionCode } from '../features/home/NodeRegion';
+import { nodeRegionCode, nodeRegionName } from '../features/home/NodeRegion';
 import { ProxyBrowser } from '../features/proxies/Proxies';
 import { proxyNoticeLabel } from '../features/proxies/ProxyNotice';
 import { ProxyGroupView, ProxyNodeView } from '../features/proxies/ProxyView';
@@ -158,16 +157,7 @@ export struct NodeSheet {
     if (node.nested) {
       return [node.type, node.leafName].filter((part: string): boolean => part !== '').join(' · ');
     }
-    const code = nodeRegionCode(node.name);
-    let region = '';
-    if (code !== '') {
-      try {
-        region = i18n.System.getDisplayCountry(code, i18n.System.getSystemLocaleInstance().toString(), true);
-      } catch (e) {
-        region = code;
-      }
-    }
-    return [region, node.type].filter((part: string): boolean => part !== '').join(' · ');
+    return [nodeRegionName(node.name), node.type].filter((part: string): boolean => part !== '').join(' · ');
   }
 
   @Builder
@@ -178,7 +168,7 @@ export struct NodeSheet {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(20)
           .lineHeight(26)
-          .fontWeight(FontWeight.Bold)
+          .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
