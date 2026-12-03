@@ -181,8 +181,9 @@ struct ConnectionStatTile {
     .padding({ left: 14, right: 12, top: 12, bottom: 11 })
     .borderRadius(18)
     .backgroundColor(this.appStyle.palette.tileBackground)
-    .enabled(this.interactive)
-    .stateStyles({ disabled: { .opacity(1) } })
+    // 编辑态不用 enabled(false)：系统会把按钮内容整体调淡。
+    .stateEffect(this.interactive)
+    .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
     .accessibilityText(this.spoken())
     .onClick((): void => { if (this.interactive) { this.onPress(); } })
   }

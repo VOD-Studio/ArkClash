@@ -88,9 +88,10 @@ export struct DashboardGroupRow {
     .width('100%')
     .padding(0)
     .borderRadius(16)
-    .enabled(this.interactive)
-    .stateStyles({ disabled: { .opacity(1) } })
+    // 编辑态不用 enabled(false)：系统会把按钮内容整体调淡。
+    .stateEffect(this.interactive)
+    .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
     .accessibilityText(`${this.groupName} ${this.nodeName}`)
-    .onClick((): void => { this.onPress(); })
+    .onClick((): void => { if (this.interactive) { this.onPress(); } })
   }
 }
