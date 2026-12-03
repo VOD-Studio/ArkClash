@@ -5566,15 +5566,15 @@
     },
     {
       "name": "dash_conn_live",
-      "value": "活跃连接"
+      "value": "连接"
     },
     {
       "name": "dash_conn_recent",
-      "value": "最近请求"
+      "value": "请求"
     },
     {
       "name": "dash_conn_dns",
-      "value": "DNS 查询"
+      "value": "DNS"
     },
     {
       "name": "tools_run",
