@@ -525,10 +525,6 @@
       "value": "Latency"
     },
     {
-      "name": "dash_card_description_exit",
-      "value": "Exit IP, type and quality"
-    },
-    {
       "name": "card_exit",
       "value": "Exit"
     },
@@ -1867,14 +1863,6 @@
     {
       "name": "dash_ip_organization",
       "value": "IP organization"
-    },
-    {
-      "name": "dash_card_description_connections",
-      "value": "Active connections, recent requests, and DNS query counts"
-    },
-    {
-      "name": "dash_card_description_memory",
-      "value": "UI and core memory measurements"
     },
     {
       "name": "proxy_menu_size",
@@ -5767,6 +5755,10 @@
     {
       "name": "dash_lan_proxy_hint",
       "value": "Tap to copy the proxy address when active"
+    },
+    {
+      "name": "dash_all_added",
+      "value": "All cards added"
     },
     {
       "name": "dash_records",

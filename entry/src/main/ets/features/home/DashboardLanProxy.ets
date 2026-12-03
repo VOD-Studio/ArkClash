@@ -122,6 +122,8 @@ export struct DashboardLanProxy {
           .height(26)
           .selectedColor(this.appStyle.palette.brand)
           .enabled(this.interactive && !this.changing)
+          // 编辑态右上角让给拖动提示点。
+          .opacity(this.interactive ? 1 : 0)
           .accessibilityText($r('app.string.lan_proxy'))
           .onChange((allow: boolean): void => { this.changeAllow(allow); })
       }

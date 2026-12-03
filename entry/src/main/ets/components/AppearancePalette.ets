@@ -12,7 +12,6 @@ export interface AppearancePalette {
   readonly proxyNodeBackground: number;
   readonly selectionTonal: number;
   readonly dashSeriesSecondary: number;
-  readonly dashAddableBackground: number;
   readonly dashStatusDecoration: number;
   readonly dashStatusIdleDecoration: number;
   readonly profileExpiryTonal: number;
@@ -239,7 +238,6 @@ export function appearancePalette(seed: number, dark: boolean, pureBlack: boolea
     proxyNodeBackground: oklab((dark ? 0.300 : 0.955) - shift, a, b),
     selectionTonal: withAlpha(brand, SELECTION_TONAL_ALPHA),
     dashSeriesSecondary: blend(card, brand, 0.45),
-    dashAddableBackground: oklab((dark ? 0.240 : 0.971) - shift, a, b),
     dashStatusDecoration: blend(inset, brand, dark ? 0.22 : 0.18),
     dashStatusIdleDecoration: inset,
     profileExpiryTonal: withAlpha(brand, PROFILE_TONAL_ALPHA),

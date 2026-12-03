@@ -7,7 +7,7 @@ import { LogsPage } from '../features/tools/LogsPage';
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { AppStorageV2, SymbolGlyphModifier } from '@kit.ArkUI';
-import { HdsBarStyle, HdsTabs, HdsTabsBarChangeMode, HdsTabsController, HdsTabsFloatingStyle } from '@kit.UIDesignKit';
+import { HdsBarStyle, HdsTabs, HdsTabsBarChangeMode, HdsAnimationMode, HdsTabsController, HdsTabsFloatingStyle } from '@kit.UIDesignKit';
 import { appUpdateState } from '../client/AppUpdate';
 import { connection, Connection } from '../client/Connection';
 import { DiagnosticFeedTarget } from '../client/Diagnostics';
@@ -252,6 +252,16 @@ struct Index {
     }
     if (index !== Tab.Home && this.homeEditing) { ++this.closeEditSignal; }
     this.onScrollDirection(false);
+  }
+
+  // 编辑首页组件时浮动栏滑出，让出屏幕底部。
+  @Monitor('homeEditing')
+  syncHomeBar(): void {
+    if (this.homeEditing) {
+      this.tabs.applyHideAnimation(HdsAnimationMode.CLICK_ANIMATION);
+    } else {
+      this.tabs.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
+    }
   }
 
   @Monitor('appStyle.floating')

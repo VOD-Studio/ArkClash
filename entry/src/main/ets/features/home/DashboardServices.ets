@@ -308,7 +308,7 @@ export struct DashboardServices {
 
   build() {
     Column({ space: 14 }) {
-      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: true })
+      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: this.interactive })
       Row() {
         ForEach(this.enabledSlots().slice(0, 4), (slot: ServiceSlot): void => {
           this.ServiceCell(slot)

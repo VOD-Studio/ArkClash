@@ -505,10 +505,6 @@
       "value": "延迟"
     },
     {
-      "name": "dash_card_description_exit",
-      "value": "出口 IP、类型与质量"
-    },
-    {
       "name": "card_exit",
       "value": "出口"
     },
@@ -1847,14 +1843,6 @@
     {
       "name": "dash_ip_organization",
       "value": "IP 归属机构"
-    },
-    {
-      "name": "dash_card_description_connections",
-      "value": "活跃连接、最近请求与 DNS 查询统计"
-    },
-    {
-      "name": "dash_card_description_memory",
-      "value": "界面与内核的实际内存口径"
     },
     {
       "name": "proxy_menu_size",
@@ -5747,6 +5735,10 @@
     {
       "name": "dash_lan_proxy_hint",
       "value": "生效后点按复制代理地址"
+    },
+    {
+      "name": "dash_all_added",
+      "value": "已全部添加"
     },
     {
       "name": "dash_records",

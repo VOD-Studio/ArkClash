@@ -10,15 +10,16 @@ import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
 import { DashboardLanProxy } from './DashboardLanProxy';
-import { dashboardCardDescription, dashboardCardGlyph, dashboardCardHalf, dashboardCardTitle, DASHBOARD_CARDS,
-  dashboardCardMotionSeed, movedDashboardCards } from './DashboardLayout';
+import { dashboardCardHalf, DASHBOARD_CARDS,
+  movedDashboardCards } from './DashboardLayout';
 import { DashboardMemory } from './DashboardMemory';
 import { DashboardProfile } from './DashboardProfile';
 import { DashboardServices } from './DashboardServices';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardVpn } from './DashboardVpn';
 import { AppGlyph } from '../../components/AppGlyph';
-import { DashboardEditMotion } from './DashboardEditMotion';
+import { DashboardAddSheet } from './DashboardAddSheet';
+import { DashboardGrip } from './DashboardGrip';
 import { DashboardLiveStatus } from './DashboardLiveStatus';
 import { DashboardExit } from './DashboardExit';
 import { DashboardHero } from './DashboardHero';
@@ -34,6 +35,10 @@ const HERO_SCROLL_LIMIT = 320;
 const SHEET_RADIUS = 28;
 // 卡片之间的横纵间距，设计稿「首页」是 12。
 const CARD_GAP = 12;
+// 与 DASHBOARD_CARD 的圆角一致，编辑态描边沿卡片外沿走。
+const CARD_RADIUS = 28;
+// 添加完最后一张卡片后抽屉停留的时间。
+const ADD_CLOSE_DELAY = 320;
 const CONTENT_MAX_WIDTH = 560;
 // 卡片面板顶边离标题栏不到这个距离时，眼罩已滚出视野，标题旁改显示实时速率。
 const HERO_PIN_MARGIN = 40;
@@ -76,6 +81,7 @@ export struct HomePage {
   @Event onEditingChanged: (editing: boolean) => void = () => {};
   @Local settings: DashboardSettings = dashboardSettings;
   @Local editing: boolean = false;
+  @Local private addShown: boolean = false;
   @Local displayedCards: string[] = [];
   @Local reduceMotion: boolean = true;
   @Local loadingSettings: boolean = false;
@@ -86,6 +92,7 @@ export struct HomePage {
   @Local private sheetShown: boolean = true;
   private heroHeight: number = 0;
   private enterTimer: number = -1;
+  private addCloseTimer: number = -1;
   private readonly cardTransition: TransitionEffect = TransitionEffect.opacity(0)
     .combine(TransitionEffect.translate({ y: 8 }))
     .animation({ curve: curves.springMotion(0.3, 0.9) });
@@ -126,6 +133,10 @@ export struct HomePage {
       clearTimeout(this.enterTimer);
       this.enterTimer = -1;
     }
+    if (this.addCloseTimer !== -1) {
+      clearTimeout(this.addCloseTimer);
+      this.addCloseTimer = -1;
+    }
     heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
@@ -138,6 +149,9 @@ export struct HomePage {
 
   @Monitor('editing')
   editingChanged(): void {
+    if (!this.editing) {
+      this.addShown = false;
+    }
     this.onEditingChanged(this.editing);
   }
 
@@ -184,7 +198,7 @@ export struct HomePage {
     if (!this.appeared || !this.visible || this.settings.saving || this.loadingSettings) { return; }
     if (!this.settings.ready) { this.loadSettings(); return; }
     if (this.settings.hasDraft) { this.recoverDraft(); return; }
-    this.editing = !this.editing;
+    this.setEditing(!this.editing);
   }
 
   private recoverDraft(): void {
@@ -208,10 +222,10 @@ export struct HomePage {
         if (!this.appeared || !this.visible || this.settings.saving) { return; }
         if (choice === 'discard') {
           this.settings.discardDraft();
-          this.editing = nextEditing;
+          this.setEditing(nextEditing);
         } else if (choice === 'retry') {
           this.retrySave().then((saved: boolean): void => {
-            if (saved && this.appeared && this.visible) { this.editing = nextEditing; }
+            if (saved && this.appeared && this.visible) { this.setEditing(nextEditing); }
           });
         }
       }
@@ -251,6 +265,32 @@ export struct HomePage {
   }
 
 
+  private async addCard(id: string): Promise<void> {
+    if (!await this.saveCards([...this.settings.cards, id]) || this.availableCards().length > 0) {
+      return;
+    }
+    // 全部加完后让用户看到最后一张进了首页，再收起抽屉。
+    this.addCloseTimer = setTimeout((): void => {
+      this.addCloseTimer = -1;
+      this.addShown = false;
+    }, ADD_CLOSE_DELAY);
+  }
+
+  // 编辑态收起首屏和浮动栏；进入时先回到顶部，卡片不会因首屏收起而跳走。
+  private setEditing(editing: boolean): void {
+    if (editing) {
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
+    }
+    if (this.reduceMotion) {
+      this.editing = editing;
+      return;
+    }
+    this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.95) }, (): void => {
+      this.editing = editing;
+      UIUtils.flushUIUpdates();
+    });
+  }
+
   private drop(target: string): void {
     if (this.dragging === '' || this.dragging === target) {
       return;
@@ -281,95 +321,52 @@ export struct HomePage {
   }
 
 
-  @Builder
-  AddCard(id: string) {
-    Row({ space: 12 }) {
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({ name: 'add', iconSize: 16, iconColor: Color.White })
-      }
-      .width(28)
-      .height(28)
-      .padding(0)
-      .backgroundColor(this.appStyle.palette.brand)
-      .accessibilityText(uiResourceText(this.getUIContext(), dashboardCardTitle(id)))
-      .onClick((): void => { this.saveCards([...this.settings.cards, id]); })
-      Stack() {
-        AppGlyph({ name: dashboardCardGlyph(id), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(14)
-      .backgroundColor(this.appStyle.palette.cardBackground)
-      Column() {
-        Text(dashboardCardTitle(id))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(20)
-          .fontWeight(600)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (dashboardCardDescription(id) !== '') {
-          Text(dashboardCardDescription(id))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-    }
-    .width('100%')
-    .height(64)
-    .padding({ left: 12, right: 8 })
-    .borderRadius(22)
-    .backgroundColor(this.appStyle.palette.dashAddableBackground)
-    .enabled(!this.settings.saving && !this.settings.hasDraft)
-    .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
-  }
-
   // 卡片自上而下每层都是单子项的 Row，子项 alignSelf(Stretch) 撑满所在行：半宽并排的两张据此等高。
   @Builder
   EditableCard(id: string) {
-    DashboardEditMotion({ active: this.editing && this.visible, seed: dashboardCardMotionSeed(id),
-      reduceMotion: this.reduceMotion }) {
-      Row() {
-        Row() { this.Card(id) }
-          .width('100%')
-          .alignSelf(ItemAlign.Stretch)
-          .enabled(!this.editing)
-        if (this.editing) {
-          // 绝对定位到卡片右上角，不占行内空间，也不依赖卡片高度。
-          Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'remove', iconSize: 16, iconColor: $r('app.color.status_error') })
-          }
-          .width(28)
-          .height(28)
-          .padding(0)
-          .backgroundColor($r('app.color.dash_remove_background'))
-          .enabled(!this.settings.saving && !this.settings.hasDraft)
-          .accessibilityText($r('app.string.dash_remove'))
+    Row() {
+      Row() { this.Card(id) }
+        .width('100%')
+        .alignSelf(ItemAlign.Stretch)
+        .enabled(!this.editing)
+      if (this.editing) {
+        DashboardGrip()
           .position({ x: '100%', y: 0 })
           .markAnchor({ x: '100%', y: 0 })
-          .onClick((): void => {
-            this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
-          })
+          .translate({ x: -11.5, y: 17 })
           .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.controlTransition)
+        // 骑在卡片左上角，外圈一道页面底色把它和卡片分开。
+        Button({ type: ButtonType.Circle }) {
+          AppGlyph({ name: 'remove', iconSize: 14, iconColor: Color.White })
         }
+        .width(31)
+        .height(31)
+        .padding(0)
+        .backgroundColor($r('app.color.dash_remove_background'))
+        .border({ width: 2.5, color: this.appStyle.palette.pageBackground, radius: 16 })
+        .enabled(!this.settings.saving && !this.settings.hasDraft)
+        .accessibilityText($r('app.string.dash_remove'))
+        .position({ x: 0, y: 0 })
+        .translate({ x: -9.5, y: -9.5 })
+        .onClick((): void => {
+          this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
+        })
+        .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.controlTransition)
       }
-      .width('100%')
-      .alignSelf(ItemAlign.Stretch)
-      .draggable(this.editing && !this.settings.saving && !this.settings.hasDraft)
-      .onDragStart((): DragItemInfo => {
-        this.dragging = id;
-        return { extraInfo: id };
-      })
-      .onDragEnd((): void => { this.dragging = ''; })
-      .onDrop((): void => { if (this.editing) { this.drop(id); } })
-      .accessibilityDescription(uiResourceText(this.getUIContext(), this.editing ? $r('app.string.dash_drag_hint') : ''))
-      .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
     }
+    .width('100%')
+    .alignSelf(ItemAlign.Stretch)
+    .outline({ width: this.editing ? 1 : 0, color: this.appStyle.isDark ? '#0FFFFFFF' : '#14141E3C',
+      radius: CARD_RADIUS })
+    .draggable(this.editing && !this.settings.saving && !this.settings.hasDraft)
+    .onDragStart((): DragItemInfo => {
+      this.dragging = id;
+      return { extraInfo: id };
+    })
+    .onDragEnd((): void => { this.dragging = ''; })
+    .onDrop((): void => { if (this.editing) { this.drop(id); } })
+    .accessibilityDescription(uiResourceText(this.getUIContext(), this.editing ? $r('app.string.dash_drag_hint') : ''))
+    .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
   }
 
   @Builder
@@ -426,7 +423,8 @@ export struct HomePage {
   DashboardContent() {
     Column() {
       DashboardHero({
-        visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion,
+        visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.editing && !this.reduceMotion,
         profileReady: this.profileReady, profileId: this.profileId, scrollOffset: this.heroScroll,
         entering: this.entering,
         latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
@@ -436,6 +434,7 @@ export struct HomePage {
         .width('100%')
         .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+        .visibility(this.editing ? Visibility.None : Visibility.Visible)
         .onAreaChange((_previous: Area, current: Area): void => { this.heroHeight = Number(current.height); })
       Column() {
         this.Cards()
@@ -456,6 +455,38 @@ export struct HomePage {
   }
 
   @Builder
+  AddButton() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 8 }) {
+        AppGlyph({ name: 'add', iconSize: 20, iconColor: $r('sys.color.font_secondary') })
+        Text($r('app.string.dash_add_cards'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_secondary'))
+      }
+    }
+    .width('100%')
+    .height(64)
+    .backgroundColor(Color.Transparent)
+    .borderRadius(24)
+    .border({ width: 1.5, style: BorderStyle.Dashed, color: this.appStyle.isDark ? '#24FFFFFF' : '#29141E3C',
+      radius: 24 })
+    .onClick((): void => { this.addShown = true; })
+    .bindSheet($$this.addShown, this.AddSheet, {
+      height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+      systemMaterial: this.appStyle.sheetMaterial()
+    })
+    .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.controlTransition)
+  }
+
+  @Builder
+  AddSheet() {
+    DashboardAddSheet({ cards: this.availableCards(), busy: this.settings.saving || this.settings.hasDraft,
+      onAdd: (id: string): void => { this.addCard(id); } })
+  }
+
+  @Builder
   Cards() {
       if (this.settings.ready) {
         Column({ space: 12 }) {
@@ -467,22 +498,8 @@ export struct HomePage {
             }, (id: string): string => id)
           }
           .width('100%')
-          if (this.editing && this.availableCards().length > 0) {
-            Column({ space: 8 }) {
-              Text($r('app.string.dash_add_cards'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_secondary'))
-                .padding({ left: 8, top: 4, right: 8, bottom: 10 })
-              ForEach(this.availableCards(), (id: string): void => {
-                this.AddCard(id)
-              }, (id: string): string => id)
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-            .margin({ top: 14 })
-            .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.controlTransition)
+          if (this.editing) {
+            this.AddButton()
           }
         }
         .width('100%')
@@ -532,6 +549,7 @@ export struct HomePage {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
         motionEnabled: this.visible && !this.reduceMotion, entering: this.entering })
+        .opacity(this.editing ? 0 : 1)
       TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
         gutter: 0, menus: this.menus(), headerAction: (): void => this.HeaderActions(),

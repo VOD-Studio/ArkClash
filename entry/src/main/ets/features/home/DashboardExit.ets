@@ -160,7 +160,9 @@ export struct DashboardExit {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .overlay(this.Leaf(this.countryCode(), this.conn.connected), { align: Alignment.TopEnd, offset: { x: -14, y: 12 } })
+    // 编辑态右上角让给拖动提示点。
+    .overlay(this.Leaf(this.interactive ? this.countryCode() : '', this.conn.connected),
+      { align: Alignment.TopEnd, offset: { x: -14, y: 12 } })
     .onClick((): void => { this.tap(); })
     .gesture(LongPressGesture().onAction((): void => {
       if (this.interactive && this.conn.connected) { this.details = true; }

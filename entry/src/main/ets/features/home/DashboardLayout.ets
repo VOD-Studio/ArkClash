@@ -69,19 +69,3 @@ export function dashboardCardGlyph(id: string): string {
     default: return 'memory';
   }
 }
-
-export function dashboardCardDescription(id: string): ResourceStr {
-  switch (id) {
-    case 'exit': return $r('app.string.dash_card_description_exit');
-    case 'connections': return $r('app.string.dash_card_description_connections');
-    case 'memory': return $r('app.string.dash_card_description_memory');
-    default: return '';
-  }
-}
-
-const DASHBOARD_CARD_SEEDS: Record<string, number> = { 'exit': 0, 'vpn': 3, 'services': 5,
-  'profile': 6, 'groups': 7, 'connections': 8, 'lan': 9, 'memory': 10, 'lanp': 11 };
-
-export function dashboardCardMotionSeed(id: string): number {
-  return DASHBOARD_CARD_SEEDS[id] ?? 0;
-}

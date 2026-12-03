@@ -139,6 +139,8 @@ struct ConnectionStatTile {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           AppGlyph({ name: 'chevronForward', iconSize: 12, iconColor: $r('sys.color.font_tertiary') })
+            // 编辑组件时磁贴不能点开，箭头一并收起。
+            .opacity(this.interactive ? 1 : 0)
         }
         .width('100%')
         Text(dashboardCount(this.count))
