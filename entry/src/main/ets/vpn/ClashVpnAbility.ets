@@ -275,18 +275,21 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       return saved;
     });
     this.checkGeneration(generation);
-    writeCoreStartupStage(filesDir, this.runtimeSecret, 'profile_check');
+    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'profile_check');
+    this.checkGeneration(generation);
     // 用哪份配置以列表为准，空选择只预热内核；损坏的已选配置不能降级为空配置。
     const profile = (await readListAsync(filesDir)).current;
     this.checkGeneration(generation);
     if (profile !== '' && !hasFile(yamlPath(filesDir, profile))) {
       throw new Error('selected profile is missing');
     }
-    writeCoreStartupStage(filesDir, this.runtimeSecret, 'geo_install');
+    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'geo_install');
+    this.checkGeneration(generation);
     await installGeoData(this.context, filesDir);
     this.checkGeneration(generation);
 
-    writeCoreStartupStage(filesDir, this.runtimeSecret, 'protect_net');
+    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'protect_net');
+    this.checkGeneration(generation);
     const connection = vpnExtension.createVpnConnection(this.context);
     this.connection = connection;
     // ArkTS/libc 的出站用进程保护；Go 的 socket 在 core/socket.go 单独绑定物理网络。
@@ -324,11 +327,13 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     this.coreTouched = true;
     this.nativeInitialized = true;
     this.watchMemoryPressure();
-    writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_start');
+    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_start');
+    this.checkGeneration(generation);
     const starting: Promise<void> = core.start(JSON.stringify(options));
     await starting;
     this.checkGeneration(generation);
-    writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_status');
+    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_status');
+    this.checkGeneration(generation);
     const status = await this.nativeStatus();
     this.checkGeneration(generation);
     if (!status.running || status.bootId === '' || status.tunAttached || status.listenersOpen || status.vpnCreated) {

@@ -215,13 +215,13 @@ export async function clearLastCoreError(filesDir: string): Promise<void> {
 }
 
 /** 记录当前启动代次所处阶段，启动超时时用于定位卡住步骤，仅含固定阶段名不含隐私。 */
-export function writeCoreStartupStage(filesDir: string, secret: string, stage: string): void {
+export async function writeCoreStartupStage(filesDir: string, secret: string, stage: string): Promise<void> {
   if (secret === '' || stage === '') {
     return;
   }
   try {
     const record: CoreStartupStage = { secret: secret, stage: stage };
-    writeText(startupStagePath(filesDir), JSON.stringify(record));
+    await writeTextAsync(startupStagePath(filesDir), JSON.stringify(record));
   } catch (_error) {
     // 诊断标记写入失败不阻断启动流程。
   }

@@ -1425,7 +1425,7 @@ test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍�
   await runtimeMod.clearLastCoreError(dir);
   assert.equal(await runtimeMod.readLastCoreError(dir), undefined);
 
-  runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
+  await runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), 'core_start');
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-2'), undefined);
   await runtimeMod.clearCoreStartupStage(dir);
