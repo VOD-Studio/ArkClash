@@ -13,3 +13,4 @@ system-dns.patch
 tailscale-login.patch
 tailscale-mapped-address.patch
 provider-reuse.patch
+provider-async-init.patch
