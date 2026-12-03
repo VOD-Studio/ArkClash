@@ -5647,6 +5647,10 @@
     {
       "name": "dash_groups_more",
       "value": "%d more groups"
+    },
+    {
+      "name": "dash_records",
+      "value": "Connection log"
     }
   ]
 }

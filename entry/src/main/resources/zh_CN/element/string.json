@@ -914,7 +914,7 @@
     },
     {
       "name": "dash_add_cards",
-      "value": "添加卡片"
+      "value": "添加组件"
     },
     {
       "name": "dash_check",
@@ -946,7 +946,7 @@
     },
     {
       "name": "dash_edit_cards",
-      "value": "编辑卡片"
+      "value": "编辑组件"
     },
     {
       "name": "dash_edit_hint",
@@ -5627,6 +5627,10 @@
     {
       "name": "dash_groups_more",
       "value": "另有 %d 个代理组"
+    },
+    {
+      "name": "dash_records",
+      "value": "连接记录"
     }
   ]
 }

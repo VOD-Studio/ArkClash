@@ -25,7 +25,7 @@ import { MaskPower } from './DashboardHeroColors';
 import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
-import { PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
+import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 
 // 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏。
 const HERO_SCROLL_LIMIT = 320;
@@ -219,13 +219,14 @@ export struct HomePage {
     });
   }
 
+  // 编辑态右上角换成「完成」胶囊（见 HeaderActions），菜单只在浏览态提供铅笔。
   private menus(): HdsNavigationMenuItemOptions[] {
+    if (this.editing) { return []; }
     return [{
       content: {
-        label: this.settings.saving ? $r('app.string.dash_saving') : !this.settings.ready &&
-          this.settings.failure !== '' ? $r('app.string.dash_retry') :
-          this.editing ? $r('app.string.dash_done') : $r('app.string.dash_edit_cards'),
-        icon: this.editing ? $r('sys.symbol.checkmark') : $r('sys.symbol.pencil_line'),
+        label: !this.settings.ready && this.settings.failure !== '' ? $r('app.string.dash_retry') :
+          $r('app.string.dash_edit_cards'),
+        icon: $r('sys.symbol.pencil_line'),
         isEnabled: !this.settings.saving && !this.loadingSettings &&
           (this.settings.ready || this.settings.failure !== ''),
         action: (): void => { this.editCards(); }
@@ -497,9 +498,31 @@ export struct HomePage {
   }
 
   @Builder
-  LiveStatusAction() {
-    if (!this.editing) {
-      DashboardLiveStatus({ visible: this.visible, onOpenResources: (): void => this.onOpenResources() })
+  HeaderActions() {
+    if (this.editing) {
+      Button(this.settings.saving ? $r('app.string.dash_saving') : $r('app.string.dash_done'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(600)
+        .height(38)
+        .padding({ left: 18, right: 18 })
+        .backgroundColor(this.appStyle.palette.brand)
+        .fontColor(this.appStyle.palette.onBrand)
+        .enabled(!this.settings.saving)
+        .onClick((): void => { this.editCards(); })
+    } else {
+      Row({ space: HEADER_GAP }) {
+        DashboardLiveStatus({ visible: this.visible, onOpenResources: (): void => this.onOpenResources() })
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
+            .fontSize(HEADER_ICON_SIZE)
+            .fontColor([$r('sys.color.icon_primary')])
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.dash_records'))
+        .onClick((): void => { this.onOpenDiagnostic('live'); })
+      }
     }
   }
 
@@ -509,7 +532,7 @@ export struct HomePage {
         motionEnabled: this.visible && !this.reduceMotion, entering: this.entering })
       TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
-        gutter: 0, menus: this.menus(), headerAction: (): void => this.LiveStatusAction(),
+        gutter: 0, menus: this.menus(), headerAction: (): void => this.HeaderActions(),
         titleAccessory: (): void => this.TitleRate(),
         onScrollDirection: (down: boolean): void => { this.onScrollDirection(down); },
         onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })

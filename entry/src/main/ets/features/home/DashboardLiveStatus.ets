@@ -132,10 +132,16 @@ export struct DashboardLiveStatus {
     return this.resources.filter((item: GeoResourceStatus): boolean => item.outcome === 'failed');
   }
 
+  // 有资源任务或可用更新时标题栏才多出这个入口；内核启动瞬间的未就绪不算，避免冷启动时闪现。
+  @Computed
+  get noticeCount(): number {
+    return this.downloads.length + this.failures.length +
+      (this.updates.release?.available || this.updates.release?.galleryUpdate ? 1 : 0);
+  }
+
   @Computed
   get statusCount(): number {
-    return this.downloads.length + this.failures.length + (this.conn.coreReady ? 0 : 1) +
-      (this.updates.release?.available || this.updates.release?.galleryUpdate ? 1 : 0);
+    return this.noticeCount + (this.conn.coreReady ? 0 : 1);
   }
 
   private coreLabel(): ResourceStr {
@@ -269,6 +275,8 @@ export struct DashboardLiveStatus {
     }
     .attributeModifier(HEADER_ACTION)
     .systemMaterial(this.appStyle.headerMaterial())
+    // 抽屉打开期间保持挂载，通知清零时抽屉不会被连带关掉。
+    .visibility(this.noticeCount > 0 || this.expanded ? Visibility.Visible : Visibility.None)
     .accessibilityText(this.statusCount > 0 ? $r('app.string.live_status_count', this.statusCount) :
       $r('app.string.live_status_title'))
     .onClick((): void => { this.expanded = true; })
