@@ -1,9 +1,9 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { copyText } from './DashboardCopy';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
@@ -91,12 +91,7 @@ export struct DashboardExit {
       this.details = true;
       return;
     }
-    try {
-      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, result.ip));
-      this.showError($r('app.string.dash_copied_value', result.ip));
-    } catch (e) {
-      this.showError($r('app.string.dash_copy_failed'));
-    }
+    await copyText(this.getUIContext(), result.ip);
   }
 
   private countryCode(): string {

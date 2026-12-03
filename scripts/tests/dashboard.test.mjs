@@ -329,7 +329,8 @@ try {
   const freshContext = await makeContext('fresh');
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
-  assert.deepEqual(plain(fresh.cards), ['services', 'exit', 'profile', 'groups']);
+  assert.deepEqual(plain(fresh.cards),
+    ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan', 'memory']);
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);

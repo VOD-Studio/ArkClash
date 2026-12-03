@@ -9,6 +9,7 @@ import { DiagnosticFeedTarget } from '../../client/Diagnostics';
 import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
+import { DashboardLanProxy } from './DashboardLanProxy';
 import { dashboardCardDescription, dashboardCardGlyph, dashboardCardHalf, dashboardCardTitle, DASHBOARD_CARDS,
   dashboardCardMotionSeed, movedDashboardCards } from './DashboardLayout';
 import { DashboardMemory } from './DashboardMemory';
@@ -398,6 +399,8 @@ export struct HomePage {
         onOpen: (target: DiagnosticFeedTarget): void => { this.onOpenDiagnostic(target); } })
     } else if (id === 'lan') {
       DashboardLan({ visible: this.visible, interactive: !this.editing, routeRevision: this.routeRevision })
+    } else if (id === 'lanp') {
+      DashboardLanProxy({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'memory') {
       DashboardMemory({ visible: this.visible, interactive: !this.editing })
     }

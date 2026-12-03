@@ -5737,6 +5737,38 @@
       "value": "Tap to open profiles, long press for details"
     },
     {
+      "name": "dash_lan_port",
+      "value": "Port %d"
+    },
+    {
+      "name": "dash_lan_no_port",
+      "value": "No port open"
+    },
+    {
+      "name": "dash_lan_on",
+      "value": "On"
+    },
+    {
+      "name": "dash_lan_ethernet",
+      "value": "Ethernet"
+    },
+    {
+      "name": "dash_lan_cellular",
+      "value": "Cellular"
+    },
+    {
+      "name": "dash_lan_ipv6",
+      "value": "IPv6 available"
+    },
+    {
+      "name": "dash_lan_no_ipv6",
+      "value": "IPv6 unavailable"
+    },
+    {
+      "name": "dash_lan_proxy_hint",
+      "value": "Tap to copy the proxy address when active"
+    },
+    {
       "name": "dash_records",
       "value": "Connection log"
     }

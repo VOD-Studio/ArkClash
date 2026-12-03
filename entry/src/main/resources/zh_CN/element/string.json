@@ -5717,6 +5717,38 @@
       "value": "点按打开配置页，长按查看详情"
     },
     {
+      "name": "dash_lan_port",
+      "value": "端口 %d"
+    },
+    {
+      "name": "dash_lan_no_port",
+      "value": "未开放端口"
+    },
+    {
+      "name": "dash_lan_on",
+      "value": "已开启"
+    },
+    {
+      "name": "dash_lan_ethernet",
+      "value": "以太网"
+    },
+    {
+      "name": "dash_lan_cellular",
+      "value": "移动数据"
+    },
+    {
+      "name": "dash_lan_ipv6",
+      "value": "IPv6 可用"
+    },
+    {
+      "name": "dash_lan_no_ipv6",
+      "value": "IPv6 不可用"
+    },
+    {
+      "name": "dash_lan_proxy_hint",
+      "value": "生效后点按复制代理地址"
+    },
+    {
       "name": "dash_records",
       "value": "连接记录"
     }

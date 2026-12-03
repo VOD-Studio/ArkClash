@@ -1,11 +1,12 @@
 // 节点、开关、速率和出站模式固定在首屏，不再作为卡片；旧布局里的 speed、mode 读取时丢弃，status 改为出口卡。
-export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups'];
+export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn',
+  'lan', 'memory'];
 export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
 export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
-  'memory'];
+  'memory', 'lanp'];
 
 // 设计稿里占半宽的卡片：相邻的两张并排成一行，其余整行。
-const HALF_WIDTH_CARDS: string[] = ['exit', 'profile', 'vpn', 'lan'];
+const HALF_WIDTH_CARDS: string[] = ['exit', 'profile', 'vpn', 'lan', 'lanp'];
 
 export function dashboardCardHalf(id: string): boolean {
   return HALF_WIDTH_CARDS.includes(id);
@@ -49,6 +50,7 @@ export function dashboardCardTitle(id: string): ResourceStr {
     case 'services': return $r('app.string.card_services');
     case 'connections': return $r('app.string.card_conn_stats');
     case 'lan': return $r('app.string.card_lan_ip');
+    case 'lanp': return $r('app.string.lan_proxy');
     case 'memory': return $r('app.string.card_memory');
     default: return id;
   }
@@ -63,6 +65,7 @@ export function dashboardCardGlyph(id: string): string {
     case 'services': return 'verified';
     case 'connections': return 'connections';
     case 'lan': return 'devices';
+    case 'lanp': return 'wifi';
     default: return 'memory';
   }
 }
@@ -77,7 +80,7 @@ export function dashboardCardDescription(id: string): ResourceStr {
 }
 
 const DASHBOARD_CARD_SEEDS: Record<string, number> = { 'exit': 0, 'vpn': 3, 'services': 5,
-  'profile': 6, 'groups': 7, 'connections': 8, 'lan': 9, 'memory': 10 };
+  'profile': 6, 'groups': 7, 'connections': 8, 'lan': 9, 'memory': 10, 'lanp': 11 };
 
 export function dashboardCardMotionSeed(id: string): number {
   return DASHBOARD_CARD_SEEDS[id] ?? 0;
