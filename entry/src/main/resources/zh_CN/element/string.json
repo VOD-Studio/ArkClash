@@ -946,7 +946,7 @@
     },
     {
       "name": "dash_drag_hint",
-      "value": "拖动此处排序，也可使用上移和下移按钮"
+      "value": "长按卡片后拖动排序"
     },
     {
       "name": "dash_edit_cards",

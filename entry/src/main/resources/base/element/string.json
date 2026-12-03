@@ -966,7 +966,7 @@
     },
     {
       "name": "dash_drag_hint",
-      "value": "Drag to reorder, or use the Move up and Move down buttons"
+      "value": "Touch and hold a card, then drag to reorder"
     },
     {
       "name": "dash_edit_cards",

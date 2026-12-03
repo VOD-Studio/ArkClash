@@ -10,8 +10,9 @@ import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
 import { DashboardLanProxy } from './DashboardLanProxy';
-import { dashboardCardHalf, DASHBOARD_CARDS,
-  movedDashboardCards } from './DashboardLayout';
+import { dashboardCardHalf, DASHBOARD_CARDS } from './DashboardLayout';
+import { DASHBOARD_GRID_ID, DashboardDrag, dashboardCardNodeId } from './DashboardDrag';
+import { animationsEnabled } from '../../components/Motion';
 import { DashboardMemory } from './DashboardMemory';
 import { DashboardUsage } from './DashboardUsage';
 import { DashboardProfile } from './DashboardProfile';
@@ -38,6 +39,11 @@ const SHEET_RADIUS = 28;
 const CARD_GAP = 12;
 // 与 DASHBOARD_CARD 的圆角一致，编辑态描边沿卡片外沿走。
 const CARD_RADIUS = 28;
+// 编辑态长按这么久后卡片浮起。
+const PICK_UP_DELAY = 300;
+// 浮起时的放大倍数。
+const LIFT_SCALE = 1.03;
+const PAGE_ID = 'dash_page';
 // 添加完最后一张卡片后抽屉停留的时间。
 const ADD_CLOSE_DELAY = 320;
 const CONTENT_MAX_WIDTH = 560;
@@ -103,7 +109,8 @@ export struct HomePage {
   private reductionListener: (enabled: boolean) => void = (enabled: boolean): void => {
     this.reduceMotion = enabled;
   };
-  private dragging: string = '';
+  private drag: DashboardDrag = new DashboardDrag();
+  private jiggleTimer: number = -1;
   private appeared: boolean = false;
   private savingCards: boolean = false;
   private recoveryShown: boolean = false;
@@ -125,6 +132,7 @@ export struct HomePage {
       }
     }
     this.displayedCards = this.settings.cards;
+    this.drag.attach(this.getUIContext(), this.scroller, (cards: string[]): void => { this.reorder(cards); });
     this.loadSettings();
   }
 
@@ -138,6 +146,11 @@ export struct HomePage {
       clearTimeout(this.addCloseTimer);
       this.addCloseTimer = -1;
     }
+    if (this.jiggleTimer !== -1) {
+      clearTimeout(this.jiggleTimer);
+      this.jiggleTimer = -1;
+    }
+    this.drag.reset();
     heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
@@ -145,6 +158,7 @@ export struct HomePage {
 
   @Monitor('closeEditSignal')
   closeEditing(): void {
+    this.drag.finish(false);
     this.editing = false;
   }
 
@@ -154,12 +168,28 @@ export struct HomePage {
       this.addShown = false;
     }
     this.onEditingChanged(this.editing);
+    this.scheduleJiggle();
   }
 
+  @Monitor('visible', 'reduceMotion', 'displayedCards')
+  motionChanged(): void {
+    this.scheduleJiggle();
+  }
+
+  // 摆动要用 animateTo 起停，@Monitor 里不能同步刷新界面，挪到下一轮。
+  private scheduleJiggle(): void {
+    if (this.jiggleTimer !== -1) { return; }
+    this.jiggleTimer = setTimeout((): void => {
+      this.jiggleTimer = -1;
+      this.drag.jiggle(this.displayedCards, this.editing && this.visible,
+        !this.reduceMotion && animationsEnabled(this.context));
+    }, 0);
+  }
 
   @Monitor('settings.cards')
   updateDisplayedCards(): void {
     if (!this.savingCards) {
+      this.drag.reset();
       this.displayedCards = this.settings.cards;
     }
   }
@@ -279,6 +309,10 @@ export struct HomePage {
 
   // 编辑态收起首屏和浮动栏；进入时先回到顶部，卡片不会因首屏收起而跳走。
   private setEditing(editing: boolean): void {
+    this.drag.finish();
+    if (!editing) {
+      this.drag.jiggle([], false, false);
+    }
     if (editing) {
       this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
     }
@@ -292,13 +326,36 @@ export struct HomePage {
     });
   }
 
-  private drop(target: string): void {
-    if (this.dragging === '' || this.dragging === target) {
+  private pickUp(id: string, event: GestureEvent): void {
+    if (!this.editing || !this.visible || this.settings.saving || this.savingCards || this.settings.hasDraft ||
+      event.fingerList.length === 0) {
       return;
     }
-    this.saveCards(movedDashboardCards(this.settings.cards, this.settings.cards.indexOf(this.dragging),
-      this.settings.cards.indexOf(target)));
-    this.dragging = '';
+    const page = this.getUIContext().getComponentUtils().getRectangleById(PAGE_ID);
+    const top = this.getUIContext().px2vp(page.windowOffset.y);
+    this.drag.pickUp(id, this.displayedCards, event.fingerList[0].globalX, event.fingerList[0].globalY, CARD_GAP,
+      { top: top + this.topInset + TAB_HEADER_HEIGHT, bottom: top + this.getUIContext().px2vp(page.size.height) },
+      !this.reduceMotion);
+  }
+
+  private dragTo(id: string, event: GestureEvent): void {
+    if (this.drag.activeId === id && event.fingerList.length > 0) {
+      this.drag.move(event.fingerList[0].globalX, event.fingerList[0].globalY);
+    }
+  }
+
+  private dropCard(id: string): void {
+    if (this.drag.activeId === id) {
+      this.drag.drop();
+    }
+  }
+
+  // 拖动落定：先按新顺序呈现，再保存；保存失败时 presentCards 会退回原顺序。
+  private reorder(cards: string[]): void {
+    this.scheduleJiggle();
+    if (cards.join() === this.displayedCards.join()) { return; }
+    this.displayedCards = cards;
+    this.saveCards(cards);
   }
 
   private availableCards(): string[] {
@@ -332,6 +389,7 @@ export struct HomePage {
         .enabled(!this.editing)
       if (this.editing) {
         DashboardGrip()
+          .opacity(this.drag.motion(id).lifted ? 0 : 1)
           .position({ x: '100%', y: 0 })
           .markAnchor({ x: '100%', y: 0 })
           .translate({ x: -11.5, y: 17 })
@@ -349,7 +407,9 @@ export struct HomePage {
         .accessibilityText($r('app.string.dash_remove'))
         .position({ x: 0, y: 0 })
         .translate({ x: -9.5, y: -9.5 })
+        .opacity(this.drag.motion(id).lifted ? 0 : 1)
         .onClick((): void => {
+          if (this.drag.activeId !== '') { return; }
           this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
         })
         .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.controlTransition)
@@ -359,13 +419,27 @@ export struct HomePage {
     .alignSelf(ItemAlign.Stretch)
     .outline({ width: this.editing ? 1 : 0, color: this.appStyle.isDark ? '#0FFFFFFF' : '#14141E3C',
       radius: CARD_RADIUS })
-    .draggable(this.editing && !this.settings.saving && !this.settings.hasDraft)
-    .onDragStart((): DragItemInfo => {
-      this.dragging = id;
-      return { extraInfo: id };
+    .borderRadius(CARD_RADIUS)
+    // 摆角只由 DashboardDrag 改：表达式里另加条件会绕过零时长终止，无限动画停不下来。
+    .rotate({ angle: this.drag.motion(id).tilt })
+    .scale({ x: this.drag.motion(id).lifted ? LIFT_SCALE : 1, y: this.drag.motion(id).lifted ? LIFT_SCALE : 1 })
+    .shadow({ radius: this.drag.motion(id).lifted ? 36 : 0, offsetY: this.drag.motion(id).lifted ? 14 : 0,
+      color: this.appStyle.isDark ? '#B3000000' : '#38141E3C' })
+    .gesture(GestureGroup(GestureMode.Sequence,
+      LongPressGesture({ duration: PICK_UP_DELAY })
+        .onAction((event: GestureEvent): void => { this.pickUp(id, event); }),
+      PanGesture({ distance: 1 })
+        .onActionUpdate((event: GestureEvent): void => { this.dragTo(id, event); })
+        .onActionEnd((): void => { this.dropCard(id); })
+        .onActionCancel((): void => { this.dropCard(id); })
+    ).onCancel((): void => { this.dropCard(id); }))
+    // 浏览态放行卡片自己的点按和长按。
+    .onGestureJudgeBegin((): GestureJudgeResult => this.editing ? GestureJudgeResult.CONTINUE :
+      GestureJudgeResult.REJECT)
+    // 长按浮起后没有移动就抬手时，拖动手势不会回调。
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.dropCard(id); }
     })
-    .onDragEnd((): void => { this.dragging = ''; })
-    .onDrop((): void => { if (this.editing) { this.drop(id); } })
     .accessibilityDescription(uiResourceText(this.getUIContext(), this.editing ? $r('app.string.dash_drag_hint') : ''))
     .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
   }
@@ -476,7 +550,7 @@ export struct HomePage {
     .borderRadius(24)
     .border({ width: 1.5, style: BorderStyle.Dashed, color: this.appStyle.isDark ? '#24FFFFFF' : '#29141E3C',
       radius: 24 })
-    .onClick((): void => { this.addShown = true; })
+    .onClick((): void => { if (this.drag.activeId === '') { this.addShown = true; } })
     .bindSheet($$this.addShown, this.AddSheet, {
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
       systemMaterial: this.appStyle.sheetMaterial()
@@ -498,10 +572,14 @@ export struct HomePage {
             space: { cross: LengthMetrics.vp(CARD_GAP) } }) {
             ForEach(this.displayedCards, (id: string): void => {
               Row() { this.EditableCard(id) }
+                .id(dashboardCardNodeId(id))
                 .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
+                .translate({ x: this.drag.motion(id).x, y: this.drag.motion(id).y })
+                .zIndex(this.drag.activeId === id ? 1 : 0)
             }, (id: string): string => id)
           }
           .width('100%')
+          .id(DASHBOARD_GRID_ID)
           if (this.editing) {
             this.AddButton()
           }
@@ -560,6 +638,7 @@ export struct HomePage {
         titleAccessory: (): void => this.TitleRate(),
         onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
     }
+    .id(PAGE_ID)
     .width('100%')
     .height('100%')
     .onAreaChange((_previous: Area, current: Area): void => { this.pageWidth = Number(current.width); })
