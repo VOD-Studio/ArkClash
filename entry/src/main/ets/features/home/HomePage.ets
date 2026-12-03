@@ -30,7 +30,7 @@ import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 
-// 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏。
+// 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏和天色。
 const HERO_SCROLL_LIMIT = 320;
 // 卡片面板顶部圆角，从首屏下方盖上来。
 const SHEET_RADIUS = 28;
@@ -416,7 +416,8 @@ export struct HomePage {
     if (pinned !== heroPin.pinned) {
       heroPin.pinned = pinned;
     }
-    const next = Math.max(0, Math.min(HERO_SCROLL_LIMIT, offset));
+    // 顶部下拉回弹的负偏移要保留，天色靠它跟手。
+    const next = Math.min(HERO_SCROLL_LIMIT, offset);
     if (next !== this.heroScroll) {
       this.heroScroll = next;
     }
@@ -551,7 +552,7 @@ export struct HomePage {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
-        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering })
+        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scrollOffset: this.heroScroll })
         .opacity(this.editing ? 0 : 1)
       TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),

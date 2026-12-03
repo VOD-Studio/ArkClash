@@ -16,6 +16,7 @@ import { DashboardDots } from './DashboardDots';
 import { DashboardMask } from './DashboardMask';
 import { nodeRegionCode, nodeRegionName } from './NodeRegion';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, NODE_BADGE, NODE_BADGE_VIEW } from './DashboardMaskPaths';
+import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
@@ -24,10 +25,6 @@ const HERO_MODES: OutboundMode[] = ['rule', 'global', 'direct'];
 // 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
 const MASK_MAX_WIDTH = 304;
 const MASK_SIDE = 27;
-// 滚动 200vp 内首屏带视差淡出：位移取滚动距离的 42%，同时缩小 6%。
-const PARALLAX_RANGE = 200;
-const PARALLAX_SHIFT = 0.42;
-const PARALLAX_SHRINK = 0.06;
 // 入场（设计稿 v2.7）：节点行 60ms、眼罩 120ms、速率 240ms、出站模式 300ms 依次上浮出现，
 // 眼罩带一点回弹放大到位。只动 opacity / transform，第一帧就是真实内容、可以点。
 const ENTER_RISE = 12;
@@ -324,10 +321,6 @@ export struct DashboardHero {
   private maskWidth(): number {
     if (this.heroWidth <= 0) { return MASK_MAX_WIDTH; }
     return Math.min(MASK_MAX_WIDTH, this.heroWidth - MASK_SIDE * 2);
-  }
-
-  private parallax(): number {
-    return Math.max(0, Math.min(1, this.scrollOffset / PARALLAX_RANGE));
   }
 
   private async chooseMode(index: number): Promise<void> {
@@ -635,9 +628,10 @@ export struct DashboardHero {
     .width('100%')
     .padding({ bottom: 22 })
     .onAppear((): void => { this.shown = true; })
-    .translate({ y: this.scrollOffset > 0 ? Math.min(this.scrollOffset, PARALLAX_RANGE * 1.5) * PARALLAX_SHIFT : 0 })
-    .scale({ x: 1 - this.parallax() * PARALLAX_SHRINK, y: 1 - this.parallax() * PARALLAX_SHRINK, centerY: 0 })
-    .opacity(1 - this.parallax())
+    .translate({ y: parallaxShift(this.scrollOffset) })
+    .scale({ x: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK,
+      y: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK, centerY: 0 })
+    .opacity(1 - parallaxProgress(this.scrollOffset))
     .onAreaChange((_previous: Area, current: Area): void => { this.heroWidth = Number(current.width); })
   }
 }
