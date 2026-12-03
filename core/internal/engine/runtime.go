@@ -239,6 +239,7 @@ func (e *Engine) watchRuntimeRoutesLocked(cfg *config.Config) {
 			watch.notify()
 		}),
 	}
+	watch.updateMembers()
 	go watch.run()
 }
 
