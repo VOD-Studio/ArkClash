@@ -929,3 +929,105 @@ proxy-groups:
 		t.Fatalf("Engine.Stop() took %v waiting on hanging HTTP providers", elapsed)
 	}
 }
+
+func TestCorruptNonemptyHTTPProviderCacheDefersToAsync(t *testing.T) {
+	home := t.TempDir()
+	release := make(chan struct{})
+	var closeOnce sync.Once
+	unlock := func() { closeOnce.Do(func() { close(release) }) }
+	defer unlock()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer func() {
+		unlock()
+		srv.Close()
+	}()
+
+	// 预先写入非空但已损坏/截断的本地缓存文件，验证启动仍不会同步阻塞在远端回退下载上。
+	corruptProxyCache := filepath.Join(home, "corrupt-sub.yaml")
+	corruptRuleCache := filepath.Join(home, "corrupt-rules.yaml")
+	if err := os.WriteFile(corruptProxyCache, []byte("proxies: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptRuleCache, []byte("payload: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := fmt.Sprintf(`mode: rule
+proxies:
+  - { name: Bootstrap-1, type: ss, server: 10.9.0.1, port: 8388, cipher: aes-128-gcm, password: pass }
+proxy-providers:
+  sub:
+    type: http
+    url: %s/sub.yaml
+    path: %s
+    interval: 3600
+rule-providers:
+  rules:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/rules.yaml
+    path: %s
+    interval: 86400
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub]
+    proxies: [Bootstrap-1, DIRECT]
+rules:
+  - RULE-SET,rules,Proxy
+  - MATCH,DIRECT
+`, srv.URL, corruptProxyCache, srv.URL, corruptRuleCache)
+
+	profileDir := filepath.Join(home, "profiles")
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(profileDir, "corrupt-cache.yaml")
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- start(corecfg.StartOptions{
+			HomeDir:    home,
+			ConfigPath: cfgPath,
+			Controller: "127.0.0.1:0",
+			Secret:     "secret",
+			Profile:    "corrupt-cache",
+			Mode:       "rule",
+		})
+	}()
+
+	select {
+	case err := <-startDone:
+		if err != nil {
+			t.Fatalf("Engine.Start() failed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		unlock()
+		err := <-startDone
+		_ = stop()
+		t.Fatalf("Engine.Start() blocked >3s on corrupt nonempty HTTP provider cache (err=%v)", err)
+	}
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Errorf("Engine.Stop() failed: %v", err)
+		}
+	})
+
+	stopAt := time.Now()
+	if err := stop(); err != nil {
+		t.Fatalf("Engine.Stop() failed: %v", err)
+	}
+	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
+		t.Fatalf("Engine.Stop() took %v waiting on corrupt-cache async fallback", elapsed)
+	}
+}

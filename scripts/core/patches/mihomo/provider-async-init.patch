@@ -1,3 +1,76 @@
+--- a/component/resource/fetcher.go
++++ b/component/resource/fetcher.go
+@@ -123,6 +123,46 @@
+ 	}
+ 
+ 	return contents, nil
++}
++
++// ArkClashInitialLocal 仅尝试从本地缓存或内置包完成初始化，不发起远端网络下载；
++// 缓存缺失或损坏时返回 loaded=false，交由 executor 在后台异步走网络 Initial。
++func (f *Fetcher[V]) ArkClashInitialLocal() (bool, error) {
++	if f.vehicle.Type() != P.HTTP {
++		_, err := f.Initial()
++		return true, err
++	}
++	if stat, fErr := os.Stat(f.vehicle.Path()); fErr == nil {
++		if buf, readErr := os.ReadFile(f.vehicle.Path()); readErr == nil {
++			modTime := stat.ModTime()
++			_, _, err := f.loadBuf(buf, utils.MakeHash(buf), false)
++			f.updatedAt = modTime
++			f.updatedNano.Store(modTime.UnixNano())
++			if err == nil {
++				return true, f.startPullLoop(time.Since(modTime) > f.interval)
++			}
++		}
++	}
++	if f.bundleFile != nil {
++		if file, fErr := f.bundleFile(); fErr == nil {
++			defer file.Close()
++			if buf, readErr := io.ReadAll(file); readErr == nil {
++				var modTime time.Time
++				if stat, sErr := file.Stat(); sErr == nil {
++					modTime = stat.ModTime()
++				}
++				_, _, err := f.loadBuf(buf, utils.MakeHash(buf), true)
++				f.updatedAt = modTime
++				f.updatedNano.Store(modTime.UnixNano())
++				if err == nil {
++					log.Infoln("[Provider] %s extract successful from bundle file", f.Name())
++					return true, f.startPullLoop(time.Since(modTime) > f.interval)
++				}
++				log.Warnln("[Provider] %s read bundle file error: %s", f.Name(), err.Error())
++			}
++		}
++	}
++	return false, nil
+ }
+ 
+ func (f *Fetcher[V]) Update() (V, bool, error) {
+--- a/adapter/provider/provider.go
++++ b/adapter/provider/provider.go
+@@ -165,6 +165,21 @@
+ 	return nil
+ }
+ 
++func (pp *proxySetProvider) ArkClashInitialLocal() (bool, error) {
++	loaded, err := pp.Fetcher.ArkClashInitialLocal()
++	if !loaded || err != nil {
++		return loaded, err
++	}
++	if err := pp.baseProvider.Initial(); err != nil {
++		return true, err
++	}
++	if subscriptionInfo := cachefile.Cache().GetSubscriptionInfo(pp.Name()); subscriptionInfo != "" {
++		pp.subscriptionInfo = NewSubscriptionInfo(subscriptionInfo)
++	}
++	pp.closeAllConnections()
++	return true, nil
++}
++
+ func (pp *proxySetProvider) closeAllConnections() {
+ 	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+ 		for _, chain := range c.ProviderChains() {
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
 @@ -1,10 +1,13 @@
@@ -40,7 +113,7 @@
  }
  
  func initInnerTcp() {
-@@ -327,47 +332,208 @@
+@@ -327,47 +332,215 @@
  	arkClashLoadedProvider.Store(&fn)
  }
  
@@ -54,8 +127,8 @@
 +	ptr uintptr
 +}
 +
-+type vehicleProvider interface {
-+	Vehicle() P.Vehicle
++type localInitialProvider interface {
++	ArkClashInitialLocal() (bool, error)
 +}
 +
 +var (
@@ -129,32 +202,22 @@
 +		if closer, ok := pv.(io.Closer); ok {
 +			_ = closer.Close()
 +		}
- 	}
++	}
 +	if wait {
 +		pendingProvidersWG.Wait()
 +	}
 +}
- 
-+// needsRemoteInitial 判断 provider 首次 Initial 是否需要走网络下载：
-+// 仅对本地尚无非空缓存文件的 HTTP provider 返回 true，其余（File/Inline/Compatible 或已有本地缓存）仍同步加载。
-+func needsRemoteInitial(pv P.Provider) bool {
-+	if pv.VehicleType() != P.HTTP {
-+		return false
++
++func logProviderInitialError(pv P.Provider, err error) {
++	if err == nil {
++		return
 +	}
-+	vp, ok := pv.(vehicleProvider)
-+	if !ok {
-+		return true
++	switch pv.Type() {
++	case P.Proxy:
++		log.Errorln("initial proxy provider %s error: %v", pv.Name(), err)
++	case P.Rule:
++		log.Errorln("initial rule provider %s error: %v", pv.Name(), err)
 +	}
-+	vehicle := vp.Vehicle()
-+	if vehicle == nil {
-+		return true
-+	}
-+	path := vehicle.Path()
-+	if path == "" {
-+		return true
-+	}
-+	stat, err := os.Stat(path)
-+	return err != nil || stat.Size() == 0
 +}
 +
 +func loadSingleProvider(pv P.Provider) {
@@ -163,21 +226,18 @@
 +		log.Infoln("Start initial compatible provider %s", name)
 +	} else {
 +		log.Infoln("Start initial provider %s", name)
-+	}
-+
-+	if err := pv.Initial(); err != nil {
-+		switch pv.Type() {
-+		case P.Proxy:
-+			log.Errorln("initial proxy provider %s error: %v", name, err)
-+		case P.Rule:
-+			log.Errorln("initial rule provider %s error: %v", name, err)
-+		}
-+	}
+ 	}
++	logProviderInitialError(pv, pv.Initial())
 +}
-+
+ 
++// loadProvider 同步加载非 HTTP 或本地缓存有效的 provider；
++// 凡需走远端网络拉取（含本地缓存缺失、空文件或损坏解析失败）的 HTTP provider 均延迟至后台异步加载。
 +func loadProvider[T P.Provider](providers map[string]T) []P.Provider {
 +	loaded := arkClashLoadedProvider.Load()
-+	var deferred []P.Provider
++	var (
++		deferredMu sync.Mutex
++		deferred   []P.Provider
++	)
 +
  	wg := sync.WaitGroup{}
  	ch := make(chan struct{}, concurrentCount)
@@ -185,11 +245,31 @@
 +		if loaded != nil && (*loaded)(pv) {
 +			continue
 +		}
-+		if needsRemoteInitial(pv) {
-+			deferred = append(deferred, pv)
+ 		pv := pv
++		if pv.VehicleType() == P.HTTP {
++			local, ok := any(pv).(localInitialProvider)
++			if !ok {
++				deferredMu.Lock()
++				deferred = append(deferred, pv)
++				deferredMu.Unlock()
++				continue
++			}
++			wg.Add(1)
++			ch <- struct{}{}
++			go func() {
++				defer func() { <-ch; wg.Done() }()
++				okLocal, err := local.ArkClashInitialLocal()
++				if okLocal {
++					log.Infoln("Start initial provider %s", pv.Name())
++					logProviderInitialError(pv, err)
++					return
++				}
++				deferredMu.Lock()
++				deferred = append(deferred, pv)
++				deferredMu.Unlock()
++			}()
 +			continue
 +		}
- 		pv := pv
  		wg.Add(1)
  		ch <- struct{}{}
  		go func() {
@@ -269,7 +349,7 @@
  func updateSniffer(snifferConfig *sniffer.Config) {
  	dispatcher, err := sniffer.NewDispatcher(snifferConfig)
  	if err != nil {
-@@ -546,6 +712,7 @@
+@@ -546,6 +719,7 @@
  }
  
  func Shutdown() {
