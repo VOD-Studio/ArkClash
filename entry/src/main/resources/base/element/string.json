@@ -517,6 +517,10 @@
       "value": "Community"
     },
     {
+      "name": "about_telegram_copied",
+      "value": "Community link copied"
+    },
+    {
       "name": "about_core_idle",
       "value": "Available after connecting"
     },

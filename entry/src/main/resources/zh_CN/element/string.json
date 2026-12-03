@@ -497,6 +497,10 @@
       "value": "交流群"
     },
     {
+      "name": "about_telegram_copied",
+      "value": "已复制交流群链接"
+    },
+    {
       "name": "about_core_idle",
       "value": "连接后显示"
     },
