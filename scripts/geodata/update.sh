@@ -29,10 +29,16 @@ released="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .name)"
   echo "# <文件名> <sha256> <下载地址>"
 } > "$TMP/lock"
 
-# geoip.metadb 给 GEOIP 规则用，geosite.dat 给 GEOSITE 规则用。
-for name in geoip.metadb geosite.dat; do
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -C - --max-time 600 -o "$TMP/$name" "$UPSTREAM/$name"
-  curl -fsSL --retry 5 --retry-all-errors -o "$TMP/$name.sha256sum" "$UPSTREAM/$name.sha256sum"
+# 四份 Geo 数据库全部内置：geoip.metadb/GeoIP.dat 给 GEOIP 规则用，geosite.dat 给 GEOSITE 规则用，ASN.mmdb 给 IP-ASN 规则用。
+for pair in \
+  "geoip.metadb:geoip.metadb" \
+  "geosite.dat:geosite.dat" \
+  "GeoIP.dat:geoip.dat" \
+  "ASN.mmdb:GeoLite2-ASN.mmdb"; do
+  name="${pair%%:*}"
+  upstream_name="${pair#*:}"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -C - --max-time 600 -o "$TMP/$name" "$UPSTREAM/$upstream_name"
+  curl -fsSL --retry 5 --retry-all-errors -o "$TMP/$name.sha256sum" "$UPSTREAM/$upstream_name.sha256sum"
   expected="$(awk '{print $1}' "$TMP/$name.sha256sum")"
   actual="$(shasum -a 256 "$TMP/$name" | awk '{print $1}')"
   if [[ "$expected" != "$actual" ]]; then

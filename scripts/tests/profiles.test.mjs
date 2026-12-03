@@ -2091,3 +2091,27 @@ test('generalUserAgent 遵循备份恢复后的便携设置路径', async () => 
     assert.equal(await general.generalUserAgent(dir), 'Portable-UA');
   });
 });
+
+test('无详情配置错误不传空参数，中英文文案无多余末尾冒号', () => {
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'));
+  for (const [code, key] of [
+    ['invalid_yaml', 'app.string.err_invalid_yaml'],
+    ['rejected', 'app.string.err_rejected'],
+    ['network', 'app.string.err_network'],
+    ['io', 'app.string.err_io'],
+    ['unknown_fallback', 'app.string.err_network'],
+  ]) {
+    assert.equal(describeError(code), key);
+  }
+  const resourcesDir = path.resolve(etsDir, '../resources');
+  for (const locale of ['base', 'zh_CN']) {
+    const file = path.join(resourcesDir, `${locale}/element/string.json`);
+    const entries = new Map(JSON.parse(fs.readFileSync(file, 'utf8')).string.map((item) => [item.name, item.value]));
+    for (const name of ['err_invalid_yaml', 'err_rejected', 'err_network', 'err_io']) {
+      const text = entries.get(name);
+      assert.ok(typeof text === 'string' && text.length > 0, `${locale}:${name}`);
+      assert.equal(text.includes('%s'), false, `${locale}:${name} 不应含 %s`);
+      assert.equal(/[:：]\s*$/.test(text), false, `${locale}:${name} 不应以冒号结尾`);
+    }
+  }
+});

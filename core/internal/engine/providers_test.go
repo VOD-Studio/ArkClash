@@ -13,6 +13,7 @@ import (
 	"time"
 
 	corecfg "github.com/VOD-Studio/ArkClash/core/internal/config"
+	"github.com/VOD-Studio/ArkClash/core/internal/ctrl"
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
 	"github.com/metacubex/http"
 	"github.com/metacubex/http/httptest"
@@ -45,7 +46,6 @@ func providerTestStart(t *testing.T, home, profileID, yamlContent string) (strin
 	if err != nil {
 		t.Fatalf("start core: %v", err)
 	}
-	tunnel.ArkClashResumeForwarding()
 	t.Cleanup(func() { _ = stop() })
 	status := eng.Status()
 	if status == nil {
@@ -218,6 +218,14 @@ rules:
   - MATCH,DIRECT
 `, srv.URL, home, srv.URL, home, mrsPath)
 	bootID, rev := providerTestStart(t, home, "p-live", cfg)
+
+	// 0. 未开启转发时，启动阶段的 HTTP proxy/rule provider 必须立刻加载成功。
+	if tunnel.Providers()["remote-p"].Count() != 1 {
+		t.Fatalf("expected initial HTTP proxy provider count=1, got %d", tunnel.Providers()["remote-p"].Count())
+	}
+	if !tunnel.RuleProviders()["remote-r"].Match(&C.Metadata{Host: "old.example.test"}, C.RuleMatchHelper{}) {
+		t.Fatal("initial HTTP rule provider did not load on start")
+	}
 
 	// 1. 远程刷新 proxy-provider 和 rule-provider 并验证新节点/规则生效。
 	proxyBody.Store("proxies:\n  - { name: Remote-1, type: ss, server: 10.0.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n  - { name: Remote-2, type: ss, server: 10.0.0.2, port: 8388, cipher: aes-128-gcm, password: pass }\n")
@@ -649,5 +657,138 @@ rules:
 	})
 	if staleRec.Code != http.StatusConflict || !strings.Contains(staleRec.Body.String(), "proxy_stale_config") {
 		t.Fatalf("expected proxy_stale_config, got %d %s", staleRec.Code, staleRec.Body.String())
+	}
+}
+
+func TestHTTPProvidersLoadWithoutForwardingAndAcrossReload(t *testing.T) {
+	home := t.TempDir()
+	var proxyBody atomic.Value
+	proxyBody.Store("proxies:\n  - { name: Init-1, type: ss, server: 10.4.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/p1.yaml":
+			_, _ = w.Write([]byte(proxyBody.Load().(string)))
+		case "/r1.yaml":
+			_, _ = w.Write([]byte("payload:\n  - 'init.example.test'\n"))
+		case "/p2.yaml":
+			_, _ = w.Write([]byte("proxies:\n  - { name: Reloaded-1, type: ss, server: 10.5.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n"))
+		case "/r2.yaml":
+			_, _ = w.Write([]byte("payload:\n  - 'reloaded.example.test'\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg1 := fmt.Sprintf(`mode: rule
+proxy-providers:
+  sub:
+    type: http
+    url: %s/p1.yaml
+    path: %s/sub1.yaml
+rule-providers:
+  rules:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/r1.yaml
+    path: %s/rules1.yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub]
+    proxies: [DIRECT]
+rules:
+  - RULE-SET,rules,Proxy
+  - MATCH,DIRECT
+`, srv.URL, home, srv.URL, home)
+	bootID, rev := providerTestStart(t, home, "p-http-init", cfg1)
+	t.Cleanup(func() {
+		_ = detachTun()
+		eng.mu.Lock()
+		_ = updateVpnState("stopped", "stopped", false)
+		eng.mu.Unlock()
+	})
+
+	// 1. 预热未连接阶段：proxy/rule provider 首次加载即生效，节点快照可见。
+	if id := snapshotNodeID(t, "Proxy", "Init-1"); id == "" {
+		t.Fatal("Init-1 missing from proxy snapshot after start without forwarding")
+	}
+	if !tunnel.RuleProviders()["rules"].Match(&C.Metadata{Host: "init.example.test"}, C.RuleMatchHelper{}) {
+		t.Fatal("initial HTTP rule provider did not load without forwarding")
+	}
+
+	// 2. 未连接阶段手动刷新 proxy-provider：更新节点并推送 providers 事件给界面刷新。
+	events, unsubscribe := ctrl.SubscribeEvents(16)
+	defer unsubscribe()
+	proxyBody.Store("proxies:\n  - { name: Init-1, type: ss, server: 10.4.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n  - { name: Updated-2, type: ss, server: 10.4.0.2, port: 8388, cipher: aes-128-gcm, password: pass }\n")
+	rec := doJSONRequest(eng.providers.HandleUpdate, http.MethodPost, "/arkclash/providers/update", providers.UpdateRequest{
+		BootID: bootID, ConfigRevision: rev, Kind: "proxy", Name: "sub",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disconnected proxy provider update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if id := snapshotNodeID(t, "Proxy", "Updated-2"); id == "" {
+		t.Fatal("Updated-2 missing from proxy snapshot after disconnected update")
+	}
+	deadline := time.After(2 * time.Second)
+	gotProvidersEvent := false
+	for !gotProvidersEvent {
+		select {
+		case raw := <-events:
+			var evt struct {
+				Type    string `json:"type"`
+				Profile string `json:"profile"`
+			}
+			if json.Unmarshal(raw, &evt) == nil && evt.Type == "providers" && evt.Profile == "p-http-init" {
+				gotProvidersEvent = true
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for providers event after proxy-provider update")
+		}
+	}
+
+	// 3. 连接 VPN 后热切换至新配置：CommitReload 暂停业务转发期间，新配置的 HTTP provider 仍可正常初始加载。
+	lifecycleVpnState(t, "started", "preparing", true)
+	if err := attachTun(12, tunNetworkOptions{Stack: "gvisor", MTU: 1500, DNSHijacking: true}, hostAttachIdentity()); err != nil {
+		t.Fatal(err)
+	}
+	lifecycleVpnState(t, "started", "running", true)
+
+	cfg2Path := filepath.Join(home, "profiles", "p-http-reload.yaml")
+	cfg2 := fmt.Sprintf(`mode: rule
+proxy-providers:
+  sub2:
+    type: http
+    url: %s/p2.yaml
+    path: %s/sub2.yaml
+rule-providers:
+  rules2:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/r2.yaml
+    path: %s/rules2.yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub2]
+    proxies: [DIRECT]
+rules:
+  - RULE-SET,rules2,Proxy
+  - MATCH,DIRECT
+`, srv.URL, home, srv.URL, home)
+	if err := os.WriteFile(cfg2Path, []byte(cfg2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reload(cfg2Path, "p-http-reload", nil); err != nil {
+		t.Fatalf("reload while connected: %v", err)
+	}
+	if id := snapshotNodeID(t, "Proxy", "Reloaded-1"); id == "" {
+		t.Fatal("Reloaded-1 missing after connected reload")
+	}
+	if !tunnel.RuleProviders()["rules2"].Match(&C.Metadata{Host: "reloaded.example.test"}, C.RuleMatchHelper{}) {
+		t.Fatal("reloaded HTTP rule provider did not load during connected reload")
 	}
 }

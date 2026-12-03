@@ -90,6 +90,21 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.6.6](https://github.com/VOD-Studio/ArkClash/compare/v0.6.5...v0.6.6) (2026-12-02)
+
+
+### 修复
+
+* **core:** 代理集合更新时推送界面事件并补充未连接加载测试 ([515e22a](https://github.com/VOD-Studio/ArkClash/commit/515e22a450e9ac1a965779902a8a74b8ba1d8259))
+* **core:** 兼容桌面端配置中的不安全 provider 路径与受限字段 ([d4e7b6b](https://github.com/VOD-Studio/ArkClash/commit/d4e7b6bc7285006a2c35aca4db2fe3df63f676dc))
+* **core:** 内置 HTTP 请求改走规则拨号避免 provider 首次加载被拦截 ([dbf61b4](https://github.com/VOD-Studio/ArkClash/commit/dbf61b4b15e387ccf13320c87e776833c3b3f488))
+* **core:** 启用控制面板时清理配置端口同步预留 9090 ([5465aab](https://github.com/VOD-Studio/ArkClash/commit/5465aab45e9c883fc2dfa81fe578fc67d3483a74))
+* **geodata:** 内置全套 Geo 数据库并压缩 HAP 体积 ([0a02b77](https://github.com/VOD-Studio/ArkClash/commit/0a02b77434a920cc1a8429ec305c6048d9767dfc))
+* **ui:** 代理集合更新时自动刷新节点页并允许未连接时手动刷新 ([c65b10a](https://github.com/VOD-Studio/ArkClash/commit/c65b10a581f8bcf5309c38b5a53fda383a68c65a))
+* **ui:** 内核启动失败时持久化脱敏诊断并在日志页展示导出 ([640ed76](https://github.com/VOD-Studio/ArkClash/commit/640ed76aebc19abb2dd63411c89c868f00cdf7f9))
+* **ui:** 去掉无详情错误提示末尾多余的冒号 ([3e126e4](https://github.com/VOD-Studio/ArkClash/commit/3e126e406570fe89f47c165ba540c70f2f98bd74))
+* 修复代理集合加载、配置兼容、启动诊断与全量 Geo 打包 ([6bf7e7f](https://github.com/VOD-Studio/ArkClash/commit/6bf7e7fb23dd232dbefbaec8b4f226de3512699d))
+
 ## [0.6.5](https://github.com/VOD-Studio/ArkClash/compare/v0.6.4...v0.6.5) (2026-12-02)
 
 

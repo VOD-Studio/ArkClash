@@ -148,19 +148,27 @@ type automaticRuntimeGroup interface {
 	Refresh(time.Time) time.Duration
 }
 
+// 推给界面的「代理集合节点已更新」事件，格式和 entry/src/main/ets/client/ProfileCommands.ets 一致。
+type providersUpdatedEvent struct {
+	Type    string `json:"type"`
+	Profile string `json:"profile"`
+}
+
 type runtimeRouteWatch struct {
-	e              *Engine
-	bootID         string
-	configRevision uint64
-	groups         map[constant.ProxyAdapter]automaticRuntimeGroup
-	providers      map[P.ProxyProvider]struct{}
-	members        atomic.Pointer[map[constant.Proxy]struct{}]
-	changes        atomic.Uint64
-	refresh        atomic.Bool
-	published      uint64
-	wake           chan struct{}
-	done           chan struct{}
-	subscriptions  []io.Closer
+	e                  *Engine
+	bootID             string
+	configRevision     uint64
+	groups             map[constant.ProxyAdapter]automaticRuntimeGroup
+	providers          map[P.ProxyProvider]struct{}
+	members            atomic.Pointer[map[constant.Proxy]struct{}]
+	changes            atomic.Uint64
+	providerChanges    atomic.Uint64
+	refresh            atomic.Bool
+	published          uint64
+	publishedProviders uint64
+	wake               chan struct{}
+	done               chan struct{}
+	subscriptions      []io.Closer
 }
 
 func (watch *runtimeRouteWatch) notify() {
@@ -226,6 +234,7 @@ func (e *Engine) watchRuntimeRoutesLocked(cfg *config.Config) {
 				return
 			}
 			watch.changes.Add(1)
+			watch.providerChanges.Add(1)
 			watch.refresh.Store(true)
 			watch.notify()
 		}),
@@ -287,6 +296,10 @@ func (watch *runtimeRouteWatch) run() {
 			if changes := watch.changes.Load(); changes != watch.published {
 				watch.published = changes
 				e.publishRuntimeLocked()
+			}
+			if providerChanges := watch.providerChanges.Load(); providerChanges != watch.publishedProviders {
+				watch.publishedProviders = providerChanges
+				ctrl.Emit(providersUpdatedEvent{Type: "providers", Profile: e.current.Profile})
 			}
 			return nil
 		})

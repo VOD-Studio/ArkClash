@@ -75,10 +75,25 @@ function createResourcesHarness(dir, timers = {}) {
       await new Promise((resolve, reject) => fs.fsync(fd, error => error ? reject(error) : resolve()));
     },
     async rename(from, to) { check('rename', to); await fsp.rename(from, to); },
-    async unlink(file) { check('unlink', file); try { await fsp.unlink(file); } catch (error) { platformError(error); } }
+    async unlink(file) { check('unlink', file); try { await fsp.unlink(file); } catch (error) { platformError(error); } },
+    async mkdir(file) { check('mkdir', file); await fsp.mkdir(file); },
+    async rmdir(file) {
+      check('rmdir', file);
+      try { await fsp.rm(file, { recursive: true }); }
+      catch (error) { platformError(error); }
+    }
+  };
+  const zlib = {
+    async decompressFile(inFile, outDir) {
+      check('decompress', inFile);
+      const parsed = JSON.parse(await fsp.readFile(inFile, 'utf8'));
+      for (const [entry, content] of Object.entries(parsed)) {
+        await fsp.writeFile(path.join(outDir, entry), content, 'utf8');
+      }
+    }
   };
   const kits = {
-    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {},
+    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': { zlib },
     '@kit.CoreFileKit': { fileIo },
     '@kit.ArkTS': { url: { URL: { parseURL: source => new URL(source) } }, util: {
       TextEncoder: class { encodeInto(text) { return new TextEncoder().encode(text); } },
@@ -104,9 +119,13 @@ function createResourcesHarness(dir, timers = {}) {
   }
   const geo = load('shared/GeoResources.ets');
   const installer = load('vpn/GeoData.ets');
+  const packFixture = (name, content) => Buffer.from(JSON.stringify({ [name]: content }));
   const resources = new Map([
-    ['geo/VERSION', Buffer.from('bundle-v2')], ['geo/geoip.metadb', Buffer.from('bundled-mmdb')],
-    ['geo/geosite.dat', Buffer.from('bundled-geosite')]
+    ['geo/VERSION', Buffer.from('bundle-v2')],
+    ['geo/geoip.metadb.zip', packFixture('geoip.metadb', 'bundled-mmdb')],
+    ['geo/geosite.dat.zip', packFixture('geosite.dat', 'bundled-geosite')],
+    ['geo/GeoIP.dat.zip', packFixture('GeoIP.dat', 'bundled-geoip')],
+    ['geo/ASN.mmdb.zip', packFixture('ASN.mmdb', 'bundled-asn')]
   ]);
   const context = { filesDir: dir, resourceManager: { async getRawFileContent(name) {
     const bytes = resources.get(name);
@@ -126,6 +145,8 @@ const plain = data => JSON.parse(JSON.stringify(data));
 async function existingBundle(dir) {
   await fsp.writeFile(path.join(dir, 'geoip.metadb'), 'old-mmdb');
   await fsp.writeFile(path.join(dir, 'geosite.dat'), 'old-geosite');
+  await fsp.writeFile(path.join(dir, 'GeoIP.dat'), 'old-geoip');
+  await fsp.writeFile(path.join(dir, 'ASN.mmdb'), 'old-asn');
   await fsp.writeFile(path.join(dir, 'geo.version'), 'bundle-v1');
 }
 
@@ -261,14 +282,16 @@ test('元数据缺失与损坏可区分，权限/stat/list故障不伪装成未�
   await assert.rejects(geo.readGeoFileInfos(dir), /geo_io/);
 }));
 
-test('bundle升级替换未接管资源，只打包原两项，版本相同不重复复制', async () => sandbox(async (dir, h) => {
+test('bundle升级替换未接管资源，内置全套四项，版本相同不重复解压', async () => sandbox(async (dir, h) => {
   await existingBundle(dir);
-  assert.equal(await h.installer.installGeoData(h.context, dir), 2);
+  assert.equal(await h.installer.installGeoData(h.context, dir), 4);
   assert.equal(await fsp.readFile(path.join(dir, 'geoip.metadb'), 'utf8'), 'bundled-mmdb');
   assert.equal(await fsp.readFile(path.join(dir, 'geosite.dat'), 'utf8'), 'bundled-geosite');
+  assert.equal(await fsp.readFile(path.join(dir, 'GeoIP.dat'), 'utf8'), 'bundled-geoip');
+  assert.equal(await fsp.readFile(path.join(dir, 'ASN.mmdb'), 'utf8'), 'bundled-asn');
   assert.equal(await fsp.readFile(path.join(dir, 'geo.version'), 'utf8'), 'bundle-v2');
   assert.equal(await h.installer.installGeoData(h.context, dir), 0);
-  assert.deepEqual((await fsp.readdir(dir)).sort(), ['geo.version', 'geoip.metadb', 'geosite.dat']);
+  assert.deepEqual((await fsp.readdir(dir)).sort(), ['ASN.mmdb', 'GeoIP.dat', 'geo.version', 'geoip.metadb', 'geosite.dat']);
 }));
 
 test('升级保护managed与损坏元数据，大小写别名不会另建重复文件', async () => sandbox(async (dir, h) => {
@@ -276,9 +299,11 @@ test('升级保护managed与损坏元数据，大小写别名不会另建重复�
   await fsp.rename(path.join(dir, 'geoip.metadb'), path.join(dir, 'Country.mmdb'));
   await managed(dir, 'mmdb');
   await fsp.writeFile(path.join(dir, 'geo-geosite.json'), '{corrupt');
-  assert.equal(await h.installer.installGeoData(h.context, dir), 0);
+  assert.equal(await h.installer.installGeoData(h.context, dir), 2);
   assert.equal(await fsp.readFile(path.join(dir, 'Country.mmdb'), 'utf8'), 'old-mmdb');
   assert.equal(await fsp.readFile(path.join(dir, 'geosite.dat'), 'utf8'), 'old-geosite');
+  assert.equal(await fsp.readFile(path.join(dir, 'GeoIP.dat'), 'utf8'), 'bundled-geoip');
+  assert.equal(await fsp.readFile(path.join(dir, 'ASN.mmdb'), 'utf8'), 'bundled-asn');
   await assert.rejects(fsp.stat(path.join(dir, 'geoip.metadb')), { code: 'ENOENT' });
   assert.equal(await fsp.readFile(path.join(dir, 'geo.version'), 'utf8'), 'bundle-v2');
 }));
@@ -296,8 +321,8 @@ test('相同bundle版本也恢复单项缺失，即使其元数据已接管或�
   assert.equal(await fsp.readFile(path.join(dir, 'geosite.dat'), 'utf8'), 'bundled-geosite');
 }));
 
-test('复制短写与write/close/fsync/rename故障不破坏活动文件、不更新stamp且清理临时文件', async () => {
-  for (const fault of ['short', 'open', 'write', 'close', 'fsync', 'rename']) {
+test('复制短写与write/decompress/close/fsync/rename故障不破坏活动文件、不更新stamp且清理临时文件', async () => {
+  for (const fault of ['short', 'open', 'write', 'decompress', 'close', 'fsync', 'rename']) {
     await sandbox(async (dir, h) => {
       await existingBundle(dir);
       h.controls.shortWrite = fault === 'short';
@@ -311,7 +336,7 @@ test('复制短写与write/close/fsync/rename故障不破坏活动文件、不�
   }
 });
 
-test('第二个资源复制中断保持旧stamp，重试可完成；元数据IO错误中止而不覆盖', async () => sandbox(async (dir, h) => {
+test('第二个资源解压中断保持旧stamp，重试可完成；元数据IO错误中止而不覆盖', async () => sandbox(async (dir, h) => {
   await existingBundle(dir);
   h.controls.fail = (op, file) => op === 'write' && file.includes('geosite.dat');
   await assert.rejects(h.installer.installGeoData(h.context, dir));
@@ -321,7 +346,7 @@ test('第二个资源复制中断保持旧stamp，重试可完成；元数据IO�
   h.controls.fail = (op, file) => op === 'read' && file.endsWith('geo-mmdb.json');
   await assert.rejects(h.installer.installGeoData(h.context, dir), /geo_io/);
   h.controls.fail = undefined;
-  assert.equal(await h.installer.installGeoData(h.context, dir), 2);
+  assert.equal(await h.installer.installGeoData(h.context, dir), 4);
 }));
 
 test('未包含bundle资产的开发包不创建数据库或版本标记', async () => sandbox(async (dir, h) => {
@@ -1189,4 +1214,32 @@ test('本地文件替换暂存并自动清理候选文件，失败时保留安�
   assert.equal(fs.existsSync(stagedPath), false);
   assert.equal(h.store.ruleItems[0].error, 'provider_invalid_content');
   assert.equal(h.store.notice?.kind, 'error');
+}));
+
+test('核心已就绪但未连接 VPN 时仍允许手动刷新远程 HTTP Provider', async () => sandbox(async dir => {
+  const h = runtimeProvidersHarness(dir);
+  const snap = {
+    bootId: 'boot-3', configRevision: 1, profile: 'p1', revision: 1,
+    items: [
+      { kind: 'proxy', name: 'remote-p', vehicleType: 'http', count: 0, updatedAt: 0, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' }
+    ]
+  };
+  h.server.get = async () => JSON.stringify(snap);
+  h.store.load(h.context);
+  h.store.setVisible(true);
+  h.store.setConnection(true, false, 'boot-3', 1);
+  await untilResource(() => h.store.loaded);
+
+  assert.equal(h.store.canRefreshRemote, true);
+  h.server.update = async body => {
+    assert.equal(body.kind, 'proxy');
+    assert.equal(body.name, 'remote-p');
+    return JSON.stringify({
+      bootId: 'boot-3', configRevision: 1, profile: 'p1', revision: 2,
+      items: [{ ...snap.items[0], count: 4, updatedAt: 3000, outcome: 'updated' }]
+    });
+  };
+  await h.store.refreshProvider('proxy', 'remote-p');
+  assert.equal(h.store.proxyItems[0].count, 4);
+  assert.equal(h.store.notice?.kind, 'updated');
 }));

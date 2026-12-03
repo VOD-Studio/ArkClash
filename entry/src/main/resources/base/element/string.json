@@ -898,19 +898,19 @@
     },
     {
       "name": "err_invalid_yaml",
-      "value": "Invalid YAML: %s"
+      "value": "Invalid YAML"
     },
     {
       "name": "err_rejected",
-      "value": "The core cannot load it: %s"
+      "value": "The core cannot load it"
     },
     {
       "name": "err_network",
-      "value": "Network error: %s"
+      "value": "Network error"
     },
     {
       "name": "err_io",
-      "value": "File error: %s"
+      "value": "File error"
     },
     {
       "name": "err_not_found",

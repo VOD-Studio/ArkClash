@@ -1051,7 +1051,7 @@ async function warmBrowserHarness() {
     `import { applyProxyDelayViews, buildProxyViews } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
     `let current; export function setSnapshot(next) { current = next; }\n` +
-    `export let attempts = 0;\n` +
+    `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
     `export const connection = { coreReady: true, coreStarting: false, connected: false, busy: false,
       offlineWritable: false, bootId: 'warm', configRevision: 7, mode: 'rule',
       async ensureReady(_context, automatic) {
@@ -1060,8 +1060,8 @@ async function warmBrowserHarness() {
         this.coreReady = true;
       } };\n` +
     `function assertExplicit(automatic) { if (automatic !== false) throw new Error('not_explicit'); }\n` +
-    `class ProfileEvents { start() {} stop() {} }\n` +
-    `async function readOnlineProxies() { return current; }\n` +
+    `class ProfileEvents { constructor(onEvent) { this.onEvent = onEvent; } start() { eventListener = this.onEvent; } stop() { if (eventListener === this.onEvent) eventListener = null; } }\n` +
+    `async function readOnlineProxies() { reads++; return current; }\n` +
     `async function readOfflineProxies() { return { ...current, online: false }; }\n`);
   const module = await import(browserUrl);
   const current = snapshot();
@@ -1339,4 +1339,42 @@ test('全局测速地址作为无自定义 url 代理组的默认测速地址，
   const alpha = views.find(group => group.name === 'Main').nodes.find(node => node.id === 'Alpha US');
   assert.equal(alpha.delay, 55);
   tests.cancel();
+});
+
+test('代理集合 providers 事件仅对当前配置自动刷新节点列表', async () => {
+  const { module, current, browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  const initialReads = module.reads;
+  assert.equal(typeof module.eventListener, 'function');
+
+  // 非当前配置的 providers 事件不触发刷新。
+  module.eventListener({ type: 'providers', profile: 'other' });
+  await drainConsumers();
+  assert.equal(module.reads, initialReads);
+
+  // 当前配置的 providers 事件刷新出新拉取到的节点。
+  const updated = client.offlineProxySnapshot('one', {
+    revision: 'fixture.2',
+    proxies: 5,
+    nodes: [
+      { name: 'Alpha US', type: 'VLESS' }, { name: 'beta HK', type: 'VMess' },
+      { name: 'Gamma JP', type: 'Trojan' }, { name: 'Delta SG', type: 'Shadowsocks' },
+      { name: 'REJECT', type: 'Reject' }
+    ],
+    groups: [
+      { name: 'Main', type: 'select', members: ['Alpha US', 'beta HK', 'Gamma JP', 'Delta SG', 'REJECT'], dynamic: false }
+    ]
+  }, { Main: 'Alpha US' }, 'rule', true);
+  updated.online = true;
+  updated.offlineWritable = false;
+  updated.bootId = 'warm';
+  updated.configRevision = 7;
+  updated.revision = (current.revision ?? 1) + 1;
+  module.setSnapshot(updated);
+  module.eventListener({ type: 'providers', profile: 'one' });
+  await drainConsumers();
+  assert.equal(module.reads, initialReads + 1);
+  assert.ok(browser.groups.find(group => group.name === 'Main').nodes.some(node => node.id === 'Delta SG'));
+  browser.suspend();
 });

@@ -80,6 +80,7 @@ const kits = {
     readRuntime: async () => state.runtime,
     readRuntimeInstance: async () => state.instance,
     takeCoreError: async () => undefined,
+    writeLastCoreError: () => {},
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
       state.writingRuntime = true;
@@ -1381,4 +1382,43 @@ test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 
   state.status = ready;
   await connection.connect(context);
   assert.equal(connection.connected, true);
+});
+
+test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍保留直到显式清理', async () => {
+  const files = new Map();
+  const runtimeMod = loadConsumer('../../entry/src/main/ets/shared/Runtime.ets', {
+    '@kit.AbilityKit': { appManager: {} },
+    '@kit.ArkTS': { process: { pid: 1 } },
+    '@kit.CoreFileKit': {
+      fileIo: {
+        async unlink(file) { files.delete(file); },
+        async access(file) { return files.has(file); }
+      }
+    },
+    './Files': {
+      async readText(file) { return files.get(file); },
+      writeText(file, text) { files.set(file, text); },
+      async writeTextAsync(file, text) { files.set(file, text); }
+    },
+    './VpnNetwork': {}
+  });
+  const dir = '/data/storage/el2/base/haps/entry/files';
+  runtimeMod.writeCoreError(dir,
+    `parse proxy provider sub error: ${dir}/profiles/p1.yaml failed fetching https://gist.githubusercontent.com/u/token/raw\nnext line`);
+
+  // takeCoreError 消费一次性 core_error.txt 后，last-core-error.json 仍可供日志页展示与导出。
+  const once = await runtimeMod.takeCoreError(dir);
+  assert.ok(once.includes('parse proxy provider sub error'));
+  assert.equal(await runtimeMod.takeCoreError(dir), undefined);
+
+  const persisted = await runtimeMod.readLastCoreError(dir);
+  assert.ok(persisted !== undefined);
+  assert.equal(persisted.message.includes('gist.githubusercontent.com'), false);
+  assert.equal(persisted.message.includes(dir), false);
+  assert.equal(persisted.message.includes('\n'), false);
+  assert.ok(persisted.message.includes('<sandbox>/profiles/p1.yaml'));
+  assert.ok(persisted.message.includes('[url]'));
+
+  await runtimeMod.clearLastCoreError(dir);
+  assert.equal(await runtimeMod.readLastCoreError(dir), undefined);
 });

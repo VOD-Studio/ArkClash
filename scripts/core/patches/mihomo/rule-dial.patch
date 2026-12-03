@@ -1,11 +1,12 @@
 --- /dev/null
 +++ b/tunnel/dial.go
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,81 @@
 +package tunnel
 +
 +import (
 +	"context"
 +	"errors"
++	"net"
 +	"time"
 +
 +	"github.com/metacubex/mihomo/component/resolver"
@@ -16,6 +17,21 @@
 +// DialContext 为内置 HTTP 消费者复用规则解析；取消覆盖规则 DNS、重试与实际出站拨号。
 +func DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
 +	return DialContextWithTimeout(ctx, metadata, C.DefaultTCPTimeout)
++}
++
++// DialInnerContext 供内置 HTTP 请求按当前规则拨号并传播取消，不经过业务入站转发门禁。
++func (t tunnel) DialInnerContext(ctx context.Context, address string, proxy string) (net.Conn, error) {
++	metadata := &C.Metadata{
++		NetWork:      C.TCP,
++		Type:         C.INNER,
++		DNSMode:      C.DNSNormal,
++		Process:      C.MihomoName,
++		SpecialProxy: proxy,
++	}
++	if err := metadata.SetRemoteAddress(address); err != nil {
++		return nil, err
++	}
++	return DialContext(ctx, metadata)
 +}
 +
 +// DialContextWithTimeout 限制连接阶段；传零表示沿用调用方的请求期限。
@@ -786,3 +802,99 @@
  	// When sending queries over a QUIC connection, the DNS Message ID MUST be
  	// set to zero.
  	m = m.Copy()
+--- a/listener/inner/tcp.go
++++ b/listener/inner/tcp.go
+@@ -1,21 +1,46 @@
+ package inner
+ 
+ import (
++	"context"
+ 	"errors"
+ 	"net"
++	"sync"
+ 
+ 	N "github.com/metacubex/mihomo/common/net"
+ 	C "github.com/metacubex/mihomo/constant"
+ )
+ 
+-var tunnel C.Tunnel
++var (
++	tunnelMu sync.RWMutex
++	tunnel   C.Tunnel
++)
+ 
+ func New(t C.Tunnel) {
++	tunnelMu.Lock()
+ 	tunnel = t
++	tunnelMu.Unlock()
+ }
+ 
+ func GetTunnel() C.Tunnel {
+-	return tunnel
++	tunnelMu.RLock()
++	t := tunnel
++	tunnelMu.RUnlock()
++	return t
++}
++
++type innerDialer interface {
++	DialInnerContext(ctx context.Context, address string, proxy string) (net.Conn, error)
++}
++
++// DialContext 直接走内核规则拨号并传播调用方取消，不经过业务入站转发门禁。
++func DialContext(ctx context.Context, tunnel C.Tunnel, address string, proxy string) (net.Conn, error) {
++	if tunnel == nil {
++		return nil, errors.New("tunnel uninitialized")
++	}
++	if dialer, ok := tunnel.(innerDialer); ok {
++		return dialer.DialInnerContext(ctx, address, proxy)
++	}
++	return HandleTcp(tunnel, address, proxy)
+ }
+ 
+ func HandleTcp(tunnel C.Tunnel, address string, proxy string) (conn net.Conn, err error) {
+--- a/component/http/http.go
++++ b/component/http/http.go
+@@ -5,7 +5,6 @@
+ 	"io"
+ 	"net"
+ 	URL "net/url"
+-	"runtime"
+ 	"strings"
+ 	"time"
+ 
+@@ -70,18 +69,28 @@
+ 	transport := &http.Transport{
+ 		// from http.DefaultTransport
+-		DisableKeepAlives:     runtime.GOOS == "android",
++		DisableKeepAlives:     true,
+ 		MaxIdleConns:          100,
+ 		IdleConnTimeout:       30 * time.Second,
+ 		TLSHandshakeTimeout:   10 * time.Second,
+ 		ExpectContinueTimeout: 1 * time.Second,
+-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
++		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
++			// Transport 异步拨号会剥离请求取消；把外层请求 ctx 重新绑定到本次拨号。
++			dialCtx, cancelDial := context.WithCancel(dialCtx)
++			stopCancel := context.AfterFunc(ctx, cancelDial)
++			if ctx.Err() != nil {
++				cancelDial()
++			}
++			defer func() {
++				stopCancel()
++				cancelDial()
++			}()
+ 			if opt.dialer != nil {
+-				return opt.dialer.DialContext(ctx, network, address)
++				return opt.dialer.DialContext(dialCtx, network, address)
+ 			}
+-			if conn, err := inner.HandleTcp(inner.GetTunnel(), address, opt.specialProxy); err == nil {
+-				return conn, nil
++			if t := inner.GetTunnel(); t != nil {
++				return inner.DialContext(dialCtx, t, address, opt.specialProxy)
+ 			}
+-			return dialer.DialContext(ctx, network, address)
++			return dialer.DialContext(dialCtx, network, address)
+ 		},
+ 		TLSClientConfig: tlsConfig,
+ 	}
