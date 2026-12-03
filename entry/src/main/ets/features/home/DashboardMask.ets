@@ -31,17 +31,18 @@ const ENTER_NOSE_DELAY = 500;
 struct MaskWave {
   @Param duration: number = 0;
   @Param unit: number = 1;
+  @Param commands: string = '';
   @Param color: ResourceColor = Color.Transparent;
   @Local private looping: boolean = false;
 
   build() {
-    Shape() {
-      Path().commands(MASK_WAVE).fill(this.color).strokeWidth(0)
-    }
-    .viewPort({ x: '0px', y: '0px', width: `${MASK_WAVE_WIDTH}px`, height: `${MASK_WAVE_HEIGHT}px` })
-    .width(MASK_WAVE_WIDTH * this.unit)
-    .height(MASK_WAVE_HEIGHT * this.unit)
-    .translate({ x: this.looping ? -MASK_VIEW_WIDTH * this.unit : 0 })
+    Path()
+      .commands(this.commands)
+      .fill(this.color)
+      .strokeWidth(0)
+      .width(MASK_WAVE_WIDTH * this.unit)
+      .height(MASK_WAVE_HEIGHT * this.unit)
+      .translate({ x: this.looping ? -MASK_VIEW_WIDTH * this.unit : 0 })
     .animation({
       duration: this.looping ? this.duration : 0,
       curve: Curve.Linear,
@@ -68,13 +69,17 @@ export struct DashboardMask {
   // 冷启动首次显示首页时为 true：笔触、刻痕和鼻子从未出现状态过渡到当前状态。
   @Param entering: boolean = false;
   @Event onToggle: () => void = () => {};
-  @Local private faceClip: string = '';
-  @Local private swooshClip: string = '';
+  @Local private outlinePath: string = '';
+  @Local private swooshPath: string = '';
+  @Local private nosePath: string = '';
+  @Local private wavePath: string = '';
+  // 一个设计单位对应的物理像素数，描边宽度跟着路径一起缩放。
+  @Local private pixels: number = 1;
   @Local private drawn: boolean = true;
 
   aboutToAppear(): void {
     this.drawn = !this.entering;
-    this.updateClips();
+    this.updatePaths();
   }
 
   private swooshShown(): boolean {
@@ -82,11 +87,14 @@ export struct DashboardMask {
   }
 
   @Monitor('maskWidth')
-  updateClips(): void {
-    // clipShape 的路径按 px 解释，先把设计坐标换算到当前尺寸。
-    const factor = this.getUIContext().vp2px(this.maskWidth / MASK_VIEW_WIDTH);
-    this.faceClip = scalePath(MASK_OUTLINE, factor);
-    this.swooshClip = scalePath(MASK_SWOOSH, factor);
+  updatePaths(): void {
+    // 路径坐标按 px 解释，先把设计坐标换算到当前尺寸；裁剪和绘制共用同一份结果。
+    // 不用 Shape 的 viewPort：首帧后宽度收窄时它仍按旧尺寸映射，描边和鼻子会与裁出的眼罩错开。
+    this.pixels = this.getUIContext().vp2px(this.maskWidth / MASK_VIEW_WIDTH);
+    this.outlinePath = scalePath(MASK_OUTLINE, this.pixels);
+    this.swooshPath = scalePath(MASK_SWOOSH, this.pixels);
+    this.nosePath = scalePath(MASK_NOSE, this.pixels);
+    this.wavePath = scalePath(MASK_WAVE, this.pixels);
   }
 
   private unit(): number {
@@ -113,20 +121,20 @@ export struct DashboardMask {
   }
 
   @Builder
-  Wave(colors: MaskColors) {
+  Wave() {
     if (this.waveDuration() === 1400) {
-      MaskWave({ duration: 1400, unit: this.unit(), color: colors.liquidTop })
+      MaskWave({ duration: 1400, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
     } else if (this.waveDuration() === 2400) {
-      MaskWave({ duration: 2400, unit: this.unit(), color: colors.liquidTop })
+      MaskWave({ duration: 2400, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
     } else {
-      MaskWave({ duration: 0, unit: this.unit(), color: colors.liquidTop })
+      MaskWave({ duration: 0, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
     }
   }
 
   @Builder
-  Liquid(colors: MaskColors) {
+  Liquid() {
     Stack({ alignContent: Alignment.TopStart }) {
-      this.Wave(colors)
+      this.Wave()
       Stack() {
         // 液体中下部一团柔光，让液面有厚度
         Column()
@@ -135,7 +143,7 @@ export struct DashboardMask {
           .radialGradient({
             center: ['50%', '50%'],
             radius: this.maskWidth * 0.42,
-            colors: [[colors.liquidGlow, 0], [clearColor(colors.liquidGlow), 0.7]]
+            colors: [[this.colors().liquidGlow, 0], [clearColor(this.colors().liquidGlow), 0.7]]
           })
           .scale({ y: (LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit() * 0.49 / (this.maskWidth * 0.42) })
           .position({ x: this.maskWidth * 0.08,
@@ -144,7 +152,7 @@ export struct DashboardMask {
       .width('100%')
       .height((LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit())
       .margin({ top: LIQUID_BODY_TOP * this.unit() })
-      .linearGradient({ angle: 180, colors: [[colors.liquidTop, 0], [colors.liquidBottom, 1]] })
+      .linearGradient({ angle: 180, colors: [[this.colors().liquidTop, 0], [this.colors().liquidBottom, 1]] })
     }
     .width(this.maskWidth)
     .height(LIQUID_HEIGHT * this.unit())
@@ -158,21 +166,21 @@ export struct DashboardMask {
   }
 
   @Builder
-  Etch(colors: MaskColors) {
+  Etch() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Shape() {
-        Path().commands(MASK_SWOOSH).fill(colors.etchLight).strokeWidth(0)
-      }
-      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-      .width(this.maskWidth)
-      .height(MASK_VIEW_HEIGHT * this.unit())
-      .translate({ y: 1.2 * this.unit() })
-      Shape() {
-        Path().commands(MASK_SWOOSH).fill(colors.etchInk).strokeWidth(0)
-      }
-      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-      .width(this.maskWidth)
-      .height(MASK_VIEW_HEIGHT * this.unit())
+      Path()
+        .commands(this.swooshPath)
+        .fill(this.colors().etchLight)
+        .strokeWidth(0)
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
+        .translate({ y: 1.2 * this.unit() })
+      Path()
+        .commands(this.swooshPath)
+        .fill(this.colors().etchInk)
+        .strokeWidth(0)
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
     }
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
@@ -184,25 +192,25 @@ export struct DashboardMask {
   }
 
   @Builder
-  Swoosh(colors: MaskColors) {
+  Swoosh() {
     // 外层只负责缩放；揭开窗口与内容做等距反向平移，笔触不动、可见范围从左往右扩展。
     Stack({ alignContent: Alignment.TopStart }) {
       Stack({ alignContent: Alignment.TopStart }) {
         Stack({ alignContent: Alignment.TopStart }) {
-          Shape() {
-            Path().commands(MASK_SWOOSH).fill(colors.swooshShadow).strokeWidth(0)
-          }
-          .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-          .width(this.maskWidth)
-          .height(MASK_VIEW_HEIGHT * this.unit())
-          .translate({ y: this.unit() })
-          .blur(2)
+          Path()
+            .commands(this.swooshPath)
+            .fill(this.colors().swooshShadow)
+            .strokeWidth(0)
+            .width(this.maskWidth)
+            .height(MASK_VIEW_HEIGHT * this.unit())
+            .translate({ y: this.unit() })
+            .blur(2)
           Column()
             .width(this.maskWidth)
             .height(MASK_VIEW_HEIGHT * this.unit())
-            .linearGradient({ angle: 90, colors: [[colors.swooshEdge, 0], ['#FFFFFFFF', 0.4], ['#FFFFFFFF', 0.7],
-              [colors.swooshEdge, 1]] })
-            .clipShape(new PathShape({ commands: this.swooshClip }))
+            .linearGradient({ angle: 90, colors: [[this.colors().swooshEdge, 0], ['#FFFFFFFF', 0.4], ['#FFFFFFFF', 0.7],
+              [this.colors().swooshEdge, 1]] })
+            .clipShape(new PathShape({ commands: this.swooshPath }))
         }
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
@@ -213,7 +221,7 @@ export struct DashboardMask {
       .height(MASK_VIEW_HEIGHT * this.unit())
       .clip(true)
       .translate({ x: this.swooshShown() ? 0 : -this.maskWidth })
-      .opacity(this.swooshShown() ? colors.swooshOpacity : 0)
+      .opacity(this.swooshShown() ? this.colors().swooshOpacity : 0)
       .animation(this.swooshMotion())
     }
     .width(this.maskWidth)
@@ -233,46 +241,51 @@ export struct DashboardMask {
   }
 
   @Builder
-  Outline(color: ResourceColor, width: number, offset: number, blur: number) {
-    Shape() {
-      Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(color).strokeWidth(`${width}px`)
-    }
-    .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-    .width(this.maskWidth)
-    .height(MASK_VIEW_HEIGHT * this.unit())
-    .translate({ y: offset * this.unit() })
-    .blur(blur * this.unit())
+  Outline(shade: boolean) {
+    // 上沿内阴影宽 16、下移 7；下沿接光宽 8、上移 4。
+    Path()
+      .commands(this.outlinePath)
+      .fillOpacity(0)
+      .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
+      .strokeWidth(`${(shade ? 16 : 8) * this.pixels}px`)
+      .width(this.maskWidth)
+      .height(MASK_VIEW_HEIGHT * this.unit())
+      .translate({ y: (shade ? 7 : -4) * this.unit() })
+      .blur((shade ? 6 : 3) * this.unit())
   }
 
   build() {
-    // 路径坐标按 px 解释、viewPort 也用 px 写，才能把设计坐标整体映射到组件尺寸；描边宽度同理。
     Stack({ alignContent: Alignment.TopStart }) {
       // 凹槽：比背景略深，上沿内阴影、下沿接光；液体也盛在里面，上沿仍压着阴影。
       Stack({ alignContent: Alignment.TopStart }) {
-        this.Liquid(this.colors())
-        this.Etch(this.colors())
-        this.Swoosh(this.colors())
-        this.Outline(this.colors().cavityInk, 16, 7, 6)
-        this.Outline(this.colors().cavityLight, 8, -4, 3)
+        this.Liquid()
+        this.Etch()
+        this.Swoosh()
+        this.Outline(true)
+        this.Outline(false)
       }
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
       .backgroundColor(this.colors().cavity)
-      .clipShape(new PathShape({ commands: this.faceClip }))
-      Shape() {
-        Path().commands(MASK_OUTLINE).fillOpacity(0).stroke(this.colors().rim).strokeWidth('1px')
-      }
-      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-      .width(this.maskWidth)
-      .height(MASK_VIEW_HEIGHT * this.unit())
-      Shape() {
-        Path().commands(MASK_NOSE).fill(this.colors().nose).strokeWidth(0)
+      .clipShape(new PathShape({ commands: this.outlinePath }))
+      Path()
+        .commands(this.outlinePath)
+        .fillOpacity(0)
+        .stroke(this.colors().rim)
+        .strokeWidth(`${this.pixels}px`)
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
+      // 外层只管入场透明度，内层只管换色，两段动画的时机不同。
+      Stack() {
+        Path()
+          .commands(this.nosePath)
+          .fill(this.colors().nose)
+          .strokeWidth(0)
+          .width(this.maskWidth)
+          .height(MASK_VIEW_HEIGHT * this.unit())
           .animation({ duration: this.duration(600), delay: this.power === 'on' ? this.duration(600) : 0,
             curve: Curve.EaseOut })
       }
-      .viewPort({ x: '0px', y: '0px', width: `${MASK_VIEW_WIDTH}px`, height: `${MASK_VIEW_HEIGHT}px` })
-      .width(this.maskWidth)
-      .height(MASK_VIEW_HEIGHT * this.unit())
       .opacity(this.drawn ? 1 : 0)
       .animation({ duration: this.entering ? 400 : 0, delay: this.entering ? ENTER_NOSE_DELAY : 0,
         curve: Curve.EaseOut })

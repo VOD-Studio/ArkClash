@@ -10,6 +10,31 @@ const EAR_Y = 14;
 // 入场：光晕从 1.08 倍收回并淡入，像眼罩的光亮起来。
 const ENTER_CURVE = curves.cubicBezierCurve(0.2, 0.7, 0.2, 1);
 
+/** 一团椭圆光晕。用子组件而不是 @Builder：按值传参的 @Builder 不随页面宽度和主题刷新。 */
+@ComponentV2
+struct SkyGlow {
+  @Param centerX: number = 0;
+  @Param centerY: number = 0;
+  @Param radiusX: number = 1;
+  @Param radiusY: number = 1;
+  @Param inner: string = '#00000000';
+  @Param middle: string = '#00000000';
+  @Param middleStop: number = 0;
+
+  build() {
+    Column()
+      .width(this.radiusX * 2)
+      .height(this.radiusX * 2)
+      .radialGradient({
+        center: [this.radiusX, this.radiusX],
+        radius: this.radiusX,
+        colors: [[this.inner, 0], [this.middle, this.middleStop], [clearColor(this.middle), 1]]
+      })
+      .scale({ y: this.radiusY / this.radiusX })
+      .position({ x: this.centerX - this.radiusX, y: this.centerY - this.radiusX })
+  }
+}
+
 /**
  * 首页背后静态的径向光晕，画面是一张抽象的浣熊脸：浅色底是脸，眼罩下透出主题色的光，
  * 左右上角两团暖光对应图标的橘色耳朵。不用模糊滤镜也没有无限动画，只在连接状态切换时淡入淡出。
@@ -32,52 +57,51 @@ export struct DashboardSky {
     return skyColors(this.appStyle.palette.brand, this.appStyle.isDark, this.appStyle.palette.pageBackground);
   }
 
-  @Builder
-  Glow(centerX: number, centerY: number, radiusX: number, radiusY: number, inner: string, middle: string,
-    middleStop: number) {
-    Column()
-      .width(radiusX * 2)
-      .height(radiusX * 2)
-      .radialGradient({
-        center: [radiusX, radiusX],
-        radius: radiusX,
-        colors: [[inner, 0], [middle, middleStop], [clearColor(middle), 1]]
-      })
-      .scale({ y: radiusY / radiusX })
-      .position({ x: centerX - radiusX, y: centerY - radiusX })
+  private layerOpacity(on: boolean): number {
+    if (on) {
+      return this.power === 'on' ? 1 : this.power === 'busy' ? 0.45 : 0;
+    }
+    return this.power === 'on' ? 0 : 1;
   }
 
+  // 参数只用来区分两层；随状态变化的值都在内部读 this，按值传参的 @Builder 才能刷新。
   @Builder
-  Layer(on: boolean, colors: SkyColors, layerOpacity: number) {
+  Layer(on: boolean) {
     Stack({ alignContent: Alignment.TopStart }) {
       if (on) {
-        this.Glow(this.skyWidth / 2, this.contentTop + MASK_CENTER - 10, 340, 230, colors.onOuter, colors.onOuter, 0)
-        this.Glow(this.skyWidth / 2, this.contentTop + MASK_CENTER + 2, 220, 104, colors.onInner, colors.onInnerEdge,
-          0.55)
-        this.Glow(EAR_X, this.contentTop + EAR_Y, 150, 125, colors.ear, colors.earEdge, 0.5)
-        this.Glow(this.skyWidth - EAR_X, this.contentTop + EAR_Y, 150, 125, colors.ear, colors.earEdge, 0.5)
-        this.Glow(this.skyWidth - 50, this.contentTop + 226, 220, 150, colors.accent, colors.accent, 0)
+        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER - 10, radiusX: 340, radiusY: 230,
+          inner: this.colors().onOuter, middle: this.colors().onOuter, middleStop: 0 })
+        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER + 2, radiusX: 220, radiusY: 104,
+          inner: this.colors().onInner, middle: this.colors().onInnerEdge, middleStop: 0.55 })
+        SkyGlow({ centerX: EAR_X, centerY: this.contentTop + EAR_Y, radiusX: 150, radiusY: 125,
+          inner: this.colors().ear, middle: this.colors().earEdge, middleStop: 0.5 })
+        SkyGlow({ centerX: this.skyWidth - EAR_X, centerY: this.contentTop + EAR_Y, radiusX: 150, radiusY: 125,
+          inner: this.colors().ear, middle: this.colors().earEdge, middleStop: 0.5 })
+        SkyGlow({ centerX: this.skyWidth - 50, centerY: this.contentTop + 226, radiusX: 220, radiusY: 150,
+          inner: this.colors().accent, middle: this.colors().accent, middleStop: 0 })
       } else {
-        this.Glow(this.skyWidth / 2, this.contentTop + MASK_CENTER - 12, 330, 220, colors.offOuter, colors.offOuter, 0)
-        this.Glow(this.skyWidth / 2, this.contentTop + MASK_CENTER, 240, 118, colors.offInner, colors.offInnerEdge,
-          0.55)
+        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER - 12, radiusX: 330, radiusY: 220,
+          inner: this.colors().offOuter, middle: this.colors().offOuter, middleStop: 0 })
+        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER, radiusX: 240, radiusY: 118,
+          inner: this.colors().offInner, middle: this.colors().offInnerEdge, middleStop: 0.55 })
       }
     }
     .width('100%')
     .height(this.contentTop + SKY_HEIGHT)
     .linearGradient({
       angle: 180,
-      colors: [[on ? colors.onTop : colors.offTop, 0], [on ? colors.onMid : colors.offMid, on ? 0.5 : 0.6],
+      colors: [[on ? this.colors().onTop : this.colors().offTop, 0],
+        [on ? this.colors().onMid : this.colors().offMid, on ? 0.5 : 0.6],
         [this.appStyle.palette.pageBackground, 1]]
     })
-    .opacity(layerOpacity)
+    .opacity(this.layerOpacity(on))
     .animation({ duration: this.motionEnabled ? 1200 : 0, curve: Curve.EaseInOut })
   }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      this.Layer(false, this.colors(), this.power === 'on' ? 0 : 1)
-      this.Layer(true, this.colors(), this.power === 'on' ? 1 : this.power === 'busy' ? 0.45 : 0)
+      this.Layer(false)
+      this.Layer(true)
     }
     .width('100%')
     .height(this.contentTop + SKY_HEIGHT)
