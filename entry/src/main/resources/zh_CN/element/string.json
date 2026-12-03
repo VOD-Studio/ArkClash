@@ -633,10 +633,6 @@
       "value": "订阅已到期"
     },
     {
-      "name": "group_count_unit",
-      "value": "个"
-    },
-    {
       "name": "exit_local",
       "value": "本机"
     },
@@ -939,10 +935,6 @@
     {
       "name": "dash_copy_ip",
       "value": "复制 IP"
-    },
-    {
-      "name": "dash_delay_timeout",
-      "value": "节点检测超时"
     },
     {
       "name": "dash_done",
@@ -5631,6 +5623,10 @@
     {
       "name": "dash_quota_total",
       "value": "共 %s"
+    },
+    {
+      "name": "dash_groups_more",
+      "value": "另有 %d 个代理组"
     }
   ]
 }

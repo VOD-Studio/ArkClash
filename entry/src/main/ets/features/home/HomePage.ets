@@ -61,7 +61,6 @@ export struct HomePage {
   @Param profileRuleCount: number = -1;
   @Param routeRevision: string = '';
   @Param summaryGroups: string[] = [];
-  @Param summaryGroupIcons: Record<string, string> = {};
   @Param usedBytes: number = 0;
   @Param totalBytes: number = 0;
   @Param expireAt: number = 0;
@@ -391,7 +390,6 @@ export struct HomePage {
     } else if (id === 'groups') {
       DashboardGroups({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,
         profileId: this.profileId, summaryGroups: this.summaryGroups,
-        summaryGroupIcons: this.summaryGroupIcons,
         onOpen: (): void => { this.onOpenProxies(); } })
     } else if (id === 'vpn') {
       DashboardVpn({ visible: this.visible, interactive: !this.editing })

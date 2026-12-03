@@ -34,15 +34,6 @@ export struct DashboardTab {
     return this.store.active();
   }
 
-  @Computed
-  get summaryGroupIcons(): Record<string, string> {
-    const icons: Record<string, string> = {};
-    for (const group of this.store.summary?.groups ?? []) {
-      if (group.icon !== undefined && group.icon !== '') { icons[group.name] = group.icon; }
-    }
-    return icons;
-  }
-
   @Builder
   Details() {
     if (this.detailItem !== undefined) {
@@ -92,7 +83,6 @@ export struct DashboardTab {
           totalBytes: this.activeProfile?.state.usage?.total ?? 0,
           expireAt: this.activeProfile?.state.usage?.expire ?? 0,
           summaryGroups: this.store.summary?.groups.map((group: SummaryGroup): string => group.name) ?? [],
-          summaryGroupIcons: this.summaryGroupIcons,
           onAddProfile: (): void => { this.addShown = true; },
           onOpenProfiles: (): void => this.onOpenProfiles(),
           onUpdateProfile: (): void => {

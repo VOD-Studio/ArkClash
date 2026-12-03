@@ -1,11 +1,14 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
-import { getMainGroup, GroupSummary } from '../../client/Controller';
+import { getGroupRows, GroupRow } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { AppGlyph } from '../../components/AppGlyph';
-import { DashboardGroupAvatar } from './DashboardGroupAvatar';
+import { DashboardGroupRow } from './DashboardGroupRow';
+
+// 卡片里最多列出的代理组行数，多出的用一行提示。
+const MAX_ROWS = 4;
 
 @ComponentV2
 export struct DashboardGroups {
@@ -15,13 +18,11 @@ export struct DashboardGroups {
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param summaryGroups: string[] = [];
-  @Param summaryGroupIcons: Record<string, string> = {};
   @Event onOpen: () => void = () => {};
   @Local conn: Connection = connection;
-  @Local summary: GroupSummary | undefined = undefined;
+  @Local rows: GroupRow[] | undefined = undefined;
   @Local loading: boolean = false;
   @Local failed: boolean = false;
-  @Local figureWidth: number = 0;
   private generation: number = 0;
   private target: string = '';
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -37,7 +38,7 @@ export struct DashboardGroups {
   @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode')
   sync(): void {
     if (this.profileId !== this.target || !this.conn.coreReady) {
-      this.summary = undefined;
+      this.rows = undefined;
       this.failed = false;
       this.target = this.profileId;
     }
@@ -50,15 +51,15 @@ export struct DashboardGroups {
 
   private async refresh(): Promise<void> {
     const generation = ++this.generation;
-    const cold = this.summary === undefined && this.summaryGroups.length === 0;
+    const cold = this.rows === undefined && this.summaryGroups.length === 0;
     if (cold) {
       this.loading = true;
     }
     this.failed = false;
     try {
-      const summary = await getMainGroup(this.context.filesDir);
+      const rows = await getGroupRows(this.context.filesDir);
       if (generation === this.generation && this.visible && this.conn.coreReady) {
-        this.summary = summary;
+        this.rows = rows;
       }
     } catch (e) {
       if (generation === this.generation) {
@@ -75,16 +76,21 @@ export struct DashboardGroups {
     if (this.conn.mode === 'direct') {
       return [];
     }
-    if (this.conn.coreReady && this.summary !== undefined) {
-      return this.summary.groups;
+    if (this.conn.coreReady && this.rows !== undefined) {
+      return this.rows.map((row: GroupRow): string => row.name);
     }
     return this.summaryGroups;
   }
 
-  private iconSource(name: string): string {
-    const icons = (this.conn.coreReady && this.summary !== undefined) ?
-      this.summary.groupIcons : this.summaryGroupIcons;
-    return icons === undefined ? '' : icons[name] ?? '';
+  // 内核就绪前先用缓存的组名占位，节点和延迟等内核数据到了再补。
+  private displayRows(): GroupRow[] {
+    if (this.conn.mode === 'direct') {
+      return [];
+    }
+    if (this.conn.coreReady && this.rows !== undefined) {
+      return this.rows;
+    }
+    return this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', delay: 0 }));
   }
 
   private hint(): ResourceStr {
@@ -97,106 +103,50 @@ export struct DashboardGroups {
     if (this.names().length === 0) {
       return $r('app.string.dash_groups_empty');
     }
-    if (this.summary !== undefined) {
-      return `${this.summary.group} → ${this.summary.node || '—'}`;
-    }
     return $r('app.string.node_after_connect');
   }
 
-  private avatarCount(): number {
-    const count = this.names().length;
-    return Math.min(4, count) + (count > 4 ? 1 : 0);
-  }
-
-  private avatarSize(): number {
-    if (this.figureWidth <= 8 || this.avatarCount() === 0) {
-      return 40;
-    }
-    return Math.min(40, (this.figureWidth - 8) / 2 / (1 + (this.avatarCount() - 1) * 0.8));
-  }
-
   build() {
-    Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers',
-          chevron: this.names().length > 0 })
-          .layoutWeight(1)
-        if (this.summary !== undefined && this.summary.delay < 0) {
-          Text($r('app.string.dash_delay_timeout'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .fontWeight(600)
-            .fontColor($r('app.color.warning'))
-            .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-            .borderRadius(7)
-            .backgroundColor(this.appStyle.palette.tileBackground)
-        }
-      }
-      .width('100%')
+    Column({ space: 8 }) {
+      DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers',
+        chevron: this.names().length > 0 })
       if (this.names().length > 0) {
-        Row({ space: 8 }) {
-          Text() {
-            Span(`${this.names().length}`)
+        Column() {
+          ForEach(this.displayRows().slice(0, MAX_ROWS), (row: GroupRow): void => {
+            DashboardGroupRow({ groupName: row.name, nodeName: row.node, delay: row.delay,
+              active: this.conn.connected, interactive: this.interactive,
+              onPress: (): void => { this.onOpen(); } })
+          // 键带上节点和延迟：只用组名时，占位行和内核数据的键相同，行不会重新渲染。
+          }, (row: GroupRow): string => `${row.name}\n${row.node}\n${row.delay}`)
+          if (this.displayRows().length > MAX_ROWS) {
+            Text($r('app.string.dash_groups_more', this.displayRows().length - MAX_ROWS))
               .fontFamily(this.appStyle.fontFamily)
-              .fontSize(40)
-              .fontWeight(FontWeight.Bold)
-              .letterSpacing(-0.8)
-            Span(' ')
-              .fontFamily(this.appStyle.fontFamily)
-            Span($r('app.string.group_count_unit'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(15)
-              .fontWeight(600)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontSize(12)
+              .lineHeight(16)
+              .fontColor($r('sys.color.font_tertiary'))
+              .margin({ top: 4 })
           }
-          .lineHeight(44)
-          .fontFeature('"tnum" on')
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Clip })
-          .layoutWeight(1)
-          Stack({ alignContent: Alignment.TopStart }) {
-            ForEach(this.names().slice(0, 4), (name: string, index: number): void => {
-              DashboardGroupAvatar({ groupName: name, iconSource: this.iconSource(name), badgeSize: this.avatarSize() })
-                .position({ x: index * this.avatarSize() * 0.8, y: 0 })
-            }, (name: string): string => name)
-            if (this.names().length > 4) {
-              Text(`+${this.names().length - 4}`)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(this.avatarSize() * 0.3)
-                .fontWeight(600)
-                .textAlign(TextAlign.Center)
-                .fontColor($r('sys.color.font_secondary'))
-                .width(this.avatarSize())
-                .height(this.avatarSize())
-                .borderRadius(this.avatarSize() * 0.35)
-                .backgroundColor(this.appStyle.palette.tileBackground)
-                .border({ width: this.avatarSize() * 0.075, color: this.appStyle.palette.cardBackground })
-                .position({ x: 4 * this.avatarSize() * 0.8, y: 0 })
-            }
-          }
-          .width(this.avatarSize() * (1 + (this.avatarCount() - 1) * 0.8))
-          .height(this.avatarSize())
         }
         .width('100%')
-        .onAreaChange((_previous: Area, current: Area): void => { this.figureWidth = Number(current.width); })
       } else if (this.loading) {
-        Row({ space: 8 }) {
-          Row()
-            .width(96)
-            .height(36)
-            .borderRadius(8)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
-          Blank().layoutWeight(1)
-          Row()
-            .width(88)
-            .height(36)
-            .borderRadius(14)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
+        Column({ space: 8 }) {
+          ForEach([0, 1], (_index: number): void => {
+            Row({ space: 12 }) {
+              Circle({ width: 36, height: 36 }).fill(this.appStyle.palette.track)
+              Column({ space: 6 }) {
+                Row().width('46%').height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+                Row().width('70%').height(12).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Row().width(58).height(26).borderRadius(13).backgroundColor(this.appStyle.palette.track)
+            }
+            .width('100%')
+            .height(48)
+          }, (index: number): string => `${index}`)
         }
         .width('100%')
-        .height(44)
+        .opacity(0.55)
       } else {
         Column({ space: 6 }) {
           Stack() {

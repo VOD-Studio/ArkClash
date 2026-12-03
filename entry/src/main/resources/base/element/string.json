@@ -653,10 +653,6 @@
       "value": "Subscription expired"
     },
     {
-      "name": "group_count_unit",
-      "value": "groups"
-    },
-    {
       "name": "exit_local",
       "value": "This device"
     },
@@ -959,10 +955,6 @@
     {
       "name": "dash_copy_ip",
       "value": "Copy IP"
-    },
-    {
-      "name": "dash_delay_timeout",
-      "value": "Node check timed out"
     },
     {
       "name": "dash_done",
@@ -5651,6 +5643,10 @@
     {
       "name": "dash_quota_total",
       "value": "%s total"
+    },
+    {
+      "name": "dash_groups_more",
+      "value": "%d more groups"
     }
   ]
 }

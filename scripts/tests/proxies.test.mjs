@@ -916,7 +916,7 @@ async function controllerConsumer(fixtureUrl) {
     `import { http } from ${JSON.stringify(fixtureUrl)};\nimport { call } from ${JSON.stringify(request)};\n`));
 }
 
-test('实际Controller首页摘要保留自动组第二同名实例历史及可见组图标', async () => {
+test('实际Controller首页摘要保留自动组第二同名实例历史，只列可见组', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
   const pending = controller.getMainGroup('/fixture');
@@ -942,7 +942,30 @@ test('实际Controller首页摘要保留自动组第二同名实例历史及可�
     ] }, actual: { Auto: 'second' }
   }));
   assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', delay: 123, retired: false,
-    groups: ['Auto'], groupIcons: { Auto: 'https://example.org/auto.svg' } });
+    groups: ['Auto'] });
+});
+
+test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
+  const harness = await consumerHarness();
+  const controller = await controllerConsumer(harness.fixtureUrl);
+  const pending = controller.getGroupRows('/fixture');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, '{"mode":"rule"}');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, JSON.stringify({
+    proxies: { GLOBAL: { id: 'global', name: 'GLOBAL' }, Auto: { id: 'auto', name: 'Auto' } },
+    nodes: {
+      global: { name: 'GLOBAL', type: 'Selector' },
+      auto: { name: 'Auto', type: 'URLTest' },
+      node: { name: 'Node', type: 'Trojan', history: [], extra: {
+        'https://a.example/204': { history: [{ delay: 300, time: '2026-01-02T10:00:00.5+08:00' }] },
+        'https://b.example/204': { history: [{ delay: 120, time: '2026-01-02T10:00:01+08:00' }] }
+      } }
+    },
+    members: { GLOBAL: [{ id: 'auto', name: 'Auto' }], Auto: [{ id: 'node', name: 'Node' }] },
+    actual: { Auto: 'node' }
+  }));
+  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', delay: 120 }]);
 });
 
 function retiredActualWireGraph() {
