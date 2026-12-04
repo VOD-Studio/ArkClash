@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +119,75 @@ func TestEventLogCapturesOnlyWarningsWithinWindow(t *testing.T) {
 		if !strings.Contains(line.Message, "sub.example/path") || strings.Contains(line.Message, "hunter2") {
 			t.Fatalf("captured log should keep url and mask password: %s", line.Message)
 		}
+	}
+}
+
+// 上次崩溃留下的原文在新进程绑定目录时归档，当前文件清空后重新挂为崩溃输出；归档只留最近几份。
+func TestEventLogArchivesCrashOutput(t *testing.T) {
+	home := t.TempDir()
+	logs := filepath.Join(home, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < crashArchiveLimit; i++ {
+		name := filepath.Join(logs, "core-crash-100000000000"+string(rune('0'+i))+".txt")
+		if err := os.WriteFile(name, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := filepath.Join(logs, crashFileName)
+	if err := os.WriteFile(current, []byte("panic: boom\n\ngoroutine 1 [running]:\nmain.f()\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	events := NewEventLog()
+	events.Bind(home, "")
+	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
+	if info, err := os.Stat(current); err != nil || info.Size() != 0 {
+		t.Fatalf("current crash file must be re-armed empty: %v %v", info, err)
+	}
+	archives, _ := filepath.Glob(filepath.Join(logs, "core-crash-*.txt"))
+	if len(archives) != crashArchiveLimit {
+		t.Fatalf("archives = %v, want %d", archives, crashArchiveLimit)
+	}
+	newest, err := os.ReadFile(archives[len(archives)-1])
+	if err != nil || !strings.HasPrefix(string(newest), "panic: boom") {
+		t.Fatalf("newest archive = %q, %v", newest, err)
+	}
+}
+
+// 调试标记只触发一次：读到即删除，记一条事件，延时后按内容选择崩溃方式。
+func TestEventLogCrashTestMarkerIsOneShot(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, crashTestMarker), []byte("abort\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	modes := make(chan string, 2)
+	events := NewEventLog()
+	events.crash = func(mode string) { modes <- mode }
+	events.crashDelay = 0
+	events.Bind(home, "run-crash")
+	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
+	select {
+	case mode := <-modes:
+		if mode != "abort" {
+			t.Fatalf("mode = %q", mode)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("crash test did not fire")
+	}
+	if _, err := os.Stat(filepath.Join(home, crashTestMarker)); !os.IsNotExist(err) {
+		t.Fatalf("marker must be consumed: %v", err)
+	}
+	lines := readEventLines(t, filepath.Join(home, "logs", "core.jsonl"))
+	if len(lines) != 1 || lines[0].Event != "core_crash_test" || lines[0].Values["mode"] != "abort" || lines[0].Run != "run-crash" {
+		t.Fatalf("lines = %+v", lines)
+	}
+	other := t.TempDir()
+	events.Bind(other, "")
+	events.Bind(home, "")
+	select {
+	case mode := <-modes:
+		t.Fatalf("marker fired twice: %s", mode)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

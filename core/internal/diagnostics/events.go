@@ -2,10 +2,15 @@ package diagnostics
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/metacubex/mihomo/log"
@@ -21,6 +26,14 @@ const (
 	eventWindowLimit = 32
 	eventValueLimit  = 120
 	eventSource      = "core"
+	// Go 运行时把未处理的 panic 与 fatal error 另写一份到这里；界面读运行事件时直接解析，不等内核下次启动。
+	crashFileName = "core-crash.txt"
+	// 下次启动时把有内容的崩溃原文归档为 core-crash-<毫秒>.txt，只留最近几份，每份截到上限。
+	crashArchiveLimit = 3
+	crashArchiveBytes = 256 * 1024
+	// 调试包可用 hdc file send -b 放入的一次性标记，正式包用户写不进沙箱；内容为 panic 或 abort。
+	crashTestMarker = "debug-crash"
+	crashTestDelay  = 3 * time.Second
 )
 
 type EventFields struct {
@@ -50,24 +63,115 @@ type EventLog struct {
 	pid     int
 	file    *os.File
 	size    int64
+	// 仅宿主测试替换，避免真的结束测试进程。
+	crash      func(mode string)
+	crashDelay time.Duration
 }
 
 func NewEventLog() *EventLog {
-	return &EventLog{pid: os.Getpid()}
+	return &EventLog{pid: os.Getpid(), crash: crashForTest, crashDelay: crashTestDelay}
 }
 
-// Bind 指定沙箱目录与本次启动的关联号；目录变化时换文件。
+// Bind 指定沙箱目录与本次启动的关联号；目录变化时换文件，并在新目录挂上崩溃输出。
 func (l *EventLog) Bind(homeDir, run string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if homeDir != l.homeDir {
-		l.closeLocked()
-		l.homeDir = homeDir
-	}
 	l.run = cleanLogField(run, 32)
+	if homeDir == l.homeDir {
+		return
+	}
+	l.closeLocked()
+	l.homeDir = homeDir
+	if homeDir == "" {
+		return
+	}
+	l.armCrashOutputLocked()
+	l.armCrashTestLocked()
+}
+
+// 崩溃输出是进程级设置，SetCrashOutput 会复制描述符，这里打开后即可关闭。
+func (l *EventLog) armCrashOutputLocked() {
+	dir := filepath.Join(l.homeDir, "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	path := filepath.Join(dir, crashFileName)
+	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+		archiveCrashOutput(path, filepath.Join(dir, fmt.Sprintf("core-crash-%d.txt", info.ModTime().UnixMilli())))
+		pruneCrashArchives(dir)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	_ = debug.SetCrashOutput(file, debug.CrashOptions{})
+	_ = file.Close()
+}
+
+func archiveCrashOutput(from, to string) {
+	source, err := os.Open(from)
+	if err != nil {
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(source, crashArchiveBytes))
+	_ = source.Close()
+	if err == nil {
+		_ = os.WriteFile(to, data, 0o600)
+	}
+	_ = os.Remove(from)
+}
+
+func pruneCrashArchives(dir string) {
+	matches, err := filepath.Glob(filepath.Join(dir, "core-crash-*.txt"))
+	if err != nil || len(matches) <= crashArchiveLimit {
+		return
+	}
+	// 文件名里是毫秒时间戳，位数相同时按字典序即按时间排序。
+	sort.Strings(matches)
+	for _, old := range matches[:len(matches)-crashArchiveLimit] {
+		_ = os.Remove(old)
+	}
+}
+
+// 标记只触发一次：先删再触发，避免每次启动都崩溃。
+func (l *EventLog) armCrashTestLocked() {
+	marker := filepath.Join(l.homeDir, crashTestMarker)
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		return
+	}
+	if os.Remove(marker) != nil {
+		return
+	}
+	mode := strings.TrimSpace(string(data))
+	if mode != "abort" {
+		mode = "panic"
+	}
+	crash, delay := l.crash, l.crashDelay
+	go func() {
+		time.Sleep(delay)
+		crash(mode)
+	}()
+	l.recordLocked("warning", "core_crash_test", EventFields{Values: map[string]any{"mode": mode}})
+}
+
+// panic 走 Go 运行时：原文进崩溃输出文件，随后 abort 留下系统崩溃记录。
+// abort 直接发 SIGABRT：c-shared 下 Go 不接管它，模拟 C/NAPI 层崩溃，只有系统崩溃事件能看到。
+func crashForTest(mode string) {
+	if mode == "abort" {
+		_ = syscall.Kill(os.Getpid(), syscall.SIGABRT)
+		return
+	}
+	panic("arkclash crash test")
 }
 
 func (l *EventLog) Record(level, event string, fields EventFields) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.recordLocked(level, event, fields)
+}
+
+func (l *EventLog) recordLocked(level, event string, fields EventFields) {
 	line := eventLine{
 		Time:   time.Now().UnixMilli(),
 		Source: eventSource,
@@ -79,8 +183,10 @@ func (l *EventLog) Record(level, event string, fields EventFields) {
 		ms := fields.Duration.Milliseconds()
 		line.Elapsed = &ms
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.writeLocked(line, fields)
+}
+
+func (l *EventLog) writeLocked(line eventLine, fields EventFields) {
 	if l.homeDir == "" {
 		return
 	}
