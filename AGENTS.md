@@ -48,7 +48,7 @@ UI 进程只做界面，内核和 TUN 在 VPN 进程里，两者只通过 mihomo
 ## 安全
 
 - 签名材料只留在本机。DevEco 自动签名会把证书路径和加密后的密码写进 `build-profile.json5` 的 `signingConfigs`，这部分改动一直不暂存；提交时按文件路径精确暂存。
-- 订阅链接、controller secret、节点信息只放在应用沙箱里，不进日志、提交、issue 或 PR。
+- 订阅链接、节点信息只放在应用沙箱里，系统日志（hilog）、提交、issue 和 PR 都不写；沙箱内的运行事件可留原文，诊断导出离开沙箱时由用户选择是否脱敏（ADR-0047）。controller secret 不写进任何日志。
 
 开发计划和进度记在 GitHub Issues。README 面向访客，只写功能、安装和使用，这几样变了才更新它。
 
