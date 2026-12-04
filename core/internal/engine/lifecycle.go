@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	corecfg "github.com/VOD-Studio/ArkClash/core/internal/config"
+	"github.com/VOD-Studio/ArkClash/core/internal/diagnostics"
 	"github.com/VOD-Studio/ArkClash/core/internal/geo"
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
 	"github.com/metacubex/mihomo/adapter/inbound"
@@ -21,8 +23,36 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
+// Start 在落盘事件日志里记下每一步：Start 卡住时 controller 还没起来，界面只能从文件看到停在哪里。
 func (e *Engine) Start(opts corecfg.StartOptions) error {
+	e.events.Bind(opts.HomeDir, opts.Trace)
+	begin := time.Now()
+	stage := "lock"
+	mark := func(next string) {
+		stage = next
+		e.events.Record("info", "core_stage", diagnostics.EventFields{
+			Duration: time.Since(begin), Values: map[string]any{"stage": next},
+		})
+	}
+	e.events.Record("info", "core_start_begin", diagnostics.EventFields{
+		Values: map[string]any{"profile": opts.ConfigPath != ""},
+	})
+	stopCapture := e.events.CaptureWarnings("core_start_log")
+	err := e.start(opts, mark)
+	stopCapture()
+	if err != nil {
+		e.events.Record("error", "core_start_failed", diagnostics.EventFields{
+			Duration: time.Since(begin), Message: err.Error(), Values: map[string]any{"stage": stage},
+		})
+	} else {
+		e.events.Record("info", "core_started", diagnostics.EventFields{Duration: time.Since(begin)})
+	}
+	return err
+}
+
+func (e *Engine) start(opts corecfg.StartOptions, mark func(string)) error {
 	return e.withLifecycle(func(tx *stateTx) error {
+		mark("load_settings")
 		if e.running {
 			return errors.New("core is already running")
 		}
@@ -46,12 +76,14 @@ func (e *Engine) Start(opts corecfg.StartOptions) error {
 		constant.SetHomeDir(opts.HomeDir)
 		constant.SetConfig(opts.ConfigPath)
 
+		mark("parse_config")
 		var nextInbound inboundSettings
 		cfg, err := parseConfigWithInboundHash(opts.ConfigPath, &opts, &nextInbound)
 		if err != nil {
 			return err
 		}
 		e.desiredInbound = nextInbound
+		mark("controller")
 		if err := route.ArkClashReCreateServer(&route.Config{
 			Addr: cfg.Controller.ExternalController, Secret: cfg.Controller.Secret,
 			RoutingMark: cfg.Controller.ExternalControllerRoutingMark,
@@ -62,12 +94,14 @@ func (e *Engine) Start(opts corecfg.StartOptions) error {
 			e.desiredInbound = inboundSettings{}
 			return err
 		}
+		mark("apply_config")
 		executor.ApplyConfig(withoutBusinessInbounds(cfg), true)
 		e.publishRuleProvidersLocked(cfg, nextInbound.ruleProviderKeys)
 
 		e.running = true
 		e.current = opts
 		tx.deferUnlock(e.beginRuntimeLocked())
+		mark("geo_manager")
 		manager, err := geo.NewManager(opts.HomeDir, e.bootID, opts.Geo, e.CommitGeoSwap)
 		if err != nil {
 			tx.deferUnlock(e.diag.Stop())
@@ -90,6 +124,7 @@ func (e *Engine) Start(opts corecfg.StartOptions) error {
 				log.Warnln("[ArkClash] external controller port unavailable")
 			}
 		}
+		mark("providers")
 		e.resetProxyIdentitiesLocked()
 		e.watchRuntimeRoutesLocked(cfg)
 		e.providers.Reset(providers.Identity{
@@ -164,6 +199,22 @@ func prepareRawConfig(rawCfg *config.RawConfig, opts corecfg.StartOptions, setti
 // 再重开，掐断发起热切换的请求和界面的 WebSocket（ADR-0010）。controller 的地址和 secret
 // 由 ApplyOverrides 固定，不需要重建。改 Start 的解析和应用流程时，这里要一起看。
 func (e *Engine) Reload(path, profile string, expectedProfile *string) error {
+	begin := time.Now()
+	stopCapture := e.events.CaptureWarnings("core_reload_log")
+	err := e.reload(path, profile, expectedProfile)
+	stopCapture()
+	values := map[string]any{"profile": profile != ""}
+	if err != nil {
+		e.events.Record("warning", "core_reload_failed", diagnostics.EventFields{
+			Duration: time.Since(begin), Message: err.Error(), Values: values,
+		})
+	} else {
+		e.events.Record("info", "core_reloaded", diagnostics.EventFields{Duration: time.Since(begin), Values: values})
+	}
+	return err
+}
+
+func (e *Engine) reload(path, profile string, expectedProfile *string) error {
 	return e.withState(func(tx *stateTx) error {
 		if !e.running {
 			return errors.New("core is not running")
@@ -248,6 +299,28 @@ type TunNetworkOptions struct {
 }
 
 func (e *Engine) AttachTun(fd int, network TunNetworkOptions, expected AttachIdentity) error {
+	begin := time.Now()
+	err := e.attachTun(fd, network, expected)
+	e.recordOutcome("tun_attach", begin, err)
+	return err
+}
+
+func (e *Engine) DetachTun() error {
+	begin := time.Now()
+	err := e.detachTun()
+	e.recordOutcome("tun_detach", begin, err)
+	return err
+}
+
+func (e *Engine) recordOutcome(event string, begin time.Time, err error) {
+	if err != nil {
+		e.events.Record("error", event+"_failed", diagnostics.EventFields{Duration: time.Since(begin), Message: err.Error()})
+		return
+	}
+	e.events.Record("info", event, diagnostics.EventFields{Duration: time.Since(begin)})
+}
+
+func (e *Engine) attachTun(fd int, network TunNetworkOptions, expected AttachIdentity) error {
 	return e.withLifecycle(func(tx *stateTx) error {
 		if !e.running {
 			return errors.New("core is not running")
@@ -291,7 +364,7 @@ func (e *Engine) AttachTun(fd int, network TunNetworkOptions, expected AttachIde
 	})
 }
 
-func (e *Engine) DetachTun() error {
+func (e *Engine) detachTun() error {
 	return e.withLifecycle(func(tx *stateTx) error {
 		err := errors.Join(closeBusinessInbounds(), e.stopTunLocked())
 		e.cleanupFailure = errors.Join(e.cleanupFailure, err)
@@ -308,6 +381,13 @@ func (e *Engine) closeCoreListenersLocked() {
 }
 
 func (e *Engine) Stop() error {
+	begin := time.Now()
+	err := e.stop()
+	e.recordOutcome("core_stop", begin, err)
+	return err
+}
+
+func (e *Engine) stop() error {
 	return e.withLifecycle(func(tx *stateTx) error {
 		_ = e.setPanelControllerLocked("")
 		e.closeCoreListenersLocked()

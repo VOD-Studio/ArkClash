@@ -5655,6 +5655,694 @@
     {
       "name": "run_permission_authorize",
       "value": "授权"
+    },
+    {
+      "name": "event_app_launch",
+      "value": "应用启动"
+    },
+    {
+      "name": "event_core_start_request",
+      "value": "请求启动内核"
+    },
+    {
+      "name": "event_core_start_reused",
+      "value": "沿用运行中的内核"
+    },
+    {
+      "name": "event_core_start_blocked",
+      "value": "无法确认上次的内核状态"
+    },
+    {
+      "name": "event_host_recover_stop",
+      "value": "停止无响应的内核宿主"
+    },
+    {
+      "name": "event_host_interrupted",
+      "value": "上次连接被系统中断"
+    },
+    {
+      "name": "event_extension_started",
+      "value": "VPN 扩展已拉起"
+    },
+    {
+      "name": "event_extension_start_failed",
+      "value": "VPN 扩展拉起失败"
+    },
+    {
+      "name": "event_core_ready",
+      "value": "内核就绪"
+    },
+    {
+      "name": "event_core_start_failed",
+      "value": "内核启动失败"
+    },
+    {
+      "name": "event_core_start_timeout",
+      "value": "内核启动超时"
+    },
+    {
+      "name": "event_core_start_aborted",
+      "value": "内核启动中止"
+    },
+    {
+      "name": "event_host_stop_request",
+      "value": "请求停止内核宿主"
+    },
+    {
+      "name": "event_host_stopped",
+      "value": "内核宿主已停止"
+    },
+    {
+      "name": "event_host_stop_unconfirmed",
+      "value": "未能确认内核宿主已停止"
+    },
+    {
+      "name": "event_host_state",
+      "value": "内核宿主状态变化"
+    },
+    {
+      "name": "event_host_lost",
+      "value": "内核宿主已退出"
+    },
+    {
+      "name": "event_recover_start",
+      "value": "开始恢复连接"
+    },
+    {
+      "name": "event_recover_done",
+      "value": "连接已恢复"
+    },
+    {
+      "name": "event_recover_failed",
+      "value": "恢复连接失败"
+    },
+    {
+      "name": "event_recover_limited",
+      "value": "恢复次数已达上限"
+    },
+    {
+      "name": "event_connect_done",
+      "value": "已连接"
+    },
+    {
+      "name": "event_connect_failed",
+      "value": "连接失败"
+    },
+    {
+      "name": "event_disconnect_escalate_stop",
+      "value": "断开失败，改为停止宿主"
+    },
+    {
+      "name": "event_profile_download",
+      "value": "订阅下载"
+    },
+    {
+      "name": "event_profile_auto_update",
+      "value": "订阅自动更新"
+    },
+    {
+      "name": "event_vpn_create",
+      "value": "VPN 扩展已创建"
+    },
+    {
+      "name": "event_vpn_stage",
+      "value": "启动步骤"
+    },
+    {
+      "name": "event_vpn_core_ready",
+      "value": "VPN 扩展内核启动完成"
+    },
+    {
+      "name": "event_vpn_start_failed",
+      "value": "VPN 扩展启动内核失败"
+    },
+    {
+      "name": "event_vpn_destroy",
+      "value": "VPN 扩展销毁"
+    },
+    {
+      "name": "event_vpn_cleanup_done",
+      "value": "资源已释放"
+    },
+    {
+      "name": "event_vpn_exit",
+      "value": "清理未完成，宿主进程已退出"
+    },
+    {
+      "name": "event_vpn_memory_pressure",
+      "value": "内存压力"
+    },
+    {
+      "name": "event_vpn_connect_done",
+      "value": "隧道已建立"
+    },
+    {
+      "name": "event_vpn_connect_failed",
+      "value": "建立隧道失败"
+    },
+    {
+      "name": "event_vpn_disconnect_done",
+      "value": "隧道已关闭"
+    },
+    {
+      "name": "event_vpn_disconnect_failed",
+      "value": "关闭隧道失败"
+    },
+    {
+      "name": "event_vpn_tun_failed",
+      "value": "隧道步骤失败"
+    },
+    {
+      "name": "event_core_start_begin",
+      "value": "内核开始启动"
+    },
+    {
+      "name": "event_core_stage",
+      "value": "内核启动步骤"
+    },
+    {
+      "name": "event_core_started",
+      "value": "内核启动完成"
+    },
+    {
+      "name": "event_core_start_log",
+      "value": "启动期告警"
+    },
+    {
+      "name": "event_core_reload_log",
+      "value": "切换配置告警"
+    },
+    {
+      "name": "event_core_reloaded",
+      "value": "配置已切换"
+    },
+    {
+      "name": "event_core_reload_failed",
+      "value": "切换配置失败"
+    },
+    {
+      "name": "event_tun_attach",
+      "value": "TUN 已接入"
+    },
+    {
+      "name": "event_tun_attach_failed",
+      "value": "TUN 接入失败"
+    },
+    {
+      "name": "event_tun_detach",
+      "value": "TUN 已断开"
+    },
+    {
+      "name": "event_tun_detach_failed",
+      "value": "TUN 断开失败"
+    },
+    {
+      "name": "event_core_stop",
+      "value": "内核已停止"
+    },
+    {
+      "name": "event_core_stop_failed",
+      "value": "内核停止失败"
+    },
+    {
+      "name": "logs_view_core",
+      "value": "内核日志"
+    },
+    {
+      "name": "logs_view_events",
+      "value": "运行事件"
+    },
+    {
+      "name": "logs_view_menu",
+      "value": "查看"
+    },
+    {
+      "name": "logs_events_empty",
+      "value": "暂无运行事件。"
+    },
+    {
+      "name": "logs_events_hint",
+      "value": "内核启动、停止、隧道和订阅下载的经过保留在这里，内核未运行时也能查看。"
+    },
+    {
+      "name": "logs_core_offline",
+      "value": "内核未运行。"
+    },
+    {
+      "name": "logs_core_offline_hint",
+      "value": "可在运行事件中查看启动经过。"
+    },
+    {
+      "name": "logs_show_events",
+      "value": "查看运行事件"
+    },
+    {
+      "name": "logs_export_diagnostics",
+      "value": "导出诊断"
+    },
+    {
+      "name": "event_field_stage",
+      "value": "阶段"
+    },
+    {
+      "name": "event_field_reason",
+      "value": "原因"
+    },
+    {
+      "name": "event_field_via",
+      "value": "下载路径"
+    },
+    {
+      "name": "event_field_host",
+      "value": "宿主状态"
+    },
+    {
+      "name": "event_field_offline",
+      "value": "可离线写入"
+    },
+    {
+      "name": "event_field_error",
+      "value": "错误码"
+    },
+    {
+      "name": "event_field_from",
+      "value": "原状态"
+    },
+    {
+      "name": "event_field_to",
+      "value": "新状态"
+    },
+    {
+      "name": "event_field_code",
+      "value": "系统错误码"
+    },
+    {
+      "name": "event_field_boot",
+      "value": "内核代次"
+    },
+    {
+      "name": "event_field_profile",
+      "value": "已选配置"
+    },
+    {
+      "name": "event_field_manual",
+      "value": "用户发起"
+    },
+    {
+      "name": "event_field_binding",
+      "value": "由绑定拉起"
+    },
+    {
+      "name": "event_field_others",
+      "value": "其他进程数"
+    },
+    {
+      "name": "event_field_instance",
+      "value": "实例记录"
+    },
+    {
+      "name": "event_field_receipt",
+      "value": "停止回执"
+    },
+    {
+      "name": "event_field_level",
+      "value": "内存等级"
+    },
+    {
+      "name": "event_field_startupPending",
+      "value": "启动未完成"
+    },
+    {
+      "name": "event_field_step",
+      "value": "清理步骤"
+    },
+    {
+      "name": "event_field_foreground",
+      "value": "前台"
+    },
+    {
+      "name": "event_field_wantConnected",
+      "value": "保持连接"
+    },
+    {
+      "name": "event_field_op",
+      "value": "操作"
+    },
+    {
+      "name": "event_field_extensionStarted",
+      "value": "扩展已拉起"
+    },
+    {
+      "name": "event_field_lastExit",
+      "value": "上次退出"
+    },
+    {
+      "name": "event_field_phase",
+      "value": "隧道步骤"
+    },
+    {
+      "name": "event_field_launch",
+      "value": "启动原因"
+    },
+    {
+      "name": "logs_field_code",
+      "value": "事件代码"
+    },
+    {
+      "name": "logs_field_duration",
+      "value": "耗时"
+    },
+    {
+      "name": "logs_field_run",
+      "value": "关联号"
+    },
+    {
+      "name": "logs_field_pid",
+      "value": "进程"
+    },
+    {
+      "name": "logs_field_error",
+      "value": "错误信息"
+    },
+    {
+      "name": "logs_same_run",
+      "value": "查看同一次启动"
+    },
+    {
+      "name": "logs_value_yes",
+      "value": "是"
+    },
+    {
+      "name": "logs_value_no",
+      "value": "否"
+    },
+    {
+      "name": "logs_redact",
+      "value": "脱敏显示"
+    },
+    {
+      "name": "event_value_host_running",
+      "value": "运行中"
+    },
+    {
+      "name": "event_value_host_stopped",
+      "value": "已停止"
+    },
+    {
+      "name": "event_value_host_unknown",
+      "value": "未确认"
+    },
+    {
+      "name": "event_value_via_core",
+      "value": "经内核"
+    },
+    {
+      "name": "event_value_via_direct",
+      "value": "直连"
+    },
+    {
+      "name": "event_value_via_none",
+      "value": "未确定"
+    },
+    {
+      "name": "event_value_via_core_start",
+      "value": "启动内核转换"
+    },
+    {
+      "name": "event_value_op_add",
+      "value": "新增订阅"
+    },
+    {
+      "name": "event_value_op_update",
+      "value": "更新订阅"
+    },
+    {
+      "name": "event_value_reason_stop",
+      "value": "用户停止"
+    },
+    {
+      "name": "event_value_reason_timeout",
+      "value": "启动超时"
+    },
+    {
+      "name": "event_value_reason_canceled",
+      "value": "启动取消"
+    },
+    {
+      "name": "event_value_reason_recover",
+      "value": "恢复残留宿主"
+    },
+    {
+      "name": "event_value_reason_cleanup_timeout",
+      "value": "清理超时"
+    },
+    {
+      "name": "event_value_reason_cleanup_failed",
+      "value": "清理失败"
+    },
+    {
+      "name": "event_value_reason_startup_cleanup_failed",
+      "value": "启动失败后清理失败"
+    },
+    {
+      "name": "event_value_stage_created",
+      "value": "已创建"
+    },
+    {
+      "name": "event_value_stage_profile_check",
+      "value": "检查配置"
+    },
+    {
+      "name": "event_value_stage_geo_install",
+      "value": "安装 Geo 数据"
+    },
+    {
+      "name": "event_value_stage_protect_net",
+      "value": "保护进程网络"
+    },
+    {
+      "name": "event_value_stage_core_start",
+      "value": "启动内核"
+    },
+    {
+      "name": "event_value_stage_core_status",
+      "value": "确认内核状态"
+    },
+    {
+      "name": "event_value_stage_ready",
+      "value": "就绪"
+    },
+    {
+      "name": "event_value_stage_lock",
+      "value": "等待内核锁"
+    },
+    {
+      "name": "event_value_stage_load_settings",
+      "value": "读取设置"
+    },
+    {
+      "name": "event_value_stage_parse_config",
+      "value": "解析配置"
+    },
+    {
+      "name": "event_value_stage_controller",
+      "value": "启动控制接口"
+    },
+    {
+      "name": "event_value_stage_apply_config",
+      "value": "应用配置"
+    },
+    {
+      "name": "event_value_stage_geo_manager",
+      "value": "初始化 Geo 管理"
+    },
+    {
+      "name": "event_value_stage_providers",
+      "value": "初始化 Provider"
+    },
+    {
+      "name": "event_value_stage_host_not_started",
+      "value": "宿主未启动"
+    },
+    {
+      "name": "event_value_step_memory_listener",
+      "value": "移除内存监听"
+    },
+    {
+      "name": "event_value_step_await_startup",
+      "value": "等待启动结束"
+    },
+    {
+      "name": "event_value_step_await_operation",
+      "value": "等待隧道操作"
+    },
+    {
+      "name": "event_value_step_forwarding",
+      "value": "关闭转发"
+    },
+    {
+      "name": "event_value_step_core_stop",
+      "value": "停止内核"
+    },
+    {
+      "name": "event_value_step_verify",
+      "value": "核对资源"
+    },
+    {
+      "name": "event_value_step_receipt",
+      "value": "写停止回执"
+    },
+    {
+      "name": "event_value_step_done",
+      "value": "完成"
+    },
+    {
+      "name": "event_value_lastexit_normal",
+      "value": "正常退出"
+    },
+    {
+      "name": "event_value_lastexit_cpp_crash",
+      "value": "原生崩溃"
+    },
+    {
+      "name": "event_value_lastexit_js_error",
+      "value": "脚本错误"
+    },
+    {
+      "name": "event_value_lastexit_app_freeze",
+      "value": "应用卡死"
+    },
+    {
+      "name": "event_value_lastexit_performance_control",
+      "value": "系统性能管控"
+    },
+    {
+      "name": "event_value_lastexit_resource_control",
+      "value": "系统资源管控"
+    },
+    {
+      "name": "event_value_lastexit_upgrade",
+      "value": "应用升级"
+    },
+    {
+      "name": "event_value_lastexit_user_request",
+      "value": "用户结束"
+    },
+    {
+      "name": "event_value_lastexit_signal",
+      "value": "被信号终止"
+    },
+    {
+      "name": "event_value_lastexit_unknown",
+      "value": "未知"
+    },
+    {
+      "name": "event_value_phase_vpn_state_failed",
+      "value": "同步隧道状态"
+    },
+    {
+      "name": "event_value_phase_vpn_create_failed",
+      "value": "创建系统 VPN"
+    },
+    {
+      "name": "event_value_phase_vpn_attach_failed",
+      "value": "接入 TUN"
+    },
+    {
+      "name": "event_profile_fetch",
+      "value": "经内核下载订阅"
+    },
+    {
+      "name": "event_field_status",
+      "value": "HTTP 状态"
+    },
+    {
+      "name": "event_core_crash",
+      "value": "内核崩溃"
+    },
+    {
+      "name": "event_core_crash_test",
+      "value": "已触发内核崩溃测试"
+    },
+    {
+      "name": "event_app_crash",
+      "value": "进程崩溃"
+    },
+    {
+      "name": "event_app_freeze",
+      "value": "应用无响应"
+    },
+    {
+      "name": "event_fault_watch_failed",
+      "value": "无法订阅系统崩溃事件"
+    },
+    {
+      "name": "event_field_frame",
+      "value": "崩溃位置"
+    },
+    {
+      "name": "event_field_file",
+      "value": "原文文件"
+    },
+    {
+      "name": "event_field_process",
+      "value": "进程"
+    },
+    {
+      "name": "event_field_type",
+      "value": "类型"
+    },
+    {
+      "name": "event_field_mode",
+      "value": "方式"
+    },
+    {
+      "name": "event_value_process_ui",
+      "value": "界面进程"
+    },
+    {
+      "name": "event_value_process_vpn",
+      "value": "VPN 扩展进程"
+    },
+    {
+      "name": "event_value_process_other",
+      "value": "其他进程"
+    },
+    {
+      "name": "event_value_mode_panic",
+      "value": "Go panic"
+    },
+    {
+      "name": "event_value_mode_abort",
+      "value": "原生中止"
+    },
+    {
+      "name": "event_field_signal",
+      "value": "信号"
+    },
+    {
+      "name": "event_field_address",
+      "value": "出错地址"
+    },
+    {
+      "name": "event_field_thread",
+      "value": "线程"
+    },
+    {
+      "name": "event_field_uptime",
+      "value": "进程存活（秒）"
+    },
+    {
+      "name": "event_field_rss",
+      "value": "内存占用（KB）"
+    },
+    {
+      "name": "logs_export_redacted",
+      "value": "脱敏导出"
+    },
+    {
+      "name": "logs_export_raw",
+      "value": "导出原文"
     }
   ]
 }

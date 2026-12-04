@@ -253,9 +253,22 @@ func TestLogPageCaptureThresholdRedactionAndRetirement(t *testing.T) {
 	if err := json.Unmarshal(readDiagnosticWSFrame(t, conn, reader).Payload, &frame); err != nil ||
 		frame.Kind != "snapshot" || len(frame.Logs) != 1 || frame.Logs[0].Level != "error" ||
 		frame.Logs[0].Event != "dns_failed" || frame.Logs[0].Target != "example.test" ||
-		strings.Contains(frame.Logs[0].Message, "secret.example") ||
+		!strings.Contains(frame.Logs[0].Detail, "secret.example") ||
 		strings.Contains(frame.Logs[0].Detail, "private") {
-		t.Fatalf("unexpected buffered snapshot: %+v", frame)
+		t.Fatalf("default plain policy should keep hosts but mask tokens: %+v", frame)
+	}
+
+	// 打开脱敏后，此后的记录抹掉链接（ADR-0047）。
+	next.Revision = "logs-redact"
+	next.RedactLogs = true
+	if err := saveGeneralTestSettings(next); err != nil {
+		t.Fatal(err)
+	}
+	log.Errorln("[DNS] resolve %s error: %s", "example.test", "https://secret.example/subscription?token=private")
+	if err := json.Unmarshal(readDiagnosticWSFrame(t, conn, reader).Payload, &frame); err != nil ||
+		frame.Kind != "delta" || len(frame.Logs) == 0 ||
+		strings.Contains(frame.Logs[len(frame.Logs)-1].Detail, "secret.example") {
+		t.Fatalf("redaction switch did not apply to new records: %+v", frame)
 	}
 
 	// 热切换配置不清空日志缓冲，也不断开已打开的日志流。

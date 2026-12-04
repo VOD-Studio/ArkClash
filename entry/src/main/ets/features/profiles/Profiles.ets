@@ -5,6 +5,7 @@ import { connection } from '../../client/Connection';
 import { decodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { addViaVpn, notifyListChanged, ProfileEvent, ProfileEvents, updateViaVpn } from '../../client/ProfileCommands';
 import { DirectDownloader, hostOf, validSubscriptionUrl } from '../../shared/profiles/Download';
+import { EventValue, logEvent } from '../../shared/EventLog';
 import { errorString, ProfileError } from '../../shared/profiles/Errors';
 import { ProxyDefinition } from '../../shared/profiles/LocalProxySchema';
 import { LOCAL_PROXY_COUNT } from '../../shared/profiles/LocalProxies';
@@ -149,7 +150,7 @@ export class ProfileStore {
       if (latest.subscriptions.some((sub: SubscriptionRecord): boolean => sub.url === source)) { return ERR_LINK_EXISTS; }
       const profile = newId('p');
       const subscription = newId('s');
-      const outcome = await this.remoteOrLocal(
+      const outcome = await this.remoteOrLocal('add',
         (): Promise<UpdateOutcome> => addViaVpn(this.filesDir, profile, subscription, source, label.trim(), key),
         async (): Promise<UpdateOutcome> => {
           const generation = this.routeGeneration;
@@ -301,7 +302,7 @@ export class ProfileStore {
     item.updating = true;
     try {
       await this.ensureLoaded();
-      const outcome = await this.remoteOrLocal(
+      const outcome = await this.remoteOrLocal('update',
         (): Promise<UpdateOutcome> => updateViaVpn(this.filesDir, item.subscription, item.url),
         (): Promise<UpdateOutcome> => this.scheduler !== undefined ? this.scheduler.update(item.subscription, item.url) :
           Promise.reject(new ProfileError('busy')));
@@ -521,23 +522,56 @@ export class ProfileStore {
         if (this.coreReady && this.businessWritable(generation)) { prefetchProfile(this.filesDir, path).catch((): void => {}); }
       } };
   }
-  private async remoteOrLocal(remote: () => Promise<UpdateOutcome>, local: () => Promise<UpdateOutcome>): Promise<UpdateOutcome> {
-    await this.recheckRoute();
-    if (this.coreReady) {
-      try { return await this.runRemoteUpdate(remote); }
-      catch (e) {
-        await this.recheckRoute();
-        if (this.coreReady) { throw e as Error; }
-      }
-    }
-    const outcome = await local();
-    if ((outcome.error !== 'age_core_unavailable' && outcome.error !== 'links_core_unavailable') ||
-      this.context === undefined) { return outcome; }
+  // 只记路由决策与错误码，不记链接、名称和节点内容。
+  private noteRoute(op: string, via: string, begin: number, outcome?: UpdateOutcome, error?: string): void {
+    const values: Record<string, EventValue> = { 'op': op, 'via': via, 'host': connection.hostState,
+      'offline': this.offlineWritable };
+    const failure = error ?? (outcome !== undefined && !outcome.ok ? outcome.error ?? 'network' : '');
+    if (failure !== '') { values['error'] = failure; }
+    logEvent(failure === '' ? 'info' : 'warning', 'profile_download', { ms: Date.now() - begin, kv: values });
+  }
+  private async remoteOrLocal(op: string, remote: () => Promise<UpdateOutcome>,
+    local: () => Promise<UpdateOutcome>): Promise<UpdateOutcome> {
+    const begin = Date.now();
+    let via = 'none';
+    let noted = false;
     try {
-      await connection.ensureReady(this.context);
       await this.recheckRoute();
-    } catch (error) { return outcome; }
-    return this.coreReady ? await this.runRemoteUpdate(remote) : outcome;
+      if (this.coreReady) {
+        via = 'core';
+        try {
+          const remoteOutcome = await this.runRemoteUpdate(remote);
+          this.noteRoute(op, via, begin, remoteOutcome);
+          return remoteOutcome;
+        } catch (e) {
+          this.noteRoute(op, via, begin, undefined, errorString(e as Object));
+          noted = true;
+          await this.recheckRoute();
+          if (this.coreReady) { throw e as Error; }
+          noted = false;
+        }
+      }
+      via = 'direct';
+      const outcome = await local();
+      this.noteRoute(op, via, begin, outcome);
+      if ((outcome.error !== 'age_core_unavailable' && outcome.error !== 'links_core_unavailable') ||
+        this.context === undefined) { return outcome; }
+      try {
+        await connection.ensureReady(this.context);
+        await this.recheckRoute();
+      } catch (error) {
+        this.noteRoute(op, 'core_start', begin, undefined, errorString(error as Object));
+        return outcome;
+      }
+      if (!this.coreReady) { return outcome; }
+      via = 'core';
+      const converted = await this.runRemoteUpdate(remote);
+      this.noteRoute(op, via, begin, converted);
+      return converted;
+    } catch (e) {
+      if (!noted) { this.noteRoute(op, via, begin, undefined, errorString(e as Object)); }
+      throw e as Error;
+    }
   }
   private async runRemoteUpdate(remote: () => Promise<UpdateOutcome>): Promise<UpdateOutcome> {
     const generation = this.routeGeneration;

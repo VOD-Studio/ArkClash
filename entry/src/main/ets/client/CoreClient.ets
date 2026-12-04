@@ -2,10 +2,12 @@
 // mihomo's external controller. The UI never loads libclash.so itself.
 import { common, Want } from '@kit.AbilityKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { http, vpnExtension } from '@kit.NetworkKit';
+import { EventValue, logEvent, newEventRun } from '../shared/EventLog';
 import {
-  clearCoreStartupStage, CONTROLLER_ADDRESS, readCoreStartupStage, readRuntime, readRuntimeInstance, runtimeMayBeActive,
-  RuntimeConfig, takeCoreError, wasRuntimeStopped, writeLastCoreError, writeRuntime
+  clearCoreStartupStage, CONTROLLER_ADDRESS, HostEvidence, readCoreStartupStage, readHostEvidence, readRuntime,
+  readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeRuntime
 } from '../shared/Runtime';
 import { RuntimeStatus } from './Controller';
 import { readVpnNetworkSettings } from './VpnNetworkSettings';
@@ -154,9 +156,13 @@ export class CoreStartError extends Error {
   }
 }
 
-/** 一次有界启动；取消代次不会将晚到的成功交给界面。 */
+/**
+ * 一次有界启动；取消代次不会将晚到的成功交给界面。
+ * recoverUnconfirmed 只给用户主动发起的启动：宿主可能存活却连不上 controller 时，先停掉残留宿主再重新启动，
+ * 自动预热不这样做，避免打断仍在转发、只是一时没响应的内核。
+ */
 export function startCore(context: common.UIAbilityContext, mode: string,
-  allowLan: boolean | undefined, isCurrent: () => boolean): Promise<CoreStart> {
+  allowLan: boolean | undefined, isCurrent: () => boolean, recoverUnconfirmed: boolean = false): Promise<CoreStart> {
   if (pendingStart !== undefined) {
     return pendingStart.then((start: CoreStart): CoreStart => {
       if (!isCurrent()) {
@@ -168,7 +174,7 @@ export function startCore(context: common.UIAbilityContext, mode: string,
   }
   const generation = hostGeneration;
   const pending = performStartCore(context, mode, allowLan,
-    (): boolean => generation === hostGeneration && isCurrent());
+    (): boolean => generation === hostGeneration && isCurrent(), recoverUnconfirmed);
   pendingStart = pending;
   return pending.finally((): void => {
     if (pendingStart === pending) {
@@ -177,10 +183,18 @@ export function startCore(context: common.UIAbilityContext, mode: string,
   });
 }
 
+function evidenceValues(evidence: HostEvidence): Record<string, EventValue> {
+  return { 'others': evidence.others, 'instance': evidence.instance, 'receipt': evidence.receipt };
+}
+
 async function performStartCore(context: common.UIAbilityContext, mode: string,
-  allowLan: boolean | undefined, isCurrent: () => boolean): Promise<CoreStart> {
+  allowLan: boolean | undefined, isCurrent: () => boolean, recoverUnconfirmed: boolean): Promise<CoreStart> {
   let extensionStarted = false;
   let resumeVpn = false;
+  const run = newEventRun();
+  const begin = Date.now();
+  let reported = false;
+  logEvent('info', 'core_start_request', { run: run, kv: { 'manual': recoverUnconfirmed } });
   try {
     const filesDir = context.filesDir;
     if (!isCurrent()) {
@@ -193,9 +207,21 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
         throw new Error('启动已取消');
       }
       if (existing?.running === true) {
+        logEvent('info', 'core_start_reused', { run: run, ms: Date.now() - begin });
         return { status: existing, resumeVpn: false };
       }
-      throw new Error('尚未确认代理状态，请先确认停止');
+      const evidence = await readHostEvidence(filesDir);
+      if (!recoverUnconfirmed) {
+        reported = true;
+        logEvent('warning', 'core_start_blocked', { run: run, kv: evidenceValues(evidence) });
+        throw new Error('尚未确认代理状态，请先确认停止');
+      }
+      // 宿主进程还在但 controller 不应答：多半是上一次启动卡住。停掉它，确认停止后照常启动。
+      logEvent('warning', 'host_recover_stop', { run: run, kv: evidenceValues(evidence) });
+      await stopRuntimeResources(context, 'recover');
+      if (generation !== hostGeneration || !isCurrent()) {
+        throw new Error('启动已取消');
+      }
     }
     if (generation !== hostGeneration || !isCurrent()) {
       throw new Error('启动已取消');
@@ -215,8 +241,11 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       await takeCoreError(filesDir);
       await clearCoreStartupStage(filesDir);
       await writeRuntime(filesDir, { secret: secret, stack: 'gvisor', mode: mode, allowLan: allowLan,
-        vpnIntent: 'stopped', vpnOperation: randomSecret() });
+        vpnIntent: 'stopped', vpnOperation: randomSecret(), attempt: run });
     });
+    if (resumeVpn) {
+      logEvent('warning', 'host_interrupted', { run: run });
+    }
 
     if (!isCurrent()) {
       throw new Error('启动已取消');
@@ -225,15 +254,21 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     try {
       await vpnExtension.startVpnExtensionAbility(vpnWant(context));
     } catch (error) {
+      const code = error === undefined ? -1 : (error as BusinessError).code;
+      reported = true;
+      logEvent('error', 'extension_start_failed', { run: run, ms: Date.now() - begin,
+        msg: error === undefined ? 'vpn_authorization_denied' : (error as Error).message,
+        kv: { 'code': typeof code === 'number' ? code : -1 } });
       if (error === undefined) {
         throw new Error('vpn_authorization_denied');
       }
       throw error as Error;
     }
     extensionStarted = true;
+    logEvent('info', 'extension_started', { run: run, ms: Date.now() - begin });
     if (!isCurrent()) {
       if ((await readRuntime(filesDir))?.secret === secret) {
-        await stopRuntimeResources(context);
+        await stopRuntimeResources(context, 'canceled');
       }
       throw new Error('启动已取消');
     }
@@ -241,28 +276,38 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (!isCurrent()) {
-        await stopRuntimeResources(context);
+        await stopRuntimeResources(context, 'canceled');
         throw new Error('启动已取消');
       }
       const error = await takeCoreError(filesDir);
       if (error !== undefined) {
+        reported = true;
+        logEvent('error', 'core_start_failed', { run: run, ms: Date.now() - begin, msg: error });
         throw new Error(error);
       }
       const status = await fetchCurrentStatus(filesDir, secret, READY_POLL_MS);
       if (!isCurrent()) {
-        await stopRuntimeResources(context);
+        await stopRuntimeResources(context, 'canceled');
         throw new Error('启动已取消');
       }
       if (status?.running === true) {
+        logEvent('info', 'core_ready', { run: run, ms: Date.now() - begin,
+          kv: { 'boot': status.bootId.slice(0, 8), 'profile': status.profile !== '' } });
         return { status: status, resumeVpn: resumeVpn };
       }
       await sleep(READY_POLL_MS);
     }
     const stage = await readCoreStartupStage(filesDir, secret);
-    writeLastCoreError(filesDir, `core startup timed out (stage: ${stage ?? 'host_not_started'})`);
-    await stopRuntimeResources(context);
+    reported = true;
+    logEvent('error', 'core_start_timeout', { run: run, ms: Date.now() - begin,
+      kv: { 'stage': stage ?? 'host_not_started' } });
+    await stopRuntimeResources(context, 'timeout');
     throw new Error('代理启动超时，请重试');
   } catch (error) {
+    if (!reported && (error as Error).message !== '启动已取消') {
+      logEvent('warning', 'core_start_aborted', { run: run, ms: Date.now() - begin, msg: (error as Error).message,
+        kv: { 'extensionStarted': extensionStarted } });
+    }
     throw new CoreStartError((error as Error).message, extensionStarted);
   }
 }
@@ -392,7 +437,7 @@ export async function stopCore(context: common.UIAbilityContext): Promise<void> 
   const pending = pendingStart;
   let failure: Error | undefined = undefined;
   try {
-    await stopRuntimeResources(context);
+    await stopRuntimeResources(context, 'stop');
   } catch (error) {
     failure = error as Error;
   }
@@ -403,8 +448,10 @@ export async function stopCore(context: common.UIAbilityContext): Promise<void> 
   throw failure ?? new Error('尚未确认代理已停止，请重试');
 }
 
-async function stopRuntimeResources(context: common.UIAbilityContext): Promise<void> {
+async function stopRuntimeResources(context: common.UIAbilityContext, reason: string): Promise<void> {
   let stopError: Error | undefined = undefined;
+  const begin = Date.now();
+  logEvent('info', 'host_stop_request', { kv: { 'reason': reason } });
   await vpnHostBinding.release();
   try {
     await vpnExtension.stopVpnExtensionAbility(vpnWant(context));
@@ -414,12 +461,21 @@ async function stopRuntimeResources(context: common.UIAbilityContext): Promise<v
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     if (!await runtimeMayBeActive(context.filesDir)) {
+      logEvent('info', 'host_stopped', { ms: Date.now() - begin, kv: { 'reason': reason } });
       return;
     }
     if (stopError !== undefined) {
-      throw stopError;
+      break;
     }
     await sleep(READY_POLL_MS);
   }
-  throw new Error('尚未确认代理已停止，请重试');
+  const evidence = await readHostEvidence(context.filesDir).catch((): undefined => undefined);
+  const values: Record<string, EventValue> = { 'reason': reason };
+  if (evidence !== undefined) {
+    values['others'] = evidence.others;
+    values['instance'] = evidence.instance;
+    values['receipt'] = evidence.receipt;
+  }
+  logEvent('error', 'host_stop_unconfirmed', { ms: Date.now() - begin, msg: stopError?.message ?? '', kv: values });
+  throw stopError ?? new Error('尚未确认代理已停止，请重试');
 }

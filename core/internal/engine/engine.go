@@ -132,6 +132,7 @@ type Engine struct {
 	// 5. 下游独立子系统、并发槽与路线监听
 	providers       *providers.Hub
 	diag            *diagnostics.Hub
+	events          *diagnostics.EventLog
 	geo             atomic.Pointer[geo.Manager]
 	routes          atomic.Pointer[runtimeRouteWatch]
 	ruleSetMutation chan struct{}
@@ -159,6 +160,7 @@ func New() *Engine {
 		delays:          activeDelayRegistry{active: make(map[*delayToken]context.CancelFunc)},
 		providers:       providers.NewHub(),
 		diag:            diagnostics.NewHub(),
+		events:          diagnostics.NewEventLog(),
 		ruleSetMutation: make(chan struct{}, 1),
 		delaySlots:      make(chan struct{}, 8),
 	}
@@ -252,6 +254,7 @@ func (e *Engine) diagIdentityLocked() diagnostics.Identity {
 		BootID:         e.bootID,
 		ConfigRevision: e.configRevision,
 		CaptureLogs:    e.current.General.CaptureLogs,
+		RedactLogs:     e.current.General.RedactLogs,
 	}
 }
 

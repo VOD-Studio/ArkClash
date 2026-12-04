@@ -13,6 +13,7 @@ import { backgroundKeep } from './BackgroundKeep';
 import { flushProxySelections } from './Proxies';
 import { traffic } from './Traffic';
 import { vpnHostBinding } from './VpnHostBinding';
+import { logEvent } from '../shared/EventLog';
 import { runtimeMayBeActive } from '../shared/Runtime';
 import { flushGeoSettings } from '../shared/GeoResources';
 
@@ -282,6 +283,7 @@ export class Connection {
       return;
     }
     hilog.info(0x0A11, 'ArkClashBench', 'vpn_host_lost');
+    logEvent('warning', 'host_lost', { kv: { 'foreground': this.foreground, 'wantConnected': this.wantConnected } });
     if (!this.foreground && !this.backgroundRecovery()) {
       return;
     }
@@ -302,6 +304,7 @@ export class Connection {
     this.recoveryTimes = this.recoveryTimes.filter((at: number): boolean => now - at < RECOVERY_WINDOW_MS);
     if (this.recoveryTimes.length >= RECOVERY_DELAYS_MS.length) {
       hilog.info(0x0A11, 'ArkClashBench', 'vpn_recover_limited');
+      logEvent('warning', 'recover_limited');
       return;
     }
     const delay = Math.max(RECOVERY_DELAYS_MS[this.recoveryTimes.length], backgroundKeep.pressureDelayMs());
@@ -343,6 +346,7 @@ export class Connection {
         this.applyStopped();
       }
       hilog.info(0x0A11, 'ArkClashBench', 'vpn_recover_start');
+      logEvent('info', 'recover_start');
       await this.ensureReady(context);
       if (!current() || this.busy || this.connected) {
         return;
@@ -351,9 +355,11 @@ export class Connection {
       await this.connect(context);
       if (this.connected) {
         hilog.info(0x0A11, 'ArkClashBench', 'vpn_recover_done');
+        logEvent('info', 'recover_done');
       }
-    } catch (_error) {
+    } catch (error) {
       hilog.info(0x0A11, 'ArkClashBench', 'vpn_recover_failed');
+      logEvent('warning', 'recover_failed', { msg: (error as Error).message });
       if (attempt === this.generation && !this.busy) {
         // 与回前台恢复一致：失败时不提示，用户手动连接时照常显示原因。
         this.error = '';
@@ -372,7 +378,7 @@ export class Connection {
         return;
       }
       const start = await startCore(context, this.userMode(), this.allowLan,
-        (): boolean => generation === this.coreGeneration && (!automatic || this.foreground));
+        (): boolean => generation === this.coreGeneration && (!automatic || this.foreground), !automatic);
       if (generation === this.coreGeneration) {
         this.applyStatus(start.status, true);
         this.resumeVpn = start.resumeVpn;
@@ -449,10 +455,12 @@ export class Connection {
       }
       this.applyStatus(status);
       this.connectDuration = Math.max(0, Date.now() - begin);
+      logEvent('info', 'connect_done', { ms: this.connectDuration });
     } catch (error) {
       if (generation !== this.generation) {
         return;
       }
+      logEvent('warning', 'connect_failed', { ms: Date.now() - begin, msg: (error as Error).message });
       this.setWantConnected(false);
       const host = await readCoreHostStatus(context).catch((): undefined => undefined);
       if (generation !== this.generation) {
@@ -511,6 +519,7 @@ export class Connection {
             throw error as Error;
           }
           hilog.warn(0x0A11, 'ArkClashBench', 'vpn_disconnect_escalate_stop %{public}s', message);
+          logEvent('warning', 'disconnect_escalate_stop', { msg: message });
           ++this.coreGeneration;
           await stopCore(context);
         }
@@ -615,7 +624,17 @@ export class Connection {
     }
   }
 
+  // 宿主状态只在变化时记一条，回前台的重复校验不产生事件。
+  private noteHostState(next: CoreHostState, reason: string): void {
+    if (this.hostState === next) {
+      return;
+    }
+    logEvent(next === 'unknown' ? 'warning' : 'info', 'host_state',
+      { msg: reason, kv: { 'from': this.hostState, 'to': next } });
+  }
+
   private markUnknown(message: string): void {
+    this.noteHostState('unknown', message);
     this.hostState = 'unknown';
     this.coreReady = false;
     this.state = ConnectionState.Disconnected;
@@ -628,6 +647,7 @@ export class Connection {
   private applyStopped(): void {
     const wasStopped = this.hostState === 'stopped' && !this.coreReady && this.state === ConnectionState.Disconnected &&
       this.forward === 'stopped' && !this.listenersOpen && !this.tunAttached && !this.vpnCreated;
+    this.noteHostState('stopped', '');
     this.hostState = 'stopped';
     this.coreReady = false;
     this.state = ConnectionState.Disconnected;
@@ -661,6 +681,7 @@ export class Connection {
     this.configRevision = status.configRevision;
     this.activeCoreProfile = status.profile;
     this.coreVersion = status.version;
+    this.noteHostState(status.running ? 'running' : 'stopped', '');
     this.hostState = status.running ? 'running' : 'stopped';
     this.coreReady = status.running;
     this.vpnCreated = status.vpnCreated;

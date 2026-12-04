@@ -192,7 +192,7 @@ export struct GeneralPage {
       controllerSecret: saved.controllerSecret, userAgent: saved.userAgent, userAgents: saved.userAgents,
       appendSystemDns: saved.appendSystemDns, hosts: saved.hosts,
       delayTimeout: saved.delayTimeout, closeConnections: saved.closeConnections, logLevel: saved.logLevel,
-      captureLogs: saved.captureLogs, coreOverrides: overrides
+      captureLogs: saved.captureLogs, redactLogs: saved.redactLogs, coreOverrides: overrides
     };
   }
 

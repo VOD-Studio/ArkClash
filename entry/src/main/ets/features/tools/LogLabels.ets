@@ -1,4 +1,5 @@
 import { LogRecord } from '../../client/Logs';
+import { APP_EVENT_PREFIX, appEventLabel } from './LogEvents';
 
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : `${value}`;
@@ -54,6 +55,11 @@ export function logDialReasonLabel(reason: string): Resource {
 }
 
 export function logSummaryLabel(record: LogRecord): ResourceStr {
+  const name = record.event ?? '';
+  if (name.startsWith(APP_EVENT_PREFIX)) {
+    const code = name.slice(APP_EVENT_PREFIX.length);
+    return appEventLabel(code, code);
+  }
   switch (record.event) {
     case 'route_selected': return $r('app.string.log_route_selected');
     case 'route_direct': return $r('app.string.log_route_direct');
