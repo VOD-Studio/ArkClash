@@ -90,6 +90,15 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.6.9](https://github.com/VOD-Studio/ArkClash/compare/v0.6.8...v0.6.9) (2026-12-04)
+
+
+### 修复
+
+* **diagnostics:** 诊断头补齐安装包与签名信息，崩溃事件记函数偏移与内核构建号 ([1a61221](https://github.com/VOD-Studio/ArkClash/commit/1a61221f3da4d1b249b04837ad373daa9d747014))
+* **profiles:** 直连订阅请求同样写入运行事件并记录系统错误码 ([6b8bb93](https://github.com/VOD-Studio/ArkClash/commit/6b8bb931f3e783529994ed8eec6597d6f0c365a4))
+* **toolchain:** TLS 辅助函数不再覆盖调用方存在栈指针下方的帧指针 ([9600aee](https://github.com/VOD-Studio/ArkClash/commit/9600aee54647e402e35f9891cfe930b5626d1bc8))
+
 ## [0.6.8](https://github.com/VOD-Studio/ArkClash/compare/v0.6.7...v0.6.8) (2026-12-04)
 
 
