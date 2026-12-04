@@ -35,7 +35,8 @@ const EVENT_FILE_LIMIT = 64 * 1024;
 // 写盘失败或初始化前最多暂存的条数，超出丢最旧的，不让诊断拖住业务。
 const EVENT_PENDING_LIMIT = 256;
 const EVENT_TEXT_LIMIT = 300;
-const EVENT_VALUE_LIMIT = 120;
+// 崩溃栈帧带偏移后两三帧就过百字符，上限放宽到 200。
+const EVENT_VALUE_LIMIT = 200;
 export const EVENT_READ_LIMIT = 2000;
 // Go 崩溃原文只读开头：panic 行和出错协程的栈在最前面，后面是其余协程。
 const CRASH_READ_BYTES = 64 * 1024;

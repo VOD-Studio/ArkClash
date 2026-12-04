@@ -2,6 +2,8 @@ import { generalUserAgent } from '../GeneralSettings';
 import { util, url as urlKit } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { logEvent } from '../EventLog';
 import { errorString, ProfileError } from './Errors';
 import { SubscriptionUsage } from './Store';
 
@@ -187,6 +189,7 @@ export class DirectDownloader implements Downloader {
   async download(raw: string, path: string, identity?: DownloadRequestIdentity): Promise<DownloadInfo> {
     const address = await prepareDownloadAddress(raw, await generalUserAgent(this.filesDir));
     const request = http.createHttp();
+    const begin = Date.now();
     let expired = false;
     let rejectTimeout: ((error: Error) => void) | undefined = undefined;
     const deadline = new Promise<http.HttpResponse>((_resolve: (response: http.HttpResponse) => void,
@@ -213,7 +216,12 @@ export class DirectDownloader implements Downloader {
         response = await Promise.race<http.HttpResponse>([pending, deadline]);
         clearTimeout(timer);
       } catch (e) {
-        throw new ProfileError(expired ? 'timeout' : errorString(e as Object));
+        const failure = expired ? 'timeout' : errorString(e as Object);
+        const code = (e as BusinessError).code;
+        // 「要开着代理才能下载」时，系统错误码区分 DNS 解析失败、连不上、连接被重置、超时和 TLS；正文写盘只遮凭据。
+        logEvent('warning', 'profile_fetch', { ms: Date.now() - begin, msg: (e as Error).message ?? '',
+          kv: { 'via': 'direct', 'error': failure, 'code': typeof code === 'number' ? code : -1 } });
+        throw new ProfileError(failure);
       }
       if (expired) {
         throw new ProfileError('timeout');
@@ -221,6 +229,8 @@ export class DirectDownloader implements Downloader {
       if (identity?.canceled() === true) {
         throw new ProfileError('canceled');
       }
+      logEvent(response.responseCode === 200 ? 'info' : 'warning', 'profile_fetch', { ms: Date.now() - begin,
+        kv: { 'via': 'direct', 'status': response.responseCode } });
       if (response.responseCode !== 200) {
         throw new ProfileError('http', `${response.responseCode}`);
       }

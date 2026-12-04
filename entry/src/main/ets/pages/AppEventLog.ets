@@ -23,6 +23,8 @@ interface FaultFrame {
   file?: string;
   symbol?: string;
   pc?: string;
+  offset?: number; // 指令在函数内的字节偏移
+  buildId?: string;
 }
 
 interface FaultException {
@@ -41,6 +43,8 @@ interface FaultMemory {
 interface FaultParams {
   time?: number;
   crash_type?: string;
+  bundle_version?: string;
+  release_type?: string;
   process_name?: string;
   pid?: number;
   foreground?: boolean;
@@ -63,7 +67,8 @@ function signalName(signo: number): string {
   }
 }
 
-// 内核库去掉了符号，原生帧记成「库名@偏移」，可用未裁剪的同版本库按 AGENTS.md 的方法符号化。
+// 内核库去掉了符号，系统只能按最近的导出符号命名；带上函数内偏移，没有符号时记「库名@pc」，
+// 配合内核库 build-id 可用同版本未裁剪的库按 AGENTS.md 的方法符号化。
 function nativeFrames(frames: FaultFrame[] | undefined): string {
   if (frames === undefined) {
     return '';
@@ -71,11 +76,18 @@ function nativeFrames(frames: FaultFrame[] | undefined): string {
   return frames.slice(0, FAULT_FRAME_LIMIT).map((frame: FaultFrame): string => {
     const symbol = frame.symbol ?? '';
     if (symbol !== '') {
-      return symbol;
+      return frame.offset !== undefined ? `${symbol}+${frame.offset}` : symbol;
     }
     const file = (frame.file ?? '').split('/').pop() ?? '';
     return `${file}@${frame.pc ?? '?'}`;
   }).join(' ← ');
+}
+
+// 崩溃栈里第一个属于内核库的帧的 build-id，对应到具体哪一次构建。
+function coreBuildId(frames: FaultFrame[] | undefined): string {
+  const frame = (frames ?? []).find((item: FaultFrame): boolean =>
+    (item.file ?? '').endsWith('/libclash.so') && (item.buildId ?? '') !== '');
+  return frame?.buildId ?? '';
 }
 
 // 取值与 features/tools/LogEventLabels.ets 的 lastExit 词表一致。
@@ -142,6 +154,16 @@ export function recordFault(eventName: string, params: FaultParams, uiPid: numbe
   }
   if (params.memory?.rss !== undefined) {
     values['rss'] = params.memory.rss;
+  }
+  if ((params.bundle_version ?? '') !== '') {
+    values['version'] = params.bundle_version ?? '';
+  }
+  if ((params.release_type ?? '') !== '') {
+    values['release'] = params.release_type ?? '';
+  }
+  const build = coreBuildId(exception?.frames);
+  if (build !== '') {
+    values['build'] = build;
   }
   let message = (exception?.message ?? '').slice(0, FAULT_MESSAGE_LIMIT);
   if (message.startsWith(UNWIND_NOTICE)) {

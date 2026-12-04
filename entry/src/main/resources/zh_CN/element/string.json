@@ -6250,7 +6250,7 @@
     },
     {
       "name": "event_profile_fetch",
-      "value": "经内核下载订阅"
+      "value": "订阅网络请求"
     },
     {
       "name": "event_field_status",
@@ -6343,6 +6343,18 @@
     {
       "name": "logs_export_raw",
       "value": "导出原文"
+    },
+    {
+      "name": "event_field_version",
+      "value": "应用版本"
+    },
+    {
+      "name": "event_field_release",
+      "value": "构建类型"
+    },
+    {
+      "name": "event_field_build",
+      "value": "内核构建号"
     }
   ]
 }

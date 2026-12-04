@@ -53,12 +53,12 @@ export class KernelDownloader implements Downloader {
       if (result.status !== 200) {
         throw new ProfileError('http', `${result.status}`);
       }
-      logEvent('info', 'profile_fetch', { ms: Date.now() - begin, kv: { 'status': result.status } });
+      logEvent('info', 'profile_fetch', { ms: Date.now() - begin, kv: { 'via': 'core', 'status': result.status } });
       return infoFromHeaders(result.header ?? {});
     } catch (error) {
       const code = errorString(error as Error);
       // 错误码用于归类，原始错误正文保留在事件里（写盘只遮凭据，显示时按脱敏开关处理）。
-      logEvent('warning', 'profile_fetch', { ms: Date.now() - begin, msg: raw, kv: { 'error': code } });
+      logEvent('warning', 'profile_fetch', { ms: Date.now() - begin, msg: raw, kv: { 'via': 'core', 'error': code } });
       throw new ProfileError(code);
     }
   }

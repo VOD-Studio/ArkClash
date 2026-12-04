@@ -6270,7 +6270,7 @@
     },
     {
       "name": "event_profile_fetch",
-      "value": "Subscription fetched through the core"
+      "value": "Subscription request"
     },
     {
       "name": "event_field_status",
@@ -6363,6 +6363,18 @@
     {
       "name": "logs_export_raw",
       "value": "Export original"
+    },
+    {
+      "name": "event_field_version",
+      "value": "App version"
+    },
+    {
+      "name": "event_field_release",
+      "value": "Build type"
+    },
+    {
+      "name": "event_field_build",
+      "value": "Core build-id"
     }
   ]
 }

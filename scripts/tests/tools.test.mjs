@@ -1359,6 +1359,50 @@ test('日志中文搜索、详情快照和单条复制独立于完整实时导�
   } finally { h.cleanup(); }
 });
 
+test('诊断头记录安装包变体、签名类型、分发方式与设备 ABI', async () => {
+  let deviceTypes = ['phone', 'tablet'];
+  let provisionType = 'debug';
+  let distributionType = 'none';
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async flags => {
+          assert.equal(flags, 3);
+          return {
+            versionName: '0.6.9',
+            versionCode: 6009,
+            appInfo: { appProvisionType: provisionType, appDistributionType: distributionType },
+            hapModulesInfo: [{ name: 'entry', deviceTypes }]
+          };
+        }
+      }
+    },
+    '@kit.BasicServicesKit': {
+      deviceInfo: { osFullName: 'OpenHarmony-7.0.0.111', sdkApiVersion: 26, abiList: 'arm64-v8a' }
+    },
+    '@kit.ArkTS': { process: { pid: 1 } },
+    '@kit.CoreFileKit': { fileIo: { access: async () => false } }
+  });
+  try {
+    const { diagnosticHeader } = h.load('client/Logs.ets');
+    const state = {
+      hostState: 'running', coreReady: true, forward: 'running', vpnCreated: true, tunAttached: true,
+      coreVersion: 'mihomo', captureLogs: true, logLevel: 'info'
+    };
+    const phoneHeader = await diagnosticHeader(h.context, state);
+    assert.ok(phoneHeader.includes('app: 0.6.9 (6009)'), phoneHeader.join('\n'));
+    assert.ok(phoneHeader.includes('package: default signing=debug distribution=none'), phoneHeader.join('\n'));
+    assert.ok(phoneHeader.includes('os: OpenHarmony-7.0.0.111 (api 26) abi=arm64-v8a'), phoneHeader.join('\n'));
+
+    deviceTypes = ['tablet', '2in1'];
+    provisionType = 'release';
+    distributionType = 'app_gallery';
+    const tabletHeader = await diagnosticHeader(h.context, state);
+    assert.ok(tabletHeader.includes('package: tablet-pc signing=release distribution=app_gallery'), tabletHeader.join('\n'));
+  } finally { h.cleanup(); }
+});
+
 test('日志结构化搜索、多等级筛选、24小时时钟与清空接口', async () => {
   const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
   try {

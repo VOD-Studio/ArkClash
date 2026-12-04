@@ -11,7 +11,8 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
   - musl 调用 `DT_INIT_ARRAY` 时不传 argc/argv，库入口改用空参数表，auxv 从 `/proc/self/auxv` 读取。因此内核里的环境变量都是空的，配置只能通过 start 的 JSON 参数传进去。
 - **试过但不可行**：把 g 放在线程指针后面的固定槽位（Android 的做法）。在 ffrt 等系统线程上 TP+8 已经是 -1，不是空槽位。
 - **写汇编时注意**：共享库模式下，Go 汇编读全局变量（`MOVD sym(SB), Rx`）会借用 R27 中转。R27 里存着东西时，先取地址再读：`MOVD $sym(SB), R0; MOVD (R0), R0`。
-- **复查**：升级 Go 时补丁必须能打上（打不上脚本会失败）；`llvm-readelf -r libclash.so` 里只能有 `R_AARCH64_TLSDESC`，不能有 `TLS_TPREL`；真机上内核能启动。Go 官方支持 general-dynamic TLS 之后删掉这个补丁。
+- **辅助函数不能碰 `[sp-16, sp)`**：`load_g`/`save_g` 是 NOFRAME，直接调用 `x_cgo_load_g`/`x_cgo_save_g`，此时 sp 仍是上层 Go 函数的，而 Go 在 arm64 上把帧指针存在 `[sp-8]`（栈指针下方）。辅助函数先 `sub sp, sp, #32` 留出空隙再保存寄存器。0.6.8 之前直接 `stp x1, x30, [sp, #-16]!`，把返回地址写进了这个槽位，`_cgo_topofstack` 返回后 `x29` 变成代码地址；cgo 包装函数随后按 `x29` 寻址局部变量时 `SIGSEGV(SEGV_ACCERR)`。表现为第一次用到 `system://` DNS（注册默认网络回调）时内核崩溃，崩溃栈落在 `_cgo_*_Cfunc_arkclash_watch_dns_network+40`。
+- **复查**：升级 Go 时补丁必须能打上（打不上脚本会失败）；`llvm-readelf -r libclash.so` 里只能有 `R_AARCH64_TLSDESC`，不能有 `TLS_TPREL`；反汇编 `libclash.so` 中读 `TPIDR_EL0` 的两段辅助函数，开头必须是 `sub sp, sp, #32`；真机上内核能启动，打开「追加系统 DNS」后经 controller 的 `/dns/query` 查询不崩溃。Go 官方支持 general-dynamic TLS 之后删掉这个补丁。
 
 ### x86_64 模拟器
 
