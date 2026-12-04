@@ -1,3 +1,4 @@
+import { logEvent } from '../EventLog';
 import { DownloadInfo, hostOf } from './Download';
 import { errorCode, errorString, ProfileError } from './Errors';
 import {
@@ -238,7 +239,17 @@ export class UpdateScheduler {
         try {
           const due = nextDue(sub, await readStateAsync(this.env.filesDir, sub.id));
           if (this.stopped || generation !== this.generation || this.env.eligible?.() === false) { break; }
-          if (due > 0 && due <= Date.now()) { await this.update(sub.id); }
+          if (due > 0 && due <= Date.now()) {
+            const begin = Date.now();
+            const outcome = await this.update(sub.id);
+            // 自动更新在 UI 进程走直连、在 VPN 进程走内核，事件文件的来源即可区分。
+            if (outcome.ok) {
+              logEvent('info', 'profile_auto_update', { ms: Date.now() - begin });
+            } else {
+              logEvent('warning', 'profile_auto_update', { ms: Date.now() - begin,
+                kv: { 'error': outcome.error ?? 'network' } });
+            }
+          }
         } catch (e) {
           // 坏单项保留原文件，不能阻断其余订阅；页面读取时会显示损坏错误。
         }

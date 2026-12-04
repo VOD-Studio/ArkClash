@@ -5,6 +5,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { connection as networkConnection, vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import core from 'libarkclash.so';
+import { initEventLog, logEvent } from '../shared/EventLog';
 import { hasFile } from '../shared/Files';
 import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProfileStorage,
   yamlPath } from '../shared/profiles/Store';
@@ -33,7 +34,7 @@ const LOW_MEMORY_LEVELS: AbilityConstant.MemoryLevel[] = [
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
 ];
 
-// 和 core/lifecycle.go 的 startOptions 一致。
+// 和 core/internal/config/options.go 的 StartOptions 一致。
 interface CoreOptions {
   homeDir: string;
   configPath: string;
@@ -42,6 +43,7 @@ interface CoreOptions {
   profile: string;
   mode: string;
   allowLan?: boolean;
+  trace: string; // 诊断关联号，内核只写进落盘事件日志
 }
 
 interface VpnOperationRequest {
@@ -103,9 +105,15 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   private bootId: string = '';
   private environmentCallbackId?: number;
   private reclaimingMemory: boolean = false;
+  private createdAt: number = Date.now();
+  private run: string = '';
+  private stage: string = 'created';
 
   onCreate(want: Want): void {
-    if (want.parameters?.[HOST_BINDING_PARAM] === true) {
+    initEventLog(this.context.filesDir, 'vpn');
+    const binding = want.parameters?.[HOST_BINDING_PARAM] === true;
+    logEvent('info', 'vpn_create', { kv: { 'binding': binding } });
+    if (binding) {
       // 绑定只用于已在运行的宿主；宿主恰好退出时系统可能借绑定重新拉起扩展，这里直接退出，不写实例和回执。
       hilog.warn(DOMAIN, TAG, 'created by host binding, stopping');
       this.invalidateHost();
@@ -123,6 +131,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
         return;
       }
       hilog.error(DOMAIN, TAG, 'start failed');
+      logEvent('error', 'vpn_start_failed', { run: this.run, ms: Date.now() - this.createdAt,
+        msg: error.message, kv: { 'stage': this.stage } });
       writeCoreError(this.context.filesDir, error.message);
       this.invalidateHost();
       this.cleanup().then(async (): Promise<void> => {
@@ -145,7 +155,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
 
   onDestroy(): void {
     this.invalidateHost();
-    this.cleanup().catch((): void => {
+    logEvent('info', 'vpn_destroy', { run: this.run, kv: { 'stage': this.stage } });
+    const begin = Date.now();
+    this.cleanup().then((): void => {
+      logEvent('info', 'vpn_cleanup_done', { run: this.run, ms: Date.now() - begin,
+        kv: { 'receipt': this.runtimeSecret !== '' } });
+    }, (): void => {
       hilog.error(DOMAIN, TAG, 'resource cleanup incomplete');
     });
   }
@@ -248,6 +263,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
           hilog.info(DOMAIN, TAG, 'reclaimed idle heap after warmup');
         } else {
           hilog.info(DOMAIN, TAG, 'handled memory pressure level %{public}d', level);
+          logEvent('warning', 'vpn_memory_pressure', { run: this.run, kv: { 'level': level as number } });
         }
       }
     } catch (_error) {
@@ -265,6 +281,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       if (saved === undefined || typeof saved.secret !== 'string' || saved.secret === '') {
         throw new Error('runtime.json missing, start the core from the app');
       }
+      this.run = saved.attempt ?? '';
       this.runtimeSecret = saved.secret;
       await beginRuntimeInstance(filesDir, this.runtimeSecret, this.runtimeInstance);
       this.checkGeneration(generation);
@@ -275,7 +292,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       return saved;
     });
     this.checkGeneration(generation);
-    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'profile_check');
+    await this.enterStage('profile_check');
     this.checkGeneration(generation);
     // 用哪份配置以列表为准，空选择只预热内核；损坏的已选配置不能降级为空配置。
     const profile = (await readListAsync(filesDir)).current;
@@ -283,12 +300,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     if (profile !== '' && !hasFile(yamlPath(filesDir, profile))) {
       throw new Error('selected profile is missing');
     }
-    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'geo_install');
+    await this.enterStage('geo_install');
     this.checkGeneration(generation);
     await installGeoData(this.context, filesDir);
     this.checkGeneration(generation);
 
-    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'protect_net');
+    await this.enterStage('protect_net');
     this.checkGeneration(generation);
     const connection = vpnExtension.createVpnConnection(this.context);
     this.connection = connection;
@@ -303,7 +320,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       secret: runtime.secret,
       profile: profile,
       mode: runtime.mode,
-      allowLan: runtime.allowLan
+      allowLan: runtime.allowLan,
+      trace: this.run
     };
     const env: UpdateEnv = {
       filesDir: filesDir,
@@ -327,12 +345,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     this.coreTouched = true;
     this.nativeInitialized = true;
     this.watchMemoryPressure();
-    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_start');
+    await this.enterStage('core_start');
     this.checkGeneration(generation);
     const starting: Promise<void> = core.start(JSON.stringify(options));
     await starting;
     this.checkGeneration(generation);
-    await writeCoreStartupStage(filesDir, this.runtimeSecret, 'core_status');
+    await this.enterStage('core_status');
     this.checkGeneration(generation);
     const status = await this.nativeStatus();
     this.checkGeneration(generation);
@@ -340,13 +358,23 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       throw new Error('core warmup failed');
     }
     this.bootId = status.bootId;
+    this.stage = 'ready';
     clearCoreStartupStage(filesDir).catch((): void => {});
     clearLastCoreError(filesDir).catch((): void => {});
+    logEvent('info', 'vpn_core_ready', { run: this.run, ms: Date.now() - this.createdAt,
+      kv: { 'boot': status.bootId.slice(0, 8), 'profile': status.profile !== '' } });
     hilog.info(DOMAIN, TAG, 'core started without VPN');
     scheduler.start();
     this.prefetchTimer = setTimeout(() => {
       this.prefetchOthers(filesDir).catch(() => {});
     }, PREFETCH_DELAY_MS);
+  }
+
+  /** 阶段文件供界面在启动超时时报出卡在哪一步；事件日志保留每一步的耗时。 */
+  private async enterStage(stage: string): Promise<void> {
+    this.stage = stage;
+    logEvent('info', 'vpn_stage', { run: this.run, ms: Date.now() - this.createdAt, kv: { 'stage': stage } });
+    await writeCoreStartupStage(this.context.filesDir, this.runtimeSecret, stage);
   }
 
   private nativeStatus(): Promise<VpnNativeStatus> {
@@ -417,6 +445,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     });
     operation.pending = pending;
     this.operationQueue = pending.then((): void => {}, (): void => {});
+    const begin = Date.now();
+    pending.then((): void => {
+      logEvent('info', `vpn_${name}_done`, { run: this.run, ms: Date.now() - begin });
+    }, (error: Error): void => {
+      logEvent('warning', `vpn_${name}_failed`, { run: this.run, ms: Date.now() - begin, msg: error.message });
+    });
     return pending;
   }
 
@@ -474,6 +508,9 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       return ready;
     } catch (error) {
       const message = (error as Error).message;
+      const code = (error as BusinessError).code;
+      logEvent('warning', 'vpn_tun_failed', { run: this.run, msg: message,
+        kv: { 'phase': phase, 'code': typeof code === 'number' ? code : -1 } });
       const nativeConflict = phase === 'vpn_attach_failed' &&
         (message === 'conflict' || message === 'stale_attach_identity');
       const failure = error instanceof VpnCommandError ? error :

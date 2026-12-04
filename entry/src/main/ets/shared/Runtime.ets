@@ -20,6 +20,7 @@ export interface RuntimeConfig {
   allowLan?: boolean; // 没有 = 用配置里的值
   vpnIntent: 'started' | 'stopped';
   vpnOperation: string;
+  attempt?: string; // UI 每次启动写入的诊断关联号，VPN 与内核的事件沿用；不是凭据
 }
 
 function runtimePath(filesDir: string): string {
@@ -142,6 +143,31 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   } catch (_error) {
     return true;
   }
+}
+
+export interface HostEvidence {
+  others: number; // 除调用方外本应用的进程数，-1 = 查询失败
+  instance: boolean;
+  receipt: boolean;
+}
+
+/** 只用于诊断事件：说明宿主为何无法确认停止。仅供 UI 进程调用。 */
+export async function readHostEvidence(filesDir: string): Promise<HostEvidence> {
+  let others = -1;
+  try {
+    const processes = await appManager.getRunningProcessInformation();
+    others = processes.filter((info: appManager.ProcessInformation): boolean => info.pid !== process.pid).length;
+  } catch (_error) {
+    // 保持 -1。
+  }
+  let receipt = false;
+  try {
+    const runtime = await readRuntime(filesDir);
+    receipt = runtime !== undefined && await wasRuntimeStopped(filesDir, runtime.secret);
+  } catch (_error) {
+    // 损坏的 runtime.json 视为没有回执。
+  }
+  return { others: others, instance: await fs.access(`${filesDir}/runtime-instance.json`), receipt: receipt };
 }
 
 export function writeRuntime(filesDir: string, config: RuntimeConfig): Promise<void> {

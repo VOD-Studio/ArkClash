@@ -27,8 +27,11 @@ const hostBinding = { binds: [], releases: 0, listener: undefined,
 // 后台保持只暴露是否持有长时任务；任务申请由真机验证。
 const keep = { running: false, wanted: false, restore() {}, foreground() {}, pressureDelayMs() { return 0; },
   syncs: [], sync(wanted) { this.wanted = wanted; this.syncs.push(wanted); } };
+// 落盘事件日志的替身：只记录调用，断言关键事件是否写出。
+const eventLog = { events: [], initEventLog() {}, async flushEventLog() {}, newEventRun: () => 'run.fixture',
+  logEvent(level, name, detail = {}) { eventLog.events.push({ level, name, ...detail }); } };
 const kits = {
-  '@kit.AbilityKit': {},
+  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '../shared/EventLog': eventLog,
   '@kit.CryptoArchitectureKit': { cryptoFramework: {
     createRandom: () => ({ generateRandomSync: () => ({ data: new Uint8Array(16).fill(++state.random) }) })
   } },
@@ -84,6 +87,7 @@ const kits = {
     readRuntimeInstance: async () => state.instance,
     takeCoreError: async () => undefined,
     writeLastCoreError: (_filesDir, message) => { state.lastCoreError = message; },
+    readHostEvidence: async () => ({ others: state.active ? 1 : 0, instance: true, receipt: state.receipt !== undefined }),
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
       state.writingRuntime = true;
@@ -163,7 +167,7 @@ const geoSettings = loadConsumer('../../entry/src/main/ets/shared/GeoResources.e
   } }
 });
 const connectionBindings = {
-  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {},
+  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {}, '../shared/EventLog': eventLog,
   '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
   './Controller': {}, './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
   './CoreClient': core, './Proxies': { flushProxySelections: async () => {} },
@@ -179,6 +183,7 @@ const { Connection } = loadConsumer('../../entry/src/main/ets/client/Connection.
 const runControls = loadConsumer('../../entry/src/main/ets/features/home/HomeRunControls.ets', {});
 
 beforeEach(() => {
+  eventLog.events.length = 0;
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
     receipt: undefined, startError: undefined, stopError: undefined, stopCleans: false,
@@ -694,7 +699,7 @@ function runtimeConsumers() {
     ...kits, '@kit.NetworkKit': network, '../shared/Runtime': runtime
   });
   const { Connection: ConsumerConnection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
-    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {},
+    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {}, '../shared/EventLog': eventLog,
     '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
     './Controller': {}, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
     './CoreClient': client, './Proxies': { flushProxySelections: async () => {} },
@@ -1431,3 +1436,65 @@ test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍�
   await runtimeMod.clearCoreStartupStage(dir);
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), undefined);
 });
+
+test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读取按时间合并并尊重清空时间点', async () => {
+  const files = new Map();
+  const dirs = new Set();
+  const memfs = {
+    OpenMode: { CREATE: 1, WRITE_ONLY: 2, APPEND: 4 },
+    async access(path) { return files.has(path) || dirs.has(path); },
+    async mkdir(path) { dirs.add(path); },
+    async open(path) { if (!files.has(path)) files.set(path, ''); return { fd: path }; },
+    async stat(path) { return { size: Buffer.byteLength(files.get(path) ?? '') }; },
+    async write(fd, text) { files.set(fd, (files.get(fd) ?? '') + text); return Buffer.byteLength(text); },
+    async close() {},
+    async rename(from, to) { files.set(to, files.get(from)); files.delete(from); }
+  };
+  const log = loadConsumer('../../entry/src/main/ets/shared/EventLog.ets', {
+    '@kit.ArkTS': { process: { pid: 7 } },
+    '@kit.CoreFileKit': { fileIo: memfs },
+    './Files': {
+      async readText(path) { return files.get(path); },
+      async writeTextAsync(path, text) { files.set(path, text); }
+    }
+  });
+  const dir = '/data/storage/el2/base/haps/entry/files';
+  log.logEvent('info', 'before_init');
+  log.initEventLog(dir, 'ui');
+  log.logEvent('error', 'core_start_failed', { run: 'r1', ms: 1500.4,
+    msg: `parse ${dir}/profiles/p1.yaml fetch https://sub.example/x?token=abc password=hunter2\nnext`,
+    kv: { stage: 'parse_config', ok: false } });
+  await log.flushEventLog();
+  const written = files.get(`${dir}/logs/ui.jsonl`).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(written.map(event => event.ev), ['before_init', 'core_start_failed']);
+  assert.equal(written[0].src, 'ui');
+  assert.equal(written[0].pid, 7, 'events buffered before init take the process id at init');
+  assert.equal(written[1].ms, 1500);
+  const message = written[1].msg;
+  assert.ok(message.includes('~/profiles/p1.yaml') && message.includes('sub.example'), message);
+  assert.ok(!message.includes('hunter2') && !message.includes('token=abc') && !message.includes('\n'), message);
+
+  // 其他写入方的文件（含进程被杀留下的半行）一起按时间合并。
+  files.set(`${dir}/logs/core.jsonl`,
+    `${JSON.stringify({ t: 900, src: 'core', lv: 'info', ev: 'core_stage', kv: { stage: 'parse_config' } })}\n{"t":9`);
+  files.set(`${dir}/logs/vpn.jsonl.1`, `${JSON.stringify({ t: 800, src: 'vpn', lv: 'info', ev: 'vpn_create' })}\n`);
+  const merged = await log.readEventLog(dir);
+  assert.deepEqual(Array.from(merged, event => event.ev), ['vpn_create', 'core_stage', 'before_init', 'core_start_failed']);
+  const redacted = log.redactAppEvent(merged[3]);
+  assert.ok(!redacted.msg.includes('sub.example') && redacted.kv.stage === 'parse_config', redacted.msg);
+
+  state.now = 2000;
+  await log.clearEventLog(dir);
+  assert.equal((await log.readEventLog(dir)).length, 0);
+
+  state.now = 3000;
+  for (let round = 0; round < 4; round++) {
+    for (let index = 0; index < 100; index++) log.logEvent('info', 'vpn_stage', { kv: { stage: 'x'.repeat(200) } });
+    await log.flushEventLog();
+  }
+  assert.ok(files.has(`${dir}/logs/ui.jsonl.1`), 'a full file rotates to .1');
+  assert.ok(Buffer.byteLength(files.get(`${dir}/logs/ui.jsonl`) ?? '') < 64 * 1024);
+  assert.equal((await log.readEventLog(dir)).every(event => event.t > 2000), true);
+});
+
+
