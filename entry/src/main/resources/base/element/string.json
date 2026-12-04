@@ -5859,6 +5859,30 @@
     {
       "name": "proxy_groups_empty_hint",
       "value": "Try another profile"
+    },
+    {
+      "name": "proxy_toast_tested",
+      "value": "Test finished"
+    },
+    {
+      "name": "proxy_toast_test_offline",
+      "value": "Connect before testing"
+    },
+    {
+      "name": "proxy_toast_on_connect",
+      "value": "Applies on connect"
+    },
+    {
+      "name": "proxy_toast_on_rule",
+      "value": "Applies in rule mode"
+    },
+    {
+      "name": "proxy_toast_pinned",
+      "value": "Pinned as preferred"
+    },
+    {
+      "name": "proxy_toast_unpinned",
+      "value": "Preference cleared"
     }
   ]
 }

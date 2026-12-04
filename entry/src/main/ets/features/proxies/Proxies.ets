@@ -52,7 +52,8 @@ export class ProxyBrowser {
   private selection: ProxySelectionSession = new ProxySelectionSession((): void => {
     this.mutation++;
     this.rebuild();
-  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); });
+  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); },
+    (clearPin: boolean, groupType: string): void => this.announceSelection(clearPin, groupType));
   private tests: ProxyTestSession = new ProxyTestSession((rebuild: boolean): void => {
     if (rebuild) {
       this.rebuild();
@@ -269,6 +270,17 @@ export class ProxyBrowser {
 
   clearPin(group: string): void {
     this.select(group, '', true);
+  }
+
+  // 选择已经存下，但要说明什么时候起作用；自动类型的组另报首选的变化。
+  private announceSelection(clearPin: boolean, groupType: string): void {
+    if (!connection.connected) {
+      this.notice = 'savedForConnect';
+    } else if (this.input?.mode === 'direct') {
+      this.notice = 'savedForRule';
+    } else if (groupType !== 'Selector') {
+      this.notice = clearPin ? 'unpinned' : 'pinned';
+    }
   }
 
   private beginAction(): void {

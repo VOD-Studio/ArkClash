@@ -22,6 +22,7 @@ export class ProxyTestSession {
   private frozenCompleted: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
   private cacheOrder: string[] = [];
   private timer: number = -1;
+  private inconclusive: number = 0;
   private generation: number = 0;
   private onChange: (rebuild: boolean) => void;
   private onNotice: (notice: string) => void;
@@ -97,6 +98,7 @@ export class ProxyTestSession {
       return;
     }
     const generation = this.generation;
+    const inconclusive = this.inconclusive;
     const keys = Array.from<string>(targets.keys());
     this.holdGroup(snapshot, groupName, defaultTestUrl);
     this.activeBatches.add(batchKey);
@@ -129,6 +131,10 @@ export class ProxyTestSession {
           }
           this.releaseGroup(groupName);
           this.onChange(true);
+          // 整组测完报一声；有节点没得出结论时保留那条提示。
+          if (nodeName === '' && inconclusive === this.inconclusive) {
+            this.onNotice('tested');
+          }
         });
       this.onChange(false);
     } catch (e) {
@@ -182,6 +188,7 @@ export class ProxyTestSession {
     });
     this.buffered.clear();
     if (noConclusion) {
+      this.inconclusive++;
       this.onNotice('noConclusion');
     }
     this.onChange(false);

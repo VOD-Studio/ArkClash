@@ -7,7 +7,12 @@ export function proxyNoticeLabel(notice: string): Resource {
     case 'tailscale-needs-approval': return $r('app.string.proxy_tailscale_needs_approval');
     case 'tailscale-stale': return $r('app.string.proxy_save_err_stale');
     case 'tailscale-failed': return $r('app.string.proxy_tailscale_failed');
-    case 'offline': return $r('app.string.proxy_test_offline');
+    case 'offline': return $r('app.string.proxy_toast_test_offline');
+    case 'tested': return $r('app.string.proxy_toast_tested');
+    case 'savedForConnect': return $r('app.string.proxy_toast_on_connect');
+    case 'savedForRule': return $r('app.string.proxy_toast_on_rule');
+    case 'pinned': return $r('app.string.proxy_toast_pinned');
+    case 'unpinned': return $r('app.string.proxy_toast_unpinned');
     case 'unresolved': return $r('app.string.proxy_leaf_unresolved');
     case 'unsupported': return $r('app.string.proxy_group_unselectable');
     case 'notAddressable': return $r('app.string.proxy_node_not_addressable');
