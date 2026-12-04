@@ -8,6 +8,7 @@ import {
 } from '../shared/EventLog';
 import { readListAsync } from '../shared/profiles/Store';
 import { readHostEvidence } from '../shared/Runtime';
+import { isTabletPcBundle } from './BundleVariant';
 import { call } from './Controller';
 import { ControllerSocket, ControllerSocketState } from './ControllerSocket';
 
@@ -150,12 +151,16 @@ export interface DiagnosticState {
 export async function diagnosticHeader(context: common.UIAbilityContext, state: DiagnosticState): Promise<string[]> {
   const lines: string[] = ['# ArkClash diagnostics', `exported: ${new Date().toISOString()}`];
   try {
-    const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+    const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION |
+      bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_HAP_MODULE);
     lines.push(`app: ${bundle.versionName} (${bundle.versionCode})`);
+    // 对应发布页的哪个安装包：通用或平板/PC，调试签名或自签，应用市场或侧载。
+    lines.push(`package: ${isTabletPcBundle(bundle) ? 'tablet-pc' : 'default'} ` +
+      `signing=${bundle.appInfo.appProvisionType} distribution=${bundle.appInfo.appDistributionType}`);
   } catch (_error) {
     lines.push('app: unknown');
   }
-  lines.push(`os: ${deviceInfo.osFullName} (api ${deviceInfo.sdkApiVersion})`);
+  lines.push(`os: ${deviceInfo.osFullName} (api ${deviceInfo.sdkApiVersion}) abi=${deviceInfo.abiList}`);
   lines.push(`core: ${state.coreVersion === '' ? 'unknown' : state.coreVersion}`);
   lines.push(`host: ${state.hostState} coreReady=${state.coreReady} forward=${state.forward} ` +
     `vpnCreated=${state.vpnCreated} tunAttached=${state.tunAttached}`);

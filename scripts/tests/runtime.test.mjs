@@ -1553,6 +1553,17 @@ test('系统崩溃与冻屏事件按进程归属写成运行事件，时间用�
   assert.equal(recorded[0].msg, 'SIGABRT', 'the unwinder notice is not the crash reason');
   assert.deepEqual({ ...recorded[0].kv }, { process: 'vpn', type: 'NativeCrash', foreground: false, signal: 'SIGABRT(-6)',
     frame: 'abort ← libclash.so@00000000004a1b2c', thread: 'arkclash:vpn', uptime: 3, rss: 40960 });
+  appLog.recordFault('APP_CRASH', { time: 3456, crash_type: 'NativeCrash', process_name: 'com.vodstudio.arkclash:vpn',
+    bundle_version: '0.6.8', release_type: 'release',
+    exception: { signal: { signo: 11, code: 2, address: '0x0000005e0cf2888c' }, frames: [
+      { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', symbol: '_cgo_x_Cfunc_watch', offset: 40,
+        buildId: '2d0309726ca30062953f9d383ae33d37ae2b1886' },
+      { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', symbol: '_cgo_x_Cfunc_watch', offset: 20 }] } }, 41);
+  assert.equal(recorded[2].kv.frame, '_cgo_x_Cfunc_watch+40 ← _cgo_x_Cfunc_watch+20');
+  assert.equal(recorded[2].kv.build, '2d0309726ca30062953f9d383ae33d37ae2b1886');
+  assert.equal(recorded[2].kv.version, '0.6.8');
+  assert.equal(recorded[2].kv.release, 'release');
+  assert.equal(recorded[2].kv.address, '0x0000005e0cf2888c');
   assert.equal(recorded[1].name, 'app_freeze');
   assert.equal(recorded[1].level, 'warning');
   assert.deepEqual({ ...recorded[1].kv }, { process: 'ui', type: 'THREAD_BLOCK_6S' });

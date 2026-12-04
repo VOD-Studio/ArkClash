@@ -5,6 +5,7 @@ import { fileIo as fs, hash, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { preferences } from '@kit.ArkData';
 import { removeFile } from '../shared/Files';
+import { isTabletPcBundle } from './BundleVariant';
 
 const RELEASES = 'https://github.com/VOD-Studio/ArkClash/releases';
 const LATEST_RELEASE = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases/latest';
@@ -56,15 +57,6 @@ export function isNewerRelease(installed: string, release: string): boolean {
     if (delta !== 0) { return delta > 0; }
   }
   return false;
-}
-
-function isTabletPcBundle(bundle: bundleManager.BundleInfo): boolean {
-  const modules = bundle.hapModulesInfo;
-  if (!Array.isArray(modules) || modules.length === 0) {
-    return false;
-  }
-  const entry = modules.find((item: bundleManager.HapModuleInfo): boolean => item.name === 'entry') ?? modules[0];
-  return Array.isArray(entry?.deviceTypes) && entry.deviceTypes.length > 0 && !entry.deviceTypes.includes('phone');
 }
 
 function collectReleaseAssets(release: AppReleaseResponse, variants: string[]): AppReleaseAsset[] {

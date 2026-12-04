@@ -30,6 +30,9 @@ export function eventFieldTitle(key: string): ResourceStr {
     case 'phase': return $r('app.string.event_field_phase');
     case 'launch': return $r('app.string.event_field_launch');
     case 'status': return $r('app.string.event_field_status');
+    case 'version': return $r('app.string.event_field_version');
+    case 'release': return $r('app.string.event_field_release');
+    case 'build': return $r('app.string.event_field_build');
     case 'frame': return $r('app.string.event_field_frame');
     case 'file': return $r('app.string.event_field_file');
     case 'process': return $r('app.string.event_field_process');
