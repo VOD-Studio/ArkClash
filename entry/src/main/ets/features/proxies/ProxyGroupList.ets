@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { curves, RectShape, UIUtils } from '@kit.ArkUI';
+import { ComponentContent, curves, RectShape, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
 import { SETTLE_SPRING } from '../../components/SheetParts';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
@@ -23,10 +23,6 @@ const ENTER_STEP_LIMIT = 6;
 @AnimatableExtend(ListItem)
 function proxyPanelHeight(value: number) {
   .height(value)
-}
-
-interface ProxyHeaderBinding {
-  group: ProxyGroupView;
 }
 
 interface ProxyBodyBinding {
@@ -58,9 +54,63 @@ export struct ProxyGroupList {
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
   private groupTops: Map<string, number> = new Map<string, number>();
+  private groupClips: Map<string, ProxyGroupClip> = new Map<string, ProxyGroupClip>();
+  // 组标题挂在分组外单独建一次；分组属性逐帧变化（吸顶裁切）时，用 header 构建函数会把标题整个重建。
+  private headers: Map<string, ComponentContent<ProxyHeaderSlot>> = new Map<string, ComponentContent<ProxyHeaderSlot>>();
+  private headerSlots: Map<string, ProxyHeaderSlot> = new Map<string, ProxyHeaderSlot>();
+  private headerEnv: ProxyHeaderEnv = new ProxyHeaderEnv();
+  private headerActions: ProxyHeaderActions = {
+    toggle: (group: ProxyGroupView): void => this.toggleGroup(group),
+    locate: (group: ProxyGroupView): void => this.locate(group),
+    test: (group: ProxyGroupView): void => {
+      if (this.canUse(group)) {
+        this.browser.test(group.name);
+      }
+    },
+    clearPin: (group: ProxyGroupView): void => {
+      if (this.canUse(group)) {
+        this.browser.clearPin(group.name);
+      }
+    }
+  };
 
   aboutToAppear(): void {
     this.textScale = proxyTextScale(this.getUIContext());
+    this.syncHeaderEnv();
+  }
+
+  @Monitor('browser', 'active', 'motionEnabled', 'viewportHeight')
+  syncHeaderEnv(): void {
+    const env = this.headerEnv;
+    env.browser = this.browser;
+    env.active = this.active;
+    env.motionEnabled = this.motionEnabled;
+    env.viewportHeight = this.viewportHeight;
+    env.headerExtent = this.headerExtent();
+  }
+
+  private headerFor(group: ProxyGroupView): ComponentContent<ProxyHeaderSlot> {
+    const content = this.headers.get(group.key);
+    const slot = this.headerSlots.get(group.key);
+    if (content !== undefined && slot !== undefined) {
+      if (slot.group !== group) {
+        const next = new ProxyHeaderSlot(group, this.headerEnv, this.headerActions);
+        this.headerSlots.set(group.key, next);
+        content.update(next);
+      }
+      return content;
+    }
+    const next = new ProxyHeaderSlot(group, this.headerEnv, this.headerActions);
+    const created = new ComponentContent<ProxyHeaderSlot>(this.getUIContext(), wrapBuilder(proxyHeaderSlot), next);
+    this.headers.set(group.key, created);
+    this.headerSlots.set(group.key, next);
+    return created;
+  }
+
+  private dropHeader(key: string): void {
+    this.headers.get(key)?.dispose();
+    this.headers.delete(key);
+    this.headerSlots.delete(key);
   }
 
   aboutToDisappear(): void {
@@ -68,6 +118,8 @@ export struct ProxyGroupList {
     this.listBound = false;
     this.finishReveal(false);
     this.groupTops.clear();
+    this.groupClips.clear();
+    Array.from(this.headers.keys()).forEach((key: string): void => this.dropHeader(key));
     this.onScrollerRelease();
   }
 
@@ -87,6 +139,12 @@ export struct ProxyGroupList {
     this.groupTops.forEach((_top: number, key: string): void => {
       if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
         this.groupTops.delete(key);
+        this.groupClips.delete(key);
+      }
+    });
+    Array.from(this.headers.keys()).forEach((key: string): void => {
+      if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
+        this.dropHeader(key);
       }
     });
   }
@@ -137,26 +195,16 @@ export struct ProxyGroupList {
     if (group.lift !== lift) {
       group.lift = lift;
     }
-    const cover = under > 0 ? under : 0;
-    group.coverWidth = Number(area.width);
-    if (group.cover !== cover) {
-      group.cover = cover;
-    }
-    const coverExtent = cover > 0 ? extent - cover : 0;
-    if (group.coverExtent !== coverExtent) {
-      group.coverExtent = coverExtent;
-    }
+    this.clipFor(group).update(under, extent, Number(area.width));
   }
 
-  // 吸顶后，组内滚过的节点和组阴影都不再从标题上方露出来。
-  // 阴影跟着裁切形状画，未吸顶时也要给和卡片一样的圆角矩形，否则阴影会变成直角。
-  private groupClip(group: ProxyGroupView): RectShape {
-    // RectShape 的尺寸和偏移按 vp 解释（和 PathShape 的 px 坐标不同）。
-    if (group.cover <= 0) {
-      return new RectShape({ width: '100%', height: '100%', radius: PROXY_GROUP_RADIUS });
+  private clipFor(group: ProxyGroupView): ProxyGroupClip {
+    let clip = this.groupClips.get(group.key);
+    if (clip === undefined) {
+      clip = new ProxyGroupClip();
+      this.groupClips.set(group.key, clip);
     }
-    return new RectShape({ width: group.coverWidth, height: group.coverExtent, radius: PROXY_GROUP_RADIUS })
-      .offset({ x: 0, y: group.cover });
+    return clip;
   }
 
   private toggleGroup(group: ProxyGroupView): void {
@@ -314,33 +362,6 @@ export struct ProxyGroupList {
   }
 
   @Builder
-  private groupHeader($$: ProxyHeaderBinding) {
-    Stack() {
-      if ($$.group.expanded || $$.group.reveal.running) {
-        // 遮挡层随原生吸顶标题同帧移动，由本组边界裁剪，不影响其他分组的沉浸滚动。
-        Column()
-          .width('100%')
-          .height(this.viewportHeight + 24)
-          .position({ x: 0, y: -this.viewportHeight })
-          .backgroundColor(this.appStyle.palette.pageBackground)
-          .hitTestBehavior(HitTestMode.None)
-      }
-      ProxyGroupHeader({
-        group: $$.group, online: this.browser.online, offlineWritable: this.browser.offlineWritable,
-        searching: this.browser.query.trim() !== '',
-        active: this.active, motionEnabled: this.motionEnabled,
-        onToggle: () => this.toggleGroup($$.group), onLocate: () => this.locate($$.group),
-        onTest: (): void => { if (this.canUse($$.group)) { this.browser.test($$.group.name); } },
-        onClearPin: (): void => { if (this.canUse($$.group)) { this.browser.clearPin($$.group.name); } }
-      })
-    }
-    .width('100%')
-    .height(this.headerExtent())
-    .zIndex(1)
-    .transition(TransitionEffect.IDENTITY)
-  }
-
-  @Builder
   private nodeLine($$: ProxyBodyBinding) {
     Row() {
       ProxyNodeLine({
@@ -371,7 +392,7 @@ export struct ProxyGroupList {
       LazyForEach(this.browser.source, (group: ProxyGroupView) => {
         // 标题始终属于同一个原生分组；切换动画窗口时只替换节点区，避免重建文字和图标。
         ListItemGroup({
-          header: (): void => this.groupHeader({ group: group }),
+          headerComponent: this.headerFor(group),
           headerStyle: ListItemGroupHeaderFooterStyle.NONE
         }) {
           if (group.reveal.running) {
@@ -419,7 +440,7 @@ export struct ProxyGroupList {
         .backgroundColor(this.appStyle.palette.cardBackground)
         .borderRadius(PROXY_GROUP_RADIUS)
         .clip(true)
-        .clipShape(this.groupClip(group))
+        .attributeModifier(this.clipFor(group))
         .shadow({ radius: 24, offsetY: 6, color: $r('app.color.dashboard_shadow') })
         .transition(TransitionEffect.IDENTITY)
         .onAreaChange((_before: Area, after: Area): void => this.groupArea(group, after))
@@ -456,6 +477,7 @@ export struct ProxyGroupList {
     .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
       this.viewportHeight = Number(after.height);
       this.textScale = proxyTextScale(this.getUIContext());
+      this.headerEnv.headerExtent = this.headerExtent();
     })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
       if (this.listBound) {
@@ -502,5 +524,110 @@ struct ProxyEnter {
     .translate({ y: this.shown ? 0 : -8 })
     .animation({ curve: SETTLE_SPRING, delay: Math.max(0, this.wait) })
     .onAppear((): void => { this.shown = true; })
+  }
+}
+
+/**
+ * 吸顶后，组内滚过的节点和组阴影都不再从固定标题上方露出来；阴影跟着裁切形状画，
+ * 未吸顶时也给和卡片一样的圆角矩形，否则阴影会变成直角。
+ * 裁切随滚动逐帧变化，分组也跟着逐帧刷新；组标题因此改用 headerComponent 单独构建，不随分组重建。
+ */
+@ObservedV2
+class ProxyGroupClip implements AttributeModifier<ListItemGroupAttribute> {
+  // 已滚到固定标题背后的高度、整组高度和宽度，单位 vp。
+  @Trace cover: number = 0;
+  @Trace extent: number = 0;
+  @Trace width: number = 0;
+
+  update(cover: number, extent: number, width: number): void {
+    const next = cover > 0 ? cover : 0;
+    if (this.cover !== next) {
+      this.cover = next;
+    }
+    if (this.extent !== extent) {
+      this.extent = extent;
+    }
+    if (this.width !== width) {
+      this.width = width;
+    }
+  }
+
+  applyNormalAttribute(instance: ListItemGroupAttribute): void {
+    // RectShape 的尺寸和偏移按 vp 解释（和 PathShape 的 px 坐标不同）。
+    if (this.cover <= 0) {
+      instance.clipShape(new RectShape({ width: '100%', height: '100%', radius: PROXY_GROUP_RADIUS }));
+      return;
+    }
+    instance.clipShape(new RectShape({ width: this.width, height: this.extent - this.cover, radius: PROXY_GROUP_RADIUS })
+      .offset({ x: 0, y: this.cover }));
+  }
+}
+
+/** 组标题共用的列表状态；标题在分组外单独构建，读不到列表组件的参数。 */
+@ObservedV2
+class ProxyHeaderEnv {
+  @Trace browser: ProxyBrowser | undefined = undefined;
+  @Trace active: boolean = false;
+  @Trace motionEnabled: boolean = false;
+  @Trace viewportHeight: number = 0;
+  @Trace headerExtent: number = 0;
+}
+
+interface ProxyHeaderActions {
+  toggle: (group: ProxyGroupView) => void;
+  locate: (group: ProxyGroupView) => void;
+  test: (group: ProxyGroupView) => void;
+  clearPin: (group: ProxyGroupView) => void;
+}
+
+class ProxyHeaderSlot {
+  readonly group: ProxyGroupView;
+  readonly env: ProxyHeaderEnv;
+  readonly actions: ProxyHeaderActions;
+
+  constructor(group: ProxyGroupView, env: ProxyHeaderEnv, actions: ProxyHeaderActions) {
+    this.group = group;
+    this.env = env;
+    this.actions = actions;
+  }
+}
+
+@Builder
+function proxyHeaderSlot(slot: ProxyHeaderSlot) {
+  // 构建函数只建一次、不随状态刷新；状态放进组件里读，才能跟着变。
+  ProxyHeaderHost({ slot: slot })
+}
+
+@ComponentV2
+struct ProxyHeaderHost {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require slot: ProxyHeaderSlot;
+
+  build() {
+    Stack() {
+      if (this.slot.group.expanded || this.slot.group.reveal.running) {
+        // 遮挡层随原生吸顶标题同帧移动，由本组边界裁剪，不影响其他分组的沉浸滚动。
+        Column()
+          .width('100%')
+          .height(this.slot.env.viewportHeight + 24)
+          .position({ x: 0, y: -this.slot.env.viewportHeight })
+          .backgroundColor(this.appStyle.palette.pageBackground)
+          .hitTestBehavior(HitTestMode.None)
+      }
+      ProxyGroupHeader({
+        group: this.slot.group, online: this.slot.env.browser?.online ?? false,
+        offlineWritable: this.slot.env.browser?.offlineWritable ?? false,
+        searching: (this.slot.env.browser?.query ?? '').trim() !== '',
+        active: this.slot.env.active, motionEnabled: this.slot.env.motionEnabled,
+        onToggle: (): void => this.slot.actions.toggle(this.slot.group),
+        onLocate: (): void => this.slot.actions.locate(this.slot.group),
+        onTest: (): void => this.slot.actions.test(this.slot.group),
+        onClearPin: (): void => this.slot.actions.clearPin(this.slot.group)
+      })
+    }
+    .width('100%')
+    .height(this.slot.env.headerExtent)
+    .zIndex(1)
+    .transition(TransitionEffect.IDENTITY)
   }
 }

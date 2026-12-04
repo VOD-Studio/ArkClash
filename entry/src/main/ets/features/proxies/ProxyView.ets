@@ -181,10 +181,6 @@ export class ProxyGroupView {
   @Trace rowCount: number = 0;
   @Trace floating: number = 0;
   @Trace lift: number = 0;
-  // 吸顶时组内已滚到标题背后的高度和剩余高度（vp），用来裁掉标题上方露出的部分。
-  @Trace cover: number = 0;
-  @Trace coverExtent: number = 0;
-  coverWidth: number = 0;
   @Trace reveal: ProxyGroupReveal = new ProxyGroupReveal();
   readonly rows: KeyedListSource<ProxyNodeRow> = new KeyedListSource<ProxyNodeRow>();
   nodes: ProxyNodeView[] = [];
