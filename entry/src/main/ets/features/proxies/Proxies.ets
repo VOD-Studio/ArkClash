@@ -32,10 +32,8 @@ export class ProxyBrowser {
   @Trace online: boolean = false;
   @Trace offlineWritable: boolean = false;
   @Trace totalGroups: number = 0;
-  @Trace groupIndex: number = 0;
   readonly source: KeyedListSource<ProxyGroupView> = new KeyedListSource<ProxyGroupView>();
   readonly listOffsets: Map<string, number> = new Map<string, number>();
-  readonly tabOffsets: Map<string, number> = new Map<string, number>();
   @Trace appearance: ProxyAppearance = new ProxyAppearance((): void => this.rebuild());
   private input?: ProxyBrowserInput;
   private snapshot?: ProxySnapshot;
@@ -255,15 +253,6 @@ export class ProxyBrowser {
     this.rebuild();
   }
 
-  setCurrentGroup(name: string): void {
-    if (this.view.currentGroup === name || this.snapshot === undefined || !proxyGroupNames(this.snapshot).includes(name)) {
-      return;
-    }
-    this.view = { expanded: this.view.expanded, currentGroup: name };
-    this.persistView(undefined, name);
-    this.rebuild();
-  }
-
   choose(group: string, node: string): void {
     this.select(group, node, false);
   }
@@ -468,8 +457,6 @@ export class ProxyBrowser {
       defaultTestUrl: this.defaultTestUrl()
     });
     this.currentGroup = this.groups.some((group: ProxyGroupView): boolean => group.name === this.view.currentGroup) ?
-      this.view.currentGroup : this.groups[0]?.name ?? '';
-    this.groupIndex = Math.max(0, this.groups.findIndex((group: ProxyGroupView): boolean => group.name === this.currentGroup));
-    this.source.replace(this.groups);
+      this.view.currentGroup : this.groups[0]?.name ?? '';    this.source.replace(this.groups);
   }
 }

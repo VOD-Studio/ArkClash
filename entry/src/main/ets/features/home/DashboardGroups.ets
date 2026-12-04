@@ -19,7 +19,7 @@ export struct DashboardGroups {
   @Param profileId: string = '';
   @Param summaryGroups: string[] = [];
   @Param latencyRevision: number = 0;
-  @Event onOpen: () => void = () => {};
+  // 组名为空时节点抽屉停在第一个组。
   @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
   @Local rows: GroupRow[] | undefined = undefined;
@@ -178,6 +178,6 @@ export struct DashboardGroups {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .onClick((): void => { if (this.interactive && this.names().length > 0) { this.onOpen(); } })
+    .onClick((): void => { if (this.interactive && this.names().length > 0) { this.onOpenGroup(''); } })
   }
 }

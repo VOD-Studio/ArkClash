@@ -1522,10 +1522,6 @@
       "value": "纯图标"
     },
     {
-      "name": "proxy_jump_group",
-      "value": "跳转代理组"
-    },
-    {
       "name": "proxy_layout_density",
       "value": "网格布局"
     },
@@ -1851,10 +1847,6 @@
     {
       "name": "proxy_layout_tight",
       "value": "紧凑"
-    },
-    {
-      "name": "proxy_groups",
-      "value": "策略组"
     },
     {
       "name": "proxy_search_close",

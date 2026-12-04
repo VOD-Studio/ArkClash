@@ -1542,10 +1542,6 @@
       "value": "Icon only"
     },
     {
-      "name": "proxy_jump_group",
-      "value": "Jump to group"
-    },
-    {
       "name": "proxy_layout_density",
       "value": "Grid layout"
     },
@@ -1871,10 +1867,6 @@
     {
       "name": "proxy_layout_tight",
       "value": "Tight"
-    },
-    {
-      "name": "proxy_groups",
-      "value": "Proxy group"
     },
     {
       "name": "proxy_search_close",

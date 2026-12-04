@@ -9,7 +9,9 @@ import { LeafBadge } from '../components/LeafBadge';
 import { nameMonogram } from '../components/NameMonogram';
 import { nodeRegionCode, nodeRegionName } from '../components/NodeRegion';
 import { PulseDots } from '../components/PulseDots';
+import { uiResourceText } from '../components/ResourceText';
 import { ProxyBrowser } from '../features/proxies/Proxies';
+import { proxyTypeLabel } from '../features/proxies/ProxyLabels';
 import { proxyNoticeLabel } from '../features/proxies/ProxyNotice';
 import { ProxyGroupView, ProxyNodeView } from '../features/proxies/ProxyView';
 import { generalTestUrl } from '../shared/GeneralSettings';
@@ -155,7 +157,8 @@ export struct NodeSheet {
   // 副标题是地区和协议；嵌套的代理组显示类型和它当前落到的节点。
   private subtitle(node: ProxyNodeView): string {
     if (node.nested) {
-      return [node.type, node.leafName].filter((part: string): boolean => part !== '').join(' · ');
+      const type = uiResourceText(this.getUIContext(), proxyTypeLabel(node.type));
+      return [type, node.leafName].filter((part: string): boolean => part !== '').join(' · ');
     }
     return [nodeRegionName(node.name), node.type].filter((part: string): boolean => part !== '').join(' · ');
   }
@@ -164,7 +167,7 @@ export struct NodeSheet {
   Header() {
     Row({ space: 12 }) {
       Column({ space: 1 }) {
-        Text(this.group()?.name ?? this.initialGroup)
+        Text(this.group()?.name ?? (this.initialGroup !== '' ? this.initialGroup : $r('app.string.card_group')))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(20)
           .lineHeight(26)

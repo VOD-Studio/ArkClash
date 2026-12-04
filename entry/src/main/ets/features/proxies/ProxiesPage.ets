@@ -18,7 +18,6 @@ import { ProxyNoticeState } from './ProxyStateCard';
 import {
   prepareSaveRuntimeProxy, proxySaveErrorText, resolveSaveProxyConflict, SaveProxyConflict
 } from './ProxySaveToLibrary';
-import { ProxyTabs } from './ProxyTabs';
 import { ProxyToolbar } from './ProxyToolbar';
 import { ProxyGroupView, ProxyNodeView } from './ProxyView';
 
@@ -33,14 +32,11 @@ export struct ProxiesPage {
   @Param profileReady: boolean = false;
   @Param online: boolean = false;
   @Param offlineWritable: boolean = false;
-  @Param pickerMode: boolean = false;
-  @Param initialGroup: string = '';
   @Event onScrollDirection: (down: boolean) => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
   @Local browser: ProxyBrowser = new ProxyBrowser();
   @Local link: Connection = connection;
   @Local general: GeneralSettingsState = generalSettingsState;
-  @Local boundScroller: Scroller = new Scroller();
   @Local reduceMotion: boolean = true;
   @Local saveConflictShown: boolean = false;
   @Local saveConflict: SaveProxyConflict | undefined = undefined;
@@ -66,7 +62,6 @@ export struct ProxiesPage {
   private saveGeneration: number = 0;
 
   aboutToAppear(): void {
-    this.boundScroller = this.scroller;
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     accessibility.onAnimationReduceStateChange(this.reductionListener);
     if (!this.general.loaded) {
@@ -82,7 +77,7 @@ export struct ProxiesPage {
     this.browser.suspend();
   }
 
-  @Monitor('visible', 'profileId', 'summary', 'profileReady', 'initialGroup', 'online', 'offlineWritable',
+  @Monitor('visible', 'profileId', 'summary', 'profileReady', 'online', 'offlineWritable',
     'link.mode', 'link.bootId', 'link.coreReady', 'link.configRevision', 'general.saved')
   configureBrowser(): void {
     if (this.savedProfile !== this.profileId) {
@@ -99,7 +94,7 @@ export struct ProxiesPage {
       online: this.link.coreReady, offlineWritable: this.offlineWritable,
       bootId: this.link.bootId, mode: this.link.mode === '' ? 'rule' : this.link.mode,
       configRevision: this.link.configRevision,
-      picker: this.pickerMode, initialGroup: this.initialGroup,
+      picker: false, initialGroup: '',
       defaultTestUrl: generalTestUrl(this.general.saved)
     });
   }
@@ -277,18 +272,15 @@ export struct ProxiesPage {
   }
 
   @Monitor('browser.appearance.style')
-  resetBoundScroller(): void {
-    if (!this.pickerMode) {
-      this.boundScroller = this.scroller;
-      this.restoreListPending = true;
-      this.restoreListScroll();
-    }
+  applyStyle(): void {
+    this.restoreListPending = true;
+    this.restoreListScroll();
     this.resizeNodes();
   }
 
   @Monitor('browser.groups')
   restoreListScroll(): void {
-    if (this.restoreListPending && this.visible && !this.pickerMode &&
+    if (this.restoreListPending && this.visible &&
       this.browser.groups.length > 0 && this.listOwner === 'groups') {
       this.restoreListPending = false;
       this.scroller.scrollTo({ xOffset: 0, yOffset: this.browser.listOffsets.get(this.profileId) ?? 0, animation: false });
@@ -297,7 +289,6 @@ export struct ProxiesPage {
 
   private listReady(owner: string): void {
     this.listOwner = owner;
-    this.boundScroller = this.scroller;
     this.restoreListScroll();
   }
 
@@ -308,19 +299,18 @@ export struct ProxiesPage {
     }
   }
 
-  private didScroll(offset: number, source: ScrollSource, scroller: Scroller): void {
-    if (scroller !== this.boundScroller ||
-      (!this.pickerMode && this.listOwner === '')) {
+  private didScroll(offset: number, source: ScrollSource): void {
+    if (this.listOwner === '') {
       return;
     }
-    if (this.listOwner === 'groups' && scroller === this.scroller) {
-      this.browser.listOffsets.set(this.profileId, Math.max(0, scroller.currentOffset().yOffset + offset));
+    if (this.listOwner === 'groups') {
+      this.browser.listOffsets.set(this.profileId, Math.max(0, this.scroller.currentOffset().yOffset + offset));
     }
-    if (!this.visible || this.pickerMode || source === ScrollSource.EDGE_EFFECT) {
+    if (!this.visible || source === ScrollSource.EDGE_EFFECT) {
       return;
     }
     let down = this.scrollingDown;
-    if (scroller.currentOffset().yOffset <= 0 && offset <= 0) {
+    if (this.scroller.currentOffset().yOffset <= 0 && offset <= 0) {
       down = false;
     } else if ((source === ScrollSource.DRAG || source === ScrollSource.FLING) && Math.abs(offset) >= 2) {
       down = offset > 0;
@@ -333,8 +323,7 @@ export struct ProxiesPage {
 
   private resizeNodes(): void {
     if (this.availableWidth > 0) {
-      this.browser.resize(this.availableWidth - PAGE_GUTTER * 2 -
-        (this.pickerMode ? 0 : 20));
+      this.browser.resize(this.availableWidth - PAGE_GUTTER * 2 - 20);
     }
   }
 
@@ -472,10 +461,6 @@ export struct ProxiesPage {
   private pageContent() {
     Stack({ alignContent: Alignment.Top }) {
     Column() {
-      if (this.pickerMode) {
-        ProxyToolbar({ browser: this.browser, pickerMode: true, active: this.visible,
-          motionEnabled: this.motionEnabled() })
-      }
       if (this.browser.groups.length === 0) {
         List({ scroller: this.scroller }) {
           ListItem() {
@@ -492,36 +477,26 @@ export struct ProxiesPage {
                 })
               }
               .width('100%')
-              .height(Math.max(0, this.pageHeight - (this.pickerMode ? 0 : this.contentInset())))
+              .height(Math.max(0, this.pageHeight - this.contentInset()))
             }
           }
         }
         .layoutWeight(1)
         .width('100%')
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-        .safeAreaPadding({ top: this.pickerMode ? 0 : this.contentInset() })
+        .safeAreaPadding({ top: this.contentInset() })
         .contentStartOffset(0)
         .contentEndOffset((this.appStyle.floating ? FLOATING_BAR_INSET : 16))
         .clipContent(ContentClipMode.BOUNDARY)
         .edgeEffect(EdgeEffect.Spring)
         .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
-          if (this.listOwner === 'empty') { this.didScroll(offset, source, this.scroller); }
+          if (this.listOwner === 'empty') { this.didScroll(offset, source); }
         })
         .onAppear((): void => this.listReady('empty'))
         .onDisAppear((): void => this.listRelease('empty'))
-      } else if (this.pickerMode) {
-        ProxyTabs({
-          browser: this.browser, active: this.visible, profileId: this.profileId,
-          contentInset: 0,
-          motionEnabled: this.motionEnabled(),
-          onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
-          onScrollerReady: (scroller: Scroller) => { this.listOwner = ''; this.boundScroller = scroller; },
-          onListScroll: (offset: number, source: ScrollSource, scroller: Scroller) => this.didScroll(offset, source, scroller)
-        })
-          .layoutWeight(1)
       } else {
         ProxyGroupList({
-          browser: this.browser, scroller: this.scroller, active: this.visible, pickerMode: this.pickerMode,
+          browser: this.browser, scroller: this.scroller, active: this.visible,
           contentInset: this.contentInset(),
           notice: this.noticeState(),
           modeBusy: this.link.modePending || this.link.busy,
@@ -530,15 +505,14 @@ export struct ProxiesPage {
           onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
           onScrollerReady: (): void => this.listReady('groups'),
           onScrollerRelease: (): void => this.listRelease('groups'),
-          onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source, this.scroller)
+          onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source)
         })
           .layoutWeight(1)
       }
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.pickerMode ? 8 : 0 })
-      if (this.searchShown && !this.pickerMode) {
+      if (this.searchShown) {
         ProxySearchField({
           query: this.browser.query,
           onQuery: (query: string): void => this.browser.setQuery(query),
@@ -564,19 +538,15 @@ export struct ProxiesPage {
 
   build() {
     Column() {
-      if (this.pickerMode) {
-        this.pageContent()
-      } else {
-        TabPage({
-          title: $r('app.string.tab_proxies'),
-          scroller: this.boundScroller,
-          topInset: this.topInset,
-          contentOwnsScroll: true,
-          customTitle: true,
-          titleContent: (): void => this.titleToolbar(),
-          content: (): void => this.pageContent()
-        })
-      }
+      TabPage({
+        title: $r('app.string.tab_proxies'),
+        scroller: this.scroller,
+        topInset: this.topInset,
+        contentOwnsScroll: true,
+        customTitle: true,
+        titleContent: (): void => this.titleToolbar(),
+        content: (): void => this.pageContent()
+      })
     }
     .width('100%')
     .height('100%')

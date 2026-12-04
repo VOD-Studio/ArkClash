@@ -24,7 +24,6 @@ export struct DashboardTab {
   @Param closeEditSignal: number = 0;
   @Event onEditingChanged: (editing: boolean) => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
-  @Event onOpenProxies: () => void = () => {};
   @Event onOpenResources: () => void = () => {};
   @Event onOpenDiagnostic: (target: DiagnosticFeedTarget) => void = (_target: DiagnosticFeedTarget): void => {};
   @Event onRuntimePreview: (profile: string, name: string) => void = (_profile: string, _name: string): void => {};
@@ -156,7 +155,6 @@ export struct DashboardTab {
             summaryGroups: this.store.summary?.groups.map((group: SummaryGroup): string => group.name) ?? [],
             onAddProfile: (): void => { this.addShown = true; },
             onOpenProfiles: (): void => this.onOpenProfiles(),
-            onOpenProxies: (): void => this.onOpenProxies(),
             onOpenNodes: (group: string): void => {
               this.nodeGroup = group;
               this.nodeShown = true;

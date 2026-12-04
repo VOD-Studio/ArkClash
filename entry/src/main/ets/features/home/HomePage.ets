@@ -78,7 +78,6 @@ export struct HomePage {
   @Event onAddProfile: () => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
   @Event onOpenProfile: () => void = (): void => { this.onOpenProfiles(); };
-  @Event onOpenProxies: () => void = () => {};
   @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
   @Event onTestLatency: (group: string) => void = (_group: string): void => {};
   @Param latencyTesting: boolean = false;
@@ -489,7 +488,6 @@ export struct HomePage {
     } else if (id === 'groups') {
       DashboardGroups({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,
         profileId: this.profileId, summaryGroups: this.summaryGroups, latencyRevision: this.latencyRevision,
-        onOpen: (): void => { this.onOpenProxies(); },
         onOpenGroup: (group: string): void => { this.onOpenNodes(group); } })
     } else if (id === 'vpn') {
       DashboardVpn({ visible: this.visible, interactive: !this.editing })

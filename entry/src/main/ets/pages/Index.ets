@@ -96,7 +96,6 @@ struct Index {
   @Local private installSource: string = '';
   @Local private installShown: boolean = false;
   @Local private installingProfile: boolean = false;
-  @Local proxyPicker: boolean = false;
   @Local homeEditing: boolean = false;
   @Local closeEditSignal: number = 0;
   @Local conn: Connection = connection;
@@ -110,7 +109,6 @@ struct Index {
     }
   };
   private tabs: HdsTabsController = new HdsTabsController();
-  private pickerScroller: ListScroller = new ListScroller();
   // 每个页签一个 Scroller，绑定给 HdsTabs：首页之外的页面滚动时页签栏收起、连接条展开。
   private scrollers: Scroller[] = [new Scroller(), new ListScroller(), new ListScroller(), new Scroller()];
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -208,10 +206,6 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.proxyPicker) {
-      this.proxyPicker = false;
-      return true;
-    }
     if (this.tab === Tab.Home && this.homeEditing) {
       ++this.closeEditSignal;
       return true;
@@ -390,7 +384,6 @@ struct Index {
               visible: this.tab === Tab.Home && this.foreground && this.mainVisible, closeEditSignal: this.closeEditSignal,
               onEditingChanged: (editing: boolean) => { this.homeEditing = editing; },
               onOpenProfiles: () => this.tabs.changeIndex(Tab.Profiles),
-              onOpenProxies: () => { this.proxyPicker = true; },
               onOpenResources: (): void => { this.stack.pushPath({ name: ToolRoute.Resources }); },
               onOpenDiagnostic: (target: DiagnosticFeedTarget): void => this.openDiagnostic(target),
               onRuntimePreview: (profile: string, name: string): void => this.openProfileRuntimePreview(profile, name)
@@ -480,13 +473,6 @@ struct Index {
     .width('100%')
     .height('100%')
     .expandSafeArea([SafeAreaType.KEYBOARD])
-    .bindSheet($$this.proxyPicker, this.ProxyPicker(), {
-      title: { title: $r('app.string.tab_proxies') },
-      detents: [SheetSize.LARGE],
-      systemMaterial: this.appStyle.sheetMaterial(),
-      showClose: true,
-      onDisappear: () => { this.proxyPicker = false; }
-    })
   }
 
   @Builder
@@ -498,24 +484,6 @@ struct Index {
       onOpen: () => this.tabs.changeIndex(Tab.Proxies)
     })
   }
-  @Builder
-  ProxyPicker() {
-    ProxiesPage({
-      scroller: this.pickerScroller,
-      visible: this.foreground && this.proxyPicker,
-      profileId: this.activeProfile()?.id ?? '',
-      profileReady: this.profiles.ready,
-      summary: this.profiles.summary,
-      online: this.conn.coreReady,
-      offlineWritable: this.conn.offlineWritable,
-      pickerMode: true,
-      onOpenProfiles: () => {
-        this.proxyPicker = false;
-        this.tabs.changeIndex(Tab.Profiles);
-      }
-    })
-  }
-
   @Builder
   Backdrop() {
     Column()

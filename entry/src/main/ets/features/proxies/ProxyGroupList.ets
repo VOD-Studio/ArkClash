@@ -40,7 +40,6 @@ export struct ProxyGroupList {
   @Param @Require browser: ProxyBrowser;
   @Param @Require scroller: Scroller;
   @Param active: boolean = false;
-  @Param pickerMode: boolean = false;
   @Param contentInset: number = 0;
   @Param motionEnabled: boolean = false;
   // 非空时在分组之前放一张状态卡。
@@ -308,7 +307,6 @@ export struct ProxyGroupList {
       }
       ProxyGroupHeader({
         group: $$.group, online: this.browser.online, offlineWritable: this.browser.offlineWritable,
-        showLocate: !this.pickerMode, collapsible: !this.pickerMode,
         searching: this.browser.query.trim() !== '',
         active: this.active, motionEnabled: this.motionEnabled,
         onToggle: () => this.toggleGroup($$.group), onLocate: () => this.locate($$.group),

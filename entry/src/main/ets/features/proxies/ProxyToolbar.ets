@@ -3,7 +3,7 @@ import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { Connection, connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
 import {
-  HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SHEET_HEADER_HEIGHT, TAB_HEADER_HEIGHT,
+  HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
@@ -16,7 +16,6 @@ const MENU_WIDTH = 236;
 export struct ProxyToolbar {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require browser: ProxyBrowser;
-  @Param pickerMode: boolean = false;
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
   @Param searching: boolean = false;
@@ -78,10 +77,10 @@ export struct ProxyToolbar {
     this.browser.changeStyle(style);
   }
 
-  // 菜单里的“取消首选”针对眼前这个组：代理页是展开着的那个，节点抽屉是当前页签。
+  // 菜单里的“取消首选”针对展开着的那个组。
   private pinnedGroup(): string {
     const group = this.browser.groups.find((candidate: ProxyGroupView): boolean => candidate.pinned !== '' &&
-      (this.pickerMode ? candidate.name === this.browser.currentGroup : candidate.expanded));
+      candidate.expanded);
     return group?.name ?? '';
   }
 
@@ -191,91 +190,50 @@ export struct ProxyToolbar {
     .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
   }
 
-  @Builder
-  private testAction() {
-    Button({ type: ButtonType.Circle }) {
-      if (this.browser.groups[this.browser.groupIndex]?.testing === true && this.active) {
-        LoadingProgress()
-          .width(HEADER_ICON_SIZE)
-          .height(HEADER_ICON_SIZE)
-          .color($r('sys.color.font_primary'))
-          .enableLoading(this.active)
-      } else {
-        AppGlyph({ name: 'bolt', iconSize: HEADER_ICON_SIZE })
-      }
-    }
-    .attributeModifier(HEADER_ACTION)
-    .systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText(this.link.coreReady ?
-      $r('app.string.proxy_test_current_group') : $r('app.string.proxy_start_core'))
-    .enabled(this.active && !this.link.coreStarting &&
-      (!this.link.coreReady || !(this.browser.groups[this.browser.groupIndex]?.testing ?? false)))
-    .onClick(() => {
-      if (this.link.coreReady) {
-        this.browser.test(this.browser.currentGroup);
-      } else {
-        this.browser.startCore();
-      }
-    })
-  }
-
   build() {
     Row({ space: HEADER_GAP }) {
-      if (this.pickerMode) {
-        TextInput({ text: this.browser.query, placeholder: $r('app.string.proxy_search') })
-          .fontFamily(this.appStyle.fontFamily)
-          .layoutWeight(1)
-          .height(44)
-          .fontSize(17)
-          .backgroundColor(this.appStyle.palette.cardBackground)
-          .borderRadius(22)
-          .enterKeyType(EnterKeyType.Search)
-          .onChange((query: string) => this.browser.setQuery(query))
-        this.testAction()
-      } else {
-        Text($r('app.string.tab_proxies'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(TAB_TITLE_SIZE)
-          .lineHeight(TAB_TITLE_LINE_HEIGHT)
-          .fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        if (this.searching) {
-          // 搜索打开时按钮换成品牌底，不叠系统材质。
-          Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.onBrand })
-          }
-          .width(HEADER_ACTION_SIZE)
-          .height(HEADER_ACTION_SIZE)
-          .padding(0)
-          .backgroundColor(this.appStyle.palette.brand)
-          .accessibilityText($r('app.string.proxy_search_close'))
-          .onClick(() => this.onSearch(false))
-        } else {
-          Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
-          }
-          .attributeModifier(HEADER_ACTION)
-          .systemMaterial(this.appStyle.headerMaterial())
-          .accessibilityText($r('app.string.proxy_search'))
-          .onClick(() => this.onSearch(true))
-        }
+      Text($r('app.string.tab_proxies'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(TAB_TITLE_SIZE)
+        .lineHeight(TAB_TITLE_LINE_HEIGHT)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.searching) {
+        // 搜索打开时按钮换成品牌底，不叠系统材质。
         Button({ type: ButtonType.Circle }) {
-          AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
+          AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.onBrand })
+        }
+        .width(HEADER_ACTION_SIZE)
+        .height(HEADER_ACTION_SIZE)
+        .padding(0)
+        .backgroundColor(this.appStyle.palette.brand)
+        .accessibilityText($r('app.string.proxy_search_close'))
+        .onClick(() => this.onSearch(false))
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.proxy_style'))
-        .bindMenu(this.styleMenu, {
-          placement: Placement.BottomRight,
-          transition: this.motionEnabled ? undefined : TransitionEffect.IDENTITY
-        })
+        .accessibilityText($r('app.string.proxy_search'))
+        .onClick(() => this.onSearch(true))
       }
+      Button({ type: ButtonType.Circle }) {
+        AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
+      }
+      .attributeModifier(HEADER_ACTION)
+      .systemMaterial(this.appStyle.headerMaterial())
+      .accessibilityText($r('app.string.proxy_style'))
+      .bindMenu(this.styleMenu, {
+        placement: Placement.BottomRight,
+        transition: this.motionEnabled ? undefined : TransitionEffect.IDENTITY
+      })
     }
     .width('100%')
-    .height(this.pickerMode ? SHEET_HEADER_HEIGHT : TAB_HEADER_HEIGHT)
+    .height(TAB_HEADER_HEIGHT)
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
   }
 }

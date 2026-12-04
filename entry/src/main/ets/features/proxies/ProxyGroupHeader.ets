@@ -26,8 +26,6 @@ export struct ProxyGroupHeader {
   @Param @Require group: ProxyGroupView;
   @Param online: boolean = false;
   @Param offlineWritable: boolean = false;
-  @Param showLocate: boolean = true;
-  @Param collapsible: boolean = true;
   @Param searching: boolean = false;
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
@@ -52,7 +50,7 @@ export struct ProxyGroupHeader {
   }
 
   private toolsWidth(): number {
-    return this.showLocate ? TOOL_SIZE * 2 + TOOL_GAP : TOOL_SIZE;
+    return TOOL_SIZE * 2 + TOOL_GAP;
   }
 
   private bottomRadius(): number {
@@ -186,18 +184,16 @@ export struct ProxyGroupHeader {
           Row()
             .width(this.toolsShown() ? this.toolsWidth() + TOOL_GAP : 0)
             .animation(this.spring())
-          if (this.collapsible) {
-            Stack() {
-              AppGlyph({ name: 'chevronDown', iconSize: 20 })
-                .rotate({ angle: this.group.expanded ? 180 : 0 })
-                .animation(this.spring())
-            }
-            .width(TOOL_SIZE)
-            .height(TOOL_SIZE)
-            .borderRadius(TOOL_SIZE / 2)
-            .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .margin({ left: TOOL_GAP })
+          Stack() {
+            AppGlyph({ name: 'chevronDown', iconSize: 20 })
+              .rotate({ angle: this.group.expanded ? 180 : 0 })
+              .animation(this.spring())
           }
+          .width(TOOL_SIZE)
+          .height(TOOL_SIZE)
+          .borderRadius(TOOL_SIZE / 2)
+          .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .margin({ left: TOOL_GAP })
         }
         .width('100%')
       }
@@ -212,25 +208,19 @@ export struct ProxyGroupHeader {
         uiResourceText(this.getUIContext(), $r('app.string.proxy_actual_retired')) : this.group.chain)
       // 搜索时分组固定展开，标题只展示不响应。
       .enabled(this.active)
-      .onClick(() => {
-        if (this.collapsible) {
-          this.onToggle();
-        }
-      })
+      .onClick(() => this.onToggle())
       if (!this.searching) {
         Row({ space: TOOL_GAP }) {
-          if (this.showLocate) {
-            Button({ type: ButtonType.Circle }) {
-              AppGlyph({ name: 'locate', iconSize: 20 })
-            }
-            .width(TOOL_SIZE)
-            .height(TOOL_SIZE)
-            .padding(0)
-            .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .accessibilityText($r('app.string.proxy_locate_selected'))
-            .enabled(this.active && this.toolsShown())
-            .onClick(() => this.onLocate())
+          Button({ type: ButtonType.Circle }) {
+            AppGlyph({ name: 'locate', iconSize: 20 })
           }
+          .width(TOOL_SIZE)
+          .height(TOOL_SIZE)
+          .padding(0)
+          .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .accessibilityText($r('app.string.proxy_locate_selected'))
+          .enabled(this.active && this.toolsShown())
+          .onClick(() => this.onLocate())
           Button({ type: ButtonType.Circle }) {
             if (this.group.testing && this.active) {
               ProxyTestGlyph({ motionEnabled: this.motionEnabled })
@@ -256,7 +246,7 @@ export struct ProxyGroupHeader {
         .animation(this.spring())
         // 默认命中保留子按钮并挡住下层的折叠按钮；收起时整行都归折叠按钮。
         .hitTestBehavior(this.toolsShown() ? HitTestMode.Default : HitTestMode.None)
-        .margin({ right: HEADER_END + (this.collapsible ? TOOL_SIZE + TOOL_GAP : 0) })
+        .margin({ right: HEADER_END + TOOL_SIZE + TOOL_GAP })
       }
     }
     .width('100%')
