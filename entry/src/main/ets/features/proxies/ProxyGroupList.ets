@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { curves, UIUtils } from '@kit.ArkUI';
+import { curves, RectShape, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
 import { SETTLE_SPRING } from '../../components/SheetParts';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
@@ -137,6 +137,25 @@ export struct ProxyGroupList {
     if (group.lift !== lift) {
       group.lift = lift;
     }
+    const cover = under > 0 ? under : 0;
+    group.coverWidth = Number(area.width);
+    if (group.cover !== cover) {
+      group.cover = cover;
+    }
+    const coverExtent = cover > 0 ? extent - cover : 0;
+    if (group.coverExtent !== coverExtent) {
+      group.coverExtent = coverExtent;
+    }
+  }
+
+  // 吸顶后，组内滚过的节点不再从标题上方露出来；未吸顶时给一个不起作用的大矩形。
+  private groupClip(group: ProxyGroupView): RectShape {
+    // RectShape 的尺寸和偏移按 vp 解释（和 PathShape 的 px 坐标不同）。
+    if (group.cover <= 0) {
+      return new RectShape({ width: 100000, height: 100000 });
+    }
+    return new RectShape({ width: group.coverWidth, height: group.coverExtent, radius: PROXY_GROUP_RADIUS })
+      .offset({ x: 0, y: group.cover });
   }
 
   private toggleGroup(group: ProxyGroupView): void {
@@ -399,6 +418,7 @@ export struct ProxyGroupList {
         .backgroundColor(this.appStyle.palette.cardBackground)
         .borderRadius(PROXY_GROUP_RADIUS)
         .clip(true)
+        .clipShape(this.groupClip(group))
         .shadow({ radius: 24, offsetY: 6, color: $r('app.color.dashboard_shadow') })
         .transition(TransitionEffect.IDENTITY)
         .onAreaChange((_before: Area, after: Area): void => this.groupArea(group, after))
