@@ -5815,6 +5815,18 @@
     {
       "name": "proxy_delay_short",
       "value": "%d ms"
+    },
+    {
+      "name": "proxy_region_groups",
+      "value": "Groups and direct"
+    },
+    {
+      "name": "proxy_region_other",
+      "value": "Other regions"
+    },
+    {
+      "name": "proxy_region_count",
+      "value": "%d"
     }
   ]
 }

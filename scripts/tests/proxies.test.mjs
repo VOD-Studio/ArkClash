@@ -22,8 +22,10 @@ const logic = await import(logicUrl);
 const listUrl = await sourceModule('../../entry/src/main/ets/components/KeyedListSource.ets',
   `const DataOperationType = { ADD: 'add', DELETE: 'delete', CHANGE: 'change', EXCHANGE: 'exchange' };\n`);
 const proxyList = await import(listUrl);
+const regionUrl = await sourceModule('../../entry/src/main/ets/components/NodeRegion.ets');
 const viewUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyView.ets',
   `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
+  `import { nodeRegionCode } from ${JSON.stringify(regionUrl)};\n` +
   `import { isProxyGroup, proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(clientUrl)};\n` +
   `import { canTestProxy, proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup } from ${JSON.stringify(logicUrl)};\n`);
 const view = await import(viewUrl);
@@ -350,18 +352,21 @@ test('千节点折叠只绘制可见窗口并保留滚动锚点，组尾补齐�
   group.reveal.firstRow = 120;
   group.reveal.crop = 15;
   group.reveal.anchorOffset = 320;
-  group.reveal.begin(rows, 94, 500, true);
+  const extents = rows.map(() => 94);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 7);
   assert.equal(group.reveal.rows[0], rows[120]);
   assert.equal(group.reveal.rows.at(-1), rows[126]);
   assert.equal(group.reveal.fullExtent, 7 * 94 - 15);
-  assert.equal(group.reveal.anchorOffset + group.reveal.firstRow * group.reveal.rowExtent + group.reveal.crop,
+  assert.equal(group.reveal.anchorOffset + group.reveal.skipped + group.reveal.crop,
     320 + 120 * 94 + 15);
   group.reveal.firstRow = 499;
   group.reveal.crop = 0;
-  group.reveal.begin(rows, 94, 500, true);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 1);
-  assert.equal(group.reveal.fullExtent, 96);
+  assert.equal(group.reveal.fullExtent, 94);
+  group.reveal.seek(extents, 120 * 94 + 15);
+  assert.deepEqual([group.reveal.firstRow, group.reveal.crop], [120, 15]);
   assert.equal(group.rows.totalCount(), 500);
 });
 

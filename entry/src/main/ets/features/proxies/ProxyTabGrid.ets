@@ -70,6 +70,7 @@ export struct ProxyTabGrid {
               ProxyNodeLine({
                 row: row,
                 cardType: this.group.cardType,
+                iconStyle: this.group.iconStyle,
                 active: this.active,
                 motionEnabled: this.motionEnabled,
                 onChoose: (node: string) => this.onChoose(node),

@@ -11,7 +11,12 @@ import { ProxyAppearance } from './ProxyAppearance';
 import { ProxyViewPatch } from './ProxyPreferences';
 import { ProxySelectionSession } from './ProxySelection';
 import { ProxyTestSession } from './ProxyTests';
-import { applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeView } from './ProxyView';
+import {
+  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView
+} from './ProxyView';
+
+// 定位到的节点高亮这么久后自己褪去。
+const LOCATE_PULSE_MS = 1200;
 
 
 @ObservedV2
@@ -35,6 +40,7 @@ export class ProxyBrowser {
   private input?: ProxyBrowserInput;
   private snapshot?: ProxySnapshot;
   private located: ProxyNodeView | undefined = undefined;
+  private locateTimer: number = -1;
   private view: ProxyViewState = { expanded: [], currentGroup: '' };
   private preferencesLoaded: boolean = false;
   private availableWidth: number = 360;
@@ -102,7 +108,7 @@ export class ProxyBrowser {
     }
     if (changedProfile) {
       this.snapshot = undefined;
-      this.located = undefined;
+      this.clearLocated();
       this.groups = [];
       this.source.replace([]);
       this.totalGroups = 0;
@@ -135,6 +141,7 @@ export class ProxyBrowser {
   }
 
   suspend(): void {
+    this.clearLocated();
     this.refreshSequence++;
     this.loginRequest = undefined;
     this.selection.unobserve();
@@ -347,15 +354,28 @@ export class ProxyBrowser {
       this.notice = 'filtered';
       return undefined;
     }
-    if (this.located !== undefined) {
-      this.located.located = false;
-    }
-    this.located = group.nodes[index];
-    this.located.located = true;
+    this.clearLocated();
+    const card = group.nodes[index];
+    card.located = true;
+    this.located = card;
+    this.locateTimer = setTimeout((): void => this.clearLocated(), LOCATE_PULSE_MS);
     if (!group.expanded && this.input?.picker !== true) {
       this.toggleGroup(groupName);
     }
-    return { groupIndex: groupIndex, rowIndex: Math.floor(index / proxyColumnCount(this.availableWidth, this.style.layout)) };
+    const rowIndex = this.groups[groupIndex].rows.values()
+      .findIndex((row: ProxyNodeRow): boolean => row.nodes.includes(card));
+    return { groupIndex: groupIndex, rowIndex: Math.max(0, rowIndex) };
+  }
+
+  private clearLocated(): void {
+    if (this.locateTimer !== -1) {
+      clearTimeout(this.locateTimer);
+      this.locateTimer = -1;
+    }
+    if (this.located !== undefined) {
+      this.located.located = false;
+      this.located = undefined;
+    }
   }
 
   changeStyle(style: ProxyStyle): void {

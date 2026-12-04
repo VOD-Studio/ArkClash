@@ -1,15 +1,22 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { curves, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
-import { FLOATING_BAR_INSET, PAGE_GUTTER } from '../../components/Theme';
+import { SETTLE_SPRING } from '../../components/SheetParts';
+import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
 import { ProxyGroupHeader } from './ProxyGroupHeader';
-import { proxyCardHeight, proxyTextScale } from './ProxyMetrics';
+import {
+  PROXY_GROUP_RADIUS, proxyBodySide, proxyBodyTop, proxyHeaderHeight, proxyRowExtent, proxyTextScale
+} from './ProxyMetrics';
 import { ProxyNodeLine } from './ProxyNodeLine';
 import { ProxyGroupView, ProxyLocateTarget, ProxyNodeRow } from './ProxyView';
 
 // 对齐 FlClash 的 Curves.easeOutCubic 控制点，避免在点击或滚动回调里重复创建曲线。
 const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
+
+// 展开时节点按行错开浮现；超过这一行数后一起出现。
+const ENTER_STEP_MS = 30;
+const ENTER_STEP_LIMIT = 6;
 
 // 逐帧更新布局高度；普通 height 动画只插值绘制尺寸，不能驱动懒加载列表逐帧排版。
 @AnimatableExtend(ListItem)
@@ -80,21 +87,24 @@ export struct ProxyGroupList {
     });
   }
 
-  private rowExtent(group: ProxyGroupView): number {
-    return proxyCardHeight(group.cardType, this.textScale) + 8;
+  private rowExtent(group: ProxyGroupView, row: ProxyNodeRow): number {
+    return proxyRowExtent(row, group.cardType, this.textScale);
   }
 
   private headerExtent(): number {
-    return 22 + 37 * this.textScale;
+    return proxyHeaderHeight(this.textScale);
   }
 
   private foldAnimation(group: ProxyGroupView): AnimateParam {
     const version = group.reveal.version;
     return {
-      curve: curves.springMotion(0.28, 1),
+      curve: curves.springMotion(0.36, 1),
       onFinish: (): void => {
         if (this.listBound && this.movingGroup === group && group.reveal.version === version) {
           this.finishReveal(true);
+          if (group.expanded) {
+            this.settleUnderTitle(group);
+          }
         }
       }
     };
@@ -145,19 +155,18 @@ export struct ProxyGroupList {
       const expanded = group.expanded;
       const rows = group.rows.values();
       const distance = expanded ? Math.max(0, this.listY + this.contentInset - top) : 0;
-      const rowExtent = this.rowExtent(group);
       const offset = this.scroller.currentOffset().yOffset;
       // 只绘制当前视口内的节点，ListItem 的真实高度驱动后续分组布局。
       this.getUIContext().animateToImmediately({ duration: 0 }, (): void => {
         UIUtils.applySync<void>((): void => {
-          reveal.firstRow = Math.floor(distance / rowExtent);
-          reveal.crop = distance - reveal.firstRow * rowExtent;
           reveal.anchorOffset = offset - distance;
           if (!expanded) {
             this.browser.toggleGroup(group.name);
           }
-          reveal.begin(expanded ? rows : group.rows.values(), rowExtent,
-            this.viewportHeight - this.contentInset - this.headerExtent(), expanded);
+          const list = expanded ? rows : group.rows.values();
+          const extents = list.map((row: ProxyNodeRow): number => this.rowExtent(group, row));
+          reveal.seek(extents, distance);
+          reveal.begin(list, extents, this.viewportHeight - this.contentInset - this.headerExtent(), expanded);
           if (expanded) {
             this.browser.toggleGroup(group.name);
           }
@@ -183,7 +192,7 @@ export struct ProxyGroupList {
     const reveal = group.reveal;
     const current = this.listBound && this.browser.groups.includes(group);
     const restore = current && group.expanded && (reveal.firstRow > 0 || reveal.crop > 0);
-    const restoreOffset = reveal.anchorOffset + reveal.firstRow * reveal.rowExtent + reveal.crop;
+    const restoreOffset = reveal.anchorOffset + reveal.skipped + reveal.crop;
     if (group.expanded && (reveal.firstRow > 0 || reveal.crop > 0)) {
       this.browser.listOffsets.set(group.profile, restoreOffset);
     }
@@ -248,8 +257,25 @@ export struct ProxyGroupList {
       return;
     }
     // groupY 和期望可见位置（吸顶标题下方）各含同一份 headerExtent()，计算时抵消。
-    const targetOffset = Math.max(0, currentOffset + groupY - this.contentInset +
-      target.rowIndex * this.rowExtent(group));
+    const above = group.rows.values().slice(0, target.rowIndex)
+      .reduce((total: number, row: ProxyNodeRow): number => total + this.rowExtent(group, row), 0);
+    this.scrollWithin(currentOffset, Math.max(0, currentOffset + groupY - this.contentInset + above));
+  }
+
+  // 展开后把分组标题滚到页面标题下方，节点尽量多露出来。
+  private settleUnderTitle(group: ProxyGroupView): void {
+    const top = this.groupTops.get(group.key);
+    if (!this.canUse(group) || top === undefined) {
+      return;
+    }
+    const distance = top - this.listY - this.contentInset;
+    if (distance > 1) {
+      const currentOffset = this.scroller.currentOffset().yOffset;
+      this.scrollWithin(currentOffset, currentOffset + distance);
+    }
+  }
+
+  private scrollWithin(currentOffset: number, targetOffset: number): void {
     this.lastScrollOffset = currentOffset;
     this.locateTargetOffset = this.motionEnabled ? targetOffset : undefined;
     this.scroller.scrollTo({
@@ -278,6 +304,7 @@ export struct ProxyGroupList {
       ProxyGroupHeader({
         group: $$.group, online: this.browser.online, offlineWritable: this.browser.offlineWritable,
         showLocate: !this.pickerMode, collapsible: !this.pickerMode,
+        searching: this.browser.query.trim() !== '',
         active: this.active, motionEnabled: this.motionEnabled,
         onToggle: () => this.toggleGroup($$.group), onLocate: () => this.locate($$.group),
         onTest: (): void => { if (this.canUse($$.group)) { this.browser.test($$.group.name); } },
@@ -294,20 +321,24 @@ export struct ProxyGroupList {
   private nodeLine($$: ProxyBodyBinding) {
     Row() {
       ProxyNodeLine({
-        row: $$.row, cardType: $$.group.cardType, active: this.active && $$.group.expanded,
-        motionEnabled: this.motionEnabled, nestedSurface: true,
+        row: $$.row, cardType: $$.group.cardType, iconStyle: $$.group.iconStyle,
+        active: this.active && $$.group.expanded, motionEnabled: this.motionEnabled, nestedSurface: true,
         onChoose: (node: string) => this.browser.choose($$.group.name, node),
         onTest: (node: string) => this.browser.test($$.group.name, node),
         onActions: (node: string) => this.onNodeActions($$.group.name, node)
       })
     }
     .width('100%')
-    .height(this.rowExtent($$.group))
-    .padding({ left: 10, right: 10 })
+    .height(this.rowExtent($$.group, $$.row))
+    .alignItems(VerticalAlign.Top)
+    .padding({
+      left: proxyBodySide($$.row.columns), right: proxyBodySide($$.row.columns),
+      top: $$.row.first ? proxyBodyTop($$.row.columns) : 0
+    })
   }
 
   build() {
-    List({ scroller: this.scroller, space: 8 }) {
+    List({ scroller: this.scroller, space: SECTION_GAP }) {
       LazyForEach(this.browser.source, (group: ProxyGroupView) => {
         // 标题始终属于同一个原生分组；切换动画窗口时只替换节点区，避免重建文字和图标。
         ListItemGroup({
@@ -317,8 +348,10 @@ export struct ProxyGroupList {
           if (group.reveal.running) {
             ListItem() {
               Column() {
-                ForEach(group.reveal.rows, (row: ProxyNodeRow) => {
-                  this.nodeLine({ group: group, row: row })
+                ForEach(group.reveal.rows, (row: ProxyNodeRow, index: number) => {
+                  ProxyEnter({ wait: group.expanded ? Math.min(index, ENTER_STEP_LIMIT) * ENTER_STEP_MS : -1 }) {
+                    this.nodeLine({ group: group, row: row })
+                  }
                 }, (row: ProxyNodeRow): string => row.key)
               }
               .width('100%')
@@ -330,7 +363,7 @@ export struct ProxyGroupList {
             .animation(this.foldAnimation(group))
             .align(Alignment.TopStart)
             .backgroundColor(this.appStyle.palette.cardBackground)
-            .borderRadius({ bottomLeft: 24, bottomRight: 24 })
+            .borderRadius({ bottomLeft: PROXY_GROUP_RADIUS, bottomRight: PROXY_GROUP_RADIUS })
             .clip(true)
             .transition(TransitionEffect.IDENTITY)
           } else if (group.expanded && group.rowCount === 0) {
@@ -339,23 +372,25 @@ export struct ProxyGroupList {
                 hint: group.dynamic ? $r('app.string.proxy_dynamic_offline') : $r('app.string.proxy_group_empty_hint') })
             }
             .backgroundColor(this.appStyle.palette.cardBackground)
-            .borderRadius({ bottomLeft: 24, bottomRight: 24 })
+            .borderRadius({ bottomLeft: PROXY_GROUP_RADIUS, bottomRight: PROXY_GROUP_RADIUS })
             .transition(TransitionEffect.IDENTITY)
           } else {
             LazyForEach(group.rows, (row: ProxyNodeRow) => {
               ListItem() {
                 this.nodeLine({ group: group, row: row })
               }
-              .padding({ bottom: row.last ? 2 : 0 })
               .backgroundColor(this.appStyle.palette.cardBackground)
-              .borderRadius({ bottomLeft: row.last ? 24 : 0, bottomRight: row.last ? 24 : 0 })
+              .borderRadius({
+                bottomLeft: row.last ? PROXY_GROUP_RADIUS : 0, bottomRight: row.last ? PROXY_GROUP_RADIUS : 0
+              })
               .transition(TransitionEffect.IDENTITY)
             }, (row: ProxyNodeRow): string => row.key)
           }
         }
         .backgroundColor(this.appStyle.palette.cardBackground)
-        .borderRadius(24)
+        .borderRadius(PROXY_GROUP_RADIUS)
         .clip(true)
+        .shadow({ radius: 24, offsetY: 6, color: $r('app.color.dashboard_shadow') })
         .transition(TransitionEffect.IDENTITY)
         .onAreaChange((_before: Area, after: Area): void => this.groupArea(group, after))
       }, (group: ProxyGroupView): string => group.key)
@@ -414,5 +449,28 @@ export struct ProxyGroupList {
         this.locateTargetOffset = undefined;
       }
     })
+  }
+}
+
+/** 展开动画里的一行节点：wait 不小于 0 时稍等片刻再浮现，负值直接显示。 */
+@ComponentV2
+struct ProxyEnter {
+  @Param wait: number = -1;
+  @BuilderParam content: () => void;
+  @Local shown: boolean = false;
+
+  aboutToAppear(): void {
+    this.shown = this.wait < 0;
+  }
+
+  build() {
+    Column() {
+      this.content()
+    }
+    .width('100%')
+    .opacity(this.shown ? 1 : 0)
+    .translate({ y: this.shown ? 0 : -8 })
+    .animation({ curve: SETTLE_SPRING, delay: Math.max(0, this.wait) })
+    .onAppear((): void => { this.shown = true; })
   }
 }

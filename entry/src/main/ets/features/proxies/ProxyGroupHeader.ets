@@ -1,11 +1,24 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { curves } from '@kit.ArkUI';
-import { uiResourceText } from '../../components/ResourceText';
 import { AppGlyph } from '../../components/AppGlyph';
-import { proxyTextScale } from './ProxyMetrics';
+import { LeafBadge } from '../../components/LeafBadge';
+import { SETTLE_SPRING } from '../../components/SheetParts';
+import { uiResourceText } from '../../components/ResourceText';
+import { ProxyLatencyChip } from './ProxyLatencyChip';
+import { proxyBadgeCode, proxyBadgeGlyph, proxyTypeLabel } from './ProxyLabels';
+import { PROXY_GROUP_RADIUS, proxyHeaderHeight, proxyTextScale } from './ProxyMetrics';
+import { ProxyTestGlyph } from './ProxyTestGlyph';
 import { ProxyGroupView } from './ProxyView';
 
-const PROXY_GROUP_MONOGRAM = new RegExp('[\\p{L}\\p{N}]', 'u');
+const BADGE_SIZE = 40;
+const PLAIN_BADGE_SIZE = 28;
+const TOOL_SIZE = 38;
+const TOOL_GAP = 6;
+const HEADER_END = 12;
+// 吸顶后下沿收成小圆角，和下面滚过的节点区分开。
+const PINNED_RADIUS = 14;
+// 按压反馈和卡片边缘之间留出的一圈卡片色。
+const PRESS_INSET = 4;
 
 @ComponentV2
 export struct ProxyGroupHeader {
@@ -15,6 +28,7 @@ export struct ProxyGroupHeader {
   @Param offlineWritable: boolean = false;
   @Param showLocate: boolean = true;
   @Param collapsible: boolean = true;
+  @Param searching: boolean = false;
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
   @Event onToggle: () => void = () => {};
@@ -33,20 +47,23 @@ export struct ProxyGroupHeader {
     this.iconFailed = false;
   }
 
-  private monogram(): string {
-    const mark = PROXY_GROUP_MONOGRAM.exec(this.group.name);
-    return mark === null ? Array.from(this.group.name)[0] ?? '' : mark[0].toUpperCase();
+  private toolsShown(): boolean {
+    return this.group.expanded && !this.searching;
   }
 
-  private iconExtent(): number {
-    return 2 + 37 * this.textScale;
+  private toolsWidth(): number {
+    return this.showLocate ? TOOL_SIZE * 2 + TOOL_GAP : TOOL_SIZE;
   }
 
   private bottomRadius(): number {
     if (this.group.reveal.running) {
       return 0;
     }
-    return this.group.expanded ? 24 * this.group.floating : 24;
+    return this.group.expanded ? PINNED_RADIUS * this.group.floating : PROXY_GROUP_RADIUS;
+  }
+
+  private spring(): AnimateParam {
+    return this.motionEnabled ? { curve: curves.springMotion(0.32, 1) } : { duration: 0 };
   }
 
   @Builder
@@ -67,142 +84,179 @@ export struct ProxyGroupHeader {
     .font({ size: 15, weight: FontWeight.Normal })
   }
 
+  @Builder
+  private badge() {
+    Stack() {
+      if (this.group.icon !== '' && !this.iconFailed) {
+        // 配置给了组图标时，图标放在徽章的位置上。
+        LeafBadge({ leafSize: this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : BADGE_SIZE, active: false,
+          plain: this.group.iconStyle === 'icon' })
+        Image(this.group.icon)
+          .width(this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : 22)
+          .height(this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : 22)
+          .objectFit(ImageFit.Contain)
+          .onError(() => { this.iconFailed = true; })
+      } else {
+        LeafBadge({
+          code: proxyBadgeCode(this.group.currentName === '' ? this.group.name : this.group.currentName),
+          glyph: proxyBadgeGlyph(this.group.currentNested, this.group.currentType),
+          leafSize: this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : BADGE_SIZE, codeSize: 12,
+          active: false, plain: this.group.iconStyle === 'icon'
+        })
+      }
+    }
+    .margin({ right: 12 })
+  }
+
+  @Builder
+  private typeChip() {
+    Text(this.group.pinned !== '' ? $r('app.string.proxy_preferred') : proxyTypeLabel(this.group.type))
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(11)
+      .lineHeight(14)
+      .fontWeight(600)
+      .fontColor(this.group.pinned !== '' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+      .maxLines(1)
+      .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+      .borderRadius(10)
+      .backgroundColor(this.group.pinned !== '' ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
+  }
+
+  @Builder
+  private titleColumn() {
+    Column() {
+      Text(this.group.name)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .lineHeight(22)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+      Row({ space: 6 }) {
+        // 按出口名重建文字，换节点时新名字从下方翻上来。
+        ForEach([this.group.chain], (chain: string): void => {
+          Text(chain)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12.5)
+            .lineHeight(20)
+            .fontColor(this.group.actualRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+            .transition(this.motionEnabled && this.active ?
+              TransitionEffect.asymmetric(
+                TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
+                  .animation({ curve: SETTLE_SPRING }),
+                TransitionEffect.IDENTITY) : TransitionEffect.IDENTITY)
+        }, (chain: string): string => chain)
+        this.typeChip()
+      }
+      .width('100%')
+      .height(20 * this.textScale)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Stack({ alignContent: Alignment.End }) {
       Button({ type: ButtonType.Normal }) {
-        Row({ space: 6 }) {
-          Row() {
-            if (this.group.iconStyle !== 'hidden') {
-              Stack() {
-                if (this.group.icon !== '' && !this.iconFailed) {
-                  Image(this.group.icon)
-                    .width(this.group.iconStyle === 'filled' ? this.iconExtent() - 12 : this.iconExtent())
-                    .height(this.group.iconStyle === 'filled' ? this.iconExtent() - 12 : this.iconExtent())
-                    .objectFit(ImageFit.Contain)
-                    .onError(() => { this.iconFailed = true; })
-                } else {
-                  Text(this.monogram())
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize((this.group.iconStyle === 'filled' ? this.iconExtent() - 12 : this.iconExtent()) * 0.62)
-                    .fontWeight(600)
-                    .fontColor(this.group.iconStyle === 'filled' ? $r('sys.color.font_secondary') : this.appStyle.palette.brand)
-                    .maxFontScale(1)
-                }
-              }
-              .width(this.iconExtent())
-              .height(this.iconExtent())
-              .borderRadius(14)
-              .backgroundColor(this.group.iconStyle === 'filled' ? this.appStyle.palette.surfaceBlock : Color.Transparent)
-              .margin({ left: this.group.iconStyle === 'icon' ? 2 : 0, right: this.group.iconStyle === 'icon' ? 10 : 12 })
-            } else {
-              Blank()
-                .width(4)
-            }
-            Column({ space: 2 }) {
-              Text(this.group.name)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(16)
-                .lineHeight(21)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_primary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-              Text(this.group.now)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .lineHeight(16)
-                .fontWeight(600)
-                .fontColor(this.group.actualRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
+        Row() {
+          if (this.group.iconStyle !== 'hidden') {
+            this.badge()
           }
-          .layoutWeight(1)
-          if (this.group.expanded) {
-            Column()
-              .width(this.showLocate ? 64 : 32)
-              .height(32)
-          } else {
-            Text(this.group.type)
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .lineHeight(16)
-              .fontWeight(600)
-              .fontColor($r('sys.color.font_secondary'))
+          this.titleColumn()
+          if (!this.toolsShown()) {
+            Row() {
+              ProxyLatencyChip({ delayValue: this.group.delay, testing: this.group.phase !== 'idle',
+                motionEnabled: this.motionEnabled && this.active })
+            }
+            .margin({ left: 12, right: TOOL_GAP })
+            .transition(this.motionEnabled ? TransitionEffect.OPACITY.animation({ duration: 200 }) :
+              TransitionEffect.IDENTITY)
           }
+          // 定位和测速浮在整行按钮上面，这里只给它们让出宽度。
+          Row()
+            .width(this.toolsShown() ? this.toolsWidth() + TOOL_GAP : 0)
+            .animation(this.spring())
           if (this.collapsible) {
             Stack() {
               AppGlyph({ name: 'chevronDown', iconSize: 20 })
                 .rotate({ angle: this.group.expanded ? 180 : 0 })
-                .animation(this.motionEnabled ? { curve: curves.springMotion(0.28, 1) } : { duration: 0 })
+                .animation(this.spring())
             }
-            .width(32)
-            .height(32)
-            .borderRadius(16)
+            .width(TOOL_SIZE)
+            .height(TOOL_SIZE)
+            .borderRadius(TOOL_SIZE / 2)
             .backgroundColor(this.appStyle.palette.surfaceBlock)
+            .margin({ left: TOOL_GAP })
           }
         }
         .width('100%')
       }
       .width('100%')
-      .height(22 + 37 * this.textScale)
-      .padding(6)
-      // 卡片色边框给按压反馈留出 4vp 内边距，不缩小整行按钮的命中区。
-      .border({ width: 4, color: this.appStyle.palette.cardBackground })
-      .borderRadius(24)
+      .height(proxyHeaderHeight(this.textScale))
+      .padding({ left: (this.group.iconStyle === 'hidden' ? 18 : 14) - PRESS_INSET, right: HEADER_END - PRESS_INSET })
+      .border({ width: PRESS_INSET, color: this.appStyle.palette.cardBackground })
+      .borderRadius(PROXY_GROUP_RADIUS)
       .backgroundColor(Color.Transparent)
       .accessibilityText(this.group.name)
-      .accessibilityDescription(uiResourceText(this.getUIContext(), this.group.actualRetired ? $r('app.string.proxy_actual_retired') : this.group.now))
-      .enabled(this.active && this.collapsible)
-      .onClick(() => this.onToggle())
-      if (this.group.expanded) {
-        Row() {
+      .accessibilityDescription(this.group.actualRetired ?
+        uiResourceText(this.getUIContext(), $r('app.string.proxy_actual_retired')) : this.group.chain)
+      // 搜索时分组固定展开，标题只展示不响应。
+      .enabled(this.active)
+      .onClick(() => {
+        if (this.collapsible) {
+          this.onToggle();
+        }
+      })
+      if (!this.searching) {
+        Row({ space: TOOL_GAP }) {
           if (this.showLocate) {
             Button({ type: ButtonType.Circle }) {
-              AppGlyph({ name: 'locate', iconSize: 19 })
+              AppGlyph({ name: 'locate', iconSize: 20 })
             }
-            .width(32)
-            .height(32)
+            .width(TOOL_SIZE)
+            .height(TOOL_SIZE)
             .padding(0)
-            .backgroundColor(Color.Transparent)
+            .backgroundColor(this.appStyle.palette.surfaceBlock)
             .accessibilityText($r('app.string.proxy_locate_selected'))
-            .enabled(this.active)
+            .enabled(this.active && this.toolsShown())
             .onClick(() => this.onLocate())
           }
           Button({ type: ButtonType.Circle }) {
             if (this.group.testing && this.active) {
-              LoadingProgress()
-                .width(24)
-                .height(24)
-                .color($r('sys.color.font_primary'))
-                .enableLoading(this.active)
+              ProxyTestGlyph({ motionEnabled: this.motionEnabled })
             } else {
-              AppGlyph({ name: 'bolt', iconSize: 20 })
+              AppGlyph({ name: 'bolt', iconSize: 20,
+                iconColor: this.online ? $r('sys.color.icon_primary') : $r('sys.color.font_tertiary') })
             }
           }
-          .width(32)
-          .height(32)
+          .width(TOOL_SIZE)
+          .height(TOOL_SIZE)
           .padding(0)
-          .backgroundColor(Color.Transparent)
+          .backgroundColor(this.group.testing ? this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
           .accessibilityText($r('app.string.proxy_test_current_group'))
-          .enabled(this.active && this.online && !this.group.testing)
+          // 内核未就绪时仍可点，由页面提示连接后再测。
+          .enabled(this.active && this.toolsShown() && !this.group.testing)
           .onClick(() => this.onTest())
         }
-        .borderRadius(16)
-        .backgroundColor(this.appStyle.palette.surfaceBlock)
-        // Block 会连子按钮一起拦住；默认命中保留子按钮，并隔离下层的折叠按钮。
-        .hitTestBehavior(HitTestMode.Default)
-        .margin({ right: this.collapsible ? 48 : 10 })
-        .transition(TransitionEffect.IDENTITY)
+        .width(this.toolsShown() ? this.toolsWidth() : 0)
+        .height(TOOL_SIZE)
+        .justifyContent(FlexAlign.End)
+        .clip(true)
+        .opacity(this.toolsShown() ? 1 : 0)
+        .animation(this.spring())
+        // 默认命中保留子按钮并挡住下层的折叠按钮；收起时整行都归折叠按钮。
+        .hitTestBehavior(this.toolsShown() ? HitTestMode.Default : HitTestMode.None)
+        .margin({ right: HEADER_END + (this.collapsible ? TOOL_SIZE + TOOL_GAP : 0) })
       }
     }
     .width('100%')
-    .height(22 + 37 * this.textScale)
-    .borderRadius({ topLeft: 24, topRight: 24,
+    .height(proxyHeaderHeight(this.textScale))
+    .borderRadius({ topLeft: PROXY_GROUP_RADIUS, topRight: PROXY_GROUP_RADIUS,
       bottomLeft: this.bottomRadius(), bottomRight: this.bottomRadius() })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .shadow({ radius: 16 * this.group.lift, offsetY: 4 * this.group.lift,

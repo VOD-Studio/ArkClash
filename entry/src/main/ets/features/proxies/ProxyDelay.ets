@@ -1,42 +1,31 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { PulseDots } from '../../components/PulseDots';
 import { uiResourceText } from '../../components/ResourceText';
-import { AppGlyph } from '../../components/AppGlyph';
+import { proxyDelayInk, proxyDelayText } from './ProxyLabels';
+import { ProxyLatencyChip } from './ProxyLatencyChip';
 import { ProxyNodeView } from './ProxyView';
 
+/** 节点上的延迟读数，点它单独测这个节点。网格卡里是一行小字，单列行里是胶囊。 */
 @ComponentV2
 export struct ProxyDelay {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require node: ProxyNodeView;
   @Param active: boolean = true;
+  @Param motionEnabled: boolean = false;
+  @Param chip: boolean = false;
   @Param textScale: number = 1;
   @Param restriction: ResourceStr = '';
   @Event onTest: () => void = () => {};
 
-  private delayColor(): ResourceColor {
-    if (this.node.delay < 0) {
-      return $r('app.color.status_error');
-    }
-    return this.node.delay >= 600 ? $r('app.color.warning') : $r('app.color.status_connected');
-  }
-
-  private delayLabel(): ResourceStr {
+  private statusLabel(): ResourceStr {
     if (this.node.phase === 'queued') {
       return $r('app.string.proxy_test_queued');
     }
-    if (this.node.phase === 'running') {
-      return $r('app.string.proxy_test_running');
-    }
-    if (this.node.delay === -1) {
-      return $r('app.string.proxy_test_timeout');
-    }
-    if (this.node.delay === -2) {
-      return $r('app.string.proxy_test_failed');
-    }
-    return this.node.delay > 0 ? $r('app.string.proxy_delay_ms', this.node.delay) : $r('app.string.delay_untested');
+    return this.node.phase === 'running' ? $r('app.string.proxy_test_running') : proxyDelayText(this.node.delay);
   }
 
   private accessibleState(): string {
-    const status = uiResourceText(this.getUIContext(), this.delayLabel());
+    const status = uiResourceText(this.getUIContext(), this.statusLabel());
     const restriction = this.restriction !== '' ? this.restriction :
       !this.node.online ? $r('app.string.proxy_test_offline') : '';
     return restriction === '' ? status : `${status}，${uiResourceText(this.getUIContext(), restriction)}`;
@@ -44,29 +33,23 @@ export struct ProxyDelay {
 
   build() {
     Button({ type: ButtonType.Normal }) {
-      if (this.node.phase === 'running' && this.active) {
-        LoadingProgress()
-          .width(13 * this.textScale)
-          .height(13 * this.textScale)
-          .color(this.appStyle.palette.brand)
-          .enableLoading(this.active)
+      if (this.chip) {
+        ProxyLatencyChip({ delayValue: this.node.delay, testing: this.node.phase !== 'idle',
+          motionEnabled: this.motionEnabled && this.active, chipHeight: 26, minimumWidth: 64 })
       } else if (this.node.phase !== 'idle') {
-        AppGlyph({ name: 'clock', iconSize: 13 * this.textScale, iconColor: $r('sys.color.font_tertiary') })
-      } else if (this.node.delay === 0) {
-        AppGlyph({ name: 'bolt', iconSize: 13 * this.textScale, iconColor: this.appStyle.palette.brand })
+        PulseDots({ motionEnabled: this.motionEnabled && this.active })
       } else {
-        Text(this.delayLabel())
+        Text(proxyDelayText(this.node.delay))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(11)
-          .lineHeight(13)
+          .fontSize(11.5)
+          .lineHeight(15)
           .fontWeight(600)
-          .fontColor(this.delayColor())
+          .fontFeature('"tnum" on')
+          .fontColor(proxyDelayInk(this.node.delay))
           .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
-    .height(13 * this.textScale)
-    .constraintSize({ minWidth: 13 * this.textScale, maxWidth: 84 })
+    .constraintSize({ minHeight: 15 * this.textScale, maxWidth: 84 })
     .padding(0)
     .borderRadius(4)
     .backgroundColor(Color.Transparent)
