@@ -81,6 +81,8 @@ sequenceDiagram
 | `runtime.json`（secret、本次连接的网络设置和应用排除名单、模式、LAN、VPN 意图/token） | 应用沙箱 | UI 短锁提交，改写前读取上次意图以决定是否恢复连接；扩展新实例将转发意图复位为 stopped | VPN 进程、UI |
 | `core_error.txt` | 应用沙箱 | VPN 进程 | UI，读后删除 |
 | `logs/ui|vpn|core.jsonl`（落盘运行事件，各 64 KiB×2 滚动）与 `logs/cleared-at` | 应用沙箱，不进备份 | 各写入方只写自己的文件：UI 进程、VPN 进程、Go 内核；清空时间点由 UI 写 | UI 日志页与诊断导出 |
+| `logs/core-crash.txt` 与 `logs/core-crash-<毫秒>.txt`（Go 崩溃原文及最近 3 份归档） | 应用沙箱，不进备份 | Go 运行时崩溃时写入；内核启动时归档并重新挂上 | UI 读运行事件时合成「内核崩溃」，诊断导出附原文 |
+| `debug-crash`（调试包一次性崩溃测试标记） | 应用沙箱 | 开发者经 `hdc file send -b` 放入 | 内核启动时读取并删除 |
 | `runtime-instance.json`（当前扩展实例标识） | 应用沙箱 | VPN 进程，创建资源前 | UI、VPN 进程 |
 | `runtime-stopped.json`（当前扩展实例清理完成回执） | 应用沙箱 | VPN 进程，内核与 VPN 连接均释放后 | UI，核对 secret 与实例 |
 | `profiles/<id>.selected.json`（每配置节点选择） | 应用沙箱 | 离线 UI；在线 Go 选择事务 | UI、内核启动及热切换 |

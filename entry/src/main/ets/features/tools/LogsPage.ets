@@ -20,7 +20,8 @@ import {
   PAGE_GUTTER, SHEET_HEADER_HEIGHT
 } from '../../components/Theme';
 import {
-  AppEvent, clearEventLog, EVENT_READ_LIMIT, flushEventLog, readEventLog, redactAppEvent
+  AppEvent, clearEventLog, CoreCrashReport, EVENT_READ_LIMIT, flushEventLog, readCoreCrashes, readEventLog,
+  redactAppEvent, redactDiagnosticLines
 } from '../../shared/EventLog';
 import { GeneralSettings, GENERAL_LEVELS } from '../../shared/GeneralSettings';
 import { LatestPill } from './LatestPill';
@@ -575,7 +576,10 @@ export struct LogsPage {
       const header = await diagnosticHeader(context, state);
       const redact = this.settings.saved.redactLogs === true;
       header.push(`redaction: ${redact ? 'on' : 'off'}`);
-      if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, snapshot)) {
+      const crashes = (await readCoreCrashes(context.filesDir)).map((crash: CoreCrashReport): CoreCrashReport =>
+        redact ? { t: crash.t, name: crash.name, message: crash.message, frame: crash.frame,
+          text: redactDiagnosticLines(crash.text) } : crash);
+      if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, snapshot, crashes)) {
         this.toast($r('app.string.logs_exported'));
       }
     } catch (_error) {

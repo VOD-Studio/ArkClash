@@ -30,6 +30,16 @@ export function eventFieldTitle(key: string): ResourceStr {
     case 'phase': return $r('app.string.event_field_phase');
     case 'launch': return $r('app.string.event_field_launch');
     case 'status': return $r('app.string.event_field_status');
+    case 'frame': return $r('app.string.event_field_frame');
+    case 'file': return $r('app.string.event_field_file');
+    case 'process': return $r('app.string.event_field_process');
+    case 'type': return $r('app.string.event_field_type');
+    case 'mode': return $r('app.string.event_field_mode');
+    case 'signal': return $r('app.string.event_field_signal');
+    case 'address': return $r('app.string.event_field_address');
+    case 'thread': return $r('app.string.event_field_thread');
+    case 'uptime': return $r('app.string.event_field_uptime');
+    case 'rss': return $r('app.string.event_field_rss');
     default: return key;
   }
 }
@@ -134,6 +144,23 @@ function eventPhaseValue(value: string): ResourceStr | undefined {
   }
 }
 
+function eventProcessValue(value: string): ResourceStr | undefined {
+  switch (value) {
+    case 'ui': return $r('app.string.event_value_process_ui');
+    case 'vpn': return $r('app.string.event_value_process_vpn');
+    case 'other': return $r('app.string.event_value_process_other');
+    default: return undefined;
+  }
+}
+
+function eventModeValue(value: string): ResourceStr | undefined {
+  switch (value) {
+    case 'panic': return $r('app.string.event_value_mode_panic');
+    case 'abort': return $r('app.string.event_value_mode_abort');
+    default: return undefined;
+  }
+}
+
 export function eventValueLabel(key: string, value: EventValue): ResourceStr {
   if (typeof value === 'boolean') {
     return value ? $r('app.string.logs_value_yes') : $r('app.string.logs_value_no');
@@ -166,6 +193,12 @@ export function eventValueLabel(key: string, value: EventValue): ResourceStr {
       break;
     case 'phase':
       label = eventPhaseValue(text);
+      break;
+    case 'process':
+      label = eventProcessValue(text);
+      break;
+    case 'mode':
+      label = eventModeValue(text);
       break;
     default:
       break;

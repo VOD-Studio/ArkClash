@@ -3,7 +3,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
-import { AppEvent, EventValue } from '../shared/EventLog';
+import { AppEvent, CoreCrashReport, EventValue } from '../shared/EventLog';
 import { readListAsync } from '../shared/profiles/Store';
 import { readHostEvidence } from '../shared/Runtime';
 import { call } from './Controller';
@@ -190,13 +190,17 @@ export async function exportLogs(context: common.UIAbilityContext, records: LogR
   return writeExport(context, `ArkClash-${day}.log`, chunkLines(records.map(logLine)));
 }
 
-/** 诊断包：脱敏诊断头、落盘运行事件和当前内核日志快照写进同一个文件。 */
+/** 诊断包：诊断头、落盘运行事件、内核崩溃原文和当前内核日志快照写进同一个文件。 */
 export async function exportDiagnostics(context: common.UIAbilityContext, header: string[], events: AppEvent[],
-  records: LogRecord[]): Promise<boolean> {
+  records: LogRecord[], crashes: CoreCrashReport[]): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10);
   const lines: string[] = header.map((line: string): string => `${line}\n`);
   lines.push(`\n## events (${events.length})\n`);
   events.forEach((event: AppEvent): void => { lines.push(eventLine(event)); });
+  crashes.forEach((crash: CoreCrashReport): void => {
+    lines.push(`\n## core crash ${crash.name} (${new Date(crash.t).toISOString()})\n`);
+    lines.push(crash.text.endsWith('\n') ? crash.text : `${crash.text}\n`);
+  });
   lines.push(`\n## core logs (${records.length})\n`);
   records.forEach((record: LogRecord): void => { lines.push(logLine(record)); });
   return writeExport(context, `ArkClash-diagnostics-${day}.log`, chunkLines(lines));

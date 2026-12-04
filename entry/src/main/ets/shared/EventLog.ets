@@ -21,6 +21,7 @@ export interface AppEvent {
 }
 
 export interface EventDetail {
+  at?: number; // 事件实际发生的毫秒时间戳，缺省为记录时刻；系统补报的崩溃用它
   run?: string;
   ms?: number;
   msg?: string;
@@ -36,6 +37,9 @@ const EVENT_PENDING_LIMIT = 256;
 const EVENT_TEXT_LIMIT = 300;
 const EVENT_VALUE_LIMIT = 120;
 export const EVENT_READ_LIMIT = 2000;
+// Go 崩溃原文只读开头：panic 行和出错协程的栈在最前面，后面是其余协程。
+const CRASH_READ_BYTES = 64 * 1024;
+const CRASH_FILE_PATTERN = new RegExp('^core-crash(?:-([0-9]+))?\\.txt$');
 
 const URL_PATTERN = new RegExp('([A-Za-z][A-Za-z0-9+.-]*)://[^\\s"\'<>)\\]]+', 'g');
 const BEARER_PATTERN = new RegExp('\\bbearer\\s+\\S+', 'gi');
@@ -160,7 +164,9 @@ class EventLogWriter {
   }
 
   record(level: EventLevel, name: string, detail?: EventDetail): void {
-    const event: AppEvent = { t: Date.now(), src: this.source, lv: level, ev: name, pid: this.pid };
+    const at = detail?.at;
+    const time = at !== undefined && Number.isSafeInteger(at) && at > 0 ? at : Date.now();
+    const event: AppEvent = { t: time, src: this.source, lv: level, ev: name, pid: this.pid };
     if (detail?.run !== undefined && detail.run !== '') {
       event.run = detail.run;
     }
@@ -318,7 +324,101 @@ function parseEvents(text: string, after: number, into: AppEvent[]): void {
   }
 }
 
-/** 合并三个写入方的当前与上一份文件，按时间升序返回最近 limit 条。 */
+/** Go 运行时写下的一次崩溃原文（core/internal/diagnostics/events.go 的崩溃输出与归档）。 */
+export interface CoreCrashReport {
+  t: number;
+  name: string;
+  message: string; // panic 或 fatal error 那一行
+  frame: string; // 出错协程里第一个不属于运行时的函数
+  text: string; // 原文开头，导出用
+}
+
+interface CrashSummary {
+  message: string;
+  frame: string;
+}
+
+/** 取 panic / fatal error 行和出错协程栈顶的业务函数；格式见 Go runtime 的 printpanics 与 traceback。 */
+export function parseCoreCrash(text: string): CrashSummary {
+  const lines = text.split('\n').map((line: string): string => line.replace(new RegExp('\\r$'), ''));
+  let message = '';
+  let frame = '';
+  let inStack = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (message === '' && trimmed !== '' && (trimmed.startsWith('panic: ') || trimmed.startsWith('fatal error: ') ||
+      trimmed.startsWith('runtime: ') || trimmed.startsWith('SIG'))) {
+      message = trimmed;
+      continue;
+    }
+    if (!inStack) {
+      // 库模式崩溃时协程头带 gp=… m=… 等字段：goroutine 57 gp=0x… m=0 mp=0x… [running]:
+      inStack = new RegExp('^goroutine [0-9]+ ').test(trimmed) && trimmed.endsWith(':');
+      continue;
+    }
+    if (trimmed === '') {
+      break;
+    }
+    if (line.startsWith('\t') || line.startsWith(' ') || trimmed.startsWith('panic(') ||
+      trimmed.startsWith('runtime.') || trimmed.startsWith('created by ') || trimmed.startsWith('[')) {
+      continue;
+    }
+    frame = trimmed.replace(new RegExp('\\([^()]*\\)$'), '');
+    break;
+  }
+  if (message === '') {
+    message = (lines.find((line: string): boolean => line.trim() !== '') ?? '').trim();
+  }
+  return { message: message, frame: frame };
+}
+
+/** 当前崩溃文件（尚未被下次启动归档）与归档文件都读；空文件表示没有崩溃。 */
+export async function readCoreCrashes(filesDir: string): Promise<CoreCrashReport[]> {
+  const dir = eventLogDir(filesDir);
+  let names: string[] = [];
+  try {
+    names = await fs.listFile(dir);
+  } catch (_error) {
+    return [];
+  }
+  const reports: CoreCrashReport[] = [];
+  for (const name of names) {
+    const match = CRASH_FILE_PATTERN.exec(name);
+    if (match === null) {
+      continue;
+    }
+    const path = `${dir}/${name}`;
+    try {
+      const text = await fs.readText(path, { offset: 0, length: CRASH_READ_BYTES });
+      if (text.trim() === '') {
+        continue;
+      }
+      const archived = match[1] !== undefined ? Number.parseInt(match[1], 10) : 0;
+      const t = archived > 0 ? archived : Math.round((await fs.stat(path)).mtime * 1000);
+      const summary = parseCoreCrash(text);
+      reports.push({ t: t, name: name, message: summary.message, frame: summary.frame, text: text });
+    } catch (_error) {
+      // 读不到的文件跳过。
+    }
+  }
+  return reports.sort((left: CoreCrashReport, right: CoreCrashReport): number => left.t - right.t);
+}
+
+function crashEvent(report: CoreCrashReport): AppEvent {
+  const values: Record<string, EventValue> = { 'file': report.name };
+  if (report.frame !== '') {
+    values['frame'] = report.frame;
+  }
+  return { t: report.t, src: 'core', lv: 'error', ev: 'core_crash', msg: report.message, kv: values };
+}
+
+/** 多行原文逐行按开关脱敏，保留换行，供诊断导出。 */
+export function redactDiagnosticLines(text: string): string {
+  return text.split('\n').map((line: string): string => sanitizeDiagnosticText(line, '', Number.MAX_SAFE_INTEGER))
+    .join('\n');
+}
+
+/** 合并三个写入方的当前与上一份文件，以及内核崩溃原文，按时间升序返回最近 limit 条。 */
 export async function readEventLog(filesDir: string, limit: number = EVENT_READ_LIMIT): Promise<AppEvent[]> {
   const paths: string[] = [];
   EVENT_SOURCES.forEach((source: string): void => {
@@ -333,6 +433,12 @@ export async function readEventLog(filesDir: string, limit: number = EVENT_READ_
   texts.forEach((text: string | undefined): void => {
     if (text !== undefined) {
       parseEvents(text, after, events);
+    }
+  });
+  // 崩溃原文在读取时现场转成事件，内核一崩溃界面就能看到，不等下次启动。
+  (await readCoreCrashes(filesDir)).forEach((report: CoreCrashReport): void => {
+    if (report.t > after) {
+      events.push(crashEvent(report));
     }
   });
   // sort 稳定，同一毫秒内保留各文件的写入顺序。

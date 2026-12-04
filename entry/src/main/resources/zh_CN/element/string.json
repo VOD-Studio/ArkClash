@@ -6255,6 +6255,86 @@
     {
       "name": "event_field_status",
       "value": "HTTP 状态"
+    },
+    {
+      "name": "event_core_crash",
+      "value": "内核崩溃"
+    },
+    {
+      "name": "event_core_crash_test",
+      "value": "已触发内核崩溃测试"
+    },
+    {
+      "name": "event_app_crash",
+      "value": "进程崩溃"
+    },
+    {
+      "name": "event_app_freeze",
+      "value": "应用无响应"
+    },
+    {
+      "name": "event_fault_watch_failed",
+      "value": "无法订阅系统崩溃事件"
+    },
+    {
+      "name": "event_field_frame",
+      "value": "崩溃位置"
+    },
+    {
+      "name": "event_field_file",
+      "value": "原文文件"
+    },
+    {
+      "name": "event_field_process",
+      "value": "进程"
+    },
+    {
+      "name": "event_field_type",
+      "value": "类型"
+    },
+    {
+      "name": "event_field_mode",
+      "value": "方式"
+    },
+    {
+      "name": "event_value_process_ui",
+      "value": "界面进程"
+    },
+    {
+      "name": "event_value_process_vpn",
+      "value": "VPN 扩展进程"
+    },
+    {
+      "name": "event_value_process_other",
+      "value": "其他进程"
+    },
+    {
+      "name": "event_value_mode_panic",
+      "value": "Go panic"
+    },
+    {
+      "name": "event_value_mode_abort",
+      "value": "原生中止"
+    },
+    {
+      "name": "event_field_signal",
+      "value": "信号"
+    },
+    {
+      "name": "event_field_address",
+      "value": "出错地址"
+    },
+    {
+      "name": "event_field_thread",
+      "value": "线程"
+    },
+    {
+      "name": "event_field_uptime",
+      "value": "进程存活（秒）"
+    },
+    {
+      "name": "event_field_rss",
+      "value": "内存占用（KB）"
     }
   ]
 }

@@ -82,6 +82,11 @@ export function appEventLabel(code: string, fallback: string): ResourceStr {
     case 'profile_download': return $r('app.string.event_profile_download');
     case 'profile_auto_update': return $r('app.string.event_profile_auto_update');
     case 'profile_fetch': return $r('app.string.event_profile_fetch');
+    case 'core_crash': return $r('app.string.event_core_crash');
+    case 'core_crash_test': return $r('app.string.event_core_crash_test');
+    case 'app_crash': return $r('app.string.event_app_crash');
+    case 'app_freeze': return $r('app.string.event_app_freeze');
+    case 'fault_watch_failed': return $r('app.string.event_fault_watch_failed');
     case 'vpn_create': return $r('app.string.event_vpn_create');
     case 'vpn_stage': return $r('app.string.event_vpn_stage');
     case 'vpn_core_ready': return $r('app.string.event_vpn_core_ready');

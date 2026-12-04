@@ -126,8 +126,8 @@ function loadConsumer(relative, bindings, modules = new Map()) {
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
-      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       if (name in bindings) { return bindings[name]; }
+      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
     },
@@ -1473,6 +1473,81 @@ test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读�
   assert.ok(files.has(`${dir}/logs/ui.jsonl.1`), 'a full file rotates to .1');
   assert.ok(Buffer.byteLength(files.get(`${dir}/logs/ui.jsonl`) ?? '') < 64 * 1024);
   assert.equal((await log.readEventLog(dir)).every(event => event.t > 2000), true);
+});
+
+test('内核崩溃原文在读取运行事件时现场转成事件：取 panic 行与出错协程的业务栈顶，归档文件同样读取', async () => {
+  const dir = '/fixture-files';
+  const files = new Map();
+  const crashText = [
+    'panic: arkclash crash test',
+    '',
+    'goroutine 57 gp=0x4000682a80 m=5 mp=0x4000100008 [running]:',
+    'panic({0x7b8e40?, 0x9a1f30?})',
+    '\t/go/src/runtime/panic.go:860 +0x13c',
+    'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest({0x89a1b2, 0x5})',
+    '\tgithub.com/VOD-Studio/ArkClash/core/internal/diagnostics/events.go:211 +0x5c',
+    'created by github.com/VOD-Studio/ArkClash/core/internal/diagnostics.(*EventLog).armCrashTestLocked in goroutine 1',
+    '',
+    'goroutine 1 gp=0x40000021c0 m=nil [select]:'
+  ].join('\n');
+  files.set(`${dir}/logs/core-crash.txt`, crashText);
+  files.set(`${dir}/logs/core-crash-1500.txt`, 'fatal error: concurrent map writes\n\ngoroutine 9 [running]:\nmain.write()\n');
+  files.set(`${dir}/logs/core-crash-1600.txt`, '');
+  const log = loadConsumer('../../entry/src/main/ets/shared/EventLog.ets', {
+    '@kit.ArkTS': { process: { pid: 7 } },
+    '@kit.CoreFileKit': { fileIo: {
+      async listFile(path) {
+        return [...files.keys()].filter(key => key.startsWith(`${path}/`)).map(key => key.slice(path.length + 1));
+      },
+      async readText(path, options) { return files.get(path).slice(0, options.length); },
+      async stat() { return { mtime: 1700 } },
+      async access() { return false; }
+    } },
+    './Files': { async readText(path) { return files.get(path); }, async writeTextAsync() {} }
+  });
+  const summary = log.parseCoreCrash(crashText);
+  assert.equal(summary.message, 'panic: arkclash crash test');
+  assert.equal(summary.frame, 'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest');
+  const events = await log.readEventLog(dir);
+  const crashes = Array.from(events).filter(event => event.ev === 'core_crash');
+  assert.equal(crashes.length, 2, 'empty archives are not crashes');
+  assert.equal(crashes[0].t, 1500);
+  assert.equal(crashes[0].msg, 'fatal error: concurrent map writes');
+  assert.equal(crashes[0].kv.frame, 'main.write');
+  assert.equal(crashes[1].t, 1700 * 1000, 'the pending crash file is dated by its modification time');
+  assert.equal(crashes[1].kv.file, 'core-crash.txt');
+});
+
+test('系统崩溃与冻屏事件按进程归属写成运行事件，时间用系统记录的发生时刻', async () => {
+  const recorded = [];
+  const appLog = loadConsumer('../../entry/src/main/ets/pages/AppEventLog.ets', {
+    '@kit.AbilityKit': { AbilityConstant: { LastExitReason: {} } },
+    '@kit.ArkTS': { process: { pid: 41 } },
+    '@kit.CoreFileKit': { fileIo: { async unlink() {} } },
+    '@kit.PerformanceAnalysisKit': { hiAppEvent: { event: { APP_CRASH: 'APP_CRASH', APP_FREEZE: 'APP_FREEZE' } } },
+    '../shared/EventLog': { initEventLog() {}, logEvent(level, name, detail) { recorded.push({ level, name, ...detail }); } },
+    '../shared/Files': { async removeFile() {} }
+  });
+  assert.equal(appLog.faultProcess({ process_name: 'com.vodstudio.arkclash:vpn', pid: 99 }, 41), 'vpn');
+  assert.equal(appLog.faultProcess({ process_name: 'com.vodstudio.arkclash', pid: 99 }, 41), 'ui');
+  assert.equal(appLog.faultProcess({ pid: 41 }, 41), 'ui');
+  assert.equal(appLog.faultProcess({ pid: 50 }, 41), 'other');
+  appLog.recordFault('APP_CRASH', { time: 1234, crash_type: 'NativeCrash', process_name: 'com.vodstudio.arkclash:vpn',
+    pid: 99, foreground: false, process_life_time: 3, memory: { rss: 40960 },
+    exception: { message: 'Failed to unwind stack, try to get unreliable call stack', thread_name: 'arkclash:vpn',
+      signal: { signo: 6, code: -6 },
+      frames: [{ file: '/system/lib64/libc.so', symbol: 'abort' }, { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', pc: '00000000004a1b2c' }] } }, 41);
+  appLog.recordFault('APP_FREEZE', { time: 2345, process_name: 'com.vodstudio.arkclash',
+    exception: { name: 'THREAD_BLOCK_6S', message: 'App main thread is not response!' } }, 41);
+  assert.equal(recorded[0].name, 'app_crash');
+  assert.equal(recorded[0].level, 'error');
+  assert.equal(recorded[0].at, 1234);
+  assert.equal(recorded[0].msg, 'SIGABRT', 'the unwinder notice is not the crash reason');
+  assert.deepEqual({ ...recorded[0].kv }, { process: 'vpn', type: 'NativeCrash', foreground: false, signal: 'SIGABRT(-6)',
+    frame: 'abort ← libclash.so@00000000004a1b2c', thread: 'arkclash:vpn', uptime: 3, rss: 40960 });
+  assert.equal(recorded[1].name, 'app_freeze');
+  assert.equal(recorded[1].level, 'warning');
+  assert.deepEqual({ ...recorded[1].kv }, { process: 'ui', type: 'THREAD_BLOCK_6S' });
 });
 
 test('用户主动启动遇到连不上的残留宿主时先停掉再启动，自动预热不停宿主', async () => {

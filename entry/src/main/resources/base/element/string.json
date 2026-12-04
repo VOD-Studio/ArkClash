@@ -6275,6 +6275,86 @@
     {
       "name": "event_field_status",
       "value": "HTTP status"
+    },
+    {
+      "name": "event_core_crash",
+      "value": "Core crashed"
+    },
+    {
+      "name": "event_core_crash_test",
+      "value": "Core crash test armed"
+    },
+    {
+      "name": "event_app_crash",
+      "value": "Process crashed"
+    },
+    {
+      "name": "event_app_freeze",
+      "value": "App not responding"
+    },
+    {
+      "name": "event_fault_watch_failed",
+      "value": "Crash reporting unavailable"
+    },
+    {
+      "name": "event_field_frame",
+      "value": "Crash site"
+    },
+    {
+      "name": "event_field_file",
+      "value": "Crash log"
+    },
+    {
+      "name": "event_field_process",
+      "value": "Process"
+    },
+    {
+      "name": "event_field_type",
+      "value": "Type"
+    },
+    {
+      "name": "event_field_mode",
+      "value": "Method"
+    },
+    {
+      "name": "event_value_process_ui",
+      "value": "App process"
+    },
+    {
+      "name": "event_value_process_vpn",
+      "value": "VPN extension process"
+    },
+    {
+      "name": "event_value_process_other",
+      "value": "Other process"
+    },
+    {
+      "name": "event_value_mode_panic",
+      "value": "Go panic"
+    },
+    {
+      "name": "event_value_mode_abort",
+      "value": "Native abort"
+    },
+    {
+      "name": "event_field_signal",
+      "value": "Signal"
+    },
+    {
+      "name": "event_field_address",
+      "value": "Fault address"
+    },
+    {
+      "name": "event_field_thread",
+      "value": "Thread"
+    },
+    {
+      "name": "event_field_uptime",
+      "value": "Process uptime (s)"
+    },
+    {
+      "name": "event_field_rss",
+      "value": "Memory (KB)"
     }
   ]
 }
