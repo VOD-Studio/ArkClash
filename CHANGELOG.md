@@ -90,6 +90,30 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.6.8](https://github.com/VOD-Studio/ArkClash/compare/v0.6.7...v0.6.8) (2026-12-04)
+
+
+### 新增
+
+* **core:** Go 崩溃原文另存到沙箱并支持调试包触发崩溃测试 ([8ef420d](https://github.com/VOD-Studio/ArkClash/commit/8ef420d1039869be824c93823e7b30dc775e7af6))
+* **core:** 内核启动、热切换与隧道生命周期写入落盘事件日志 ([9946ef4](https://github.com/VOD-Studio/ArkClash/commit/9946ef4207df1954c1fe450d2737b32cfa94ae0e))
+* **core:** 日志脱敏改为可开关并保留已知模板参数 ([d366698](https://github.com/VOD-Studio/ArkClash/commit/d3666988f28928820bcdc93c60fb3f260048dc94))
+* **ui:** 导出诊断时选择脱敏导出或导出原文 ([cc4aa01](https://github.com/VOD-Studio/ArkClash/commit/cc4aa012c2c7c1603a6356f1c0a1d1287c8d05cd))
+* **ui:** 日志页加入脱敏显示开关 ([78bdc58](https://github.com/VOD-Studio/ArkClash/commit/78bdc582ef539234897ae9f419826ad3dbf094b6))
+* **ui:** 日志页新增运行事件视图与格式化详情 ([c0fdefd](https://github.com/VOD-Studio/ArkClash/commit/c0fdefd9f0239dc84f7a51f78309d66d90d6bfa3))
+* **ui:** 运行事件显示内核与进程崩溃原因 ([e2de980](https://github.com/VOD-Studio/ArkClash/commit/e2de980d150fdbaa6b0fc26bf3d9b5ed879aa675))
+* 日志新增落盘运行事件与崩溃原因，修复启动卡住后宿主状态未知 ([802655b](https://github.com/VOD-Studio/ArkClash/commit/802655bfd36dba7ed8d1a07cab194aaf3a53473b))
+* 界面与 VPN 扩展写入落盘运行事件 ([d754d6b](https://github.com/VOD-Studio/ArkClash/commit/d754d6b5122bc92edaec4906f3289200463d05d7))
+
+
+### 修复
+
+* **core:** 开启脱敏时结构化字段同样抹掉 IP ([094012c](https://github.com/VOD-Studio/ArkClash/commit/094012c5bb0cca6752a481b8283624fd12d5d309))
+* **ui:** 可切换标题的按压高亮与顶部圆键同高 ([8532a8c](https://github.com/VOD-Studio/ArkClash/commit/8532a8c06589950ca370b392d3836e3aaab074c7))
+* **ui:** 开启脱敏后导出诊断和复制详情补做已缓存内核日志脱敏 ([a9cdbbe](https://github.com/VOD-Studio/ArkClash/commit/a9cdbbe5b335224201b49af24dda671a634011a5))
+* **ui:** 脱敏开关切换时重建内核日志列表并修正 IPv6 规则误伤符号 ([e0f354d](https://github.com/VOD-Studio/ArkClash/commit/e0f354dbb5634381a6ab927565893b7418da88ad))
+* **vpn:** 启动卡住时清理超时即结束宿主进程，避免界面一直无法确认状态 ([1ec787e](https://github.com/VOD-Studio/ArkClash/commit/1ec787eeaecf420fef6f855473555122f76c88dd))
+
 ## [0.6.7](https://github.com/VOD-Studio/ArkClash/compare/v0.6.6...v0.6.7) (2026-12-04)
 
 
