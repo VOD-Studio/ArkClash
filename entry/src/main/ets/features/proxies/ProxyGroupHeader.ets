@@ -60,7 +60,7 @@ export struct ProxyGroupHeader {
     return this.group.expanded ? PINNED_RADIUS * this.group.floating : PROXY_GROUP_RADIUS;
   }
 
-  // 没有链路时不放空文字，否则类型胶囊会被行间距顶开。
+  // 没有链路时不放空文字，换节点的翻入动画只在有新名字时触发。
   private chainItems(): string[] {
     return this.group.chain === '' ? [] : [this.group.chain];
   }
@@ -121,6 +121,7 @@ export struct ProxyGroupHeader {
       .fontColor(this.group.pinned !== '' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
       .maxLines(1)
       .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+      .flexShrink(0)
       .borderRadius(10)
       .backgroundColor(this.group.pinned !== '' ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
   }
@@ -128,36 +129,45 @@ export struct ProxyGroupHeader {
   @Builder
   private titleColumn() {
     Column() {
-      Text(this.group.name)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .lineHeight(22)
-        .fontWeight(600)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
+      // 类型胶囊跟在组名后面，链路独占第二行，免得出口名被挤得只剩几个字。
       Row({ space: 6 }) {
-        // 按出口名重建文字，换节点时新名字从下方翻上来。
-        ForEach(this.chainItems(), (chain: string): void => {
-          Text(chain)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12.5)
-            .lineHeight(20)
-            .fontColor(this.group.actualRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1)
-            .transition(this.motionEnabled && this.active ?
-              TransitionEffect.asymmetric(
-                TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
-                  .animation({ curve: SETTLE_SPRING }),
-                TransitionEffect.IDENTITY) : TransitionEffect.IDENTITY)
-        }, (chain: string): string => chain)
-        this.typeChip()
+        Text(this.group.name)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .lineHeight(22)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        // 展开后定位和测速按钮占掉宽度，只留首选提示，类型胶囊让给组名。
+        if (!this.toolsShown() || this.group.pinned !== '') {
+          this.typeChip()
+        }
       }
       .width('100%')
-      .height(20 * this.textScale)
+      if (this.group.chain !== '') {
+        Row() {
+          // 按出口名重建文字，换节点时新名字从下方翻上来。
+          ForEach(this.chainItems(), (chain: string): void => {
+            Text(chain)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .lineHeight(20)
+              .fontColor(this.group.actualRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+              .transition(this.motionEnabled && this.active ?
+                TransitionEffect.asymmetric(
+                  TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
+                    .animation({ curve: SETTLE_SPRING }),
+                  TransitionEffect.IDENTITY) : TransitionEffect.IDENTITY)
+          }, (chain: string): string => chain)
+        }
+        .width('100%')
+        .height(20 * this.textScale)
+      }
     }
     .layoutWeight(1)
     .alignItems(HorizontalAlign.Start)
