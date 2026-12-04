@@ -1,11 +1,12 @@
 // VPN 扩展持有内核与 TUN；系统销毁扩展后不承诺继续运行。
 import { refreshDueScripts } from './ScriptUpdates';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { process } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { connection as networkConnection, vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import core from 'libarkclash.so';
-import { initEventLog, logEvent } from '../shared/EventLog';
+import { flushEventLog, initEventLog, logEvent } from '../shared/EventLog';
 import { hasFile } from '../shared/Files';
 import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProfileStorage,
   yamlPath } from '../shared/profiles/Store';
@@ -29,6 +30,11 @@ const FAMILY_IPV4 = 1;
 const FAMILY_IPV6 = 2;
 // 内核就绪后再补齐其他配置的 rule-provider，不和启动抢资源。
 const PREFETCH_DELAY_MS = 10000;
+// UI 发出停止后最多等 5 秒确认宿主退出（CoreClient.stopRuntimeResources）。清理超过这个时间多半卡在
+// 内核调用上：Go 的 Start 持有生命周期锁时 core.stop 也会一直等，只能结束进程让系统回收 fd、端口和 VPN。
+const DESTROY_WATCHDOG_MS = 3000;
+// 退出前留给事件日志写盘的时间。
+const EXIT_FLUSH_MS = 300;
 const LOW_MEMORY_LEVELS: AbilityConstant.MemoryLevel[] = [
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL,
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
@@ -108,6 +114,9 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   private createdAt: number = Date.now();
   private run: string = '';
   private stage: string = 'created';
+  private cleanupStep: string = '';
+  private exiting: boolean = false;
+  private startupSettled: boolean = false;
 
   onCreate(want: Want): void {
     initEventLog(this.context.filesDir, 'vpn');
@@ -126,6 +135,11 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     }
     const generation = this.generation;
     this.startup = this.start(generation);
+    this.startup.then((): void => {
+      this.startupSettled = true;
+    }, (): void => {
+      this.startupSettled = true;
+    });
     this.startup.catch((error: Error): void => {
       if (this.stopped) {
         return;
@@ -139,8 +153,10 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
         await vpnExtension.stopVpnExtensionAbility({
           bundleName: this.context.applicationInfo.name, abilityName: 'ClashVpnAbility'
         });
-      }).catch((): void => {
+      }).catch((cleanupError: Error): void => {
         hilog.error(DOMAIN, TAG, 'startup cleanup failed');
+        // 没有停止回执的残留进程会让界面一直无法确认宿主状态，只能退出进程交给系统回收。
+        this.exitProcess('startup_cleanup_failed', cleanupError.message);
       });
     });
   }
@@ -154,14 +170,43 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   onDisconnect(_want: Want): void {}
 
   onDestroy(): void {
+    const startupPending = this.startup !== undefined && !this.startupSettled;
     this.invalidateHost();
-    logEvent('info', 'vpn_destroy', { run: this.run, kv: { 'stage': this.stage } });
+    logEvent('info', 'vpn_destroy', { run: this.run, kv: { 'stage': this.stage, 'startupPending': startupPending } });
     const begin = Date.now();
+    const watchdog = setTimeout((): void => {
+      this.exitProcess('cleanup_timeout', '');
+    }, DESTROY_WATCHDOG_MS);
     this.cleanup().then((): void => {
+      clearTimeout(watchdog);
       logEvent('info', 'vpn_cleanup_done', { run: this.run, ms: Date.now() - begin,
         kv: { 'receipt': this.runtimeSecret !== '' } });
-    }, (): void => {
+    }, (error: Error): void => {
+      clearTimeout(watchdog);
       hilog.error(DOMAIN, TAG, 'resource cleanup incomplete');
+      this.exitProcess('cleanup_failed', error.message);
+    });
+  }
+
+  /**
+   * 扩展已销毁但资源释放不了：不写停止回执，直接结束本进程。系统随进程回收 TUN fd、controller 端口和 VPN，
+   * 界面凭「除自己外没有本应用进程」确认已停止（ADR-0013），不会一直停在无法确认的状态。
+   */
+  private exitProcess(reason: string, message: string): void {
+    if (this.exiting) {
+      return;
+    }
+    this.exiting = true;
+    hilog.error(DOMAIN, TAG, 'exiting host process: %{public}s', reason);
+    logEvent('error', 'vpn_exit', { run: this.run, msg: message,
+      kv: { 'reason': reason, 'stage': this.stage, 'step': this.cleanupStep } });
+    const exit = (): void => {
+      new process.ProcessManager().exit(0);
+    };
+    const timer = setTimeout(exit, EXIT_FLUSH_MS);
+    flushEventLog().then((): void => {
+      clearTimeout(timer);
+      exit();
     });
   }
 
@@ -192,6 +237,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   }
 
   private async releaseResources(): Promise<void> {
+    this.cleanupStep = 'memory_listener';
     if (this.environmentCallbackId !== undefined) {
       try {
         await this.context.getApplicationContext().off('environment', this.environmentCallbackId);
@@ -200,11 +246,15 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       }
       this.environmentCallbackId = undefined;
     }
+    this.cleanupStep = 'await_startup';
     await this.startup?.catch((): void => {});
+    this.cleanupStep = 'await_operation';
     await this.operationQueue;
     clearTimeout(this.prefetchTimer);
     this.scheduler?.stop(true);
+    this.cleanupStep = 'forwarding';
     const result = await this.cleanupForwarding(undefined, true);
+    this.cleanupStep = 'core_stop';
     if (this.coreTouched) {
       try {
         const stopping: Promise<void> = core.stop();
@@ -214,6 +264,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
         result.errors.push('core_stop_failed');
       }
     }
+    this.cleanupStep = 'verify';
     if (this.nativeInitialized) {
       try {
         const status = await this.nativeStatus();
@@ -231,9 +282,11 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       throw new VpnCommandError(500, result.errors.join(';'));
     }
     this.connection = undefined;
+    this.cleanupStep = 'receipt';
     if (this.runtimeSecret !== '') {
       await writeRuntimeStopped(this.context.filesDir, this.runtimeSecret, this.runtimeInstance);
     }
+    this.cleanupStep = 'done';
   }
 
   private watchMemoryPressure(): void {

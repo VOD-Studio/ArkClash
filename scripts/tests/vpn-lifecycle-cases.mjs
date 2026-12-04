@@ -139,27 +139,31 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
   const openFiles = new Map();
   const missing = () => Object.assign(new Error('fixture file missing'), { code: 13900002 });
   const read = path => { if (!files.has(path)) throw missing(); return files.get(path); };
-  const open = path => {
+  const appendFds = new Set();
+  const open = (path, mode = 0) => {
     const file = { fd: nextFd++, async lock() {}, tryLock() {} };
     openFiles.set(file.fd, path);
+    if (mode & 16) appendFds.add(file.fd);
     if (!files.has(path)) files.set(path, '');
     return file;
   };
   const write = (fd, text) => {
     const value = typeof text === 'string' ? text : Buffer.from(text).toString('utf8');
     assert.ok(openFiles.has(fd), 'write requires an open fixture file');
-    files.set(openFiles.get(fd), value);
+    const path = openFiles.get(fd);
+    files.set(path, appendFds.has(fd) ? files.get(path) + value : value);
     return Buffer.byteLength(value);
   };
   const rename = (from, to) => { files.set(to, read(from)); files.delete(from); };
   const fs = {
-    OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_WRITE: 8 },
+    OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_WRITE: 8, APPEND: 16 },
     accessSync: path => files.has(path), async access(path) { return files.has(path); },
     readTextSync: read, async readText(path) { return read(path); },
     async stat(path) { return { size: Buffer.byteLength(read(path)) }; },
-    openSync: open, async open(path) { return open(path); },
+    openSync: open, async open(path, mode) { return open(path, mode); },
     writeSync: write, async write(fd, text) { return write(fd, text); },
-    closeSync: file => openFiles.delete(file.fd), async close(file) { openFiles.delete(file.fd); },
+    closeSync: file => openFiles.delete(file.fd),
+    async close(file) { openFiles.delete(file.fd); appendFds.delete(file.fd); },
     renameSync: rename, async rename(from, to) { rename(from, to); },
     async unlink(path) { if (!files.delete(path)) throw missing(); },
     mkdirSync() {}, async mkdir() {}, async fsync() {}
@@ -184,7 +188,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     } } }],
     ['@kit.BasicServicesKit', {}],
     ['@kit.IPCKit', { rpc: { RemoteObject: class { constructor(descriptor) { this.descriptor = descriptor; } } } }],
-    ['@kit.ArkTS', { process: { pid: 20 },
+    ['@kit.ArkTS', { process: { pid: 20, ProcessManager: class { exit(code) { calls.push({ name: 'exit', args: [code] }); } } },
       util: { TextEncoder: class { encodeInto(value) { return new TextEncoder().encode(value); } } }, url: { URL },
       taskpool: { execute: async (operation, ...args) => operation(...args) } }],
     ['@kit.CoreFileKit', { fileIo: fs }],
@@ -262,6 +266,15 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     receipt() { return files.has(stoppedPath) ? JSON.parse(read(stoppedPath)) : undefined; },
     activeInstance() { return JSON.parse(read(instancePath)); },
     async warm() { instance.onCreate({}); await instance.startup; },
+    fireTimers(milliseconds) {
+      for (const [id, timer] of [...timers]) {
+        if (timer.milliseconds === milliseconds) { timers.delete(id); timer.callback(); }
+      }
+    },
+    events() {
+      const text = files.get(`${filesDir}/logs/vpn.jsonl`) ?? '';
+      return text.split('\n').filter(line => line !== '').map(line => JSON.parse(line));
+    },
     finishWarmupDelay() {
       const timer = timers.get(instance.prefetchTimer);
       assert.ok(timer);
@@ -870,4 +883,37 @@ test('在线图标集命令经 VPN 下载，成功提交后只返回回执', asy
   assert.equal(catalog.sets[0].name, 'Fixture icons');
   assert.equal((await f.command('profiles/icon-set-download', request).result).status, 409);
   assert.equal(f.count('downloadIconSet'), 1);
+});
+
+// 启动卡在内核调用里时，core.stop 也会被生命周期锁挡住；看门狗必须让宿主退出，界面才能凭进程取证确认停止。
+test('启动卡在内核调用时销毁宿主，看门狗记录事件并结束进程而不写停止回执', async t => {
+  const f = fixture(t);
+  const held = f.hold('start');
+  f.instance.onCreate({});
+  await held.entered;
+  f.instance.onDestroy();
+  for (let index = 0; index < 20; index++) await Promise.resolve();
+  assert.equal(f.count('exit'), 0, 'cleanup must get its window before the watchdog fires');
+  f.fireTimers(3000);
+  for (let index = 0; index < 50 && f.count('exit') === 0; index++) await Promise.resolve();
+  assert.equal(f.count('exit'), 1);
+  assert.equal(f.receipt(), undefined);
+  const exit = f.events().find(event => event.ev === 'vpn_exit');
+  assert.ok(exit, 'exit reason must reach the event log before the process ends');
+  assert.equal(exit.kv.reason, 'cleanup_timeout');
+  assert.equal(exit.kv.stage, 'core_start');
+  assert.equal(exit.kv.step, 'await_startup');
+  held.release();
+});
+
+test('正常销毁在看门狗之前完成清理，写停止回执且不结束进程', async t => {
+  const f = fixture(t);
+  await f.warm();
+  await f.shutdown();
+  for (let index = 0; index < 50; index++) await Promise.resolve();
+  f.fireTimers(3000);
+  assert.equal(f.count('exit'), 0);
+  assert.ok(f.receipt());
+  const names = f.events().map(event => event.ev);
+  assert.ok(names.includes('vpn_core_ready') && names.includes('vpn_cleanup_done'), names.join(','));
 });

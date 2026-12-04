@@ -156,9 +156,13 @@ export class CoreStartError extends Error {
   }
 }
 
-/** 一次有界启动；取消代次不会将晚到的成功交给界面。 */
+/**
+ * 一次有界启动；取消代次不会将晚到的成功交给界面。
+ * recoverUnconfirmed 只给用户主动发起的启动：宿主可能存活却连不上 controller 时，先停掉残留宿主再重新启动，
+ * 自动预热不这样做，避免打断仍在转发、只是一时没响应的内核。
+ */
 export function startCore(context: common.UIAbilityContext, mode: string,
-  allowLan: boolean | undefined, isCurrent: () => boolean): Promise<CoreStart> {
+  allowLan: boolean | undefined, isCurrent: () => boolean, recoverUnconfirmed: boolean = false): Promise<CoreStart> {
   if (pendingStart !== undefined) {
     return pendingStart.then((start: CoreStart): CoreStart => {
       if (!isCurrent()) {
@@ -170,7 +174,7 @@ export function startCore(context: common.UIAbilityContext, mode: string,
   }
   const generation = hostGeneration;
   const pending = performStartCore(context, mode, allowLan,
-    (): boolean => generation === hostGeneration && isCurrent());
+    (): boolean => generation === hostGeneration && isCurrent(), recoverUnconfirmed);
   pendingStart = pending;
   return pending.finally((): void => {
     if (pendingStart === pending) {
@@ -184,13 +188,13 @@ function evidenceValues(evidence: HostEvidence): Record<string, EventValue> {
 }
 
 async function performStartCore(context: common.UIAbilityContext, mode: string,
-  allowLan: boolean | undefined, isCurrent: () => boolean): Promise<CoreStart> {
+  allowLan: boolean | undefined, isCurrent: () => boolean, recoverUnconfirmed: boolean): Promise<CoreStart> {
   let extensionStarted = false;
   let resumeVpn = false;
   const run = newEventRun();
   const begin = Date.now();
   let reported = false;
-  logEvent('info', 'core_start_request', { run: run });
+  logEvent('info', 'core_start_request', { run: run, kv: { 'manual': recoverUnconfirmed } });
   try {
     const filesDir = context.filesDir;
     if (!isCurrent()) {
@@ -207,9 +211,17 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
         return { status: existing, resumeVpn: false };
       }
       const evidence = await readHostEvidence(filesDir);
-      reported = true;
-      logEvent('warning', 'core_start_blocked', { run: run, kv: evidenceValues(evidence) });
-      throw new Error('尚未确认代理状态，请先确认停止');
+      if (!recoverUnconfirmed) {
+        reported = true;
+        logEvent('warning', 'core_start_blocked', { run: run, kv: evidenceValues(evidence) });
+        throw new Error('尚未确认代理状态，请先确认停止');
+      }
+      // 宿主进程还在但 controller 不应答：多半是上一次启动卡住。停掉它，确认停止后照常启动。
+      logEvent('warning', 'host_recover_stop', { run: run, kv: evidenceValues(evidence) });
+      await stopRuntimeResources(context, 'recover');
+      if (generation !== hostGeneration || !isCurrent()) {
+        throw new Error('启动已取消');
+      }
     }
     if (generation !== hostGeneration || !isCurrent()) {
       throw new Error('启动已取消');

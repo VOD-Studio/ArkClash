@@ -1497,4 +1497,20 @@ test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读�
   assert.equal((await log.readEventLog(dir)).every(event => event.t > 2000), true);
 });
 
+test('用户主动启动遇到连不上的残留宿主时先停掉再启动，自动预热不停宿主', async () => {
+  state.active = true;
+  state.stopCleans = true;
+  await assert.rejects(core.startCore(context, 'rule', undefined, () => true), /尚未确认/);
+  assert.equal(state.stopped, 0);
+  assert.ok(eventLog.events.some(event => event.name === 'core_start_blocked'));
 
+  state.startGate = { then(resolve) { state.status = ready; resolve(); } };
+  const start = await core.startCore(context, 'rule', undefined, () => true, true);
+  assert.equal(start.status.running, true);
+  assert.equal(state.stopped, 1);
+  assert.equal(state.started, 1);
+  const names = eventLog.events.map(event => event.name);
+  assert.ok(names.indexOf('host_recover_stop') < names.indexOf('host_stopped'), names.join(','));
+  assert.ok(names.includes('core_ready'), names.join(','));
+  assert.equal(state.runtime.attempt, 'run.fixture', 'the attempt id must reach runtime.json for VPN and core');
+});

@@ -378,7 +378,7 @@ export class Connection {
         return;
       }
       const start = await startCore(context, this.userMode(), this.allowLan,
-        (): boolean => generation === this.coreGeneration && (!automatic || this.foreground));
+        (): boolean => generation === this.coreGeneration && (!automatic || this.foreground), !automatic);
       if (generation === this.coreGeneration) {
         this.applyStatus(start.status, true);
         this.resumeVpn = start.resumeVpn;
