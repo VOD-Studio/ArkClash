@@ -17,7 +17,7 @@ export struct ProxyTabGrid {
   @Param motionEnabled: boolean = false;
   @Event onChoose: (node: string) => void = () => {};
   @Event onTest: (node: string) => void = () => {};
-  @Event onSaveToLibrary: (node: string) => void = () => {};
+  @Event onNodeActions: (node: string) => void = () => {};
   @Event onListScroll: (offset: number, source: ScrollSource) => void = () => {};
   @Event onScrollerReady: () => void = () => {};
   @Event onScrollerRelease: () => void = () => {};
@@ -72,11 +72,9 @@ export struct ProxyTabGrid {
                 cardType: this.group.cardType,
                 active: this.active,
                 motionEnabled: this.motionEnabled,
-                groupType: this.group.type,
                 onChoose: (node: string) => this.onChoose(node),
                 onTest: (node: string) => this.onTest(node),
-                onTailscaleLogin: (node: string): void => { this.browser.loginTailscale(this.group.name, node); },
-                onSaveToLibrary: (node: string) => this.onSaveToLibrary(node)
+                onActions: (node: string) => this.onNodeActions(node)
               })
             }
             .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })

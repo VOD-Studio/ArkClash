@@ -1,5 +1,4 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { uiResourceText } from '../../components/ResourceText';
 import { AppGlyph } from '../../components/AppGlyph';
 import { ProxyDelay } from './ProxyDelay';
@@ -7,7 +6,7 @@ import { ProxyDensity } from './ProxyLogic';
 import { proxyCardHeight, proxyTextScale } from './ProxyMetrics';
 import { ProxyNodeView } from './ProxyView';
 import { ProxyPressFeedback, ProxyPressState } from './ProxyPressFeedback';
-import { isExportableProxyNode } from './ProxySaveToLibrary';
+import { proxyNodeRestriction } from './ProxyLabels';
 
 @ReusableV2
 @ComponentV2
@@ -18,13 +17,11 @@ export struct ProxyNodeCard {
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
   @Param nestedSurface: boolean = false;
-  @Param groupType: string = '';
   @Local textScale: number = 1;
   private press: ProxyPressState = new ProxyPressState();
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
-  @Event onTailscaleLogin: () => void = () => {};
-  @Event onSaveToLibrary: () => void = () => {};
+  @Event onActions: () => void = () => {};
 
   aboutToAppear(): void {
     this.textScale = proxyTextScale(this.getUIContext());
@@ -45,16 +42,6 @@ export struct ProxyNodeCard {
   @Monitor('node', 'active', 'motionEnabled')
   resetPress(): void {
     this.press.reset();
-  }
-
-  private restriction(): ResourceStr {
-    if (!this.node.addressable) {
-      return $r('app.string.proxy_node_not_addressable');
-    }
-    if (this.node.leafRetired) {
-      return $r('app.string.proxy_actual_retired');
-    }
-    return this.node.unresolved ? $r('app.string.proxy_leaf_unresolved') : '';
   }
 
   private description(): ResourceStr {
@@ -79,45 +66,8 @@ export struct ProxyNodeCard {
 
   private accessibleState(): string {
     const state = uiResourceText(this.getUIContext(), this.selectionLabel());
-    const restriction = this.restriction();
+    const restriction = proxyNodeRestriction(this.node);
     return restriction === '' ? state : `${state}，${uiResourceText(this.getUIContext(), restriction)}`;
-  }
-
-  @Builder
-  private nodeMenu() {
-    Menu() {
-      if (this.groupType === 'Selector' || this.groupType === 'URLTest' || this.groupType === 'Fallback') {
-        MenuItem({
-          content: this.groupType === 'Selector' ? $r('app.string.proxy_select') : $r('app.string.proxy_preferred'),
-          symbolStartIcon: new SymbolGlyphModifier(this.groupType === 'Selector' ? $r('sys.symbol.checkmark') : $r('sys.symbol.pin'))
-        })
-          .selected(this.groupType === 'Selector' ? this.node.selected : this.node.pinned)
-          .selectIcon(true)
-          .enabled(this.active && this.node.selectable)
-          .onClick(() => this.onChoose())
-      }
-      if (this.node.type.toLowerCase() === 'tailscale' && this.node.online && !this.node.leafRetired) {
-        MenuItem({
-          content: $r('app.string.proxy_tailscale_login'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link'))
-        })
-          .enabled(this.active)
-          .onClick(() => this.onTailscaleLogin())
-      }
-      if (isExportableProxyNode(this.node)) {
-        MenuItem({
-          content: $r('app.string.proxy_save_to_library'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus_circle'))
-        })
-          .enabled(this.active)
-          .onClick(() => this.onSaveToLibrary())
-      }
-      if (!this.node.addressable || this.node.leafRetired || this.node.unresolved) {
-        MenuItem({ content: this.restriction() })
-          .enabled(false)
-      }
-    }
-    .font({ size: 15, weight: FontWeight.Normal })
   }
 
   build() {
@@ -193,7 +143,7 @@ export struct ProxyNodeCard {
             .hitTestBehavior(HitTestMode.None)
           Row() {
             ProxyDelay({ node: this.node, active: this.active, textScale: this.textScale,
-              restriction: this.restriction(), onTest: () => this.onTest() })
+              restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
           }
           .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
         }
@@ -215,6 +165,12 @@ export struct ProxyNodeCard {
     .border({ width: this.node.located ? 2 : 0, color: this.appStyle.palette.brand })
     .backgroundColor(this.nestedSurface ? this.appStyle.palette.proxyNodeBackground : this.appStyle.palette.cardBackground)
     .animation({ duration: this.active && this.motionEnabled ? 160 : 0, curve: Curve.EaseOut })
-    .bindContextMenu(this.nodeMenu, ResponseType.LongPress)
+    // 长按优先于卡片自身的点击，松手早于阈值时仍按点击处理。
+    .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {
+      if (this.active) {
+        this.press.reset();
+        this.onActions();
+      }
+    }))
   }
 }

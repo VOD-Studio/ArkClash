@@ -5783,6 +5783,38 @@
     {
       "name": "dash_records",
       "value": "Connection log"
+    },
+    {
+      "name": "proxy_select_node",
+      "value": "Select this node"
+    },
+    {
+      "name": "proxy_pin_node",
+      "value": "Pin as preferred"
+    },
+    {
+      "name": "proxy_type_selector",
+      "value": "Manual"
+    },
+    {
+      "name": "proxy_type_urltest",
+      "value": "Auto test"
+    },
+    {
+      "name": "proxy_type_fallback",
+      "value": "Fallback"
+    },
+    {
+      "name": "proxy_type_loadbalance",
+      "value": "Load balance"
+    },
+    {
+      "name": "proxy_direct_node",
+      "value": "No proxy"
+    },
+    {
+      "name": "proxy_delay_short",
+      "value": "%d ms"
     }
   ]
 }

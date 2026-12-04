@@ -5763,6 +5763,38 @@
     {
       "name": "dash_records",
       "value": "连接记录"
+    },
+    {
+      "name": "proxy_select_node",
+      "value": "选择此节点"
+    },
+    {
+      "name": "proxy_pin_node",
+      "value": "设为首选"
+    },
+    {
+      "name": "proxy_type_selector",
+      "value": "手动选择"
+    },
+    {
+      "name": "proxy_type_urltest",
+      "value": "自动测速"
+    },
+    {
+      "name": "proxy_type_fallback",
+      "value": "故障转移"
+    },
+    {
+      "name": "proxy_type_loadbalance",
+      "value": "负载均衡"
+    },
+    {
+      "name": "proxy_direct_node",
+      "value": "不经过代理"
+    },
+    {
+      "name": "proxy_delay_short",
+      "value": "%d ms"
     }
   ]
 }

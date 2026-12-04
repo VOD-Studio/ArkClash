@@ -11,11 +11,13 @@ import { proxyNoticeLabel } from './ProxyNotice';
 import { ProfileSummary } from '../../shared/profiles/Summary';
 import { ProxyBrowser } from './Proxies';
 import { ProxyGroupList } from './ProxyGroupList';
+import { ProxyNodeActions } from './ProxyNodeActions';
 import {
   prepareSaveRuntimeProxy, proxySaveErrorText, resolveSaveProxyConflict, SaveProxyConflict
 } from './ProxySaveToLibrary';
 import { ProxyTabs } from './ProxyTabs';
 import { ProxyToolbar } from './ProxyToolbar';
+import { ProxyGroupView, ProxyNodeView } from './ProxyView';
 
 @ComponentV2
 export struct ProxiesPage {
@@ -39,6 +41,11 @@ export struct ProxiesPage {
   @Local reduceMotion: boolean = true;
   @Local saveConflictShown: boolean = false;
   @Local saveConflict: SaveProxyConflict | undefined = undefined;
+  @Local actionsShown: boolean = false;
+  @Local actionGroup: ProxyGroupView | undefined = undefined;
+  @Local actionNode: ProxyNodeView | undefined = undefined;
+  // 保存和登录会另起抽屉或跳出应用，等动作表收完再做。
+  private afterActions: (() => void) | undefined = undefined;
   private saveConflictChoice: '' | 'overwrite' | 'rename' = '';
   private saveConflictGeneration: number = 0;
   private reductionListener: (enabled: boolean) => void = (enabled: boolean): void => {
@@ -322,6 +329,78 @@ export struct ProxiesPage {
     }
   }
 
+  private presentActions(groupName: string, nodeId: string): void {
+    const group = this.browser.groups.find((candidate: ProxyGroupView): boolean => candidate.name === groupName);
+    const node = group?.nodes.find((candidate: ProxyNodeView): boolean => candidate.id === nodeId);
+    if (!this.visible || this.actionsShown || group === undefined || node === undefined) {
+      return;
+    }
+    this.afterActions = undefined;
+    this.actionGroup = group;
+    this.actionNode = node;
+    this.actionsShown = true;
+  }
+
+  // 刷新后节点不在了，或页面已经离开，动作表跟着收起。
+  @Monitor('browser.groups', 'visible')
+  dismissStaleActions(): void {
+    const group = this.actionGroup;
+    const node = this.actionNode;
+    if (this.actionsShown && (!this.visible || group === undefined || node === undefined ||
+      !this.browser.groups.includes(group) || !group.nodes.includes(node))) {
+      this.afterActions = undefined;
+      this.actionsShown = false;
+    }
+  }
+
+  private closeActions(then?: () => void): void {
+    this.afterActions = then;
+    this.actionsShown = false;
+  }
+
+  private handleActionsDisappear(): void {
+    const then = this.afterActions;
+    this.afterActions = undefined;
+    this.actionsShown = false;
+    this.actionGroup = undefined;
+    this.actionNode = undefined;
+    then?.();
+  }
+
+  @Builder
+  private NodeActionSheet() {
+    Column() {
+      if (this.actionGroup !== undefined && this.actionNode !== undefined) {
+        ProxyNodeActions({
+          node: this.actionNode, groupType: this.actionGroup.type, active: this.visible,
+          onTest: (): void => {
+            const group = this.actionGroup?.name ?? '';
+            const node = this.actionNode?.id ?? '';
+            this.closeActions();
+            this.browser.test(group, node);
+          },
+          onChoose: (): void => {
+            const group = this.actionGroup?.name ?? '';
+            const node = this.actionNode?.id ?? '';
+            this.closeActions();
+            this.browser.choose(group, node);
+          },
+          onLogin: (): void => {
+            const group = this.actionGroup?.name ?? '';
+            const node = this.actionNode?.id ?? '';
+            this.closeActions((): void => { this.browser.loginTailscale(group, node); });
+          },
+          onSave: (): void => {
+            const group = this.actionGroup?.name ?? '';
+            const node = this.actionNode?.id ?? '';
+            this.closeActions((): void => { this.saveNodeToLibrary(group, node); });
+          }
+        })
+      }
+    }
+    .width('100%')
+  }
+
   private motionEnabled(): boolean {
     return this.visible && !this.reduceMotion;
   }
@@ -425,7 +504,7 @@ export struct ProxiesPage {
           browser: this.browser, active: this.visible, profileId: this.profileId,
           contentInset: 0,
           motionEnabled: this.motionEnabled(),
-          onSaveToLibrary: (group: string, node: string): void => { this.saveNodeToLibrary(group, node); },
+          onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
           onScrollerReady: (scroller: Scroller) => { this.listOwner = ''; this.boundScroller = scroller; },
           onListScroll: (offset: number, source: ScrollSource, scroller: Scroller) => this.didScroll(offset, source, scroller)
         })
@@ -435,7 +514,7 @@ export struct ProxiesPage {
           browser: this.browser, scroller: this.scroller, active: this.visible, pickerMode: this.pickerMode,
           contentInset: this.topInset + TAB_HEADER_HEIGHT,
           motionEnabled: this.motionEnabled(),
-          onSaveToLibrary: (group: string, node: string): void => { this.saveNodeToLibrary(group, node); },
+          onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
           onScrollerReady: (): void => this.listReady('groups'),
           onScrollerRelease: (): void => this.listRelease('groups'),
           onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source, this.scroller)
@@ -449,6 +528,12 @@ export struct ProxiesPage {
     .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
       this.availableWidth = Number(after.width);
       this.resizeNodes();
+    })
+    // 一个节点只能挂一个 bindSheet，动作表挂在内容列上，和根节点的保存冲突抽屉分开。
+    .bindSheet($$this.actionsShown, this.NodeActionSheet, {
+      height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+      systemMaterial: this.appStyle.sheetMaterial(),
+      onDisappear: (): void => { this.handleActionsDisappear(); }
     })
   }
 

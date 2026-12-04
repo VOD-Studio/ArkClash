@@ -10,11 +10,9 @@ export struct ProxyNodeLine {
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
   @Param nestedSurface: boolean = false;
-  @Param groupType: string = '';
   @Event onChoose: (node: string) => void = () => {};
   @Event onTest: (node: string) => void = () => {};
-  @Event onTailscaleLogin: (node: string) => void = () => {};
-  @Event onSaveToLibrary: (node: string) => void = () => {};
+  @Event onActions: (node: string) => void = () => {};
 
   build() {
     Row({ space: 8 }) {
@@ -25,11 +23,9 @@ export struct ProxyNodeLine {
           active: this.active,
           motionEnabled: this.motionEnabled,
           nestedSurface: this.nestedSurface,
-          groupType: this.groupType,
           onChoose: () => this.onChoose(node.id),
           onTest: () => this.onTest(node.id),
-          onTailscaleLogin: () => this.onTailscaleLogin(node.id),
-          onSaveToLibrary: () => this.onSaveToLibrary(node.id)
+          onActions: () => this.onActions(node.id)
         })
           .layoutWeight(1)
       }, (node: ProxyNodeView): string => node.key)

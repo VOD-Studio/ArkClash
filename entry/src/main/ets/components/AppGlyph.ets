@@ -40,6 +40,9 @@ const APP_GLYPHS: Record<string, Resource> = {
   'wifi': $r('sys.symbol.wifi'),
   'copy': $r('sys.symbol.rectangle_on_rectangle'),
   'chevronForward': $r('sys.symbol.chevron_right'),
+  'arrowForward': $r('sys.symbol.arrow_right'),
+  'link': $r('sys.symbol.link'),
+  'save': $r('sys.symbol.plus_circle'),
   'play': $r('sys.symbol.play'),
   'pause': $r('sys.symbol.pause')
 };
