@@ -3,15 +3,18 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { Connection, connection } from '../../client/Connection';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
-import { EmptyState } from '../../components/EmptyState';
 import { TabPage } from '../../components/TabPage';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 import { generalTestUrl } from '../../shared/GeneralSettings';
 import { proxyNoticeLabel } from './ProxyNotice';
 import { ProfileSummary } from '../../shared/profiles/Summary';
 import { ProxyBrowser } from './Proxies';
+import { ProxyEmpty, ProxyEmptyKind } from './ProxyEmpty';
 import { ProxyGroupList } from './ProxyGroupList';
 import { ProxyNodeActions } from './ProxyNodeActions';
+import { PROXY_SEARCH_EXTENT, ProxySearchField } from './ProxySearchField';
+import { ProxySkeleton } from './ProxySkeleton';
+import { ProxyNoticeState } from './ProxyStateCard';
 import {
   prepareSaveRuntimeProxy, proxySaveErrorText, resolveSaveProxyConflict, SaveProxyConflict
 } from './ProxySaveToLibrary';
@@ -42,6 +45,8 @@ export struct ProxiesPage {
   @Local saveConflictShown: boolean = false;
   @Local saveConflict: SaveProxyConflict | undefined = undefined;
   @Local actionsShown: boolean = false;
+  @Local searchShown: boolean = false;
+  @Local pageHeight: number = 0;
   @Local actionGroup: ProxyGroupView | undefined = undefined;
   @Local actionNode: ProxyNodeView | undefined = undefined;
   // 保存和登录会另起抽屉或跳出应用，等动作表收完再做。
@@ -83,6 +88,10 @@ export struct ProxiesPage {
     if (this.savedProfile !== this.profileId) {
       this.savedProfile = this.profileId;
       this.restoreListPending = true;
+      this.searchShown = false;
+      if (this.browser.query !== '') {
+        this.browser.setQuery('');
+      }
     }
     this.browser.configure({
       context: this.getUIContext().getHostContext() as common.UIAbilityContext,
@@ -410,55 +419,58 @@ export struct ProxiesPage {
     ProxyToolbar({
       browser: this.browser,
       active: this.visible,
-      motionEnabled: this.motionEnabled()
+      motionEnabled: this.motionEnabled(),
+      searching: this.searchShown,
+      onSearch: (shown: boolean): void => this.showSearch(shown)
     })
   }
 
-  @Builder
-  private emptyContent() {
+  private emptyKind(): ProxyEmptyKind {
     if (this.profileId === '') {
-      EmptyState({
-        icon: $r('sys.symbol.paperplane'),
-        title: $r('app.string.home_no_profile'),
-        hint: $r('app.string.home_no_profile_hint'),
-        actionLabel: $r('app.string.proxy_open_profiles'),
-        onAction: () => this.onOpenProfiles()
-      })
-    } else if (!this.link.coreReady) {
-      EmptyState({
-        title: $r('app.string.proxy_not_ready'),
-        hint: $r('app.string.proxy_test_offline'),
-        actionLabel: $r('app.string.proxy_start_core'),
-        onAction: () => this.browser.startCore()
-      })
-        .enabled(!this.link.coreStarting)
-    } else if (this.browser.query.trim() !== '') {
-      EmptyState({
-        title: $r('app.string.proxy_search_empty'),
-        hint: $r('app.string.proxy_search_empty_hint'),
-        actionLabel: $r('app.string.proxy_clear_search'),
-        onAction: () => this.browser.setQuery('')
-      })
-    } else if (this.link.mode === 'direct') {
-      EmptyState({ title: $r('app.string.mode_direct'), hint: $r('app.string.proxy_direct_empty') })
-    } else if (this.browser.loadError) {
-      EmptyState({
-        title: $r('app.string.proxy_load_failed'), hint: $r('app.string.proxy_load_failed_hint'),
-        actionLabel: $r('app.string.proxy_retry'), onAction: () => this.browser.refresh()
-      })
-    } else {
-      EmptyState({
-        icon: $r('sys.symbol.paperplane'),
-        title: $r('app.string.proxies_empty'),
-        hint: $r('app.string.proxies_empty_hint'),
-        actionLabel: $r('app.string.proxy_open_profiles'),
-        onAction: () => this.onOpenProfiles()
-      })
+      return 'noProfile';
     }
+    if (this.browser.query.trim() !== '') {
+      return 'noMatch';
+    }
+    if (!this.link.coreReady) {
+      return 'coreIdle';
+    }
+    return this.browser.loadError ? 'failed' : 'noGroups';
+  }
+
+  // 直连模式优先说明；否则只在没连接、但选择仍能保存时提示。
+  private noticeState(): ProxyNoticeState {
+    if (this.link.mode === 'direct') {
+      return 'direct';
+    }
+    return !this.link.connected && !this.link.busy && !this.link.coreStarting &&
+      (this.browser.online || this.browser.offlineWritable) ? 'offline' : '';
+  }
+
+  private async useRuleMode(): Promise<void> {
+    try {
+      await this.link.changeMode('rule');
+      this.toast($r('app.string.proxy_rule_switched'));
+    } catch (e) {
+      this.toast($r('app.string.dash_mode_failed'));
+    }
+  }
+
+  private showSearch(shown: boolean): void {
+    this.searchShown = shown;
+    if (!shown && this.browser.query !== '') {
+      this.browser.setQuery('');
+    }
+    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+  }
+
+  private contentInset(): number {
+    return this.topInset + TAB_HEADER_HEIGHT + (this.searchShown ? PROXY_SEARCH_EXTENT : 0);
   }
 
   @Builder
   private pageContent() {
+    Stack({ alignContent: Alignment.Top }) {
     Column() {
       if (this.pickerMode) {
         ProxyToolbar({ browser: this.browser, pickerMode: true, active: this.visible,
@@ -468,28 +480,26 @@ export struct ProxiesPage {
         List({ scroller: this.scroller }) {
           ListItem() {
             if (!this.browser.loadError && (this.browser.loading || !this.profileReady) && this.profileId !== '') {
-              Column({ space: 12 }) {
-                LoadingProgress()
-                  .width(32)
-                  .height(32)
-                  .color(this.appStyle.palette.brand)
-                  .enableLoading(this.visible)
-                Text($r('app.string.proxy_loading'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(14)
-                  .fontColor($r('sys.color.font_secondary'))
+              ProxySkeleton({ motionEnabled: this.motionEnabled() })
+            } else {
+              Column() {
+                ProxyEmpty({
+                  kind: this.emptyKind(), motion: this.motionEnabled(),
+                  available: !this.link.coreStarting,
+                  onProfiles: (): void => this.onOpenProfiles(),
+                  onStart: (): void => { this.browser.startCore(); },
+                  onRetry: (): void => { this.browser.refresh(); }
+                })
               }
               .width('100%')
-              .justifyContent(FlexAlign.Center)
-            } else {
-              this.emptyContent()
+              .height(Math.max(0, this.pageHeight - (this.pickerMode ? 0 : this.contentInset())))
             }
           }
         }
         .layoutWeight(1)
         .width('100%')
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-        .safeAreaPadding({ top: this.pickerMode ? 0 : this.topInset + TAB_HEADER_HEIGHT })
+        .safeAreaPadding({ top: this.pickerMode ? 0 : this.contentInset() })
         .contentStartOffset(0)
         .contentEndOffset((this.appStyle.floating ? FLOATING_BAR_INSET : 16))
         .clipContent(ContentClipMode.BOUNDARY)
@@ -512,7 +522,10 @@ export struct ProxiesPage {
       } else {
         ProxyGroupList({
           browser: this.browser, scroller: this.scroller, active: this.visible, pickerMode: this.pickerMode,
-          contentInset: this.topInset + TAB_HEADER_HEIGHT,
+          contentInset: this.contentInset(),
+          notice: this.noticeState(),
+          modeBusy: this.link.modePending || this.link.busy,
+          onRuleMode: (): void => { this.useRuleMode(); },
           motionEnabled: this.motionEnabled(),
           onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
           onScrollerReady: (): void => this.listReady('groups'),
@@ -525,8 +538,20 @@ export struct ProxiesPage {
     .width('100%')
     .height('100%')
     .padding({ top: this.pickerMode ? 8 : 0 })
+      if (this.searchShown && !this.pickerMode) {
+        ProxySearchField({
+          query: this.browser.query,
+          onQuery: (query: string): void => this.browser.setQuery(query),
+          onClose: (): void => this.showSearch(false)
+        })
+          .margin({ top: this.topInset + TAB_HEADER_HEIGHT })
+      }
+    }
+    .width('100%')
+    .height('100%')
     .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
       this.availableWidth = Number(after.width);
+      this.pageHeight = Number(after.height);
       this.resizeNodes();
     })
     // 一个节点只能挂一个 bindSheet，动作表挂在内容列上，和根节点的保存冲突抽屉分开。

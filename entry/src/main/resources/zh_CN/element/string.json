@@ -275,12 +275,7 @@
     {
       "name": "download_failed",
       "value": "下载失败：%s"
-    },
-    {
-      "name": "proxies_empty",
-      "value": "代理组页面开发中"
-    },
-    {
+    },    {
       "name": "proxies_empty_hint",
       "value": "以后在这里选择节点、做延迟测试。"
     },
@@ -1467,12 +1462,7 @@
     {
       "name": "proxy_cleanup_failed",
       "value": "节点已切换，但连接清理失败，已有连接可能仍使用原节点。"
-    },
-    {
-      "name": "proxy_clear_search",
-      "value": "清除搜索"
-    },
-    {
+    },    {
       "name": "proxy_collapse_group",
       "value": "收起代理组"
     },
@@ -1491,12 +1481,7 @@
     {
       "name": "proxy_density_standard",
       "value": "标准"
-    },
-    {
-      "name": "proxy_direct_empty",
-      "value": "当前为直连模式，可在仪表盘切换出站模式。"
-    },
-    {
+    },    {
       "name": "proxy_dynamic_offline",
       "value": "此组包含动态成员，连接后可读取完整列表。"
     },
@@ -1551,12 +1536,7 @@
     {
       "name": "proxy_load_failed",
       "value": "读取代理组失败"
-    },
-    {
-      "name": "proxy_load_failed_hint",
-      "value": "请检查连接或配置后重试。"
-    },
-    {
+    },    {
       "name": "proxy_loading",
       "value": "正在读取代理组"
     },
@@ -1610,7 +1590,7 @@
     },
     {
       "name": "proxy_search_empty_hint",
-      "value": "可使用名称和类型，多个词需同时匹配。"
+      "value": "可搜名称和类型"
     },
     {
       "name": "proxy_selection_failed",
@@ -5807,6 +5787,58 @@
     {
       "name": "proxy_region_count",
       "value": "%d 个"
+    },
+    {
+      "name": "proxy_direct_title",
+      "value": "当前是直连模式"
+    },
+    {
+      "name": "proxy_direct_hint",
+      "value": "切到规则后选择才生效"
+    },
+    {
+      "name": "proxy_switch_rule",
+      "value": "切到规则"
+    },
+    {
+      "name": "proxy_rule_switched",
+      "value": "已切到规则"
+    },
+    {
+      "name": "proxy_offline_title",
+      "value": "未连接"
+    },
+    {
+      "name": "proxy_offline_hint",
+      "value": "选择会保存，连接后生效"
+    },
+    {
+      "name": "proxy_no_profile_hint",
+      "value": "导入订阅或本地文件"
+    },
+    {
+      "name": "proxy_core_idle",
+      "value": "内核未启动"
+    },
+    {
+      "name": "proxy_core_idle_hint",
+      "value": "启动后读取代理组"
+    },
+    {
+      "name": "proxy_read_failed",
+      "value": "读取失败"
+    },
+    {
+      "name": "proxy_read_failed_hint",
+      "value": "请检查连接或配置"
+    },
+    {
+      "name": "proxy_groups_empty",
+      "value": "这个配置没有代理组"
+    },
+    {
+      "name": "proxy_groups_empty_hint",
+      "value": "换一个配置试试"
     }
   ]
 }

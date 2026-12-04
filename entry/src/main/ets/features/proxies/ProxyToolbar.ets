@@ -3,11 +3,14 @@ import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { Connection, connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
 import {
-  HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SHEET_HEADER_HEIGHT, TAB_HEADER_HEIGHT,
+  HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SHEET_HEADER_HEIGHT, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
 import { copyProxyStyle, ProxyDensity, ProxyIconStyle, ProxySort } from './ProxyLogic';
+import { ProxyGroupView } from './ProxyView';
+
+const MENU_WIDTH = 236;
 
 @ComponentV2
 export struct ProxyToolbar {
@@ -16,7 +19,8 @@ export struct ProxyToolbar {
   @Param pickerMode: boolean = false;
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
-  @Local searchShown: boolean = false;
+  @Param searching: boolean = false;
+  @Event onSearch: (shown: boolean) => void = (_shown: boolean): void => {};
   @Local link: Connection = connection;
   private densities: ProxyDensity[] = ['loose', 'standard', 'compact'];
   private sorts: ProxySort[] = ['none', 'delay', 'name'];
@@ -74,9 +78,15 @@ export struct ProxyToolbar {
     this.browser.changeStyle(style);
   }
 
-  private closeSearch(): void {
-    this.browser.setQuery('');
-    this.searchShown = false;
+  // 菜单里的“取消首选”针对眼前这个组：代理页是展开着的那个，节点抽屉是当前页签。
+  private pinnedGroup(): string {
+    const group = this.browser.groups.find((candidate: ProxyGroupView): boolean => candidate.pinned !== '' &&
+      (this.pickerMode ? candidate.name === this.browser.currentGroup : candidate.expanded));
+    return group?.name ?? '';
+  }
+
+  private layoutLabel(density: ProxyDensity): ResourceStr {
+    return density === 'compact' ? $r('app.string.proxy_layout_tight') : this.densityLabel(density);
   }
 
   @Builder
@@ -96,7 +106,7 @@ export struct ProxyToolbar {
   private gridMenu() {
     Menu() {
       ForEach(this.densities, (density: ProxyDensity) => {
-        MenuItem({ content: density === 'compact' ? $r('app.string.proxy_layout_tight') : this.densityLabel(density) })
+        MenuItem({ content: this.layoutLabel(density) })
           .selected(this.browser.style.layout === density)
           .selectIcon(true)
           .onClick(() => this.changeDensity(density, false))
@@ -139,10 +149,10 @@ export struct ProxyToolbar {
           .enabled(this.active && !this.link.coreStarting)
           .onClick(() => this.browser.startCore())
       }
-      if ((this.browser.groups[this.browser.groupIndex]?.pinned ?? '') !== '') {
+      if (this.pinnedGroup() !== '') {
         MenuItem({ content: $r('app.string.proxy_clear_pin') })
           .enabled(this.active && (this.browser.online || this.browser.offlineWritable))
-          .onClick(() => this.browser.clearPin(this.browser.currentGroup))
+          .onClick(() => this.browser.clearPin(this.pinnedGroup()))
       }
       if (this.browser.loadError || this.browser.preferenceError) {
         MenuItem({ content: $r('app.string.proxy_retry') })
@@ -155,21 +165,30 @@ export struct ProxyToolbar {
             }
           })
       }
-      MenuItem({ content: $r('app.string.proxy_sort'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.sort')), builder: this.sortMenu })
       MenuItem({
-        content: $r('app.string.proxy_menu_layout'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')),
-        builder: this.gridMenu
+        content: $r('app.string.proxy_sort'), labelInfo: this.sortLabel(this.browser.style.sortType),
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.sort')), builder: this.sortMenu
       })
-      MenuItem({ content: $r('app.string.proxy_menu_size'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.textformat')), builder: this.cardMenu })
-      MenuItem({ content: $r('app.string.proxy_menu_icon_style'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')), builder: this.iconMenu })
+      MenuItem({
+        content: $r('app.string.proxy_menu_layout'), labelInfo: this.layoutLabel(this.browser.style.layout),
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')), builder: this.gridMenu
+      })
+      MenuItem({
+        content: $r('app.string.proxy_menu_size'), labelInfo: this.densityLabel(this.browser.style.cardType),
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.textformat')), builder: this.cardMenu
+      })
+      MenuItem({
+        content: $r('app.string.proxy_menu_icon_style'), labelInfo: this.iconLabel(this.browser.style.iconStyle),
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')), builder: this.iconMenu
+      })
       MenuItem({ content: $r('app.string.proxy_hide_timeout'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.eye_slash')) })
         .selected(this.browser.style.hideTimeoutProxies)
         .selectIcon(true)
         .onClick(() => this.toggleTimeout())
     }
     .font({ size: 15, weight: FontWeight.Normal })
-    .subMenuExpandingMode(SubMenuExpandingMode.STACK_EXPAND)
+    .width(MENU_WIDTH)
+    .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
   }
 
   @Builder
@@ -202,7 +221,7 @@ export struct ProxyToolbar {
 
   build() {
     Row({ space: HEADER_GAP }) {
-      if (this.searchShown || this.pickerMode) {
+      if (this.pickerMode) {
         TextInput({ text: this.browser.query, placeholder: $r('app.string.proxy_search') })
           .fontFamily(this.appStyle.fontFamily)
           .layoutWeight(1)
@@ -212,18 +231,7 @@ export struct ProxyToolbar {
           .borderRadius(22)
           .enterKeyType(EnterKeyType.Search)
           .onChange((query: string) => this.browser.setQuery(query))
-        if (this.pickerMode) {
-          this.testAction()
-        }
-        if (!this.pickerMode) {
-          Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE })
-          }
-          .attributeModifier(HEADER_ACTION)
-          .systemMaterial(this.appStyle.headerMaterial())
-          .accessibilityText($r('app.string.proxy_search_close'))
-          .onClick(() => this.closeSearch())
-        }
+        this.testAction()
       } else {
         Text($r('app.string.tab_proxies'))
           .fontFamily(this.appStyle.fontFamily)
@@ -234,14 +242,25 @@ export struct ProxyToolbar {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Row({ space: HEADER_GAP }) {
+        if (this.searching) {
+          // 搜索打开时按钮换成品牌底，不叠系统材质。
+          Button({ type: ButtonType.Circle }) {
+            AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.onBrand })
+          }
+          .width(HEADER_ACTION_SIZE)
+          .height(HEADER_ACTION_SIZE)
+          .padding(0)
+          .backgroundColor(this.appStyle.palette.brand)
+          .accessibilityText($r('app.string.proxy_search_close'))
+          .onClick(() => this.onSearch(false))
+        } else {
           Button({ type: ButtonType.Circle }) {
             AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
           }
           .attributeModifier(HEADER_ACTION)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText($r('app.string.proxy_search'))
-          .onClick(() => { this.searchShown = true; })
+          .onClick(() => this.onSearch(true))
         }
         Button({ type: ButtonType.Circle }) {
           AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })

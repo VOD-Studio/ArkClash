@@ -295,12 +295,7 @@
     {
       "name": "download_failed",
       "value": "Download failed: %s"
-    },
-    {
-      "name": "proxies_empty",
-      "value": "Proxy groups are on the way"
-    },
-    {
+    },    {
       "name": "proxies_empty_hint",
       "value": "Choose nodes and run delay tests here."
     },
@@ -1487,12 +1482,7 @@
     {
       "name": "proxy_cleanup_failed",
       "value": "The node changed, but connection cleanup failed. Existing connections may still use the previous node."
-    },
-    {
-      "name": "proxy_clear_search",
-      "value": "Clear search"
-    },
-    {
+    },    {
       "name": "proxy_collapse_group",
       "value": "Collapse group"
     },
@@ -1511,12 +1501,7 @@
     {
       "name": "proxy_density_standard",
       "value": "Standard"
-    },
-    {
-      "name": "proxy_direct_empty",
-      "value": "Direct mode is active. Change outbound mode on the dashboard."
-    },
-    {
+    },    {
       "name": "proxy_dynamic_offline",
       "value": "Connect to load this group’s dynamic members."
     },
@@ -1571,12 +1556,7 @@
     {
       "name": "proxy_load_failed",
       "value": "Could not load proxy groups"
-    },
-    {
-      "name": "proxy_load_failed_hint",
-      "value": "Check the connection or profile and retry."
-    },
-    {
+    },    {
       "name": "proxy_loading",
       "value": "Loading proxy groups"
     },
@@ -1630,7 +1610,7 @@
     },
     {
       "name": "proxy_search_empty_hint",
-      "value": "Search by name and type; all words must match."
+      "value": "Search by name or type"
     },
     {
       "name": "proxy_selection_failed",
@@ -5827,6 +5807,58 @@
     {
       "name": "proxy_region_count",
       "value": "%d"
+    },
+    {
+      "name": "proxy_direct_title",
+      "value": "Direct mode is on"
+    },
+    {
+      "name": "proxy_direct_hint",
+      "value": "Selections apply in rule mode"
+    },
+    {
+      "name": "proxy_switch_rule",
+      "value": "Use rules"
+    },
+    {
+      "name": "proxy_rule_switched",
+      "value": "Switched to rule mode"
+    },
+    {
+      "name": "proxy_offline_title",
+      "value": "Not connected"
+    },
+    {
+      "name": "proxy_offline_hint",
+      "value": "Saved now, applied on connect"
+    },
+    {
+      "name": "proxy_no_profile_hint",
+      "value": "Import a subscription or file"
+    },
+    {
+      "name": "proxy_core_idle",
+      "value": "Core is not running"
+    },
+    {
+      "name": "proxy_core_idle_hint",
+      "value": "Start it to read proxy groups"
+    },
+    {
+      "name": "proxy_read_failed",
+      "value": "Could not load"
+    },
+    {
+      "name": "proxy_read_failed_hint",
+      "value": "Check the connection or profile"
+    },
+    {
+      "name": "proxy_groups_empty",
+      "value": "No proxy groups"
+    },
+    {
+      "name": "proxy_groups_empty_hint",
+      "value": "Try another profile"
     }
   ]
 }

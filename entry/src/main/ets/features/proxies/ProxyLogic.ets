@@ -147,9 +147,7 @@ export function proxySelectionIntent(type: string, current: string, target: stri
 }
 
 export function proxyGroupNames(snapshot: ProxySnapshot): string[] {
-  if (snapshot.mode === 'direct') {
-    return [];
-  }
+  // 直连模式照常列出规则模式的分组：可以提前选好，页面另行提示切回规则后才生效。
   return snapshot.groups.filter((name: string): boolean => {
     const group = snapshot.nodes[name];
     return group !== undefined && (snapshot.mode === 'global' || (name !== 'GLOBAL' && !group.hidden));

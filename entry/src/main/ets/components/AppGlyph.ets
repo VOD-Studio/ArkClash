@@ -43,6 +43,7 @@ const APP_GLYPHS: Record<string, Resource> = {
   'arrowForward': $r('sys.symbol.arrow_right'),
   'link': $r('sys.symbol.link'),
   'save': $r('sys.symbol.plus_circle'),
+  'power': $r('sys.symbol.power'),
   'play': $r('sys.symbol.play'),
   'pause': $r('sys.symbol.pause')
 };

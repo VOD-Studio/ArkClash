@@ -9,6 +9,7 @@ import {
   PROXY_GROUP_RADIUS, proxyBodySide, proxyBodyTop, proxyHeaderHeight, proxyRowExtent, proxyTextScale
 } from './ProxyMetrics';
 import { ProxyNodeLine } from './ProxyNodeLine';
+import { ProxyNoticeState, ProxyStateCard } from './ProxyStateCard';
 import { ProxyGroupView, ProxyLocateTarget, ProxyNodeRow } from './ProxyView';
 
 // 对齐 FlClash 的 Curves.easeOutCubic 控制点，避免在点击或滚动回调里重复创建曲线。
@@ -42,6 +43,10 @@ export struct ProxyGroupList {
   @Param pickerMode: boolean = false;
   @Param contentInset: number = 0;
   @Param motionEnabled: boolean = false;
+  // 非空时在分组之前放一张状态卡。
+  @Param notice: ProxyNoticeState = '';
+  @Param modeBusy: boolean = false;
+  @Event onRuleMode: () => void = () => {};
   @Event onListScroll: (offset: number, source: ScrollSource) => void = () => {};
   @Event onScrollerReady: () => void = () => {};
   @Event onScrollerRelease: () => void = () => {};
@@ -67,7 +72,7 @@ export struct ProxyGroupList {
     this.onScrollerRelease();
   }
 
-  @Monitor('active', 'motionEnabled', 'browser.query', 'browser.appearance.style', 'contentInset')
+  @Monitor('active', 'motionEnabled', 'browser.query', 'browser.appearance.style', 'contentInset', 'notice')
   settleReveal(): void {
     // Monitor可能由外层applySync触发；这里只清视觉状态，交给外层提交。
     this.stopLocateScroll();
@@ -242,7 +247,7 @@ export struct ProxyGroupList {
     const currentOffset = this.scroller.currentOffset().yOffset;
     let groupY: number | undefined = undefined;
     try {
-      const rect = this.scroller.getItemRect(target.groupIndex);
+      const rect = this.scroller.getItemRect(target.groupIndex + (this.notice === '' ? 0 : 1));
       if (rect.height > 0) {
         groupY = rect.y;
       }
@@ -339,6 +344,12 @@ export struct ProxyGroupList {
 
   build() {
     List({ scroller: this.scroller, space: SECTION_GAP }) {
+      if (this.notice !== '') {
+        ListItem() {
+          ProxyStateCard({ kind: this.notice, available: this.active && !this.modeBusy,
+            onRuleMode: (): void => this.onRuleMode() })
+        }
+      }
       LazyForEach(this.browser.source, (group: ProxyGroupView) => {
         // 标题始终属于同一个原生分组；切换动画窗口时只替换节点区，避免重建文字和图标。
         ListItemGroup({

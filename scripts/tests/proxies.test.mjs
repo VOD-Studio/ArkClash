@@ -488,8 +488,9 @@ test('订阅删当前组后回退有效组；规则/直连导航与搜索独立'
   assert.equal(logic.proxyGroupNames(state).includes('Hidden'), false);
   assert.deepEqual(logic.validProxyView({ expanded: ['Main', 'deleted'], currentGroup: 'deleted' }, ['Main', 'Auto'], 'rule'),
     { expanded: ['Main'], currentGroup: 'Main' });
+  const ruled = logic.proxyGroupNames(state);
   state.mode = 'direct';
-  assert.deepEqual(logic.proxyGroupNames(state), []);
+  assert.deepEqual(logic.proxyGroupNames(state), ruled);
 });
 
 test('网格布局及千节点排序保持完整稳定', () => {
