@@ -1465,6 +1465,9 @@ test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读�
   assert.ok(!sanitized.includes('secret.node.example') && sanitized.includes('lookup …'), sanitized);
   assert.ok(!sanitized.includes('8.8.8.8') && !sanitized.includes('2001:db8') && !sanitized.includes('fe80::1'), sanitized);
   assert.ok(!sanitized.includes('::1') && sanitized.includes('20:05:12') && sanitized.includes('std::vector'), sanitized);
+  const frames = log.sanitizeDiagnosticText('abort ← OHOS::AppExecFwk::EventQueueBase::GetEvent() ← Foo::create via fe80::1%eth0');
+  assert.ok(frames.includes('OHOS::AppExecFwk::EventQueueBase::GetEvent()') && frames.includes('Foo::create'), frames);
+  assert.ok(!frames.includes('fe80::1'), frames);
 
   state.now = 2000;
   await log.clearEventLog(dir);

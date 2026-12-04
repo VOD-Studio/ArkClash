@@ -50,9 +50,11 @@ const USERINFO_PATTERN = new RegExp('[^\\s/@:]+:[^\\s/@]+@[^\\s"\'<>)\\]]+', 'g'
 const LOOKUP_HOST_PATTERN = new RegExp('\\blookup\\s+[^\\s:]+', 'gi');
 const IPV4_PATTERN = new RegExp('\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b', 'g');
 const IPV6_BRACKET_PATTERN = new RegExp('\\[[0-9a-fA-F:]+(?:%[^\\]]+)?\\](?::\\d+)?', 'g');
-// 裸 IPv6 至少三段冒号或含双冒号，避开 HH:MM:SS 时间戳与常见 C++/Rust 作用域分隔。
+// 裸 IPv6 至少三段冒号或含双冒号，避开 HH:MM:SS 时间戳；结尾不能紧跟标识符字符，
+// 否则 OHOS::AppExecFwk、Foo::create 这类 C++/Rust 作用域会被当成地址抹掉。
 const IPV6_BARE_PATTERN = new RegExp(
-  '(?:\\b(?:(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*|(?:[0-9a-f]{1,4}:){1,7}:[0-9a-f:]*)|::[0-9a-f:]+)(?:%[a-z0-9_.-]+)?',
+  '(?:\\b(?:(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*|(?:[0-9a-f]{1,4}:){1,7}:[0-9a-f:]*)|::[0-9a-f:]+)(?:%[a-z0-9_.-]+)?' +
+    '(?![0-9a-z_])',
   'gi');
 const AGE_KEY_PATTERN = new RegExp('AGE-SECRET-KEY-1[0-9A-Za-z]+', 'gi');
 const CONTROL_PATTERN = new RegExp('[\\u0000-\\u001f\\u007f]+', 'g');

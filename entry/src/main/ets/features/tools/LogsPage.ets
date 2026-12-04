@@ -44,6 +44,7 @@ type LogView = 'core' | 'events';
 
 interface CachedLogsState {
   bootId: string;
+  redacted: boolean;
   records: LogRecord[];
   dropped: number;
 }
@@ -117,6 +118,8 @@ export struct LogsPage {
   private eventReloadTimer: number = -1;
   // 上次读取时的脱敏开关；变化后要整份重建，否则按 id 复用的旧行仍是旧文本。
   private eventRedaction: boolean = false;
+  // 内核日志行按哪种开关状态显示。切换后重新订阅，从内核环形缓冲的快照按新状态重建列表。
+  private coreRedaction: boolean = false;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
@@ -148,8 +151,9 @@ export struct LogsPage {
       (this.conn.coreReady && (!this.settings.loaded || this.settings.saved.captureLogs) ? 'core' : 'events');
     if (this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '' &&
       cachedLogsState !== undefined && cachedLogsState.bootId === this.conn.bootId &&
-      cachedLogsState.records.length > 0) {
+      cachedLogsState.redacted === (this.settings.saved.redactLogs === true) && cachedLogsState.records.length > 0) {
       this.boot = this.conn.bootId;
+      this.coreRedaction = cachedLogsState.redacted;
       this.seenDropped = cachedLogsState.dropped;
       this.history.receive(cachedLogsState.records, 'snapshot', true);
       this.refreshRows(false, false);
@@ -276,13 +280,16 @@ export struct LogsPage {
       this.boot = '';
       return;
     }
-    if (this.boot !== this.conn.bootId) {
-      if (cachedLogsState !== undefined && cachedLogsState.bootId !== this.conn.bootId) {
+    const redact = this.settings.saved.redactLogs === true;
+    if (this.boot !== this.conn.bootId || this.coreRedaction !== redact) {
+      if (cachedLogsState !== undefined &&
+        (cachedLogsState.bootId !== this.conn.bootId || cachedLogsState.redacted !== redact)) {
         cachedLogsState = undefined;
       }
       this.stop();
       this.clear();
       this.boot = this.conn.bootId;
+      this.coreRedaction = redact;
     }
     if (this.socket === undefined) {
       this.socket = logStream(this.boot,
@@ -415,10 +422,12 @@ export struct LogsPage {
       }
     }
     this.seq = frame.seq;
-    this.history.receive(frame.logs, frame.kind, newSession);
+    // 内核按采集时的开关处理新记录；开关打开前采集的旧记录在这里补做，屏幕、复制和导出看到的一致。
+    this.history.receive(this.coreRedaction ? frame.logs.map(redactLogRecord) : frame.logs, frame.kind, newSession);
     if (this.boot !== '') {
       cachedLogsState = {
         bootId: this.boot,
+        redacted: this.coreRedaction,
         records: this.history.window.latest().map((row: LogListRow): LogRecord => row.record),
         dropped: this.seenDropped
       };
@@ -557,11 +566,8 @@ export struct LogsPage {
   private async copySelected(): Promise<void> {
     const row = this.selected;
     if (row === undefined) { return; }
-    const redact = this.settings.saved.redactLogs === true;
-    const record = redact && row.record.appEvent === undefined ? redactLogRecord(row.record) : row.record;
-    const summary = redact && row.record.appEvent === undefined && row.summary === row.record.message
-      ? record.message : row.summary;
-    await this.copyText(logCopyText(record, summary));
+    // 列表行已按开关处理，复制的就是屏幕上看到的内容。
+    await this.copyText(logCopyText(row.record, row.summary));
   }
 
   private async saveFile(): Promise<void> {
