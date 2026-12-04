@@ -90,6 +90,20 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.6.7](https://github.com/VOD-Studio/ArkClash/compare/v0.6.6...v0.6.7) (2026-12-04)
+
+
+### 修复
+
+* **core:** HttpRequest 返回前汇合在途 DialContext 协程消除竞态 ([3dd177a](https://github.com/VOD-Studio/ArkClash/commit/3dd177a08c8171c6e9b4c10f810423215b10b633))
+* **core:** 收紧异步 provider 回调登记顺序并补充 Gist 订阅全链路测试 ([b6d7841](https://github.com/VOD-Studio/ArkClash/commit/b6d7841fcba07420dad7e28892210e1045036ab4))
+* **core:** 未缓存的远程 HTTP provider 改为后台异步加载避免启动超时 ([b1351ae](https://github.com/VOD-Studio/ArkClash/commit/b1351ae35f340a91b46b772a677ecc1856cd1710))
+* **core:** 本地缓存损坏或截断的 HTTP provider 同样延后至后台加载 ([cbc0248](https://github.com/VOD-Studio/ArkClash/commit/cbc02487e7bb8a1d8a18a0d95d00400df5c37737))
+* **core:** 订阅刷新失败在内核日志记录脱敏错误类别便于排查 ([6d4048d](https://github.com/VOD-Studio/ArkClash/commit/6d4048d2527e43726f127183decb5911082fec3f))
+* **ui:** 兼容配置 YAML 锚点合并键并在启动超时日志记录卡住阶段 ([4a2f140](https://github.com/VOD-Studio/ArkClash/commit/4a2f14074213b697d7404ccda4ef6c726741d103))
+* **ui:** 启动阶段诊断标记改为异步写入避免阻塞 ArkTS 主线程 ([91b643f](https://github.com/VOD-Studio/ArkClash/commit/91b643fbffe3d411e63217d99ddec1e0113161c6))
+* 异步加载未缓存远程 provider 避免启动超时，补充诊断与交流群入口 ([b185055](https://github.com/VOD-Studio/ArkClash/commit/b18505527cc4ef85e991fe256588d9d6c0438b1d))
+
 ## [0.6.6](https://github.com/VOD-Studio/ArkClash/compare/v0.6.5...v0.6.6) (2026-12-02)
 
 
