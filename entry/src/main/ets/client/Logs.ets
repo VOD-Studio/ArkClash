@@ -3,7 +3,9 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
-import { AppEvent, CoreCrashReport, EventValue } from '../shared/EventLog';
+import {
+  AppEvent, CoreCrashReport, EventValue, redactAppEvent, sanitizeDiagnosticText
+} from '../shared/EventLog';
 import { readListAsync } from '../shared/profiles/Store';
 import { readHostEvidence } from '../shared/Runtime';
 import { call } from './Controller';
@@ -91,6 +93,26 @@ export async function clearDiagnosticLogs(filesDir: string, bootId: string): Pro
 
 function logLine(row: LogRecord): string {
   return `${new Date(row.time).toISOString()} [${row.level}] ${row.message}\n`;
+}
+
+/** 开启「脱敏」后导出或复制已缓存的内核日志时补做脱敏，避免先前关闭开关期间采集的记录泄露链接、解析域名或地址。 */
+export function redactLogRecord(record: LogRecord): LogRecord {
+  const copy: LogRecord = {
+    id: record.id,
+    time: record.time,
+    level: record.level,
+    message: sanitizeDiagnosticText(record.message, '', Number.MAX_SAFE_INTEGER)
+  };
+  if (record.event !== undefined) { copy.event = record.event; }
+  if (record.tag !== undefined) { copy.tag = record.tag; }
+  if (record.reason !== undefined) { copy.reason = sanitizeDiagnosticText(record.reason, '', Number.MAX_SAFE_INTEGER); }
+  if (record.target !== undefined) { copy.target = sanitizeDiagnosticText(record.target, '', Number.MAX_SAFE_INTEGER); }
+  if (record.source !== undefined) { copy.source = sanitizeDiagnosticText(record.source, '', Number.MAX_SAFE_INTEGER); }
+  if (record.rule !== undefined) { copy.rule = sanitizeDiagnosticText(record.rule, '', Number.MAX_SAFE_INTEGER); }
+  if (record.proxy !== undefined) { copy.proxy = sanitizeDiagnosticText(record.proxy, '', Number.MAX_SAFE_INTEGER); }
+  if (record.detail !== undefined) { copy.detail = sanitizeDiagnosticText(record.detail, '', Number.MAX_SAFE_INTEGER); }
+  if (record.appEvent !== undefined) { copy.appEvent = redactAppEvent(record.appEvent); }
+  return copy;
 }
 
 function formatEventValue(value: EventValue): string {

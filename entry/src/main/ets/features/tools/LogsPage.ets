@@ -5,7 +5,8 @@ import { Connection, connection } from '../../client/Connection';
 import { ControllerSocket, ControllerSocketState } from '../../client/ControllerSocket';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import {
-  clearDiagnosticLogs, diagnosticHeader, DiagnosticState, exportDiagnostics, LogFrame, LogRecord, logStream, LOG_LIMIT
+  clearDiagnosticLogs, diagnosticHeader, DiagnosticState, exportDiagnostics, LogFrame, LogRecord, logStream, LOG_LIMIT,
+  redactLogRecord
 } from '../../client/Logs';
 import { AppGlyph } from '../../components/AppGlyph';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
@@ -21,7 +22,7 @@ import {
 } from '../../components/Theme';
 import {
   AppEvent, clearEventLog, CoreCrashReport, EVENT_READ_LIMIT, flushEventLog, readCoreCrashes, readEventLog,
-  redactAppEvent, redactDiagnosticLines
+  redactAppEvent, redactDiagnosticLines, sanitizeDiagnosticText
 } from '../../shared/EventLog';
 import { GeneralSettings, GENERAL_LEVELS } from '../../shared/GeneralSettings';
 import { LatestPill } from './LatestPill';
@@ -556,7 +557,11 @@ export struct LogsPage {
   private async copySelected(): Promise<void> {
     const row = this.selected;
     if (row === undefined) { return; }
-    await this.copyText(logCopyText(row.record, row.summary));
+    const redact = this.settings.saved.redactLogs === true;
+    const record = redact && row.record.appEvent === undefined ? redactLogRecord(row.record) : row.record;
+    const summary = redact && row.record.appEvent === undefined && row.summary === row.record.message
+      ? record.message : row.summary;
+    await this.copyText(logCopyText(record, summary));
   }
 
   private async saveFile(): Promise<void> {
@@ -577,9 +582,10 @@ export struct LogsPage {
       const redact = this.settings.saved.redactLogs === true;
       header.push(`redaction: ${redact ? 'on' : 'off'}`);
       const crashes = (await readCoreCrashes(context.filesDir)).map((crash: CoreCrashReport): CoreCrashReport =>
-        redact ? { t: crash.t, name: crash.name, message: crash.message, frame: crash.frame,
+        redact ? { t: crash.t, name: crash.name, message: sanitizeDiagnosticText(crash.message), frame: crash.frame,
           text: redactDiagnosticLines(crash.text) } : crash);
-      if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, snapshot, crashes)) {
+      const coreLogs = redact ? snapshot.map(redactLogRecord) : snapshot;
+      if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, coreLogs, crashes)) {
         this.toast($r('app.string.logs_exported'));
       }
     } catch (_error) {

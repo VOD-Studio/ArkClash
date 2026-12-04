@@ -1460,6 +1460,11 @@ test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读�
   assert.deepEqual(Array.from(merged, event => event.ev), ['vpn_create', 'core_stage', 'before_init', 'core_start_failed']);
   const redacted = log.redactAppEvent(merged[3]);
   assert.ok(!redacted.msg.includes('sub.example') && redacted.kv.stage === 'parse_config', redacted.msg);
+  const sanitized = log.sanitizeDiagnosticText(
+    'dial tcp: lookup secret.node.example on 8.8.8.8:53 via 2001:db8::1 fe80::1%eth0 ::1 [2001:db8::2]:443 at 20:05:12 std::vector');
+  assert.ok(!sanitized.includes('secret.node.example') && sanitized.includes('lookup …'), sanitized);
+  assert.ok(!sanitized.includes('8.8.8.8') && !sanitized.includes('2001:db8') && !sanitized.includes('fe80::1'), sanitized);
+  assert.ok(!sanitized.includes('::1') && sanitized.includes('20:05:12') && sanitized.includes('std::vector'), sanitized);
 
   state.now = 2000;
   await log.clearEventLog(dir);

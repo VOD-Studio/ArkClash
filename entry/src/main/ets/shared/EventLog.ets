@@ -47,8 +47,13 @@ const SECRET_PATTERN = new RegExp(
   '\\b(authorization|token|password|passwd|pwd|secret|private_key|preshared_key|api[_-]?key|access[_-]?key|auth)\\s*[:=]\\s*\\S+',
   'gi');
 const USERINFO_PATTERN = new RegExp('[^\\s/@:]+:[^\\s/@]+@[^\\s"\'<>)\\]]+', 'g');
+const LOOKUP_HOST_PATTERN = new RegExp('\\blookup\\s+[^\\s:]+', 'gi');
 const IPV4_PATTERN = new RegExp('\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b', 'g');
 const IPV6_BRACKET_PATTERN = new RegExp('\\[[0-9a-fA-F:]+(?:%[^\\]]+)?\\](?::\\d+)?', 'g');
+// 裸 IPv6 至少三段冒号或含双冒号，避开 HH:MM:SS 时间戳与常见 C++/Rust 作用域分隔。
+const IPV6_BARE_PATTERN = new RegExp(
+  '(?:\\b(?:(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*|(?:[0-9a-f]{1,4}:){1,7}:[0-9a-f:]*)|::[0-9a-f:]+)(?:%[a-z0-9_.-]+)?',
+  'gi');
 const AGE_KEY_PATTERN = new RegExp('AGE-SECRET-KEY-1[0-9A-Za-z]+', 'gi');
 const CONTROL_PATTERN = new RegExp('[\\u0000-\\u001f\\u007f]+', 'g');
 const SPACES_PATTERN = new RegExp(' {2,}', 'g');
@@ -82,13 +87,15 @@ export function maskDiagnosticCredentials(raw: string, filesDir: string = '', li
   return clipText(text, limit);
 }
 
-/** 日志页「脱敏」开关打开时的显示与导出：在遮凭据之外再抹掉链接、用户信息和 IP。 */
+/** 日志页「脱敏」开关打开时的显示与导出：在遮凭据之外再抹掉链接、用户信息、解析域名和 IP。 */
 export function sanitizeDiagnosticText(raw: string, filesDir: string = '', limit: number = EVENT_TEXT_LIMIT): string {
   const text = maskDiagnosticCredentials(raw, filesDir, Number.MAX_SAFE_INTEGER)
     .replace(URL_PATTERN, '$1://…')
     .replace(USERINFO_PATTERN, '…')
+    .replace(LOOKUP_HOST_PATTERN, 'lookup …')
     .replace(IPV6_BRACKET_PATTERN, '…')
-    .replace(IPV4_PATTERN, '…');
+    .replace(IPV4_PATTERN, '…')
+    .replace(IPV6_BARE_PATTERN, '…');
   return clipText(text, limit);
 }
 
