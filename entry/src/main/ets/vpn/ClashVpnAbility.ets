@@ -12,7 +12,7 @@ import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProf
   yamlPath } from '../shared/profiles/Store';
 import { UpdateEnv, UpdateScheduler } from '../shared/profiles/Updater';
 import { rpc } from '@kit.IPCKit';
-import { beginRuntimeInstance, clearCoreStartupStage, clearLastCoreError, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime,
+import { beginRuntimeInstance, clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime,
   RuntimeConfig, writeCoreError, writeCoreStartupStage, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
 import {
   normalizeVpnNetworkSettings, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS, VpnNetworkSettings, VpnRoutePrefix,
@@ -413,7 +413,6 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     this.bootId = status.bootId;
     this.stage = 'ready';
     clearCoreStartupStage(filesDir).catch((): void => {});
-    clearLastCoreError(filesDir).catch((): void => {});
     logEvent('info', 'vpn_core_ready', { run: this.run, ms: Date.now() - this.createdAt,
       kv: { 'boot': status.bootId.slice(0, 8), 'profile': status.profile !== '' } });
     hilog.info(DOMAIN, TAG, 'core started without VPN');

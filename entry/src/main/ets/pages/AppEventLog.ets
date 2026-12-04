@@ -1,5 +1,6 @@
 import { AbilityConstant, common } from '@kit.AbilityKit';
 import { initEventLog, logEvent } from '../shared/EventLog';
+import { removeFile } from '../shared/Files';
 
 // 事件日志首批写盘推到首帧之后，冷启动路径上不做文件 I/O。
 const EVENT_LOG_DELAY_MS = 1500;
@@ -26,4 +27,6 @@ export function startAppEventLog(context: common.UIAbilityContext, launchParam: 
   const exit = lastExitName(launchParam.lastExitReason);
   logEvent(exit === 'normal' || exit === 'unknown' ? 'info' : 'warning', 'app_launch',
     { msg: launchParam.lastExitMessage ?? '', kv: { 'lastExit': exit } });
+  // 0.6.7 的单条启动失败记录已由事件日志取代。
+  removeFile(`${context.filesDir}/last-core-error.json`).catch((): void => {});
 }

@@ -5675,6 +5675,602 @@
     {
       "name": "run_permission_authorize",
       "value": "Allow"
+    },
+    {
+      "name": "event_app_launch",
+      "value": "App launched"
+    },
+    {
+      "name": "event_core_start_request",
+      "value": "Core start requested"
+    },
+    {
+      "name": "event_core_start_reused",
+      "value": "Using the running core"
+    },
+    {
+      "name": "event_core_start_blocked",
+      "value": "Previous core state unconfirmed"
+    },
+    {
+      "name": "event_host_recover_stop",
+      "value": "Stopping an unresponsive core host"
+    },
+    {
+      "name": "event_host_interrupted",
+      "value": "Last connection was interrupted by the system"
+    },
+    {
+      "name": "event_extension_started",
+      "value": "VPN extension launched"
+    },
+    {
+      "name": "event_extension_start_failed",
+      "value": "VPN extension failed to launch"
+    },
+    {
+      "name": "event_core_ready",
+      "value": "Core ready"
+    },
+    {
+      "name": "event_core_start_failed",
+      "value": "Core failed to start"
+    },
+    {
+      "name": "event_core_start_timeout",
+      "value": "Core start timed out"
+    },
+    {
+      "name": "event_core_start_aborted",
+      "value": "Core start aborted"
+    },
+    {
+      "name": "event_host_stop_request",
+      "value": "Stopping the core host"
+    },
+    {
+      "name": "event_host_stopped",
+      "value": "Core host stopped"
+    },
+    {
+      "name": "event_host_stop_unconfirmed",
+      "value": "Core host stop unconfirmed"
+    },
+    {
+      "name": "event_host_state",
+      "value": "Core host state changed"
+    },
+    {
+      "name": "event_host_lost",
+      "value": "Core host exited"
+    },
+    {
+      "name": "event_recover_start",
+      "value": "Restoring the connection"
+    },
+    {
+      "name": "event_recover_done",
+      "value": "Connection restored"
+    },
+    {
+      "name": "event_recover_failed",
+      "value": "Failed to restore the connection"
+    },
+    {
+      "name": "event_recover_limited",
+      "value": "Restore attempts paused"
+    },
+    {
+      "name": "event_connect_done",
+      "value": "Connected"
+    },
+    {
+      "name": "event_connect_failed",
+      "value": "Connection failed"
+    },
+    {
+      "name": "event_disconnect_escalate_stop",
+      "value": "Disconnect failed, stopping the host"
+    },
+    {
+      "name": "event_profile_download",
+      "value": "Subscription download"
+    },
+    {
+      "name": "event_profile_auto_update",
+      "value": "Subscription auto-update"
+    },
+    {
+      "name": "event_vpn_create",
+      "value": "VPN extension created"
+    },
+    {
+      "name": "event_vpn_stage",
+      "value": "Startup step"
+    },
+    {
+      "name": "event_vpn_core_ready",
+      "value": "Core started in the VPN extension"
+    },
+    {
+      "name": "event_vpn_start_failed",
+      "value": "VPN extension failed to start the core"
+    },
+    {
+      "name": "event_vpn_destroy",
+      "value": "VPN extension destroyed"
+    },
+    {
+      "name": "event_vpn_cleanup_done",
+      "value": "Resources released"
+    },
+    {
+      "name": "event_vpn_exit",
+      "value": "Cleanup stuck, host process exited"
+    },
+    {
+      "name": "event_vpn_memory_pressure",
+      "value": "Memory pressure"
+    },
+    {
+      "name": "event_vpn_connect_done",
+      "value": "Tunnel established"
+    },
+    {
+      "name": "event_vpn_connect_failed",
+      "value": "Failed to establish the tunnel"
+    },
+    {
+      "name": "event_vpn_disconnect_done",
+      "value": "Tunnel closed"
+    },
+    {
+      "name": "event_vpn_disconnect_failed",
+      "value": "Failed to close the tunnel"
+    },
+    {
+      "name": "event_vpn_tun_failed",
+      "value": "Tunnel step failed"
+    },
+    {
+      "name": "event_core_start_begin",
+      "value": "Core starting"
+    },
+    {
+      "name": "event_core_stage",
+      "value": "Core startup step"
+    },
+    {
+      "name": "event_core_started",
+      "value": "Core startup finished"
+    },
+    {
+      "name": "event_core_start_log",
+      "value": "Startup warning"
+    },
+    {
+      "name": "event_core_reload_log",
+      "value": "Profile switch warning"
+    },
+    {
+      "name": "event_core_reloaded",
+      "value": "Profile switched"
+    },
+    {
+      "name": "event_core_reload_failed",
+      "value": "Profile switch failed"
+    },
+    {
+      "name": "event_tun_attach",
+      "value": "TUN attached"
+    },
+    {
+      "name": "event_tun_attach_failed",
+      "value": "TUN attach failed"
+    },
+    {
+      "name": "event_tun_detach",
+      "value": "TUN detached"
+    },
+    {
+      "name": "event_tun_detach_failed",
+      "value": "TUN detach failed"
+    },
+    {
+      "name": "event_core_stop",
+      "value": "Core stopped"
+    },
+    {
+      "name": "event_core_stop_failed",
+      "value": "Core stop failed"
+    },
+    {
+      "name": "logs_view_core",
+      "value": "Core logs"
+    },
+    {
+      "name": "logs_view_events",
+      "value": "Events"
+    },
+    {
+      "name": "logs_view_menu",
+      "value": "Show"
+    },
+    {
+      "name": "logs_events_empty",
+      "value": "No events yet."
+    },
+    {
+      "name": "logs_events_hint",
+      "value": "Core start, stop, tunnel and subscription download steps are kept here, even when the core is not running."
+    },
+    {
+      "name": "logs_core_offline",
+      "value": "Core is not running."
+    },
+    {
+      "name": "logs_core_offline_hint",
+      "value": "See Events for what happened during startup."
+    },
+    {
+      "name": "logs_show_events",
+      "value": "View events"
+    },
+    {
+      "name": "logs_export_diagnostics",
+      "value": "Export diagnostics"
+    },
+    {
+      "name": "event_field_stage",
+      "value": "Step"
+    },
+    {
+      "name": "event_field_reason",
+      "value": "Reason"
+    },
+    {
+      "name": "event_field_via",
+      "value": "Route"
+    },
+    {
+      "name": "event_field_host",
+      "value": "Host"
+    },
+    {
+      "name": "event_field_offline",
+      "value": "Offline writable"
+    },
+    {
+      "name": "event_field_error",
+      "value": "Error code"
+    },
+    {
+      "name": "event_field_from",
+      "value": "From"
+    },
+    {
+      "name": "event_field_to",
+      "value": "To"
+    },
+    {
+      "name": "event_field_code",
+      "value": "System code"
+    },
+    {
+      "name": "event_field_boot",
+      "value": "Boot"
+    },
+    {
+      "name": "event_field_profile",
+      "value": "Profile selected"
+    },
+    {
+      "name": "event_field_manual",
+      "value": "User initiated"
+    },
+    {
+      "name": "event_field_binding",
+      "value": "Started by binding"
+    },
+    {
+      "name": "event_field_others",
+      "value": "Other processes"
+    },
+    {
+      "name": "event_field_instance",
+      "value": "Instance record"
+    },
+    {
+      "name": "event_field_receipt",
+      "value": "Stop receipt"
+    },
+    {
+      "name": "event_field_level",
+      "value": "Memory level"
+    },
+    {
+      "name": "event_field_startupPending",
+      "value": "Startup pending"
+    },
+    {
+      "name": "event_field_step",
+      "value": "Cleanup step"
+    },
+    {
+      "name": "event_field_foreground",
+      "value": "Foreground"
+    },
+    {
+      "name": "event_field_wantConnected",
+      "value": "Keep connected"
+    },
+    {
+      "name": "event_field_op",
+      "value": "Operation"
+    },
+    {
+      "name": "event_field_extensionStarted",
+      "value": "Extension launched"
+    },
+    {
+      "name": "event_field_lastExit",
+      "value": "Last exit"
+    },
+    {
+      "name": "event_field_phase",
+      "value": "Tunnel step"
+    },
+    {
+      "name": "event_field_launch",
+      "value": "Launch reason"
+    },
+    {
+      "name": "logs_field_code",
+      "value": "Event code"
+    },
+    {
+      "name": "logs_field_duration",
+      "value": "Duration"
+    },
+    {
+      "name": "logs_field_run",
+      "value": "Attempt"
+    },
+    {
+      "name": "logs_field_pid",
+      "value": "Process"
+    },
+    {
+      "name": "logs_field_error",
+      "value": "Error"
+    },
+    {
+      "name": "logs_same_run",
+      "value": "Show this attempt"
+    },
+    {
+      "name": "logs_value_yes",
+      "value": "Yes"
+    },
+    {
+      "name": "logs_value_no",
+      "value": "No"
+    },
+    {
+      "name": "event_value_host_running",
+      "value": "Running"
+    },
+    {
+      "name": "event_value_host_stopped",
+      "value": "Stopped"
+    },
+    {
+      "name": "event_value_host_unknown",
+      "value": "Unconfirmed"
+    },
+    {
+      "name": "event_value_via_core",
+      "value": "Through the core"
+    },
+    {
+      "name": "event_value_via_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "event_value_via_none",
+      "value": "Undecided"
+    },
+    {
+      "name": "event_value_via_core_start",
+      "value": "Start core to convert"
+    },
+    {
+      "name": "event_value_op_add",
+      "value": "Add subscription"
+    },
+    {
+      "name": "event_value_op_update",
+      "value": "Update subscription"
+    },
+    {
+      "name": "event_value_reason_stop",
+      "value": "Stopped by user"
+    },
+    {
+      "name": "event_value_reason_timeout",
+      "value": "Start timed out"
+    },
+    {
+      "name": "event_value_reason_canceled",
+      "value": "Start canceled"
+    },
+    {
+      "name": "event_value_reason_recover",
+      "value": "Recovering a stuck host"
+    },
+    {
+      "name": "event_value_reason_cleanup_timeout",
+      "value": "Cleanup timed out"
+    },
+    {
+      "name": "event_value_reason_cleanup_failed",
+      "value": "Cleanup failed"
+    },
+    {
+      "name": "event_value_reason_startup_cleanup_failed",
+      "value": "Cleanup failed after start error"
+    },
+    {
+      "name": "event_value_stage_created",
+      "value": "Created"
+    },
+    {
+      "name": "event_value_stage_profile_check",
+      "value": "Check profile"
+    },
+    {
+      "name": "event_value_stage_geo_install",
+      "value": "Install Geo data"
+    },
+    {
+      "name": "event_value_stage_protect_net",
+      "value": "Protect process network"
+    },
+    {
+      "name": "event_value_stage_core_start",
+      "value": "Start core"
+    },
+    {
+      "name": "event_value_stage_core_status",
+      "value": "Confirm core state"
+    },
+    {
+      "name": "event_value_stage_ready",
+      "value": "Ready"
+    },
+    {
+      "name": "event_value_stage_lock",
+      "value": "Wait for core lock"
+    },
+    {
+      "name": "event_value_stage_load_settings",
+      "value": "Load settings"
+    },
+    {
+      "name": "event_value_stage_parse_config",
+      "value": "Parse profile"
+    },
+    {
+      "name": "event_value_stage_controller",
+      "value": "Start controller"
+    },
+    {
+      "name": "event_value_stage_apply_config",
+      "value": "Apply profile"
+    },
+    {
+      "name": "event_value_stage_geo_manager",
+      "value": "Init Geo manager"
+    },
+    {
+      "name": "event_value_stage_providers",
+      "value": "Init providers"
+    },
+    {
+      "name": "event_value_stage_host_not_started",
+      "value": "Host not started"
+    },
+    {
+      "name": "event_value_step_memory_listener",
+      "value": "Remove memory listener"
+    },
+    {
+      "name": "event_value_step_await_startup",
+      "value": "Wait for startup"
+    },
+    {
+      "name": "event_value_step_await_operation",
+      "value": "Wait for tunnel operation"
+    },
+    {
+      "name": "event_value_step_forwarding",
+      "value": "Close forwarding"
+    },
+    {
+      "name": "event_value_step_core_stop",
+      "value": "Stop core"
+    },
+    {
+      "name": "event_value_step_verify",
+      "value": "Verify resources"
+    },
+    {
+      "name": "event_value_step_receipt",
+      "value": "Write stop receipt"
+    },
+    {
+      "name": "event_value_step_done",
+      "value": "Done"
+    },
+    {
+      "name": "event_value_lastexit_normal",
+      "value": "Normal"
+    },
+    {
+      "name": "event_value_lastexit_cpp_crash",
+      "value": "Native crash"
+    },
+    {
+      "name": "event_value_lastexit_js_error",
+      "value": "Script error"
+    },
+    {
+      "name": "event_value_lastexit_app_freeze",
+      "value": "App freeze"
+    },
+    {
+      "name": "event_value_lastexit_performance_control",
+      "value": "Performance control"
+    },
+    {
+      "name": "event_value_lastexit_resource_control",
+      "value": "Resource control"
+    },
+    {
+      "name": "event_value_lastexit_upgrade",
+      "value": "App upgrade"
+    },
+    {
+      "name": "event_value_lastexit_user_request",
+      "value": "Ended by user"
+    },
+    {
+      "name": "event_value_lastexit_signal",
+      "value": "Killed by signal"
+    },
+    {
+      "name": "event_value_lastexit_unknown",
+      "value": "Unknown"
+    },
+    {
+      "name": "event_value_phase_vpn_state_failed",
+      "value": "Sync tunnel state"
+    },
+    {
+      "name": "event_value_phase_vpn_create_failed",
+      "value": "Create system VPN"
+    },
+    {
+      "name": "event_value_phase_vpn_attach_failed",
+      "value": "Attach TUN"
+    },
+    {
+      "name": "event_profile_fetch",
+      "value": "Subscription fetched through the core"
+    },
+    {
+      "name": "event_field_status",
+      "value": "HTTP status"
     }
   ]
 }

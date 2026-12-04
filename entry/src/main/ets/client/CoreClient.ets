@@ -7,7 +7,7 @@ import { http, vpnExtension } from '@kit.NetworkKit';
 import { EventValue, logEvent, newEventRun } from '../shared/EventLog';
 import {
   clearCoreStartupStage, CONTROLLER_ADDRESS, HostEvidence, readCoreStartupStage, readHostEvidence, readRuntime,
-  readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeLastCoreError, writeRuntime
+  readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeRuntime
 } from '../shared/Runtime';
 import { RuntimeStatus } from './Controller';
 import { readVpnNetworkSettings } from './VpnNetworkSettings';
@@ -301,7 +301,6 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     reported = true;
     logEvent('error', 'core_start_timeout', { run: run, ms: Date.now() - begin,
       kv: { 'stage': stage ?? 'host_not_started' } });
-    writeLastCoreError(filesDir, `core startup timed out (stage: ${stage ?? 'host_not_started'})`);
     await stopRuntimeResources(context, 'timeout');
     throw new Error('代理启动超时，请重试');
   } catch (error) {

@@ -1,7 +1,11 @@
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
+import { AppEvent, EventValue } from '../shared/EventLog';
+import { readListAsync } from '../shared/profiles/Store';
+import { readHostEvidence } from '../shared/Runtime';
 import { call } from './Controller';
 import { ControllerSocket, ControllerSocketState } from './ControllerSocket';
 
@@ -20,6 +24,7 @@ export interface LogRecord {
   rule?: string;
   proxy?: string;
   detail?: string;
+  appEvent?: AppEvent; // 仅界面本地的运行事件记录携带，用于详情逐字段排版；内核帧不得包含
 }
 
 interface LogClearBody {
@@ -37,7 +42,7 @@ function validLog(record: LogRecord): boolean {
     typeof record.level === 'string' && typeof record.message === 'string' &&
     optionalString(record.event) && optionalString(record.tag) && optionalString(record.reason) &&
     optionalString(record.target) && optionalString(record.source) && optionalString(record.rule) &&
-    optionalString(record.proxy) && optionalString(record.detail);
+    optionalString(record.proxy) && optionalString(record.detail) && record.appEvent === undefined;
 }
 
 export interface LogFrame {
@@ -84,18 +89,80 @@ export async function clearDiagnosticLogs(filesDir: string, bootId: string): Pro
   await call(filesDir, http.RequestMethod.POST, '/arkclash/diagnostics/logs/clear', JSON.stringify(body));
 }
 
-export async function exportLogs(context: common.UIAbilityContext, records: LogRecord[]): Promise<boolean> {
+function logLine(row: LogRecord): string {
+  return `${new Date(row.time).toISOString()} [${row.level}] ${row.message}\n`;
+}
+
+function formatEventValue(value: EventValue): string {
+  return typeof value === 'string' ? value : `${value}`;
+}
+
+/** 导出与复制共用的一行文本，字段都是写入时已脱敏的值。 */
+export function eventLine(event: AppEvent): string {
+  const parts: string[] = [`${new Date(event.t).toISOString()} [${event.lv}] ${event.src}/${event.ev}`];
+  if (event.run !== undefined && event.run !== '') { parts.push(`run=${event.run}`); }
+  if (event.pid !== undefined) { parts.push(`pid=${event.pid}`); }
+  if (event.ms !== undefined) { parts.push(`ms=${event.ms}`); }
+  const values = event.kv;
+  if (values !== undefined) {
+    Object.keys(values).forEach((key: string): void => {
+      parts.push(`${key}=${formatEventValue(values[key])}`);
+    });
+  }
+  if (event.msg !== undefined && event.msg !== '') { parts.push(`| ${event.msg}`); }
+  return `${parts.join(' ')}\n`;
+}
+
+export interface DiagnosticState {
+  hostState: string;
+  coreReady: boolean;
+  forward: string;
+  vpnCreated: boolean;
+  tunAttached: boolean;
+  coreVersion: string;
+  captureLogs: boolean;
+  logLevel: string;
+}
+
+/** 诊断头只含版本、运行状态和计数，不含订阅链接、配置名称或节点信息。 */
+export async function diagnosticHeader(context: common.UIAbilityContext, state: DiagnosticState): Promise<string[]> {
+  const lines: string[] = ['# ArkClash diagnostics', `exported: ${new Date().toISOString()}`];
+  try {
+    const bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+    lines.push(`app: ${bundle.versionName} (${bundle.versionCode})`);
+  } catch (_error) {
+    lines.push('app: unknown');
+  }
+  lines.push(`os: ${deviceInfo.osFullName} (api ${deviceInfo.sdkApiVersion})`);
+  lines.push(`core: ${state.coreVersion === '' ? 'unknown' : state.coreVersion}`);
+  lines.push(`host: ${state.hostState} coreReady=${state.coreReady} forward=${state.forward} ` +
+    `vpnCreated=${state.vpnCreated} tunAttached=${state.tunAttached}`);
+  try {
+    const evidence = await readHostEvidence(context.filesDir);
+    lines.push(`processes: others=${evidence.others} instance=${evidence.instance} receipt=${evidence.receipt}`);
+  } catch (_error) {
+    lines.push('processes: unknown');
+  }
+  try {
+    const list = await readListAsync(context.filesDir);
+    lines.push(`profiles: ${list.profiles.length} subscriptions=${list.subscriptions.length} ` +
+      `current=${list.current === '' ? 'none' : 'set'}`);
+  } catch (_error) {
+    lines.push('profiles: unreadable');
+  }
+  lines.push(`logs: capture=${state.captureLogs} level=${state.logLevel}`);
+  return lines;
+}
+
+async function writeExport(context: common.UIAbilityContext, fileName: string, chunks: string[]): Promise<boolean> {
   const options = new picker.DocumentSaveOptions();
-  const day = new Date().toISOString().slice(0, 10);
-  options.newFileNames = [`ArkClash-${day}.log`];
+  options.newFileNames = [fileName];
   const targets = await new picker.DocumentViewPicker(context).save(options);
   if (targets.length === 0) { return false; }
   const file = await fs.open(targets[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
   try {
     try {
-      for (let start = 0; start < records.length; start += 64) {
-        const chunk = records.slice(start, start + 64).map((row: LogRecord): string =>
-          `${new Date(row.time).toISOString()} [${row.level}] ${row.message}\n`).join('');
+      for (const chunk of chunks) {
         const written = await fs.write(file.fd, chunk, { encoding: 'utf-8' });
         if (written !== new util.TextEncoder().encodeInto(chunk).byteLength) { throw new Error('log_export_incomplete'); }
       }
@@ -108,4 +175,29 @@ export async function exportLogs(context: common.UIAbilityContext, records: LogR
     throw error as Error;
   }
   return true;
+}
+
+function chunkLines(lines: string[]): string[] {
+  const chunks: string[] = [];
+  for (let start = 0; start < lines.length; start += 64) {
+    chunks.push(lines.slice(start, start + 64).join(''));
+  }
+  return chunks;
+}
+
+export async function exportLogs(context: common.UIAbilityContext, records: LogRecord[]): Promise<boolean> {
+  const day = new Date().toISOString().slice(0, 10);
+  return writeExport(context, `ArkClash-${day}.log`, chunkLines(records.map(logLine)));
+}
+
+/** 诊断包：脱敏诊断头、落盘运行事件和当前内核日志快照写进同一个文件。 */
+export async function exportDiagnostics(context: common.UIAbilityContext, header: string[], events: AppEvent[],
+  records: LogRecord[]): Promise<boolean> {
+  const day = new Date().toISOString().slice(0, 10);
+  const lines: string[] = header.map((line: string): string => `${line}\n`);
+  lines.push(`\n## events (${events.length})\n`);
+  events.forEach((event: AppEvent): void => { lines.push(eventLine(event)); });
+  lines.push(`\n## core logs (${records.length})\n`);
+  records.forEach((record: LogRecord): void => { lines.push(logLine(record)); });
+  return writeExport(context, `ArkClash-diagnostics-${day}.log`, chunkLines(lines));
 }

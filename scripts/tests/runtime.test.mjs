@@ -86,7 +86,6 @@ const kits = {
     readRuntime: async () => state.runtime,
     readRuntimeInstance: async () => state.instance,
     takeCoreError: async () => undefined,
-    writeLastCoreError: (_filesDir, message) => { state.lastCoreError = message; },
     readHostEvidence: async () => ({ others: state.active ? 1 : 0, instance: true, receipt: state.receipt !== undefined }),
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
@@ -1392,17 +1391,12 @@ test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 
   assert.equal(connection.connected, true);
 });
 
-test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍保留直到显式清理', async () => {
+test('启动阶段标记只对同一 secret 有效，清除后读不到', async () => {
   const files = new Map();
   const runtimeMod = loadConsumer('../../entry/src/main/ets/shared/Runtime.ets', {
     '@kit.AbilityKit': { appManager: {} },
     '@kit.ArkTS': { process: { pid: 1 } },
-    '@kit.CoreFileKit': {
-      fileIo: {
-        async unlink(file) { files.delete(file); },
-        async access(file) { return files.has(file); }
-      }
-    },
+    '@kit.CoreFileKit': { fileIo: { async unlink(file) { files.delete(file); }, async access(file) { return files.has(file); } } },
     './Files': {
       async readText(file) { return files.get(file); },
       writeText(file, text) { files.set(file, text); },
@@ -1411,25 +1405,9 @@ test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍�
     './VpnNetwork': {}
   });
   const dir = '/data/storage/el2/base/haps/entry/files';
-  runtimeMod.writeCoreError(dir,
-    `parse proxy provider sub error: ${dir}/profiles/p1.yaml failed fetching https://gist.githubusercontent.com/u/token/raw\nnext line`);
-
-  // takeCoreError 消费一次性 core_error.txt 后，last-core-error.json 仍可供日志页展示与导出。
-  const once = await runtimeMod.takeCoreError(dir);
-  assert.ok(once.includes('parse proxy provider sub error'));
+  runtimeMod.writeCoreError(dir, 'parse failed');
+  assert.equal(await runtimeMod.takeCoreError(dir), 'parse failed');
   assert.equal(await runtimeMod.takeCoreError(dir), undefined);
-
-  const persisted = await runtimeMod.readLastCoreError(dir);
-  assert.ok(persisted !== undefined);
-  assert.equal(persisted.message.includes('gist.githubusercontent.com'), false);
-  assert.equal(persisted.message.includes(dir), false);
-  assert.equal(persisted.message.includes('\n'), false);
-  assert.ok(persisted.message.includes('<sandbox>/profiles/p1.yaml'));
-  assert.ok(persisted.message.includes('[url]'));
-
-  await runtimeMod.clearLastCoreError(dir);
-  assert.equal(await runtimeMod.readLastCoreError(dir), undefined);
-
   await runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), 'core_start');
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-2'), undefined);
@@ -1514,3 +1492,4 @@ test('用户主动启动遇到连不上的残留宿主时先停掉再启动，�
   assert.ok(names.includes('core_ready'), names.join(','));
   assert.equal(state.runtime.attempt, 'run.fixture', 'the attempt id must reach runtime.json for VPN and core');
 });
+

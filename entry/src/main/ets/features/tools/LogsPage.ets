@@ -4,7 +4,9 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { Connection, connection } from '../../client/Connection';
 import { ControllerSocket, ControllerSocketState } from '../../client/ControllerSocket';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
-import { clearDiagnosticLogs, exportLogs, LogFrame, LogRecord, logStream, LOG_LIMIT } from '../../client/Logs';
+import {
+  clearDiagnosticLogs, diagnosticHeader, DiagnosticState, exportDiagnostics, LogFrame, LogRecord, logStream, LOG_LIMIT
+} from '../../client/Logs';
 import { AppGlyph } from '../../components/AppGlyph';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
@@ -17,18 +19,24 @@ import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE,
   PAGE_GUTTER, SHEET_HEADER_HEIGHT
 } from '../../components/Theme';
+import { AppEvent, clearEventLog, EVENT_READ_LIMIT, flushEventLog, readEventLog } from '../../shared/EventLog';
 import { GeneralSettings, GENERAL_LEVELS } from '../../shared/GeneralSettings';
-import { clearLastCoreError, CoreStartFailure, readLastCoreError } from '../../shared/Runtime';
 import { LatestPill } from './LatestPill';
+import { appEventRecords } from './LogEvents';
 import { LogHistory, LogListRow } from './LogHistory';
 import { logCopyText, logLevelLabel, logSummaryLabel } from './LogLabels';
 import { logLevelInk, logLevelSurface, LogRecordDetails, LogRecordItem } from './LogRecordView';
+import { RecordActionMenu, RecordMenuOption, RecordMenuState } from './RecordFilters';
 import { RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport } from './RecordList';
 
 const LOG_FILTER_LEVELS: string[] = ['error', 'warning', 'info', 'debug'];
 const LOG_MORE_MENU_WIDTH = 240;
 const LOG_GAP_TOAST_COOLDOWN_MS = 15000;
+// 连接状态连续变化时合并为一次重读，单次最多读 6 个 64 KiB 文件。
+const EVENT_RELOAD_DELAY_MS = 400;
 type LogMenuLevel = 'root' | 'level';
+// core = 内核实时日志（经 controller），events = 落盘运行事件（内核未运行时也可读）。
+type LogView = 'core' | 'events';
 
 interface CachedLogsState {
   bootId: string;
@@ -37,6 +45,8 @@ interface CachedLogsState {
 }
 
 let cachedLogsState: CachedLogsState | undefined = undefined;
+// 本进程内记住用户上次手动选的视图；没选过时按内核是否就绪决定。
+let chosenLogView: LogView | undefined = undefined;
 
 function logMenuLevelTransition(offsetX: number): TransitionEffect {
   return TransitionEffect.asymmetric(
@@ -91,16 +101,21 @@ export struct LogsPage {
   @Local private selected?: LogListRow;
   @Local private shownCount: number = 0;
   @Local private recordCount: number = 0;
-  @Local private showingStartupFailure: boolean = false;
+  @Local private logView: LogView = 'core';
+  @Local private eventsLoaded: boolean = false;
+  @Local private menuState: RecordMenuState = new RecordMenuState();
   private socket?: ControllerSocket;
   private boot: string = '';
   private session: string = '';
   private seq: number = 0;
-  private startupErrorSeq: number = 0;
+  private eventLoadSeq: number = 0;
+  private eventReloadTimer: number = -1;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
   private readonly history: LogHistory = new LogHistory(LOG_LIMIT, (record: LogRecord): string => this.summary(record));
+  private readonly eventHistory: LogHistory =
+    new LogHistory(EVENT_READ_LIMIT, (record: LogRecord): string => this.summary(record));
   private readonly viewport: RecordListViewport = new RecordListViewport();
   private readonly arrivalTransition: TransitionEffect = recordListTransition(-8);
   private readonly emptyTransition: TransitionEffect = recordListTransition();
@@ -122,13 +137,14 @@ export struct LogsPage {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       this.settings.load(context).catch((): void => {});
     }
+    this.logView = chosenLogView ??
+      (this.conn.coreReady && (!this.settings.loaded || this.settings.saved.captureLogs) ? 'core' : 'events');
     if (this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '' &&
       cachedLogsState !== undefined && cachedLogsState.bootId === this.conn.bootId &&
       cachedLogsState.records.length > 0) {
       this.boot = this.conn.bootId;
       this.seenDropped = cachedLogsState.dropped;
       this.history.receive(cachedLogsState.records, 'snapshot', true);
-      this.recordCount = this.history.window.latestCount;
       this.refreshRows(false, false);
     }
   }
@@ -151,11 +167,25 @@ export struct LogsPage {
   @Computed
   get canClear(): boolean {
     if (this.isClearing || this.recordCount === 0) { return false; }
-    if (this.showingStartupFailure) { return true; }
+    if (this.logView === 'events') { return true; }
     return this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '';
   }
 
+  @Computed
+  get viewTitle(): ResourceStr {
+    return this.logView === 'events' ? $r('app.string.logs_view_events') : $r('app.string.logs_view_core');
+  }
+
+  private currentHistory(): LogHistory {
+    return this.logView === 'events' ? this.eventHistory : this.history;
+  }
+
   private emptyTitle(): ResourceStr {
+    if (this.logView === 'events') {
+      if (!this.eventsLoaded) { return ''; }
+      return this.recordCount > 0 ? $r('app.string.logs_no_matches') : $r('app.string.logs_events_empty');
+    }
+    if (!this.conn.coreReady) { return $r('app.string.logs_core_offline'); }
     if (!this.settings.saved.captureLogs) { return $r('app.string.logs_capture_off'); }
     if (this.settings.saved.logLevel === 'silent') { return $r('app.string.logs_silent'); }
     if (!this.conn.coreReady || this.streamState === 'failed' || this.streamState === 'retrying') {
@@ -167,6 +197,11 @@ export struct LogsPage {
   }
 
   private emptyHint(): ResourceStr {
+    if (this.logView === 'events') {
+      if (!this.eventsLoaded) { return ''; }
+      return this.recordCount > 0 ? $r('app.string.diagnostics_adjust_filters') : $r('app.string.logs_events_hint');
+    }
+    if (!this.conn.coreReady) { return $r('app.string.logs_core_offline_hint'); }
     if (!this.settings.saved.captureLogs) { return $r('app.string.logs_capture_off_hint'); }
     if (this.settings.saved.logLevel === 'silent') { return $r('app.string.logs_silent_hint'); }
     if (!this.conn.coreReady || this.streamState === 'failed' || this.streamState === 'retrying') {
@@ -179,6 +214,11 @@ export struct LogsPage {
   }
 
   private emptyAction(): ResourceStr {
+    if (this.logView === 'events') {
+      return this.recordCount > 0 && (this.query !== '' || this.levelFilters.length > 0) ?
+        $r('app.string.logs_clear_filters') : '';
+    }
+    if (!this.conn.coreReady) { return $r('app.string.logs_show_events'); }
     if (!this.settings.saved.captureLogs) { return $r('app.string.logs_enable_capture'); }
     if (this.settings.saved.logLevel === 'silent') { return $r('app.string.logs_set_info_level'); }
     if (this.conn.coreReady && this.streamState === 'failed' && this.recordCount === 0) {
@@ -190,22 +230,37 @@ export struct LogsPage {
     return '';
   }
 
-  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.error', 'settings.saved')
+  // 宿主状态变化多半伴随新的落盘事件，运行事件视图据此重新读取。
+  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.error', 'conn.hostState', 'conn.state', 'settings.saved')
   sync(): void {
     if (!this.shown || !this.foreground) {
-      this.startupErrorSeq++;
+      this.eventLoadSeq++;
+      clearTimeout(this.eventReloadTimer);
+      this.eventReloadTimer = -1;
       this.viewport.activate(false);
       this.dismissOverlays();
       this.stop();
       return;
     }
     this.viewport.activate(true);
-    if (!this.conn.coreReady || this.conn.bootId === '') {
+    if (this.logView === 'events') {
+      // 内核日志流只在其视图可见时订阅；切回时从内核环形缓冲的快照恢复。
       this.stop();
-      this.loadStartupFailure();
+      if (!this.eventsLoaded) {
+        this.loadEvents();
+      } else {
+        clearTimeout(this.eventReloadTimer);
+        this.eventReloadTimer = setTimeout((): void => {
+          this.eventReloadTimer = -1;
+          this.loadEvents();
+        }, EVENT_RELOAD_DELAY_MS);
+      }
       return;
     }
-    this.startupErrorSeq++;
+    if (!this.conn.coreReady || this.conn.bootId === '') {
+      this.stop();
+      return;
+    }
     if (!this.settings.saved.captureLogs) {
       cachedLogsState = undefined;
       this.dismissOverlays();
@@ -214,7 +269,7 @@ export struct LogsPage {
       this.boot = '';
       return;
     }
-    if (this.showingStartupFailure || this.boot !== this.conn.bootId) {
+    if (this.boot !== this.conn.bootId) {
       if (cachedLogsState !== undefined && cachedLogsState.bootId !== this.conn.bootId) {
         cachedLogsState = undefined;
       }
@@ -233,34 +288,53 @@ export struct LogsPage {
     }
   }
 
-  private loadStartupFailure(): void {
-    const seq = ++this.startupErrorSeq;
+  private loadEvents(): void {
+    const seq = ++this.eventLoadSeq;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    readLastCoreError(context.filesDir).then((failure: CoreStartFailure | undefined): void => {
-      if (seq !== this.startupErrorSeq || !this.shown || !this.foreground ||
-        (this.conn.coreReady && this.conn.bootId !== '')) {
+    // 先把本进程尚未落盘的事件写完，刚发生的启动和连接结果才读得到。
+    flushEventLog().then((): Promise<AppEvent[]> => readEventLog(context.filesDir)).then((events: AppEvent[]): void => {
+      if (seq !== this.eventLoadSeq || this.logView !== 'events' || !this.active) {
         return;
       }
-      if (failure === undefined) {
-        if (this.showingStartupFailure || !this.settings.saved.captureLogs) {
-          this.clear();
-          this.boot = '';
-        }
-        return;
+      const first = !this.eventsLoaded;
+      this.eventHistory.receive(appEventRecords(events), 'snapshot', false);
+      this.eventsLoaded = true;
+      this.refreshRows(false, first);
+    }).catch((): void => {
+      if (seq === this.eventLoadSeq) {
+        this.eventsLoaded = true;
+        this.refreshRows();
       }
-      this.boot = '';
-      this.showingStartupFailure = true;
-      const record: LogRecord = {
-        id: `core-start-error:${failure.time}`,
-        time: failure.time,
-        level: 'error',
-        tag: 'Core',
-        message: failure.message
-      };
-      this.history.receive([record], 'snapshot', true);
-      this.recordCount = this.history.window.latestCount;
-      this.refreshRows(false, true);
-    }).catch((): void => {});
+    });
+  }
+
+  private openViewMenu(): void {
+    if (!this.active || this.moreShown || this.filtering || this.filterOpen || this.detailsShown || this.detailOpen ||
+      this.menuState.shown) {
+      return;
+    }
+    const choices: RecordMenuOption[] = [
+      { key: 'core', title: $r('app.string.logs_view_core') },
+      { key: 'events', title: $r('app.string.logs_view_events') }
+    ];
+    this.menuState.open($r('app.string.logs_view_menu'), choices, (choice: string): void => {
+      if (choice === 'core' || choice === 'events') {
+        this.selectView(choice as LogView);
+      }
+    });
+  }
+
+  private selectView(next: LogView): void {
+    chosenLogView = next;
+    if (this.logView === next) {
+      return;
+    }
+    this.logView = next;
+    this.paused = false;
+    this.history.setFollowing(true);
+    this.eventHistory.setFollowing(true);
+    this.refreshRows(false, true);
+    this.sync();
   }
 
   private dismissOverlays(): void {
@@ -278,7 +352,6 @@ export struct LogsPage {
   }
 
   private clear(): void {
-    this.showingStartupFailure = false;
     this.labels.clear();
     this.followingBeforeDetail = false;
     this.selected = undefined;
@@ -286,7 +359,6 @@ export struct LogsPage {
     this.history.clear();
     this.seenDropped = -1;
     this.gapToastAt = 0;
-    this.recordCount = 0;
     this.paused = false;
     this.refreshRows();
   }
@@ -332,7 +404,6 @@ export struct LogsPage {
     }
     this.seq = frame.seq;
     this.history.receive(frame.logs, frame.kind, newSession);
-    this.recordCount = this.history.window.latestCount;
     if (this.boot !== '') {
       cachedLogsState = {
         bootId: this.boot,
@@ -344,21 +415,23 @@ export struct LogsPage {
   }
 
   private refreshRows(delta: boolean = false, forceTop: boolean = false): void {
-    const filtered = this.history.filter(this.query, this.levelFilters);
+    const history = this.currentHistory();
+    this.recordCount = history.window.latestCount;
+    const filtered = history.filter(this.query, this.levelFilters);
     const animate = delta && this.active && !this.reduceMotion && !this.paused;
-    this.animatedBatch = animate ? this.history.batch : 0;
+    this.animatedBatch = animate ? history.batch : 0;
     this.rows.replace(filtered, animate ? (apply: () => void): void => {
       this.getUIContext().animateTo(RECORD_LIST_ANIMATION, apply);
     } : undefined, delta);
     this.shownCount = filtered.length;
-    this.pending = this.history.pending;
-    this.viewport.reconcile<LogListRow>(this.getUIContext(), this.rows, !this.paused, this.history.window.anchor, forceTop);
+    this.pending = history.pending;
+    this.viewport.reconcile<LogListRow>(this.getUIContext(), this.rows, !this.paused, history.window.anchor, forceTop);
   }
 
   private setPaused(paused: boolean): void {
     if (this.paused === paused) { return; }
     this.paused = paused;
-    this.history.setFollowing(!paused);
+    this.currentHistory().setFollowing(!paused);
     this.refreshRows(false, !paused);
   }
 
@@ -381,7 +454,7 @@ export struct LogsPage {
       return;
     }
     this.draftLevels = this.levelFilters.slice();
-    this.levelCounts = this.history.levelCounts();
+    this.levelCounts = this.currentHistory().levelCounts();
     this.filtering = true;
   }
 
@@ -443,6 +516,15 @@ export struct LogsPage {
     this.followingBeforeDetail = false;
   }
 
+  // 关联号写在每条事件的正文里（run=xxx），用搜索即可筛出同一次启动在三方的全部事件。
+  private showRun(run: string): void {
+    if (run === '') { return; }
+    this.detailsShown = false;
+    this.query = `run=${run}`;
+    this.searchShown = true;
+    this.refreshRows(false, true);
+  }
+
   private toast(message: ResourceStr): void {
     if (this.active) {
       this.getUIContext().getPromptAction().showToast({ message: message });
@@ -467,12 +549,21 @@ export struct LogsPage {
   }
 
   private async saveFile(): Promise<void> {
-    if (this.isExporting || this.recordCount === 0) { return; }
+    if (this.isExporting) { return; }
     this.isExporting = true;
+    // 导出未过滤的完整快照：内核日志取当前已收到的，运行事件重新从文件读。
     const snapshot = this.history.window.latest().map((row: LogListRow): LogRecord => row.record);
+    const state: DiagnosticState = {
+      hostState: this.conn.hostState, coreReady: this.conn.coreReady, forward: this.conn.forward,
+      vpnCreated: this.conn.vpnCreated, tunAttached: this.conn.tunAttached, coreVersion: this.conn.coreVersion,
+      captureLogs: this.settings.saved.captureLogs, logLevel: this.settings.saved.logLevel
+    };
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      if (await exportLogs(context, snapshot)) {
+      await flushEventLog();
+      const events = await readEventLog(context.filesDir);
+      const header = await diagnosticHeader(context, state);
+      if (await exportDiagnostics(context, header, events, snapshot)) {
         this.toast($r('app.string.logs_exported'));
       }
     } catch (_error) {
@@ -487,9 +578,11 @@ export struct LogsPage {
     this.isClearing = true;
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      if (this.showingStartupFailure) {
-        await clearLastCoreError(context.filesDir);
-        this.clear();
+      if (this.logView === 'events') {
+        await clearEventLog(context.filesDir);
+        this.eventHistory.clear();
+        this.refreshRows(false, true);
+        this.loadEvents();
       } else {
         const bootId = this.conn.bootId;
         if (bootId === '') { return; }
@@ -524,6 +617,19 @@ export struct LogsPage {
   }
 
   private handleEmptyAction(): void {
+    if (this.logView === 'events') {
+      if (this.recordCount > 0) {
+        this.query = '';
+        this.levelFilters = [];
+        this.searchShown = false;
+        this.refreshRows(false, true);
+      }
+      return;
+    }
+    if (!this.conn.coreReady) {
+      this.selectView('events');
+      return;
+    }
     if (!this.settings.saved.captureLogs) {
       const nextLevel = this.settings.saved.logLevel === 'silent' ? 'info' : undefined;
       this.updateLogSettings(true, nextLevel);
@@ -547,7 +653,9 @@ export struct LogsPage {
   }
 
   @Builder
-  Header() { DestinationTitle({ titleText: $r('app.string.tools_logs') }) }
+  Header() {
+    DestinationTitle({ titleText: this.viewTitle, selectable: true, onSelect: (): void => { this.openViewMenu(); } })
+  }
 
   @Builder
   MorePopup() {
@@ -585,9 +693,9 @@ export struct LogsPage {
             }
           })
           LogMenuRow({
-            title: $r('app.string.logs_export'),
+            title: $r('app.string.logs_export_diagnostics'),
             symbolIcon: $r('sys.symbol.arrow_down_to_line'),
-            interactive: !this.isExporting && this.recordCount > 0,
+            interactive: !this.isExporting,
             onPress: (): void => {
               this.dismissMore();
               this.saveFile();
@@ -757,7 +865,8 @@ export struct LogsPage {
       LogRecordDetails({
         row: this.selected,
         onCopy: (): void => { this.copySelected(); },
-        onCopyValue: (text: string): void => { this.copyText(text); }
+        onCopyValue: (text: string): void => { this.copyText(text); },
+        onShowRun: (run: string): void => { this.showRun(run); }
       })
     }
   }
@@ -804,7 +913,7 @@ export struct LogsPage {
   @Builder
   LogControls() {
     Column() {
-      if (this.settings.saved.captureLogs && (this.searchShown || this.query !== '')) {
+      if ((this.logView === 'events' || this.settings.saved.captureLogs) && (this.searchShown || this.query !== '')) {
         Search({ value: this.query, placeholder: $r('app.string.logs_search') })
           .textFont({ size: 16, family: this.appStyle.fontFamily })
           .placeholderFont({ size: 16, family: this.appStyle.fontFamily })
@@ -818,7 +927,7 @@ export struct LogsPage {
       if (this.hasFilters) {
         this.LevelFilterChips()
       }
-      if (this.settings.saved.captureLogs && this.recordCount > 0 &&
+      if (this.logView === 'core' && this.settings.saved.captureLogs && this.recordCount > 0 &&
         (!this.conn.coreReady || this.streamState === 'failed' || this.streamState === 'retrying')) {
         Row({ space: 8 }) {
           Text($r('app.string.logs_disconnected'))
@@ -878,10 +987,12 @@ export struct LogsPage {
           .onAppear((): void => { this.viewport.bind(this.active); })
           .onDisAppear((): void => this.viewport.release())
           .onScrollIndex((first: number, last: number): void => {
-            this.viewport.capture<LogListRow>(this.rows, first, last, (key: string): void => { this.history.window.anchor = key; });
+            this.viewport.capture<LogListRow>(this.rows, first, last,
+              (key: string): void => { this.currentHistory().window.anchor = key; });
           })
           .onDidScroll((): void => {
-            this.viewport.captureCurrent<LogListRow>(this.rows, (key: string): void => { this.history.window.anchor = key; });
+            this.viewport.captureCurrent<LogListRow>(this.rows,
+              (key: string): void => { this.currentHistory().window.anchor = key; });
           })
           .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
             if (this.viewport.isUserAway(offset, source) && !this.paused) {
@@ -890,7 +1001,7 @@ export struct LogsPage {
             }
           })
 
-          if (this.shownCount === 0) {
+          if (this.shownCount === 0 && (this.logView === 'core' || this.eventsLoaded)) {
             Scroll() {
               EmptyState({
                 icon: $r('sys.symbol.doc_text'),
@@ -917,6 +1028,7 @@ export struct LogsPage {
         .layoutWeight(1)
         .width('100%')
 
+        RecordActionMenu({ menuState: this.menuState })
         Column().bindSheet($$this.filtering, this.FilterSheet, {
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
           systemMaterial: this.appStyle.sheetMaterial(),

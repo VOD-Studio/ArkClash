@@ -31,10 +31,6 @@ function errorPath(filesDir: string): string {
   return `${filesDir}/core_error.txt`;
 }
 
-function lastErrorPath(filesDir: string): string {
-  return `${filesDir}/last-core-error.json`;
-}
-
 function startupStagePath(filesDir: string): string {
   return `${filesDir}/core-startup-stage.json`;
 }
@@ -42,27 +38,6 @@ function startupStagePath(filesDir: string): string {
 interface CoreStartupStage {
   secret: string;
   stage: string;
-}
-
-export interface CoreStartFailure {
-  time: number;
-  message: string;
-}
-
-const CORE_ERROR_MAX_LENGTH = 400;
-
-/** 脱敏内核启动失败文本，避免把订阅链接、沙箱绝对路径或换行写进持久诊断记录。 */
-export function sanitizeCoreError(raw: string, filesDir: string = ''): string {
-  let text = typeof raw === 'string' ? raw : '';
-  if (filesDir !== '') {
-    text = text.split(filesDir).join('<sandbox>');
-  }
-  text = text.replace(new RegExp('https?://\\S+', 'gi'), '[url]');
-  text = text.replace(new RegExp('[\\r\\n\\t]+', 'g'), ' ').replace(new RegExp(' {2,}', 'g'), ' ').trim();
-  if (text.length > CORE_ERROR_MAX_LENGTH) {
-    text = `${text.slice(0, CORE_ERROR_MAX_LENGTH - 3)}...`;
-  }
-  return text;
 }
 
 export interface RuntimeInstance {
@@ -194,50 +169,9 @@ export async function readRuntime(filesDir: string): Promise<RuntimeConfig | und
   return config;
 }
 
-/** Written by ClashVpnAbility when the core fails to start, read by the UI. */
+/** 内核启动失败时由 ClashVpnAbility 写入，UI 读取一次后删除；完整经过见落盘事件日志（shared/EventLog.ets）。 */
 export function writeCoreError(filesDir: string, message: string): void {
   writeText(errorPath(filesDir), message);
-  writeLastCoreError(filesDir, message);
-}
-
-/** 持久化最近一次内核启动失败原因，供内核未就绪时在日志页查看与导出。 */
-export function writeLastCoreError(filesDir: string, message: string): void {
-  const clean = sanitizeCoreError(message, filesDir);
-  if (clean === '') {
-    return;
-  }
-  try {
-    const record: CoreStartFailure = { time: Date.now(), message: clean };
-    writeText(lastErrorPath(filesDir), JSON.stringify(record));
-  } catch (_error) {
-    // 持久诊断写入失败不影响原有错误回传。
-  }
-}
-
-export async function readLastCoreError(filesDir: string): Promise<CoreStartFailure | undefined> {
-  try {
-    const text = await readText(lastErrorPath(filesDir));
-    if (text === undefined) {
-      return undefined;
-    }
-    const parsed = JSON.parse(text) as CoreStartFailure;
-    if (typeof parsed.time !== 'number' || !Number.isSafeInteger(parsed.time) || parsed.time <= 0 ||
-      typeof parsed.message !== 'string') {
-      return undefined;
-    }
-    const clean = sanitizeCoreError(parsed.message, filesDir);
-    return clean === '' ? undefined : { time: parsed.time, message: clean };
-  } catch (_error) {
-    return undefined;
-  }
-}
-
-export async function clearLastCoreError(filesDir: string): Promise<void> {
-  try {
-    await fs.unlink(lastErrorPath(filesDir));
-  } catch (_error) {
-    // 文件不存在或删除失败不阻断正常启动。
-  }
 }
 
 /** 记录当前启动代次所处阶段，启动超时时用于定位卡住步骤，仅含固定阶段名不含隐私。 */

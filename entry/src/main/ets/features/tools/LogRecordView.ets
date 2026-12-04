@@ -1,6 +1,10 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { EventValue } from '../../shared/EventLog';
+import { logErrorChain, logTextPairs, LogTextPair } from './LogDetailFormat';
+import { eventFieldTitle, eventValueLabel } from './LogEventLabels';
+import { appEventDuration } from './LogEvents';
 import { LogListRow } from './LogHistory';
 import { logDialReasonLabel, logHasDns, logHasRoute, logLevelLabel, logTimestamp } from './LogLabels';
 
@@ -31,11 +35,37 @@ function appendLogField(fields: LogDetailField[], key: string, title: ResourceSt
   }
 }
 
+function eventValueCopy(value: EventValue): string {
+  return typeof value === 'string' ? value : `${value}`;
+}
+
 function buildLogDetailFields(row: LogListRow): LogDetailField[] {
   const record = row.record;
   const fields: LogDetailField[] = [];
   const timeText = logTimestamp(record.time);
   fields.push({ key: 'time', title: $r('app.string.diagnostics_time'), text: timeText, copyText: timeText });
+  const event = record.appEvent;
+  if (event !== undefined) {
+    // 运行事件逐字段排版：键名和常见取值本地化，复制得到原始取值。
+    appendLogField(fields, 'source', $r('app.string.diagnostics_source'), record.tag ?? '');
+    appendLogField(fields, 'code', $r('app.string.logs_field_code'), event.ev);
+    if (event.ms !== undefined) {
+      appendLogField(fields, 'ms', $r('app.string.logs_field_duration'), appEventDuration(event.ms));
+    }
+    appendLogField(fields, 'run', $r('app.string.logs_field_run'), event.run ?? '');
+    if (event.pid !== undefined) {
+      appendLogField(fields, 'pid', $r('app.string.logs_field_pid'), `${event.pid}`);
+    }
+    const values = event.kv;
+    if (values !== undefined) {
+      Object.keys(values).forEach((key: string): void => {
+        const value = values[key];
+        fields.push({ key: `kv.${key}`, title: eventFieldTitle(key), text: eventValueLabel(key, value),
+          copyText: eventValueCopy(value) });
+      });
+    }
+    return fields;
+  }
   appendLogField(fields, 'tag', $r('app.string.logs_field_tag'), record.tag ?? '');
   if (row.summary !== record.message && row.summary !== '') {
     appendLogField(fields, 'event', $r('app.string.logs_field_event'), row.summary);
@@ -45,6 +75,10 @@ function buildLogDetailFields(row: LogListRow): LogDetailField[] {
   appendLogField(fields, 'proxy', $r('app.string.diagnostics_exit'), record.proxy ?? '');
   appendLogField(fields, 'source', $r('app.string.diagnostics_source'), record.source ?? '');
   appendLogField(fields, 'detail', $r('app.string.logs_field_detail'), record.detail ?? '');
+  // 正文里的 key=value 单独成行，不再挤在原文里读。
+  logTextPairs(record.message).forEach((pair: LogTextPair): void => {
+    fields.push({ key: `pair.${pair.key}`, title: pair.key, text: pair.value, copyText: pair.value });
+  });
   return fields;
 }
 
@@ -284,10 +318,33 @@ export struct LogRecordDetails {
   @Local private appStyle: AppearanceState = appAppearance;
   @Event onCopy: () => void = () => {};
   @Event onCopyValue: (text: string) => void = () => {};
+  @Event onShowRun: (run: string) => void = () => {};
 
   @Computed
   get detailFields(): LogDetailField[] {
     return buildLogDetailFields(this.row);
+  }
+
+  // 运行事件只展示错误正文；内核日志展示原文。两者都按「: 」拆成逐层原因，最后一层是根因。
+  @Computed
+  get messageText(): string {
+    const event = this.row.record.appEvent;
+    return event !== undefined ? event.msg ?? '' : this.row.record.message;
+  }
+
+  @Computed
+  get messageTitle(): ResourceStr {
+    return this.row.record.appEvent !== undefined ? $r('app.string.logs_field_error') : $r('app.string.logs_raw_message');
+  }
+
+  @Computed
+  get messageChain(): string[] {
+    return logErrorChain(this.messageText);
+  }
+
+  @Computed
+  get runId(): string {
+    return this.row.record.appEvent?.run ?? '';
   }
 
   @Computed
@@ -389,27 +446,58 @@ export struct LogRecordDetails {
           .clip(true)
         }
 
-        Column({ space: 8 }) {
-          Text($r('app.string.logs_raw_message'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_secondary'))
-          Text(this.row.record.message)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
-            .lineHeight(20)
-            .width('100%')
-            .fontColor($r('sys.color.font_primary'))
-            .wordBreak(WordBreak.BREAK_WORD)
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
+        if (this.messageChain.length > 0) {
+          Column({ space: 10 }) {
+            Text(this.messageTitle)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('sys.color.font_secondary'))
+            ForEach(this.messageChain, (line: string, index: number) => {
+              Row({ space: 6 }) {
+                if (index > 0) {
+                  Text('↳')
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .lineHeight(20)
+                    .fontColor($r('sys.color.font_tertiary'))
+                }
+                Text(line)
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(14)
+                  .lineHeight(20)
+                  .fontWeight(index > 0 && index === this.messageChain.length - 1 ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(index > 0 && index === this.messageChain.length - 1 ?
+                    logLevelInk(this.row.record.level, this.appStyle.palette.brand) : $r('sys.color.font_primary'))
+                  .wordBreak(WordBreak.BREAK_WORD)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .textSelectable(TextSelectableMode.SELECTABLE_UNFOCUSABLE)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+              .padding({ left: Math.min(index, 3) * 10 })
+            }, (line: string, index: number): string => `${index}:${line}`)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding(16)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .borderRadius(22)
         }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%')
-        .padding(16)
-        .backgroundColor(this.appStyle.palette.cardBackground)
-        .borderRadius(22)
+
+        if (this.runId !== '') {
+          Button($r('app.string.logs_same_run'), { type: ButtonType.Capsule })
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+            .backgroundColor(this.appStyle.palette.surfaceBlock)
+            .width('100%')
+            .height(48)
+            .id('logs-same-run')
+            .onClick((): void => { this.onShowRun(this.runId); })
+        }
 
         Button($r('app.string.logs_copy_record'), { type: ButtonType.Capsule })
           .fontFamily(this.appStyle.fontFamily)
