@@ -98,7 +98,6 @@
 * **diagnostics:** 诊断头补齐安装包与签名信息，崩溃事件记函数偏移与内核构建号 ([1a61221](https://github.com/VOD-Studio/ArkClash/commit/1a61221f3da4d1b249b04837ad373daa9d747014))
 * **profiles:** 直连订阅请求同样写入运行事件并记录系统错误码 ([6b8bb93](https://github.com/VOD-Studio/ArkClash/commit/6b8bb931f3e783529994ed8eec6597d6f0c365a4))
 * **toolchain:** TLS 辅助函数不再覆盖调用方存在栈指针下方的帧指针 ([9600aee](https://github.com/VOD-Studio/ArkClash/commit/9600aee54647e402e35f9891cfe930b5626d1bc8))
-* 配置用到系统 DNS 时内核启动即崩溃，补齐诊断信息 ([1145ee6](https://github.com/VOD-Studio/ArkClash/commit/1145ee64ea05500e1ba4accc2e9dda10db96f021))
 
 ## [0.6.8](https://github.com/VOD-Studio/ArkClash/compare/v0.6.7...v0.6.8) (2026-12-04)
 
