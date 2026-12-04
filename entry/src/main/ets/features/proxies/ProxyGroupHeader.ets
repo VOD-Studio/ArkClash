@@ -62,6 +62,11 @@ export struct ProxyGroupHeader {
     return this.group.expanded ? PINNED_RADIUS * this.group.floating : PROXY_GROUP_RADIUS;
   }
 
+  // 没有链路时不放空文字，否则类型胶囊会被行间距顶开。
+  private chainItems(): string[] {
+    return this.group.chain === '' ? [] : [this.group.chain];
+  }
+
   private spring(): AnimateParam {
     return this.motionEnabled ? { curve: curves.springMotion(0.32, 1) } : { duration: 0 };
   }
@@ -136,7 +141,7 @@ export struct ProxyGroupHeader {
         .width('100%')
       Row({ space: 6 }) {
         // 按出口名重建文字，换节点时新名字从下方翻上来。
-        ForEach([this.group.chain], (chain: string): void => {
+        ForEach(this.chainItems(), (chain: string): void => {
           Text(chain)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12.5)
