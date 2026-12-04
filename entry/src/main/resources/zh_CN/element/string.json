@@ -6335,6 +6335,14 @@
     {
       "name": "event_field_rss",
       "value": "内存占用（KB）"
+    },
+    {
+      "name": "logs_export_redacted",
+      "value": "脱敏导出"
+    },
+    {
+      "name": "logs_export_raw",
+      "value": "导出原文"
     }
   ]
 }

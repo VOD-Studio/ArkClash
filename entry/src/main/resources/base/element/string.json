@@ -6355,6 +6355,14 @@
     {
       "name": "event_field_rss",
       "value": "Memory (KB)"
+    },
+    {
+      "name": "logs_export_redacted",
+      "value": "Export redacted"
+    },
+    {
+      "name": "logs_export_raw",
+      "value": "Export original"
     }
   ]
 }

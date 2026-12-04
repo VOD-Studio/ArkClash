@@ -120,6 +120,7 @@ export struct LogsPage {
   private eventRedaction: boolean = false;
   // 内核日志行按哪种开关状态显示。切换后重新订阅，从内核环形缓冲的快照按新状态重建列表。
   private coreRedaction: boolean = false;
+  private exportAfterMore: boolean = false;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
@@ -357,6 +358,7 @@ export struct LogsPage {
   }
 
   private dismissOverlays(): void {
+    this.exportAfterMore = false;
     this.moreShown = false;
     this.filtering = false;
     this.detailsShown = false;
@@ -570,7 +572,21 @@ export struct LogsPage {
     await this.copyText(logCopyText(row.record, row.summary));
   }
 
-  private async saveFile(): Promise<void> {
+  // 导出会离开应用沙箱，每次由用户明确选择是否脱敏，不跟随屏幕显示的开关（ADR-0047）。
+  private openExportMenu(): void {
+    if (!this.active || this.isExporting || this.menuState.shown || this.filtering || this.detailsShown) { return; }
+    const choices: RecordMenuOption[] = [
+      { key: 'redacted', title: $r('app.string.logs_export_redacted') },
+      { key: 'raw', title: $r('app.string.logs_export_raw') }
+    ];
+    this.menuState.open($r('app.string.logs_export_diagnostics'), choices, (choice: string): void => {
+      if (choice === 'redacted' || choice === 'raw') {
+        this.saveFile(choice === 'redacted');
+      }
+    });
+  }
+
+  private async saveFile(redact: boolean): Promise<void> {
     if (this.isExporting) { return; }
     this.isExporting = true;
     // 导出未过滤的完整快照：内核日志取当前已收到的，运行事件重新从文件读。
@@ -585,11 +601,10 @@ export struct LogsPage {
       await flushEventLog();
       const events = await readEventLog(context.filesDir);
       const header = await diagnosticHeader(context, state);
-      const redact = this.settings.saved.redactLogs === true;
       header.push(`redaction: ${redact ? 'on' : 'off'}`);
       const crashes = (await readCoreCrashes(context.filesDir)).map((crash: CoreCrashReport): CoreCrashReport =>
-        redact ? { t: crash.t, name: crash.name, message: sanitizeDiagnosticText(crash.message), frame: crash.frame,
-          text: redactDiagnosticLines(crash.text) } : crash);
+        redact ? { t: crash.t, name: crash.name, message: sanitizeDiagnosticText(crash.message, '', Number.MAX_SAFE_INTEGER),
+          frame: crash.frame, text: redactDiagnosticLines(crash.text) } : crash);
       const coreLogs = redact ? snapshot.map(redactLogRecord) : snapshot;
       if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, coreLogs, crashes)) {
         this.toast($r('app.string.logs_exported'));
@@ -738,8 +753,9 @@ export struct LogsPage {
             symbolIcon: $r('sys.symbol.arrow_down_to_line'),
             interactive: !this.isExporting,
             onPress: (): void => {
+              // 选择面板要等弹出菜单完全收起后再打开，见 docs/agents/ui.md「操作反馈」。
+              this.exportAfterMore = true;
               this.dismissMore();
-              this.saveFile();
             }
           })
         }
@@ -821,7 +837,14 @@ export struct LogsPage {
         focusable: true, mask: true, targetSpace: 8, width: LOG_MORE_MENU_WIDTH, radius: 24,
         popupColor: this.appStyle.palette.cardBackground, systemMaterial: this.appStyle.sheetMaterial(),
         transition: this.reduceMotion ? TransitionEffect.IDENTITY : this.moreTransition,
-        onStateChange: (event: PopupStateChangeParam): void => { if (!event.isVisible) { this.dismissMore(); } }
+        onStateChange: (event: PopupStateChangeParam): void => {
+          if (event.isVisible) { return; }
+          this.dismissMore();
+          if (this.exportAfterMore) {
+            this.exportAfterMore = false;
+            this.openExportMenu();
+          }
+        }
       })
     }
     .height('100%')
