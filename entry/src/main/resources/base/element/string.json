@@ -6270,7 +6270,7 @@
     },
     {
       "name": "event_profile_fetch",
-      "value": "Subscription fetched through the core"
+      "value": "Subscription request"
     },
     {
       "name": "event_field_status",

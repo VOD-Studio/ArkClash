@@ -6250,7 +6250,7 @@
     },
     {
       "name": "event_profile_fetch",
-      "value": "经内核下载订阅"
+      "value": "订阅网络请求"
     },
     {
       "name": "event_field_status",
