@@ -113,9 +113,12 @@ type Identity struct {
 	BootID         string
 	ConfigRevision uint64
 	CaptureLogs    bool
+	RedactLogs     bool
 }
 
 type Hub struct {
+	// 日志页「脱敏」开关，采集协程逐条读取，不经锁；切换只影响此后的记录。
+	redactLogs atomic.Bool
 	// 严格单向锁序：eng.mu -> h.mu -> collector.mu -> h.statsMu。
 	mu          sync.Mutex
 	identity    Identity
@@ -668,6 +671,7 @@ func (h *Hub) Start(id Identity) func() {
 	workers := h.stopLocked()
 	h.identity = id
 	h.reloading = false
+	h.redactLogs.Store(id.RedactLogs)
 	if id.Running && id.CaptureLogs {
 		h.ensureCollectorLocked(&h.logs, "logs")
 	}
@@ -689,6 +693,7 @@ func (h *Hub) EndReload(id Identity) func() {
 	h.mu.Lock()
 	h.identity = id
 	h.reloading = false
+	h.redactLogs.Store(id.RedactLogs)
 	h.ensureCaptureCollectorsLocked()
 	var workers []<-chan struct{}
 	if id.Running && id.CaptureLogs {
@@ -701,6 +706,10 @@ func (h *Hub) EndReload(id Identity) func() {
 		return nil
 	}
 	return func() { waitDiagnosticWorkers(workers) }
+}
+
+func (h *Hub) SetRedactLogs(enabled bool) {
+	h.redactLogs.Store(enabled)
 }
 
 func (h *Hub) SetCaptureLogs(enabled bool) func() {

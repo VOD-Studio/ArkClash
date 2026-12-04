@@ -98,7 +98,7 @@ func TestDiagnosticLogDescriptionsOnlyUseKnownTemplatesAndCauses(t *testing.T) {
 		{routeMatchTemplate, "private node and endpoint", "route_selected", ""},
 		{"[DNS] hijack udp:%s from %s", "private endpoints", "dns_udp", ""},
 		{"[Rule] use default rules", "", "default_rules", ""},
-		{"[Rule] rematch proxy %s update metadata to rematch-name=%q sub-rule=%q", "private settings", "template", ""},
+		{"Parse age-secret-key error: %s", "private AGE-SECRET-KEY-1QQQ", "template", ""},
 		{dialTemplate, "[TCP] dial timeout-node private error: connect: connection refused", "dial_failed", "connection refused"},
 		{dialTemplate, "[TCP] dial private error: context deadline exceeded", "dial_failed", "timeout"},
 		{dialTemplate, "[TCP] dial private error: x509: certificate has expired", "dial_failed", "certificate"},
@@ -109,5 +109,50 @@ func TestDiagnosticLogDescriptionsOnlyUseKnownTemplatesAndCauses(t *testing.T) {
 			strings.Contains(got.Message, "private") || strings.Contains(got.Message, "timeout-node") {
 			t.Fatalf("unexpected fallback classification for %s: %+v", item.event, got)
 		}
+	}
+}
+
+// 非敏感模板保留参数，只抹掉链接路径、凭据和裸 IP；敏感模板仍只显示字面量。
+func TestStaticTemplatesKeepSanitizedArguments(t *testing.T) {
+	got := DescribeLog(log.Event{
+		Template: "[%s] using HTTP/2 for this upstream: %v",
+		Payload:  "[dns.google] using HTTP/2 for this upstream: https://dns.google/dns-query?token=abc via 8.8.8.8:443",
+	})
+	if got.Event != "template" || !strings.Contains(got.Message, "using HTTP/2 for this upstream") ||
+		!strings.Contains(got.Message, "dns.google") || strings.Contains(got.Message, "token=abc") ||
+		strings.Contains(got.Message, "8.8.8.8") {
+		t.Fatalf("static template lost or leaked arguments: %+v", got)
+	}
+	sensitive := DescribeLog(log.Event{
+		Template: "Auth success from %s -> %s",
+		Payload:  "Auth success from 10.0.0.2:5555 -> alice",
+	})
+	if sensitive.Message != "Auth success from … -> …" {
+		t.Fatalf("sensitive template must stay literal: %+v", sensitive)
+	}
+}
+
+// 关闭脱敏：保留链接、地址与模板参数，凭据与 WireGuard 私钥配置仍遮盖；hilog 用的 DescribeLog 始终全量脱敏。
+func TestPlainLogPolicyKeepsAddressesButMasksCredentials(t *testing.T) {
+	event := log.Event{
+		Template: "[%s] dial %s %s --> %s error: %s",
+		Payload:  "[TCP] dial HK (match DomainSuffix/example.com) 198.18.0.1:5000 --> example.com:443 error: dial tcp 203.0.113.9:443: connect: connection refused token=abc",
+	}
+	plain := describeLog(event, logPolicy{})
+	if !strings.Contains(plain.Detail, "203.0.113.9:443") || strings.Contains(plain.Detail, "token=abc") {
+		t.Fatalf("plain dial detail = %q", plain.Detail)
+	}
+	redacted := DescribeLog(event)
+	if strings.Contains(redacted.Detail, "203.0.113.9") {
+		t.Fatalf("redacted dial detail leaks address: %q", redacted.Detail)
+	}
+	wg := describeLog(log.Event{Template: "dynamic", Payload: "[WG](x) private_key=abcd public_key=efgh"}, logPolicy{})
+	if strings.Contains(wg.Message, "abcd") {
+		t.Fatalf("plain policy leaked WireGuard private key: %+v", wg)
+	}
+	sensitive := describeLog(log.Event{Template: "Auth success from %s -> %s",
+		Payload: "Auth success from 10.0.0.2:5555 -> alice"}, logPolicy{})
+	if !strings.Contains(sensitive.Message, "10.0.0.2:5555") {
+		t.Fatalf("plain policy should keep template arguments: %+v", sensitive)
 	}
 }

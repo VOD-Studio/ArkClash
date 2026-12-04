@@ -252,6 +252,7 @@ func (e *Engine) diagIdentityLocked() diagnostics.Identity {
 		BootID:         e.bootID,
 		ConfigRevision: e.configRevision,
 		CaptureLogs:    e.current.General.CaptureLogs,
+		RedactLogs:     e.current.General.RedactLogs,
 	}
 }
 

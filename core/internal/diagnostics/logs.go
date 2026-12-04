@@ -42,6 +42,12 @@ var (
 	logIPv6BarePattern    = regexp.MustCompile(`(?i)(?:(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*|[0-9a-f]{1,4}::[0-9a-f:]*|::[0-9a-f:]+)(?:%[a-z0-9_.-]+)?`)
 )
 
+var (
+	// 参数可能带密钥、凭据或证书内容的模板只显示构建期提取的字面量。
+	logSensitiveTemplatePattern = regexp.MustCompile(`(?i)secret|auth|key|passw|token|cert|private|uuid|userinfo|reality|psk`)
+	logAgeKeyPattern            = regexp.MustCompile(`(?i)AGE-SECRET-KEY-1[0-9A-Z]+`)
+)
+
 type LogRecord struct {
 	ID    string `json:"id"`
 	Time  int64  `json:"time"`
@@ -94,11 +100,29 @@ func cleanLogField(raw string, maxBytes int) string {
 	return cleaned
 }
 
+func wireGuardConfigDump(raw string) bool {
+	lower := strings.ToLower(raw)
+	return strings.Contains(lower, "private_key=") || strings.Contains(lower, "preshared_key=") ||
+		strings.Contains(lower, "wireguard ipc conf")
+}
+
+func maskCredentials(text string) string {
+	text = logAgeKeyPattern.ReplaceAllString(text, "AGE-SECRET-KEY-…")
+	text = logBearerPattern.ReplaceAllString(text, "Bearer …")
+	return logSecretKVPattern.ReplaceAllString(text, "${1}=…")
+}
+
+// 关闭脱敏时的原文：只遮凭据本身（键值形式的密码与令牌、Bearer、age 私钥、WireGuard 私钥配置），保留链接、域名和地址。
+func plainLogText(raw string, maxBytes int) string {
+	if wireGuardConfigDump(raw) {
+		return "WireGuard IPC config updated"
+	}
+	return cleanLogField(maskCredentials(raw), maxBytes)
+}
+
 // 脱敏自由文本中的链接、凭据、私钥、解析域名和裸 IP，避免代理服务器地址或订阅凭据进入日志与导出文件。
 func sanitizeLogText(raw string) string {
-	lower := strings.ToLower(raw)
-	if strings.Contains(lower, "private_key=") || strings.Contains(lower, "preshared_key=") ||
-		strings.Contains(lower, "wireguard ipc conf") {
+	if wireGuardConfigDump(raw) {
 		return "WireGuard IPC config updated"
 	}
 	text := strings.Map(func(r rune) rune {
@@ -107,6 +131,7 @@ func sanitizeLogText(raw string) string {
 		}
 		return r
 	}, raw)
+	text = logAgeKeyPattern.ReplaceAllString(text, "AGE-SECRET-KEY-…")
 	text = logURLPattern.ReplaceAllString(text, "${1}://…")
 	text = logBearerPattern.ReplaceAllString(text, "Bearer …")
 	text = logSecretKVPattern.ReplaceAllString(text, "${1}=…")
@@ -149,6 +174,25 @@ func sanitizeDNSUpstream(raw string) string {
 		return parsed.Scheme + "://" + parsed.Host + path
 	}
 	return logUserInfoPattern.ReplaceAllString(trimmed, "…")
+}
+
+// 日志页「脱敏」开关：redact 为 false 时自由文本只遮凭据，保留链接、域名和地址（ADR-0047）。
+type logPolicy struct {
+	redact bool
+}
+
+func (p logPolicy) freeText(raw string) string {
+	if p.redact {
+		return sanitizeLogText(raw)
+	}
+	return plainLogText(raw, 512)
+}
+
+func (p logPolicy) dnsUpstream(raw string) string {
+	if p.redact {
+		return sanitizeDNSUpstream(raw)
+	}
+	return plainLogText(raw, 192)
 }
 
 func normalizeDialRule(raw string) string {
@@ -216,7 +260,7 @@ func parseRouteDiagnosticLog(event log.Event, direct bool) LogText {
 	}
 }
 
-func parseDialDiagnosticLog(event log.Event) LogText {
+func parseDialDiagnosticLog(event log.Event, policy logPolicy) LogText {
 	reason := diagnosticLogCause(event.Payload)
 	tagged := logTagPrefixPattern.FindStringSubmatch(event.Payload)
 	if len(tagged) != 3 {
@@ -231,7 +275,7 @@ func parseDialDiagnosticLog(event log.Event) LogText {
 	rule := normalizeDialRule(match[2])
 	source := cleanLogField(match[3], 96)
 	target := cleanLogField(match[5], 192)
-	detail := sanitizeLogText(match[6])
+	detail := policy.freeText(match[6])
 	if detail == "" {
 		detail = reason
 	}
@@ -264,7 +308,7 @@ func parseDialDiagnosticLog(event log.Event) LogText {
 	}
 }
 
-func parseDNSDiagnosticLog(event log.Event) (LogText, bool) {
+func parseDNSDiagnosticLog(event log.Event, policy logPolicy) (LogText, bool) {
 	switch event.Template {
 	case "[DNS] hijack udp:%s from %s":
 		if m := logDNSUDPPattern.FindStringSubmatch(event.Payload); len(m) == 3 {
@@ -312,7 +356,7 @@ func parseDNSDiagnosticLog(event log.Event) (LogText, bool) {
 		if m := logDNSQueryPattern.FindStringSubmatch(event.Payload); len(m) == 4 {
 			domain := cleanLogField(m[1], 192)
 			qtype := cleanLogField(m[2], 24)
-			upstream := sanitizeDNSUpstream(m[3])
+			upstream := policy.dnsUpstream(m[3])
 			detail := qtype
 			if upstream != "" {
 				detail = qtype + " · " + upstream
@@ -335,7 +379,7 @@ func parseDNSDiagnosticLog(event log.Event) (LogText, bool) {
 				detail := answers
 				msg := "[DNS] " + domain + " --> " + answers
 				if hasUpstream {
-					safeUpstream := sanitizeDNSUpstream(upstream)
+					safeUpstream := policy.dnsUpstream(upstream)
 					if safeUpstream != "" {
 						detail = answers + " · " + safeUpstream
 						msg += " from " + safeUpstream
@@ -357,7 +401,7 @@ func parseDNSDiagnosticLog(event log.Event) (LogText, bool) {
 		if body, ok := strings.CutPrefix(event.Payload, "[DNS] resolve "); ok {
 			if domain, errText, ok := strings.Cut(body, " error: "); ok {
 				domain = cleanLogField(domain, 192)
-				safeErr := sanitizeLogText(errText)
+				safeErr := policy.freeText(errText)
 				msg := "[DNS] resolve " + domain + " failed"
 				if safeErr != "" {
 					msg = "[DNS] resolve " + domain + " error: " + safeErr
@@ -428,19 +472,27 @@ func parseICMPDiagnosticLog(event log.Event) (LogText, bool) {
 	}
 }
 
-func describeStaticTemplate(text string) LogText {
+// 已知模板保留参数（ADR-0047 修订 ADR-0029 的纯字面量做法）。脱敏开启时按组件日志同一标准处理，
+// 敏感模板或脱敏后为空时退回构建期提取的字面量。
+func describeStaticTemplate(template, literal, payload string, policy logPolicy) LogText {
+	text := literal
+	if !policy.redact || !logSensitiveTemplatePattern.MatchString(template) {
+		if safe := policy.freeText(payload); safe != "" {
+			text = safe
+		}
+	}
 	if tagged := logTagPrefixPattern.FindStringSubmatch(text); len(tagged) == 3 && logSafeTagPattern.MatchString(tagged[1]) {
 		return LogText{Event: "template", Tag: tagged[1], Message: text}
 	}
 	return LogText{Event: "template", Message: text}
 }
 
-func describeComponentLog(payload string) LogText {
+func describeComponentLog(payload string, policy logPolicy) LogText {
 	if payload == "" {
 		return LogText{Event: "other", Message: "Core event"}
 	}
 	if wg := logWGPattern.FindStringSubmatch(payload); len(wg) == 2 {
-		safe := sanitizeLogText(wg[1])
+		safe := policy.freeText(wg[1])
 		if safe == "" {
 			return LogText{Event: "other", Tag: "WG", Message: "Core event"}
 		}
@@ -455,15 +507,20 @@ func describeComponentLog(payload string) LogText {
 		tag = tagged[1]
 		body = tagged[2]
 	}
-	safe := sanitizeLogText(body)
+	safe := policy.freeText(body)
 	if safe == "" {
 		return LogText{Event: "other", Tag: tag, Message: "Core event"}
 	}
 	return LogText{Event: "component", Tag: tag, Message: safe}
 }
 
-// DescribeLog 将连接、拨号和 DNS 模板解析为结构化字段；自由错误正文与组件动态日志统一脱敏，不泄露凭据、链接或代理服务器地址。
+// DescribeLog 按全量脱敏解析，供写入系统 hilog 等沙箱外的去处使用，与日志页开关无关。
 func DescribeLog(event log.Event) LogText {
+	return describeLog(event, logPolicy{redact: true})
+}
+
+// describeLog 将连接、拨号和 DNS 模板解析为结构化字段；自由正文按 policy 处理，凭据始终遮盖。
+func describeLog(event log.Event, policy logPolicy) LogText {
 	switch event.Template {
 	case "[ArkClash] core started":
 		return LogText{Event: "core_started", Tag: "ArkClash", Message: event.Template}
@@ -472,7 +529,7 @@ func DescribeLog(event log.Event) LogText {
 	case "[ArkClash] core stopped with pending VPN resources: %s":
 		detail := ""
 		if _, rest, ok := strings.Cut(event.Payload, ": "); ok {
-			detail = sanitizeLogText(rest)
+			detail = policy.freeText(rest)
 		}
 		return LogText{Event: "vpn_cleanup", Tag: "ArkClash", Message: "[ArkClash] core stopped with pending VPN resources", Detail: detail}
 	case "[ArkClash] reloaded profile %s":
@@ -483,7 +540,7 @@ func DescribeLog(event log.Event) LogText {
 		"[%s] %s --> %s doesn't match any rule using %s":
 		return parseRouteDiagnosticLog(event, false)
 	case "[%s] dial %s %s --> %s error: %s", "[%s] dial %s (match %s/%s) %s --> %s error: %s":
-		return parseDialDiagnosticLog(event)
+		return parseDialDiagnosticLog(event, policy)
 	case "[Rule] use default rules":
 		return LogText{Event: "default_rules", Tag: "Rule", Message: event.Template}
 	case "[Rule] use %s rules":
@@ -491,7 +548,7 @@ func DescribeLog(event log.Event) LogText {
 	case "XTLS Vision direct read start", "XTLS Vision direct write start":
 		return LogText{Event: "vision_direct", Tag: "XTLS", Message: event.Template}
 	}
-	if dnsLog, ok := parseDNSDiagnosticLog(event); ok {
+	if dnsLog, ok := parseDNSDiagnosticLog(event, policy); ok {
 		return dnsLog
 	}
 	if sniffLog, ok := parseSnifferDiagnosticLog(event); ok {
@@ -501,9 +558,9 @@ func DescribeLog(event log.Event) LogText {
 		return icmpLog
 	}
 	if text := log.ArkClashStaticLogMessage(event.Template); text != "" {
-		return describeStaticTemplate(text)
+		return describeStaticTemplate(event.Template, text, event.Payload, policy)
 	}
-	return describeComponentLog(event.Payload)
+	return describeComponentLog(event.Payload, policy)
 }
 
 func diagnosticLogCause(payload string) string {
@@ -547,7 +604,7 @@ func (c *diagnosticCollector) collectLogs() {
 				return
 			case event := <-input:
 				c.appendLog(LogRecord{ID: diagnosticID(), Time: time.Now().UnixMilli(),
-					Level: event.Type(), LogText: DescribeLog(event)})
+					Level: event.Type(), LogText: describeLog(event, logPolicy{redact: c.hub.redactLogs.Load()})})
 			}
 		}
 	}()

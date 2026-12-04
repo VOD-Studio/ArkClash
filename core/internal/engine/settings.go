@@ -775,6 +775,7 @@ func (e *Engine) UpdateGeneralSettings(request corecfg.SettingsRequest[corecfg.G
 				}
 				e.current = next
 				log.SetLevel(s.Level())
+				e.diag.SetRedactLogs(s.RedactLogs)
 				if !rebuild {
 					tx.deferUnlock(e.diag.SetCaptureLogs(s.CaptureLogs))
 				}
