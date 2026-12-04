@@ -1,7 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { DashboardLeaf } from './DashboardLeaf';
-import { dashboardGroupMonogram } from './GroupMonogram';
-import { nodeRegionCode } from './NodeRegion';
+import { LeafBadge } from '../../components/LeafBadge';
+import { nameMonogram } from '../../components/NameMonogram';
+import { nodeRegionCode } from '../../components/NodeRegion';
 
 // 延迟分档，和设计稿一致：低于 100 为优，低于 200 为一般，其余为慢。
 const FAST_DELAY_MS = 100;
@@ -20,7 +20,7 @@ export struct DashboardGroupRow {
 
   private leafCode(): string {
     const region = nodeRegionCode(this.nodeName);
-    return region !== '' ? region : dashboardGroupMonogram(this.groupName);
+    return region !== '' ? region : nameMonogram(this.groupName);
   }
 
   private tested(): boolean {
@@ -42,7 +42,7 @@ export struct DashboardGroupRow {
   build() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        DashboardLeaf({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.active })
+        LeafBadge({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.active })
         Column() {
           Text(this.groupName)
             .fontFamily(this.appStyle.fontFamily)

@@ -1,4 +1,4 @@
-import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { AppearanceState, appAppearance } from './AppearanceState';
 
 const DOT_SIZE = 5;
 const DOT_PERIOD = 450;
@@ -7,7 +7,7 @@ const DOT_DIM = 0.25;
 
 /** 测速中的三个跳动圆点。只在测速期间挂载，卸载后动画随组件一起结束。 */
 @ComponentV2
-export struct DashboardDots {
+export struct PulseDots {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param motionEnabled: boolean = true;
   @Local private lit: boolean = false;

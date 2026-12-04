@@ -5,10 +5,10 @@ import { generalSettingsState, GeneralSettingsState } from '../client/GeneralSet
 import { AppearanceState, appAppearance } from '../components/AppearanceState';
 import { AppGlyph } from '../components/AppGlyph';
 import { HEADER_ACTION, HEADER_ICON_SIZE } from '../components/Theme';
-import { DashboardDots } from '../features/home/DashboardDots';
-import { DashboardLeaf } from '../features/home/DashboardLeaf';
-import { dashboardGroupMonogram } from '../features/home/GroupMonogram';
-import { nodeRegionCode, nodeRegionName } from '../features/home/NodeRegion';
+import { LeafBadge } from '../components/LeafBadge';
+import { nameMonogram } from '../components/NameMonogram';
+import { nodeRegionCode, nodeRegionName } from '../components/NodeRegion';
+import { PulseDots } from '../components/PulseDots';
 import { ProxyBrowser } from '../features/proxies/Proxies';
 import { proxyNoticeLabel } from '../features/proxies/ProxyNotice';
 import { ProxyGroupView, ProxyNodeView } from '../features/proxies/ProxyView';
@@ -149,7 +149,7 @@ export struct NodeSheet {
 
   private leafCode(node: ProxyNodeView): string {
     const region = nodeRegionCode(node.name);
-    return region !== '' ? region : dashboardGroupMonogram(node.name);
+    return region !== '' ? region : nameMonogram(node.name);
   }
 
   // 副标题是地区和协议；嵌套的代理组显示类型和它当前落到的节点。
@@ -323,7 +323,7 @@ struct NodeSheetRow {
   build() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        DashboardLeaf({ code: this.code, leafSize: 40, codeSize: 12, active: this.chosen() })
+        LeafBadge({ code: this.code, leafSize: 40, codeSize: 12, active: this.chosen() })
         Column() {
           Text(this.node.name)
             .fontFamily(this.appStyle.fontFamily)
@@ -345,7 +345,7 @@ struct NodeSheetRow {
         .layoutWeight(1)
         Row() {
           if (this.node.phase !== 'idle') {
-            DashboardDots({ motionEnabled: this.motionEnabled })
+            PulseDots({ motionEnabled: this.motionEnabled })
           } else {
             Text(this.delayLabel())
               .fontFamily(this.appStyle.fontFamily)

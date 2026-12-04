@@ -7,7 +7,7 @@ import { copyText } from './DashboardCopy';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
-import { DashboardLeaf } from './DashboardLeaf';
+import { LeafBadge } from '../../components/LeafBadge';
 
 /** 出口卡：当前出口 IP、归属和类型质量；点开看详情和重新检测。探测由首屏统一驱动。 */
 @ComponentV2
@@ -104,7 +104,7 @@ export struct DashboardExit {
   @Builder
   Leaf(code: string, active: boolean) {
     if (code !== '') {
-      DashboardLeaf({ code: code, leafSize: 30, codeSize: 10, active: active })
+      LeafBadge({ code: code, leafSize: 30, codeSize: 10, active: active })
     }
   }
 

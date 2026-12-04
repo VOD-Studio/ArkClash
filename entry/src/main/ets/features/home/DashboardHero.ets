@@ -12,10 +12,11 @@ import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { traffic, Traffic } from '../../client/Traffic';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
 import { MaskPower } from './DashboardHeroColors';
-import { DashboardDots } from './DashboardDots';
+import { PulseDots } from '../../components/PulseDots';
 import { DashboardMask } from './DashboardMask';
-import { nodeRegionCode, nodeRegionName } from './NodeRegion';
-import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, NODE_BADGE, NODE_BADGE_VIEW } from './DashboardMaskPaths';
+import { nodeRegionCode, nodeRegionName } from '../../components/NodeRegion';
+import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
+import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
 import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
@@ -449,7 +450,7 @@ export struct DashboardHero {
       .layoutWeight(1)
       Column({ space: 1 }) {
         if (this.latencyTesting) {
-          Row() { DashboardDots({ motionEnabled: this.motionEnabled }) }
+          Row() { PulseDots({ motionEnabled: this.motionEnabled }) }
             .height(24)
         } else {
           Text() {
