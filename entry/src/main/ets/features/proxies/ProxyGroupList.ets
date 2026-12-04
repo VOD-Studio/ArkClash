@@ -148,11 +148,12 @@ export struct ProxyGroupList {
     }
   }
 
-  // 吸顶后，组内滚过的节点不再从标题上方露出来；未吸顶时给一个不起作用的大矩形。
+  // 吸顶后，组内滚过的节点和组阴影都不再从标题上方露出来。
+  // 阴影跟着裁切形状画，未吸顶时也要给和卡片一样的圆角矩形，否则阴影会变成直角。
   private groupClip(group: ProxyGroupView): RectShape {
     // RectShape 的尺寸和偏移按 vp 解释（和 PathShape 的 px 坐标不同）。
     if (group.cover <= 0) {
-      return new RectShape({ width: 100000, height: 100000 });
+      return new RectShape({ width: '100%', height: '100%', radius: PROXY_GROUP_RADIUS });
     }
     return new RectShape({ width: group.coverWidth, height: group.coverExtent, radius: PROXY_GROUP_RADIUS })
       .offset({ x: 0, y: group.cover });
