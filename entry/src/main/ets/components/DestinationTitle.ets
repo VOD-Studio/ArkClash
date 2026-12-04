@@ -1,10 +1,12 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
-import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_GAP } from './Theme';
+import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION_SIZE, HEADER_GAP } from './Theme';
 
 // 自定义标题不继承原生文字标题与返回按钮之间的留白。
 const BACK_TITLE_GAP = 12;
+// 可切换标题的按压高亮与顶部圆键同高，左右留出的内边距从标题留白里扣回，文字位置不变。
+const SELECT_PRESS_INSET = 8;
 
 @ComponentV2
 export struct DestinationTitle {
@@ -30,17 +32,17 @@ export struct DestinationTitle {
   build() {
     Row() {
       if (this.selectable) {
-        Button() {
+        Button({ type: ButtonType.Capsule }) {
           Row({ space: HEADER_GAP }) {
             this.TitleText()
             AppGlyph({ name: this.actionGlyph, iconSize: 16 })
           }
         }
         .constraintSize({ maxWidth: '100%' })
-        .height('100%')
+        .height(HEADER_ACTION_SIZE)
         .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(Color.Transparent)
-        .padding({ left: 0, right: 4, top: 8, bottom: 8 })
+        .padding({ left: SELECT_PRESS_INSET, right: SELECT_PRESS_INSET })
         .accessibilityText(uiResourceText(this.getUIContext(), this.titleText))
         .onClick((): void => { this.onSelect(); })
       } else {
@@ -49,7 +51,7 @@ export struct DestinationTitle {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: BACK_TITLE_GAP, right: HEADER_GAP })
+    .padding({ left: this.selectable ? BACK_TITLE_GAP - SELECT_PRESS_INSET : BACK_TITLE_GAP, right: HEADER_GAP })
     .alignItems(VerticalAlign.Center)
   }
 }
