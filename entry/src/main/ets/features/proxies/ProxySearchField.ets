@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
+import { appearanceFade } from '../../components/AppearancePalette';
 import { PAGE_GUTTER } from '../../components/Theme';
 
 const FIELD_HEIGHT = 40;
@@ -70,7 +71,7 @@ export struct ProxySearchField {
     // 正文从搜索框背后滚过时淡出，和上面的标题栏连成一片。
     .linearGradient({
       colors: [[this.appStyle.palette.pageBackground, 0], [this.appStyle.palette.pageBackground, 0.7],
-        [Color.Transparent, 1]]
+        [appearanceFade(this.appStyle.palette.pageBackground), 1]]
     })
     .hitTestBehavior(HitTestMode.Transparent)
   }

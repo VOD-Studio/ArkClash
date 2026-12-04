@@ -45,6 +45,11 @@ export function appearanceHex(color: number): string {
   return '#' + (color & RGB_MASK).toString(16).padStart(6, '0').toUpperCase();
 }
 
+/** 同色全透明，用作渐隐的终点：Color.Transparent 是透明黑，渐变中段会发灰。 */
+export function appearanceFade(color: number): string {
+  return '#00' + appearanceHex(color).slice(1);
+}
+
 export function parseAppearanceHex(value: string): number | undefined {
   const text = value.trim();
   if (!HEX.test(text)) {
