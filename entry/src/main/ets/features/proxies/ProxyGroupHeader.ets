@@ -15,8 +15,6 @@ const PLAIN_BADGE_SIZE = 28;
 const TOOL_SIZE = 38;
 const TOOL_GAP = 6;
 const HEADER_END = 12;
-// 吸顶后下沿收成小圆角，和下面滚过的节点区分开。
-const PINNED_RADIUS = 14;
 // 按压反馈和卡片边缘之间留出的一圈卡片色。
 const PRESS_INSET = 4;
 
@@ -57,7 +55,8 @@ export struct ProxyGroupHeader {
     if (this.group.reveal.running) {
       return 0;
     }
-    return this.group.expanded ? PINNED_RADIUS * this.group.floating : PROXY_GROUP_RADIUS;
+    // 吸顶后下沿收成和上沿一样的圆角，和下面滚过的节点区分开。
+    return this.group.expanded ? PROXY_GROUP_RADIUS * this.group.floating : PROXY_GROUP_RADIUS;
   }
 
   // 没有链路时不放空文字，换节点的翻入动画只在有新名字时触发。
