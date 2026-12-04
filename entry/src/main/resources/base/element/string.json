@@ -6057,6 +6057,10 @@
       "value": "No"
     },
     {
+      "name": "logs_redact",
+      "value": "Redact logs"
+    },
+    {
       "name": "event_value_host_running",
       "value": "Running"
     },

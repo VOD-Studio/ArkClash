@@ -6037,6 +6037,10 @@
       "value": "否"
     },
     {
+      "name": "logs_redact",
+      "value": "脱敏显示"
+    },
+    {
       "name": "event_value_host_running",
       "value": "运行中"
     },

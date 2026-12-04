@@ -19,7 +19,9 @@ import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE,
   PAGE_GUTTER, SHEET_HEADER_HEIGHT
 } from '../../components/Theme';
-import { AppEvent, clearEventLog, EVENT_READ_LIMIT, flushEventLog, readEventLog } from '../../shared/EventLog';
+import {
+  AppEvent, clearEventLog, EVENT_READ_LIMIT, flushEventLog, readEventLog, redactAppEvent
+} from '../../shared/EventLog';
 import { GeneralSettings, GENERAL_LEVELS } from '../../shared/GeneralSettings';
 import { LatestPill } from './LatestPill';
 import { appEventRecords } from './LogEvents';
@@ -70,6 +72,7 @@ function cloneGeneralSettings(saved: GeneralSettings): GeneralSettings {
     closeConnections: saved.closeConnections,
     logLevel: saved.logLevel,
     captureLogs: saved.captureLogs,
+    redactLogs: saved.redactLogs,
     coreOverrides: saved.coreOverrides
   };
 }
@@ -110,6 +113,8 @@ export struct LogsPage {
   private seq: number = 0;
   private eventLoadSeq: number = 0;
   private eventReloadTimer: number = -1;
+  // 上次读取时的脱敏开关；变化后要整份重建，否则按 id 复用的旧行仍是旧文本。
+  private eventRedaction: boolean = false;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
@@ -296,8 +301,13 @@ export struct LogsPage {
       if (seq !== this.eventLoadSeq || this.logView !== 'events' || !this.active) {
         return;
       }
+      const redact = this.settings.saved.redactLogs === true;
+      if (redact !== this.eventRedaction) {
+        this.eventRedaction = redact;
+        this.eventHistory.clear();
+      }
       const first = !this.eventsLoaded;
-      this.eventHistory.receive(appEventRecords(events), 'snapshot', false);
+      this.eventHistory.receive(appEventRecords(redact ? events.map(redactAppEvent) : events), 'snapshot', false);
       this.eventsLoaded = true;
       this.refreshRows(false, first);
     }).catch((): void => {
@@ -563,7 +573,9 @@ export struct LogsPage {
       await flushEventLog();
       const events = await readEventLog(context.filesDir);
       const header = await diagnosticHeader(context, state);
-      if (await exportDiagnostics(context, header, events, snapshot)) {
+      const redact = this.settings.saved.redactLogs === true;
+      header.push(`redaction: ${redact ? 'on' : 'off'}`);
+      if (await exportDiagnostics(context, header, redact ? events.map(redactAppEvent) : events, snapshot)) {
         this.toast($r('app.string.logs_exported'));
       }
     } catch (_error) {
@@ -596,7 +608,7 @@ export struct LogsPage {
     }
   }
 
-  private async updateLogSettings(capture: boolean, level?: string): Promise<void> {
+  private async updateLogSettings(capture: boolean, level?: string, redact?: boolean): Promise<void> {
     if (this.isUpdatingSettings) { return; }
     this.isUpdatingSettings = true;
     try {
@@ -607,6 +619,7 @@ export struct LogsPage {
       const draft = cloneGeneralSettings(this.settings.saved);
       draft.captureLogs = capture;
       if (level !== undefined) { draft.logLevel = level; }
+      if (redact !== undefined) { draft.redactLogs = redact; }
       await this.settings.save(context, draft);
       this.toast($r('app.string.general_saved'));
     } catch (_error) {
@@ -680,6 +693,18 @@ export struct LogsPage {
               const nextCapture = !this.settings.saved.captureLogs;
               this.dismissMore();
               this.updateLogSettings(nextCapture);
+            }
+          })
+          LogMenuRow({
+            title: $r('app.string.logs_redact'),
+            symbolIcon: $r('sys.symbol.eye_slash'),
+            selected: this.settings.saved.redactLogs === true,
+            reduceMotion: this.reduceMotion,
+            interactive: !this.isUpdatingSettings,
+            onPress: (): void => {
+              const nextRedact = this.settings.saved.redactLogs !== true;
+              this.dismissMore();
+              this.updateLogSettings(this.settings.saved.captureLogs, undefined, nextRedact);
             }
           })
           Divider().color(this.appStyle.palette.divider).margin({ left: 12, right: 12, top: 4, bottom: 4 })
