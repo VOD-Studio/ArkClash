@@ -77,10 +77,13 @@ const kits = {
   },
   '../shared/Runtime': {
     CONTROLLER_ADDRESS: '127.0.0.1:19090',
+    clearCoreStartupStage: async () => { state.startupStage = undefined; },
+    readCoreStartupStage: async (_filesDir, secret) =>
+      state.startupStage?.secret === secret ? state.startupStage.stage : undefined,
     readRuntime: async () => state.runtime,
     readRuntimeInstance: async () => state.instance,
     takeCoreError: async () => undefined,
-    writeLastCoreError: () => {},
+    writeLastCoreError: (_filesDir, message) => { state.lastCoreError = message; },
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
       state.writingRuntime = true;
@@ -1421,4 +1424,10 @@ test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍�
 
   await runtimeMod.clearLastCoreError(dir);
   assert.equal(await runtimeMod.readLastCoreError(dir), undefined);
+
+  await runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), 'core_start');
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-2'), undefined);
+  await runtimeMod.clearCoreStartupStage(dir);
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), undefined);
 });

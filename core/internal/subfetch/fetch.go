@@ -3,16 +3,22 @@ package subfetch
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/VOD-Studio/ArkClash/core/internal/ruletunnel"
 	"github.com/metacubex/http"
+	"github.com/metacubex/mihomo/log"
 )
 
 // 经内核下载的订阅最大字节数，超过就算失败，防止异常响应占满内存。
@@ -114,6 +120,7 @@ func Fetch(req Request, observe func() RuntimeView) (result Result) {
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
+		log.Warnln("[ArkClash] subscription fetch failed: %s", describeFetchError(err))
 		return Result{Error: err.Error()}
 	}
 	defer resp.Body.Close()
@@ -125,6 +132,7 @@ func Fetch(req Request, observe func() RuntimeView) (result Result) {
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
+		log.Warnln("[ArkClash] subscription fetch returned HTTP %d", resp.StatusCode)
 		return result
 	}
 	limit := int64(Limit)
@@ -163,4 +171,61 @@ func WriteBody(path string, body io.Reader, limit int64) error {
 		_ = os.Remove(path)
 	}
 	return err
+}
+
+// describeFetchError 提取不含域名、IP 与链接的错误类别，供日志排查订阅刷新失败。
+func describeFetchError(err error) string {
+	if err == nil {
+		return "none"
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, io.EOF):
+		return "eof"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "unexpected_eof"
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		switch {
+		case dnsErr.IsTimeout:
+			return "dns_timeout"
+		case dnsErr.IsNotFound:
+			return "dns_not_found"
+		default:
+			return "dns_error"
+		}
+	}
+	var certErr x509.UnknownAuthorityError
+	if errors.As(err, &certErr) {
+		return "tls_unknown_authority"
+	}
+	var hostErr x509.HostnameError
+	if errors.As(err, &hostErr) {
+		return "tls_hostname_mismatch"
+	}
+	var invalidCertErr x509.CertificateInvalidError
+	if errors.As(err, &invalidCertErr) {
+		return fmt.Sprintf("tls_cert_invalid(%d)", invalidCertErr.Reason)
+	}
+	var recordErr tls.RecordHeaderError
+	if errors.As(err, &recordErr) {
+		return "tls_record_header_error"
+	}
+	var alertErr tls.AlertError
+	if errors.As(err, &alertErr) {
+		return fmt.Sprintf("tls_alert(%s)", alertErr.Error())
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return fmt.Sprintf("syscall(%s)", errno.Error())
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "net_timeout"
+	}
+	return fmt.Sprintf("%T", err)
 }

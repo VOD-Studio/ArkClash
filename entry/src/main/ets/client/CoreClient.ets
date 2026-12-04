@@ -4,8 +4,8 @@ import { common, Want } from '@kit.AbilityKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { http, vpnExtension } from '@kit.NetworkKit';
 import {
-  CONTROLLER_ADDRESS, readRuntime, readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError,
-  wasRuntimeStopped, writeLastCoreError, writeRuntime
+  clearCoreStartupStage, CONTROLLER_ADDRESS, readCoreStartupStage, readRuntime, readRuntimeInstance, runtimeMayBeActive,
+  RuntimeConfig, takeCoreError, wasRuntimeStopped, writeLastCoreError, writeRuntime
 } from '../shared/Runtime';
 import { RuntimeStatus } from './Controller';
 import { readVpnNetworkSettings } from './VpnNetworkSettings';
@@ -213,6 +213,7 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       }
       resumeVpn = await interruptedWhileConnected(filesDir);
       await takeCoreError(filesDir);
+      await clearCoreStartupStage(filesDir);
       await writeRuntime(filesDir, { secret: secret, stack: 'gvisor', mode: mode, allowLan: allowLan,
         vpnIntent: 'stopped', vpnOperation: randomSecret() });
     });
@@ -257,7 +258,8 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       }
       await sleep(READY_POLL_MS);
     }
-    writeLastCoreError(filesDir, 'core startup timed out');
+    const stage = await readCoreStartupStage(filesDir, secret);
+    writeLastCoreError(filesDir, `core startup timed out (stage: ${stage ?? 'host_not_started'})`);
     await stopRuntimeResources(context);
     throw new Error('代理启动超时，请重试');
   } catch (error) {

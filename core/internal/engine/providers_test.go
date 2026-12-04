@@ -23,6 +23,20 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
+func waitForCondition(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", desc)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
 func providerTestStart(t *testing.T, home, profileID, yamlContent string) (string, uint64) {
 	t.Helper()
 	profilesDir := filepath.Join(home, "profiles")
@@ -219,13 +233,13 @@ rules:
 `, srv.URL, home, srv.URL, home, mrsPath)
 	bootID, rev := providerTestStart(t, home, "p-live", cfg)
 
-	// 0. 未开启转发时，启动阶段的 HTTP proxy/rule provider 必须立刻加载成功。
-	if tunnel.Providers()["remote-p"].Count() != 1 {
-		t.Fatalf("expected initial HTTP proxy provider count=1, got %d", tunnel.Providers()["remote-p"].Count())
-	}
-	if !tunnel.RuleProviders()["remote-r"].Match(&C.Metadata{Host: "old.example.test"}, C.RuleMatchHelper{}) {
-		t.Fatal("initial HTTP rule provider did not load on start")
-	}
+	// 0. 未开启转发时，启动阶段的未缓存 HTTP proxy/rule provider 在后台异步加载成功，不阻塞 Start。
+	waitForCondition(t, 3*time.Second, "initial HTTP proxy provider count=1", func() bool {
+		return tunnel.Providers()["remote-p"].Count() == 1
+	})
+	waitForCondition(t, 3*time.Second, "initial HTTP rule provider match", func() bool {
+		return tunnel.RuleProviders()["remote-r"].Match(&C.Metadata{Host: "old.example.test"}, C.RuleMatchHelper{})
+	})
 
 	// 1. 远程刷新 proxy-provider 和 rule-provider 并验证新节点/规则生效。
 	proxyBody.Store("proxies:\n  - { name: Remote-1, type: ss, server: 10.0.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n  - { name: Remote-2, type: ss, server: 10.0.0.2, port: 8388, cipher: aes-128-gcm, password: pass }\n")
@@ -711,13 +725,13 @@ rules:
 		eng.mu.Unlock()
 	})
 
-	// 1. 预热未连接阶段：proxy/rule provider 首次加载即生效，节点快照可见。
-	if id := snapshotNodeID(t, "Proxy", "Init-1"); id == "" {
-		t.Fatal("Init-1 missing from proxy snapshot after start without forwarding")
-	}
-	if !tunnel.RuleProviders()["rules"].Match(&C.Metadata{Host: "init.example.test"}, C.RuleMatchHelper{}) {
-		t.Fatal("initial HTTP rule provider did not load without forwarding")
-	}
+	// 1. 预热未连接阶段：未缓存 HTTP proxy/rule provider 在后台异步加载生效，节点快照可见。
+	waitForCondition(t, 3*time.Second, "Init-1 in proxy snapshot", func() bool {
+		return hasSnapshotNode(t, "Proxy", "Init-1")
+	})
+	waitForCondition(t, 3*time.Second, "initial HTTP rule provider match", func() bool {
+		return tunnel.RuleProviders()["rules"].Match(&C.Metadata{Host: "init.example.test"}, C.RuleMatchHelper{})
+	})
 
 	// 2. 未连接阶段手动刷新 proxy-provider：更新节点并推送 providers 事件给界面刷新。
 	events, unsubscribe := ctrl.SubscribeEvents(16)
@@ -785,10 +799,235 @@ rules:
 	if err := reload(cfg2Path, "p-http-reload", nil); err != nil {
 		t.Fatalf("reload while connected: %v", err)
 	}
-	if id := snapshotNodeID(t, "Proxy", "Reloaded-1"); id == "" {
-		t.Fatal("Reloaded-1 missing after connected reload")
+	waitForCondition(t, 3*time.Second, "Reloaded-1 in proxy snapshot", func() bool {
+		return hasSnapshotNode(t, "Proxy", "Reloaded-1")
+	})
+	waitForCondition(t, 3*time.Second, "reloaded HTTP rule provider match", func() bool {
+		return tunnel.RuleProviders()["rules2"].Match(&C.Metadata{Host: "reloaded.example.test"}, C.RuleMatchHelper{})
+	})
+}
+
+func hasSnapshotNode(t *testing.T, group, name string) bool {
+	t.Helper()
+	graph, err := captureProxySnapshot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !tunnel.RuleProviders()["rules2"].Match(&C.Metadata{Host: "reloaded.example.test"}, C.RuleMatchHelper{}) {
-		t.Fatal("reloaded HTTP rule provider did not load during connected reload")
+	for _, m := range graph.Members[group] {
+		if m.Name == name && m.ID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGistStyleHangingProvidersDoNotBlockStart(t *testing.T) {
+	home := t.TempDir()
+	release := make(chan struct{})
+	var closeOnce sync.Once
+	unlock := func() { closeOnce.Do(func() { close(release) }) }
+	defer unlock()
+
+	// 模拟用户 Gist 自建配置场景：1 个静态节点 + 18 个代理组 + 未缓存的被墙 HTTP proxy/rule provider（连接后挂起不回包）。
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer func() {
+		unlock()
+		srv.Close()
+	}()
+
+	var b strings.Builder
+	fmt.Fprintf(&b, `mode: rule
+proxies:
+  - { name: Bootstrap-1, type: ss, server: 10.9.0.1, port: 8388, cipher: aes-128-gcm, password: pass }
+proxy-providers:
+  sub:
+    type: http
+    url: %s/sub.yaml
+    path: %s/sub.yaml
+    interval: 3600
+rule-providers:
+  gh_rules_1:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/rules1.yaml
+    path: %s/rules1.yaml
+    interval: 86400
+  gh_rules_2:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/rules2.yaml
+    path: %s/rules2.yaml
+    interval: 86400
+proxy-groups:
+`, srv.URL, home, srv.URL, home, srv.URL, home)
+	for i := 1; i <= 18; i++ {
+		fmt.Fprintf(&b, "  - name: Group-%02d\n    type: select\n    use: [sub]\n    proxies: [Bootstrap-1, DIRECT]\n", i)
+	}
+	b.WriteString("rules:\n  - RULE-SET,gh_rules_1,Group-01\n  - RULE-SET,gh_rules_2,Group-02\n  - MATCH,Group-01\n")
+
+	profileDir := filepath.Join(home, "profiles")
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(profileDir, "gist-style.yaml")
+	if err := os.WriteFile(cfgPath, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startedAt := time.Now()
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- start(corecfg.StartOptions{
+			HomeDir:    home,
+			ConfigPath: cfgPath,
+			Controller: "127.0.0.1:0",
+			Secret:     "secret",
+			Profile:    "gist-style",
+			Mode:       "rule",
+		})
+	}()
+
+	select {
+	case err := <-startDone:
+		if err != nil {
+			t.Fatalf("Engine.Start() failed: %v", err)
+		}
+		t.Logf("Engine.Start() completed in %v with hanging HTTP providers", time.Since(startedAt))
+	case <-time.After(3 * time.Second):
+		unlock()
+		err := <-startDone
+		_ = stop()
+		t.Fatalf("Engine.Start() blocked >3s on hanging HTTP providers (start err=%v) — reproduces 30s core startup timed out", err)
+	}
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Errorf("Engine.Stop() failed: %v", err)
+		}
+	})
+
+	// 确认内核已就绪，18 个代理组和静态节点立即可见（不必等被墙 provider 超时）。
+	if status := eng.Status(); status == nil || !status.Running || status.Profile != "gist-style" {
+		t.Fatalf("core not running after start: %+v", status)
+	}
+	if id := snapshotNodeID(t, "Group-01", "Bootstrap-1"); id == "" {
+		t.Fatal("Bootstrap-1 missing from Group-01 immediately after start")
+	}
+
+	// Stop 必须立即取消仍在后台挂起的 HTTP provider 请求，不能等 20s 超时。
+	stopAt := time.Now()
+	if err := stop(); err != nil {
+		t.Fatalf("Engine.Stop() failed: %v", err)
+	}
+	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
+		t.Fatalf("Engine.Stop() took %v waiting on hanging HTTP providers", elapsed)
+	}
+}
+
+func TestCorruptNonemptyHTTPProviderCacheDefersToAsync(t *testing.T) {
+	home := t.TempDir()
+	release := make(chan struct{})
+	var closeOnce sync.Once
+	unlock := func() { closeOnce.Do(func() { close(release) }) }
+	defer unlock()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer func() {
+		unlock()
+		srv.Close()
+	}()
+
+	// 预先写入非空但已损坏/截断的本地缓存文件，验证启动仍不会同步阻塞在远端回退下载上。
+	corruptProxyCache := filepath.Join(home, "corrupt-sub.yaml")
+	corruptRuleCache := filepath.Join(home, "corrupt-rules.yaml")
+	if err := os.WriteFile(corruptProxyCache, []byte("proxies: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptRuleCache, []byte("payload: [broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := fmt.Sprintf(`mode: rule
+proxies:
+  - { name: Bootstrap-1, type: ss, server: 10.9.0.1, port: 8388, cipher: aes-128-gcm, password: pass }
+proxy-providers:
+  sub:
+    type: http
+    url: %s/sub.yaml
+    path: %s
+    interval: 3600
+rule-providers:
+  rules:
+    type: http
+    behavior: domain
+    format: yaml
+    url: %s/rules.yaml
+    path: %s
+    interval: 86400
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub]
+    proxies: [Bootstrap-1, DIRECT]
+rules:
+  - RULE-SET,rules,Proxy
+  - MATCH,DIRECT
+`, srv.URL, corruptProxyCache, srv.URL, corruptRuleCache)
+
+	profileDir := filepath.Join(home, "profiles")
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(profileDir, "corrupt-cache.yaml")
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- start(corecfg.StartOptions{
+			HomeDir:    home,
+			ConfigPath: cfgPath,
+			Controller: "127.0.0.1:0",
+			Secret:     "secret",
+			Profile:    "corrupt-cache",
+			Mode:       "rule",
+		})
+	}()
+
+	select {
+	case err := <-startDone:
+		if err != nil {
+			t.Fatalf("Engine.Start() failed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		unlock()
+		err := <-startDone
+		_ = stop()
+		t.Fatalf("Engine.Start() blocked >3s on corrupt nonempty HTTP provider cache (err=%v)", err)
+	}
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Errorf("Engine.Stop() failed: %v", err)
+		}
+	})
+
+	stopAt := time.Now()
+	if err := stop(); err != nil {
+		t.Fatalf("Engine.Stop() failed: %v", err)
+	}
+	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
+		t.Fatalf("Engine.Stop() took %v waiting on corrupt-cache async fallback", elapsed)
 	}
 }

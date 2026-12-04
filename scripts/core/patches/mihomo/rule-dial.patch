@@ -855,15 +855,26 @@
  func HandleTcp(tunnel C.Tunnel, address string, proxy string) (conn net.Conn, err error) {
 --- a/component/http/http.go
 +++ b/component/http/http.go
-@@ -5,7 +5,6 @@
+@@ -5,8 +5,8 @@
  	"io"
  	"net"
  	URL "net/url"
 -	"runtime"
  	"strings"
++	"sync"
  	"time"
  
-@@ -70,18 +69,28 @@
+ 	"github.com/metacubex/mihomo/component/ca"
+@@ -67,27 +67,57 @@
+ 		return nil, err
+ 	}
+ 
++	dialStopCtx, cancelDials := context.WithCancel(ctx)
++	var (
++		dialMu     sync.Mutex
++		dialClosed bool
++		dials      sync.WaitGroup
++	)
  	transport := &http.Transport{
  		// from http.DefaultTransport
 -		DisableKeepAlives:     runtime.GOOS == "android",
@@ -874,10 +885,18 @@
  		ExpectContinueTimeout: 1 * time.Second,
 -		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 +		DialContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
++			dialMu.Lock()
++			if dialClosed {
++				dialMu.Unlock()
++				return nil, context.Canceled
++			}
++			dials.Add(1)
++			dialMu.Unlock()
++			defer dials.Done()
 +			// Transport 异步拨号会剥离请求取消；把外层请求 ctx 重新绑定到本次拨号。
 +			dialCtx, cancelDial := context.WithCancel(dialCtx)
-+			stopCancel := context.AfterFunc(ctx, cancelDial)
-+			if ctx.Err() != nil {
++			stopCancel := context.AfterFunc(dialStopCtx, cancelDial)
++			if dialStopCtx.Err() != nil {
 +				cancelDial()
 +			}
 +			defer func() {
@@ -898,3 +917,16 @@
  		},
  		TLSClientConfig: tlsConfig,
  	}
+ 
+ 	client := http.Client{Transport: transport}
+-	return client.Do(req)
++	resp, err := client.Do(req)
++	dialMu.Lock()
++	dialClosed = true
++	dialMu.Unlock()
++	cancelDials()
++	dials.Wait()
++	return resp, err
+ }
+ 
+ type Option func(opt *option)

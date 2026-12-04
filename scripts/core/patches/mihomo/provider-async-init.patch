@@ -1,0 +1,359 @@
+--- a/component/resource/fetcher.go
++++ b/component/resource/fetcher.go
+@@ -123,6 +123,46 @@
+ 	}
+ 
+ 	return contents, nil
++}
++
++// ArkClashInitialLocal 仅尝试从本地缓存或内置包完成初始化，不发起远端网络下载；
++// 缓存缺失或损坏时返回 loaded=false，交由 executor 在后台异步走网络 Initial。
++func (f *Fetcher[V]) ArkClashInitialLocal() (bool, error) {
++	if f.vehicle.Type() != P.HTTP {
++		_, err := f.Initial()
++		return true, err
++	}
++	if stat, fErr := os.Stat(f.vehicle.Path()); fErr == nil {
++		if buf, readErr := os.ReadFile(f.vehicle.Path()); readErr == nil {
++			modTime := stat.ModTime()
++			_, _, err := f.loadBuf(buf, utils.MakeHash(buf), false)
++			f.updatedAt = modTime
++			f.updatedNano.Store(modTime.UnixNano())
++			if err == nil {
++				return true, f.startPullLoop(time.Since(modTime) > f.interval)
++			}
++		}
++	}
++	if f.bundleFile != nil {
++		if file, fErr := f.bundleFile(); fErr == nil {
++			defer file.Close()
++			if buf, readErr := io.ReadAll(file); readErr == nil {
++				var modTime time.Time
++				if stat, sErr := file.Stat(); sErr == nil {
++					modTime = stat.ModTime()
++				}
++				_, _, err := f.loadBuf(buf, utils.MakeHash(buf), true)
++				f.updatedAt = modTime
++				f.updatedNano.Store(modTime.UnixNano())
++				if err == nil {
++					log.Infoln("[Provider] %s extract successful from bundle file", f.Name())
++					return true, f.startPullLoop(time.Since(modTime) > f.interval)
++				}
++				log.Warnln("[Provider] %s read bundle file error: %s", f.Name(), err.Error())
++			}
++		}
++	}
++	return false, nil
+ }
+ 
+ func (f *Fetcher[V]) Update() (V, bool, error) {
+--- a/adapter/provider/provider.go
++++ b/adapter/provider/provider.go
+@@ -165,6 +165,21 @@
+ 	return nil
+ }
+ 
++func (pp *proxySetProvider) ArkClashInitialLocal() (bool, error) {
++	loaded, err := pp.Fetcher.ArkClashInitialLocal()
++	if !loaded || err != nil {
++		return loaded, err
++	}
++	if err := pp.baseProvider.Initial(); err != nil {
++		return true, err
++	}
++	if subscriptionInfo := cachefile.Cache().GetSubscriptionInfo(pp.Name()); subscriptionInfo != "" {
++		pp.subscriptionInfo = NewSubscriptionInfo(subscriptionInfo)
++	}
++	pp.closeAllConnections()
++	return true, nil
++}
++
+ func (pp *proxySetProvider) closeAllConnections() {
+ 	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+ 		for _, chain := range c.ProviderChains() {
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -1,10 +1,13 @@
+ package executor
+ 
+ import (
++	"context"
+ 	"fmt"
++	"io"
+ 	"net"
+ 	"net/netip"
+ 	"os"
++	"reflect"
+ 	"runtime"
+ 	"strconv"
+ 	"sync"
+@@ -88,6 +91,7 @@
+ 	log.SetLevel(cfg.General.LogLevel)
+ 
+ 	tunnel.OnSuspend()
++	cancelPendingProviders(collectKeepProviders(cfg), false)
+ 
+ 	ca.ResetCertificate()
+ 	for _, c := range cfg.TLS.CustomTrustCert {
+@@ -113,14 +117,15 @@
+ 	tunnel.OnInnerLoading()
+ 
+ 	initInnerTcp()
+-	loadProvider(cfg.Providers)
++	pendingProxies := loadProvider(cfg.Providers)
+ 	updateProfile(cfg)
+-	loadProvider(cfg.RuleProviders)
++	pendingRules := loadProvider(cfg.RuleProviders)
+ 	runtime.GC()
+ 	tunnel.OnRunning()
+ 	updateUpdater(cfg)
+ 
+ 	resolver.ResetConnection()
++	startPendingProviders(pendingProxies, pendingRules)
+ }
+ 
+ func initInnerTcp() {
+@@ -327,47 +332,215 @@
+ 	arkClashLoadedProvider.Store(&fn)
+ }
+ 
+-func loadProvider[T P.Provider](providers map[string]T) {
+-	loaded := arkClashLoadedProvider.Load()
+-	load := func(pv T) {
+-		if loaded != nil && (*loaded)(pv) {
+-			return
++type providerIdentityKey struct {
++	typ reflect.Type
++	ptr uintptr
++}
++
++type localInitialProvider interface {
++	ArkClashInitialLocal() (bool, error)
++}
++
++var (
++	pendingProvidersMu     sync.Mutex
++	pendingProvidersCancel context.CancelFunc
++	pendingProvidersList   []P.Provider
++	pendingProvidersWG     sync.WaitGroup
++)
++
++func providerKey(pv P.Provider) (providerIdentityKey, bool) {
++	v := reflect.ValueOf(pv)
++	if !v.IsValid() || v.Kind() != reflect.Pointer {
++		return providerIdentityKey{}, false
++	}
++	return providerIdentityKey{typ: v.Type(), ptr: v.Pointer()}, true
++}
++
++func collectKeepProviders(cfg *config.Config) map[providerIdentityKey]struct{} {
++	if cfg == nil {
++		return nil
++	}
++	keep := make(map[providerIdentityKey]struct{}, len(cfg.Providers)+len(cfg.RuleProviders))
++	for _, pv := range cfg.Providers {
++		if k, ok := providerKey(pv); ok {
++			keep[k] = struct{}{}
+ 		}
+-		name := pv.Name()
+-		if pv.VehicleType() == P.Compatible {
+-			log.Infoln("Start initial compatible provider %s", name)
+-		} else {
+-			log.Infoln("Start initial provider %s", name)
++	}
++	for _, pv := range cfg.RuleProviders {
++		if k, ok := providerKey(pv); ok {
++			keep[k] = struct{}{}
+ 		}
++	}
++	return keep
++}
+ 
+-		if err := pv.Initial(); err != nil {
+-			switch pv.Type() {
+-			case P.Proxy:
+-				{
+-					log.Errorln("initial proxy provider %s error: %v", name, err)
++// cancelPendingProviders 取消上一代未完成的远程 HTTP provider 异步加载；
++// 未被新配置复用的实例直接 Close 以立即中断在途 HTTP 请求，Shutdown 时等待后台协程退出。
++func cancelPendingProviders(keep map[providerIdentityKey]struct{}, wait bool) {
++	pendingProvidersMu.Lock()
++	cancel := pendingProvidersCancel
++	list := pendingProvidersList
++	pendingProvidersCancel = nil
++	pendingProvidersList = nil
++	pendingProvidersMu.Unlock()
++
++	if cancel != nil {
++		cancel()
++	}
++	for _, pv := range list {
++		if keep != nil {
++			if k, ok := providerKey(pv); ok {
++				if _, reused := keep[k]; reused {
++					continue
+ 				}
+-			case P.Rule:
+-				{
+-					log.Errorln("initial rule provider %s error: %v", name, err)
+-				}
+ 			}
+ 		}
++		if closer, ok := pv.(io.Closer); ok {
++			_ = closer.Close()
++		}
++	}
++	if wait {
++		pendingProvidersWG.Wait()
++	}
++}
++
++func logProviderInitialError(pv P.Provider, err error) {
++	if err == nil {
++		return
++	}
++	switch pv.Type() {
++	case P.Proxy:
++		log.Errorln("initial proxy provider %s error: %v", pv.Name(), err)
++	case P.Rule:
++		log.Errorln("initial rule provider %s error: %v", pv.Name(), err)
++	}
++}
++
++func loadSingleProvider(pv P.Provider) {
++	name := pv.Name()
++	if pv.VehicleType() == P.Compatible {
++		log.Infoln("Start initial compatible provider %s", name)
++	} else {
++		log.Infoln("Start initial provider %s", name)
+ 	}
++	logProviderInitialError(pv, pv.Initial())
++}
+ 
++// loadProvider 同步加载非 HTTP 或本地缓存有效的 provider；
++// 凡需走远端网络拉取（含本地缓存缺失、空文件或损坏解析失败）的 HTTP provider 均延迟至后台异步加载。
++func loadProvider[T P.Provider](providers map[string]T) []P.Provider {
++	loaded := arkClashLoadedProvider.Load()
++	var (
++		deferredMu sync.Mutex
++		deferred   []P.Provider
++	)
++
+ 	wg := sync.WaitGroup{}
+ 	ch := make(chan struct{}, concurrentCount)
+ 	for _, pv := range providers {
++		if loaded != nil && (*loaded)(pv) {
++			continue
++		}
+ 		pv := pv
++		if pv.VehicleType() == P.HTTP {
++			local, ok := any(pv).(localInitialProvider)
++			if !ok {
++				deferredMu.Lock()
++				deferred = append(deferred, pv)
++				deferredMu.Unlock()
++				continue
++			}
++			wg.Add(1)
++			ch <- struct{}{}
++			go func() {
++				defer func() { <-ch; wg.Done() }()
++				okLocal, err := local.ArkClashInitialLocal()
++				if okLocal {
++					log.Infoln("Start initial provider %s", pv.Name())
++					logProviderInitialError(pv, err)
++					return
++				}
++				deferredMu.Lock()
++				deferred = append(deferred, pv)
++				deferredMu.Unlock()
++			}()
++			continue
++		}
+ 		wg.Add(1)
+ 		ch <- struct{}{}
+ 		go func() {
+ 			defer func() { <-ch; wg.Done() }()
+-			load(pv)
++			loadSingleProvider(pv)
+ 		}()
+ 	}
+ 	wg.Wait()
++	return deferred
+ }
+ 
++func loadPendingBatch(ctx context.Context, list []P.Provider) {
++	if len(list) == 0 || ctx.Err() != nil {
++		return
++	}
++	limit := concurrentCount
++	if limit > 8 {
++		limit = 8
++	}
++	if limit < 1 {
++		limit = 1
++	}
++	if limit > len(list) {
++		limit = len(list)
++	}
++	wg := sync.WaitGroup{}
++	ch := make(chan struct{}, limit)
++loop:
++	for _, pv := range list {
++		pv := pv
++		select {
++		case ch <- struct{}{}:
++		case <-ctx.Done():
++			break loop
++		}
++		if ctx.Err() != nil {
++			<-ch
++			break
++		}
++		wg.Add(1)
++		go func() {
++			defer func() { <-ch; wg.Done() }()
++			if ctx.Err() != nil {
++				return
++			}
++			loadSingleProvider(pv)
++		}()
++	}
++	wg.Wait()
++}
++
++func startPendingProviders(proxies, rules []P.Provider) {
++	if len(proxies) == 0 && len(rules) == 0 {
++		return
++	}
++	ctx, cancel := context.WithCancel(context.Background())
++	all := make([]P.Provider, 0, len(proxies)+len(rules))
++	all = append(all, proxies...)
++	all = append(all, rules...)
++
++	pendingProvidersMu.Lock()
++	pendingProvidersCancel = cancel
++	pendingProvidersList = all
++	pendingProvidersWG.Add(1)
++	pendingProvidersMu.Unlock()
++
++	go func() {
++		defer pendingProvidersWG.Done()
++		defer cancel()
++		// 先加载 proxy-provider，再加载 rule-provider，让需要代理的远程规则集可借刚拉到的节点拨号。
++		loadPendingBatch(ctx, proxies)
++		loadPendingBatch(ctx, rules)
++	}()
++}
++
+ func updateSniffer(snifferConfig *sniffer.Config) {
+ 	dispatcher, err := sniffer.NewDispatcher(snifferConfig)
+ 	if err != nil {
+@@ -546,6 +719,7 @@
+ }
+ 
+ func Shutdown() {
++	cancelPendingProviders(nil, true)
+ 	listener.Cleanup()
+ 	tproxy.CleanupTProxyIPTables()
+ 	resolver.StoreFakePoolState()

@@ -2039,14 +2039,26 @@ test('YAML 语法错误仅保留脱敏行列位置，且未知字段与注释可
   const validWithUnknownAndComments = [
     '# 保留用户顶部注释',
     'x-custom-extra: keep-value',
+    'pr: &pr { type: select, proxies: [HK, DIRECT], use: [sub] }',
     'proxies:',
     '  - name: HK # 行尾注释',
     '    type: direct',
+    'proxy-providers:',
+    '  sub:',
+    '    type: http',
+    '    url: https://example.com/sub.yaml',
+    'proxy-groups:',
+    '  - { name: Proxy, <<: *pr }',
     'rules:',
     '  - MATCH,DIRECT',
   ].join('\n');
   const ok = analyze.analyzeText(validWithUnknownAndComments);
   assert.equal(ok.error, '');
+  const summary = JSON.parse(ok.summary);
+  assert.equal(summary.groups.length, 1);
+  assert.equal(summary.groups[0].type, 'select');
+  assert.deepEqual(summary.groups[0].members, ['HK', 'DIRECT']);
+  assert.equal(summary.groups[0].dynamic, true);
 
   const broken = 'proxies:\n  - name: secret-node-pass-123\n  broken: [1, 2\n';
   const bad = analyze.analyzeText(broken);

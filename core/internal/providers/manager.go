@@ -247,11 +247,11 @@ func (h *Hub) Reset(id Identity, cfg *config.Config) {
 			m.ruleProviders[name] = item
 		}
 	}
+	h.active.Store(m)
+	m.startWatch()
 	m.mu.Lock()
 	snap := m.rebuildSnapshotLocked()
 	m.mu.Unlock()
-	h.active.Store(m)
-	m.startWatch()
 	h.events.publish(snap)
 }
 
