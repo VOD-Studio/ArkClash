@@ -18,6 +18,7 @@ interface WidgetRequest {
 
 let latestRefresh = 0;
 let actionPending = false;
+let refreshPending = false;
 let actions: Promise<void> = Promise.resolve();
 let formProcessRecorded = false;
 
@@ -61,18 +62,21 @@ async function updateInstalled(context: common.UIAbilityContext, problem: string
   if (connection.busy) { data.state = 'busy'; data.vpnAction = 'busy'; }
   if (problem === 'open') { data.vpnAction = 'open'; }
   await publishIfCurrent(context.filesDir, epoch, async (): Promise<void> => {
-    await Promise.all(forms.map((info: formInfo.RunningFormInfo): Promise<void> =>
-      publishWidget(info.formId, data).catch((error: Error): void => {
-        if (info.formId === sourceId) { throw error; }
-        hilog.debug(0x0A11, 'DesktopWidget', 'form removed or unavailable');
-      })));
+    let sourceFailed = false;
+    await Promise.all(forms.map(async (info: formInfo.RunningFormInfo): Promise<void> => {
+      try { await publishWidget(info.formId, data); }
+      catch (_error) {
+        if (info.formId === sourceId) { sourceFailed = true; }
+        else { hilog.debug(0x0A11, 'DesktopWidget', 'form removed or unavailable'); }
+      }
+    }));
+    if (sourceFailed) { throw new Error('来源卡片更新失败'); }
   }, true);
 }
 
 export function syncDesktopWidgets(context: common.UIAbilityContext): void {
-  if (!actionPending) {
-    updateInstalled(context).catch((): void => hilog.debug(0x0A11, 'DesktopWidget', 'update unavailable'));
-  }
+  if (actionPending) { refreshPending = true; return; }
+  updateInstalled(context).catch((): void => hilog.debug(0x0A11, 'DesktopWidget', 'update unavailable'));
 }
 
 async function applyWidgetRequest(context: common.UIAbilityContext, request: WidgetRequest): Promise<string> {
@@ -98,6 +102,13 @@ async function applyWidgetRequest(context: common.UIAbilityContext, request: Wid
   return '';
 }
 
+function showWidgetRetry(formId: string): Promise<void> {
+  return formProvider.updateForm(formId, formBindingData.createFormBindingData({
+    state: 'unknown', vpnAction: 'refresh', canShare: 'no', lan: 'unknown', endpoint: '',
+    uploaded: '', downloaded: '', total: '', stamp: '', problem: 'retry'
+  }));
+}
+
 async function runWidgetAction(context: common.UIAbilityContext, request: WidgetRequest): Promise<void> {
   const form = await formProvider.getPublishedRunningFormInfoById(request.formId);
   if (!validWidgetCommand(form.formName, request.command)) { return; }
@@ -113,11 +124,15 @@ async function runWidgetAction(context: common.UIAbilityContext, request: Widget
       .catch((): string => request.command === 'start' ? 'open' : 'retry');
     await updateInstalled(context, problem, request.formId);
   } catch (_error) {
-    await formProvider.updateForm(request.formId, formBindingData.createFormBindingData({
-      state: 'unknown', vpnAction: 'refresh', canShare: 'no', lan: 'unknown', endpoint: '',
-      uploaded: '', downloaded: '', total: '', stamp: '', problem: 'retry'
-    }));
-  } finally { actionPending = false; }
+    await showWidgetRetry(request.formId);
+  } finally {
+    try {
+      while (refreshPending) {
+        refreshPending = false;
+        await updateInstalled(context, '', request.formId).catch((): Promise<void> => showWidgetRetry(request.formId));
+      }
+    } finally { actionPending = false; }
+  }
 }
 
 export function handleWidgetAction(context: common.UIAbilityContext, payload: string): void {

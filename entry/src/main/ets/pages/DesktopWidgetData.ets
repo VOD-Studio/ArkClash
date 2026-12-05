@@ -7,7 +7,7 @@ import { ControllerSocket } from '../client/ControllerSocket';
 import { formatBytes, formatDateTime } from '../components/Format';
 import { homeRuntimeAppearsStarted } from '../features/home/HomeRunControls';
 import { lanAddress } from '../features/home/LanAddress';
-import { findProfile, readListAsync } from '../shared/profiles/Store';
+import { findProfile, readListAsync, withProfileDataLock } from '../shared/profiles/Store';
 import { readRuntime, readRuntimeInstance, runtimeMayBeActive, wasRuntimeStopped } from '../shared/Runtime';
 
 export class WidgetSnapshot {
@@ -114,6 +114,17 @@ export async function widgetSnapshot(context: common.Context, withLan: boolean, 
     if (!current || current.bootId !== live.bootId || current.revision !== live.revision) {
       return new WidgetSnapshot();
     }
+  }
+  if (stopped && !fromUiProcess) {
+    // 扩展启动时先写新配置，再接替旧实例。停止回执只能证明它所属的那次运行。
+    const confirmed = await withProfileDataLock<boolean>(filesDir, async (): Promise<boolean> => {
+      const current = await readRuntimeInstance(filesDir);
+      const config = await readRuntime(filesDir);
+      if (!instance) { return !current && !config; }
+      return current?.instance === instance.instance && config?.secret === instance.secret &&
+        await wasRuntimeStopped(filesDir, instance.secret);
+    });
+    if (!confirmed) { return new WidgetSnapshot(); }
   }
   return data;
 }

@@ -37,6 +37,7 @@ function load(path, bindings, globals = {}) {
 const controls = load('features/home/HomeRunControls', {});
 const format = load('components/Format', {});
 const profiles = {
+  async withProfileDataLock(_dir, operation) { return operation(); },
   async readListAsync() { return { current: 'selected', profiles: [
     { id: 'selected', name: 'Selected' }, { id: 'active', name: 'Active' }
   ] }; },
@@ -85,7 +86,9 @@ function dataFixture(formKit = {}) {
   }
   const data = load('pages/DesktopWidgetData', {
     '@kit.FormKit': formKit,
-    '@kit.ArkData': { preferences: { async getPreferences() { return { get: async () => state.preference }; } } },
+    '@kit.ArkData': { preferences: { async getPreferences() {
+      return { get: async () => { await state.preferenceGate; return state.preference; } };
+    } } },
     '../client/Controller': controller, '../client/CoreClient': core, '../client/ControllerSocket': { ControllerSocket },
     '../components/Format': format, '../features/home/HomeRunControls': controls,
     '../features/home/LanAddress': { async lanAddress(localOnly) {
@@ -145,6 +148,29 @@ test('控制器应答期间实例换代，旧应答不能证明新实例已连�
   const data = await pending;
   assert.equal(data.state, 'unknown');
   assert.equal(data.vpnAction, 'refresh');
+});
+
+test('新配置已写入但旧实例和停止回执仍在时，桌面卡片保留刷新入口', async () => {
+  const { state, snapshot } = dataFixture();
+  state.receipt = true;
+  state.config = { secret: 'new-host' };
+  const data = await snapshot(true);
+  assert.deepEqual([data.state, data.vpnAction, data.canShare], ['unknown', 'refresh', 'no']);
+});
+
+test('读取局域网设置期间实例换代，即使沿用同一配置也要丢弃停止快照', async () => {
+  const { state, snapshot } = dataFixture();
+  state.status = undefined;
+  state.receipt = true;
+  let release;
+  state.preferenceGate = new Promise(resolve => { release = resolve; });
+  const pending = snapshot(true);
+  await tick();
+  state.instance = { ...state.instance, instance: 'two' };
+  state.receipt = false;
+  release();
+  const data = await pending;
+  assert.deepEqual([data.state, data.vpnAction, data.canShare], ['unknown', 'refresh', 'no']);
 });
 
 test('局域网端点要求实时共享、开放的入站、有效端口和本地地址', async () => {
@@ -391,6 +417,128 @@ test('来源卡片仍在桌面时，一次结果 IPC 失败不应让断开按钮
   assert.equal(failed, true);
   assert.deepEqual(commands, ['stop']);
   assert.notEqual(displayed.get('1')?.vpnAction, 'busy');
+});
+
+test('发布卡片操作结果期间的多次状态变化会合并刷新，恢复可用按钮', async t => {
+  const { provider, widgets, displayed, connection, send, writes } = formFixture(t);
+  const update = provider.updateForm.bind(provider);
+  let release;
+  const publishing = new Promise(resolve => { release = resolve; });
+  provider.updateForm = async (id, binding) => {
+    if (id === '1' && JSON.parse(binding.data).state === 'busy') { await publishing; }
+    return update(id, binding);
+  };
+  connection.busy = true;
+  send('3', 'refresh');
+  await tick();
+  assert.equal(displayed.get('3')?.state, 'busy');
+  connection.busy = false;
+  widgets.syncDesktopWidgets(context);
+  widgets.syncDesktopWidgets(context);
+  release();
+  await tick();
+  assert.deepEqual(writes.filter(write => write.id === '1').map(write => write.vpnAction), ['busy', 'stop']);
+});
+
+test('来源卡片发布失败时，其他卡片的旧更新结束后才允许发布新状态', async t => {
+  const { provider, snapshots, loadWidgets, displayed, send } = formFixture(t);
+  const update = provider.updateForm.bind(provider);
+  let release;
+  const publishing = new Promise(resolve => { release = resolve; });
+  provider.updateForm = async (id, binding) => {
+    if (JSON.parse(binding.data).state === 'on') {
+      if (id === '1') { throw new Error('source IPC failed'); }
+      if (id === '2') { await publishing; }
+    }
+    return update(id, binding);
+  };
+  send('1', 'refresh');
+  await tick();
+  assert.equal(displayed.get('3')?.state, 'on');
+  snapshots.widgetSnapshot = async () => ({ state: 'off', vpnAction: 'start' });
+  const refresh = loadWidgets().refreshDesktopForm(context, '2', 'LanWidget');
+  await tick();
+  release();
+  await refresh;
+  await tick();
+  assert.equal(displayed.get('1')?.problem, 'retry');
+  assert.equal(displayed.get('2')?.state, 'off');
+});
+
+test('应用已恢复连接时重放当前状态，来源卡片重放失败时仍能重试', async t => {
+  for (const failReplay of [false, true]) {
+    const { provider, widgets, displayed, connection, send } = formFixture(t);
+    const update = provider.updateForm.bind(provider);
+    let release;
+    const publishing = new Promise(resolve => { release = resolve; });
+    connection.recheck = async () => { throw new Error('connection busy'); };
+    provider.updateForm = async (id, binding) => {
+      const data = JSON.parse(binding.data);
+      if (id === '2' && data.problem === 'open') { await publishing; }
+      if (id === '1' && failReplay && data.vpnAction === 'stop') { throw new Error('source IPC failed'); }
+      return update(id, binding);
+    };
+    send('1', 'start');
+    await tick();
+    assert.equal(displayed.get('1')?.vpnAction, 'open');
+    widgets.syncDesktopWidgets(context);
+    release();
+    await tick();
+    assert.equal(displayed.get('1')?.vpnAction, failReplay ? 'refresh' : 'stop');
+    assert.equal(displayed.get('1')?.problem, failReplay ? 'retry' : '');
+    assert.equal(displayed.get('2')?.problem, '');
+  }
+});
+
+test('状态变化后首批结果读取失败，其他卡片仍能补上断开状态', async t => {
+  const { widgets, displayed, connection, send, snapshots } = formFixture(t);
+  connection.disconnect = async () => widgets.syncDesktopWidgets(context);
+  let samples = 0;
+  snapshots.widgetSnapshot = async () => {
+    if (++samples === 1) { throw new Error('profile storage unavailable'); }
+    return { state: 'off', vpnAction: 'start' };
+  };
+  send('1', 'stop');
+  await tick();
+  assert.equal(samples, 2);
+  assert.equal(displayed.get('2')?.state, 'off');
+  assert.equal(displayed.get('2')?.problem, '');
+});
+
+test('操作执行期间应用已接管连接时，按最终状态清除旧错误', async t => {
+  const { widgets, displayed, connection, send } = formFixture(t);
+  connection.recheck = async () => {
+    widgets.syncDesktopWidgets(context);
+    throw new Error('host generation changed');
+  };
+  send('1', 'start');
+  await tick();
+  assert.equal(displayed.get('1')?.state, 'on');
+  assert.equal(displayed.get('1')?.vpnAction, 'stop');
+  assert.equal(displayed.get('1')?.problem, '');
+});
+
+test('补刷新期间再次变化时仍保留来源身份，单次发布失败后可重试', async t => {
+  const { widgets, connection, snapshots, provider, displayed, send } = formFixture(t);
+  const update = provider.updateForm.bind(provider);
+  let samples = 0;
+  snapshots.widgetSnapshot = async () => {
+    if (++samples <= 2) { widgets.syncDesktopWidgets(context); }
+    else { connection.busy = false; }
+    return { state: 'on', vpnAction: 'stop' };
+  };
+  provider.updateForm = async (id, binding) => {
+    if (id === '1' && samples === 3 && JSON.parse(binding.data).vpnAction === 'stop') {
+      throw new Error('source IPC failed');
+    }
+    return update(id, binding);
+  };
+  connection.busy = true;
+  send('1', 'refresh');
+  await tick();
+  assert.equal(samples, 3);
+  assert.equal(displayed.get('1')?.vpnAction, 'refresh');
+  assert.equal(displayed.get('2')?.vpnAction, 'stop');
 });
 
 test('删除卡片上的迟到命令不改变其他卡片的报错或控制按钮', async t => {
