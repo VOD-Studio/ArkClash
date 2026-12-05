@@ -1,6 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
+import { DestinationSearchState, destinationSearch } from './ScrollDestination';
 import { uiResourceText } from './ResourceText';
 import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE } from './Theme';
 
@@ -32,6 +33,7 @@ export struct HeaderSearch {
   @Local private shrinkOffset: number = 0;
   @Local private pillAlpha: number = 1;
   private closingTimer: number = -1;
+  private dest: DestinationSearchState = destinationSearch;
   @BuilderParam title: () => void = emptyHeaderTitle;
   @Param open: boolean = false;
   @Param query: string = '';
@@ -52,12 +54,31 @@ export struct HeaderSearch {
   @Event onQuery: (query: string) => void = (_query: string): void => {};
   private readonly inputId: string = `header_search_${++headerSearchSequence}`;
 
+  aboutToAppear(): void {
+    this.syncDestination();
+  }
+
   aboutToDisappear(): void {
     if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); }
+    if (this.dest.provided && this.open) { this.dest.active = false; }
+  }
+
+  // 二级页里展开时，标题栏右侧换成一枚独立的 ✕，作用由这里登记。
+  private syncDestination(): void {
+    if (!this.dest.provided) { return; }
+    this.dest.closeAction = (): void => this.clearOrClose();
+    this.dest.closeLabel = this.query !== '' ? this.clearLabel : this.closeLabel;
+    this.dest.active = this.open;
+  }
+
+  @Monitor('query')
+  onQueryChanged(): void {
+    this.syncDestination();
   }
 
   @Monitor('open')
   onOpenChanged(monitor: IMonitor): void {
+    this.syncDestination();
     if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); this.closingTimer = -1; }
     if (this.open) {
       this.shrinkOffset = 0;
@@ -185,7 +206,7 @@ export struct HeaderSearch {
             .maxLines(1)
             .visibility(this.query.trim() !== '' && this.matchCount >= 0 ? Visibility.Visible : Visibility.Hidden)
 
-          Button({ type: ButtonType.Circle }) {
+          if (!this.dest.provided) { Button({ type: ButtonType.Circle }) {
             AppGlyph({ name: 'close', iconSize: CLEAR_ICON_SIZE, iconColor: $r('sys.color.font_secondary') })
           }
           .width(CLEAR_SIZE)
@@ -199,6 +220,7 @@ export struct HeaderSearch {
             TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
               .animation({ duration: 240, delay: INPUT_FADE_DELAY, curve: Curve.Friction }) :
             TransitionEffect.IDENTITY)
+          }
         }
       }
       .width(this.fieldWidth())

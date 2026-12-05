@@ -1,7 +1,9 @@
 import { LengthMetrics } from '@kit.ArkUI';
+import { AppGlyph } from './AppGlyph';
+import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { HEADER_ACTION_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 const DEFAULT_TITLE_HEIGHT = 56;
@@ -9,15 +11,59 @@ const DEFAULT_TITLE_HEIGHT = 56;
 @Builder
 function emptyActions() {}
 
+/**
+ * 二级页的搜索展开状态，ScrollDestination 的标题栏与 HeaderSearch 共用：
+ * 展开时右侧操作键让位给一枚独立的 ✕，搜索框长满返回键右边的整行；收起时反过来。
+ * 标题 builder 属于页面而不是 ScrollDestination 的子节点，取不到 Provider，所以放在模块里共享。
+ * depth 大于 0 表示当前有二级页在栈里，HeaderSearch 才走这套；一级页保持原样。
+ */
+@ObservedV2
+export class DestinationSearchState {
+  @Trace active: boolean = false;
+  @Trace depth: number = 0;
+  // ✕ 的作用由 HeaderSearch 登记：有字先清空，空了就收起。
+  closeAction: () => void = (): void => {};
+  closeLabel: ResourceStr = '';
+
+  get provided(): boolean {
+    return this.depth > 0;
+  }
+}
+
+export const destinationSearch: DestinationSearchState = new DestinationSearchState();
+
 @ComponentV2
 struct DestinationToolbar {
   @BuilderParam heading: () => void = emptyActions;
   @BuilderParam actions: () => void = emptyActions;
+  @Local private appStyle: AppearanceState = appAppearance;
+  private search: DestinationSearchState = destinationSearch;
 
   build() {
     Row() {
       Row() { this.heading() }.layoutWeight(1).height('100%')
-      this.actions()
+      if (this.search.active) {
+        // 搜索展开：右侧只留一枚 ✕，其余操作键让位；标题区随之变宽，搜索框跟着长。
+        Row() {
+          Button({ type: ButtonType.Circle }) {
+            AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+          }
+          .width(HEADER_ACTION_SIZE)
+          .height(HEADER_ACTION_SIZE)
+          .padding(0)
+          .backgroundColor(Color.Transparent)
+          .systemMaterial(this.appStyle.headerMaterial())
+          .accessibilityText(uiResourceText(this.getUIContext(), this.search.closeLabel))
+          .onClick((): void => this.search.closeAction())
+        }
+        .height('100%')
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
+          .animation({ duration: 240, delay: 120, curve: Curve.Friction }))
+      } else {
+        Row() { this.actions() }
+          .height('100%')
+          .transition(TransitionEffect.OPACITY.animation({ duration: 200, delay: 90, curve: Curve.Friction }))
+      }
     }
     .width('100%').height('100%')
     .padding({ left: PAGE_GUTTER + HEADER_ACTION_SIZE })
@@ -36,6 +82,16 @@ export struct ScrollDestination {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private insets: WindowInsets = windowInsets();
   @Local private titleAreaHeight: number = 0;
+  private search: DestinationSearchState = destinationSearch;
+
+  aboutToAppear(): void {
+    this.search.depth++;
+  }
+
+  aboutToDisappear(): void {
+    this.search.depth--;
+    if (this.search.depth <= 0) { this.search.active = false; }
+  }
 
   @Builder
   Toolbar() {
