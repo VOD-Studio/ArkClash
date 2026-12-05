@@ -1,0 +1,100 @@
+{
+  "string": [
+    {
+      "name": "widget_quick_name",
+      "value": "VPN 控制"
+    },
+    {
+      "name": "widget_quick_description",
+      "value": "查看 VPN 状态，连接或断开 VPN。"
+    },
+    {
+      "name": "widget_lan_description",
+      "value": "控制 VPN 和局域网代理，查看可供其他设备使用的代理地址。"
+    },
+    {
+      "name": "widget_traffic_name",
+      "value": "网络流量"
+    },
+    {
+      "name": "widget_traffic_description",
+      "value": "查看累计上传、下载和合计用量，点按刷新。"
+    },
+    {
+      "name": "widget_open",
+      "value": "打开 ArkClash"
+    },
+    {
+      "name": "widget_refresh",
+      "value": "刷新"
+    },
+    {
+      "name": "widget_vpn_start",
+      "value": "连接 VPN"
+    },
+    {
+      "name": "widget_vpn_stop",
+      "value": "断开 VPN"
+    },
+    {
+      "name": "widget_busy",
+      "value": "处理中…"
+    },
+    {
+      "name": "widget_proxy_only",
+      "value": "仅代理"
+    },
+    {
+      "name": "widget_failed",
+      "value": "操作失败"
+    },
+    {
+      "name": "widget_lan_enable",
+      "value": "开启共享"
+    },
+    {
+      "name": "widget_lan_disable",
+      "value": "关闭共享"
+    },
+    {
+      "name": "widget_lan_wait",
+      "value": "共享待生效"
+    },
+    {
+      "name": "widget_manage_sharing",
+      "value": "管理共享"
+    },
+    {
+      "name": "widget_lan_off",
+      "value": "共享已关闭"
+    },
+    {
+      "name": "widget_lan_unknown",
+      "value": "共享状态未知"
+    },
+    {
+      "name": "widget_lan_no_endpoint",
+      "value": "地址不可用"
+    },
+    {
+      "name": "widget_total",
+      "value": "累计用量"
+    },
+    {
+      "name": "widget_unavailable",
+      "value": "暂无数据"
+    },
+    {
+      "name": "widget_updated",
+      "value": "更新于 %s"
+    },
+    {
+      "name": "widget_review",
+      "value": "在 ArkClash 中查看"
+    },
+    {
+      "name": "widget_retry_hint",
+      "value": "请重试"
+    }
+  ]
+}

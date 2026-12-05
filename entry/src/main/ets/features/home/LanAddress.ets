@@ -2,7 +2,7 @@ import { connection } from '@kit.NetworkKit';
 
 const FAMILY_IPV4 = 1;
 
-export async function lanAddress(): Promise<string> {
+export async function lanAddress(localOnly: boolean = false): Promise<string> {
   let cellular = '';
   const networks = await connection.getAllNets();
   for (const network of networks) {
@@ -16,12 +16,13 @@ export async function lanAddress(): Promise<string> {
     if (ipv4 === undefined) {
       continue;
     }
-    if (bearers.includes(connection.NetBearType.BEARER_WIFI)) {
+    if (bearers.includes(connection.NetBearType.BEARER_WIFI) ||
+      (localOnly && bearers.includes(connection.NetBearType.BEARER_ETHERNET))) {
       return ipv4.address.address;
     }
     if (cellular === '' && bearers.includes(connection.NetBearType.BEARER_CELLULAR)) {
       cellular = ipv4.address.address;
     }
   }
-  return cellular;
+  return localOnly ? '' : cellular;
 }
