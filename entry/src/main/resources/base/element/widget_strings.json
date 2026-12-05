@@ -1,0 +1,108 @@
+{
+  "string": [
+    {
+      "name": "widget_quick_name",
+      "value": "VPN control"
+    },
+    {
+      "name": "widget_quick_description",
+      "value": "Check VPN status and connect or disconnect."
+    },
+    {
+      "name": "widget_lan_description",
+      "value": "Control the VPN and LAN proxy and see the address other devices can use."
+    },
+    {
+      "name": "widget_traffic_name",
+      "value": "Network traffic"
+    },
+    {
+      "name": "widget_traffic_description",
+      "value": "Check VPN status and traffic, refresh the reading or open the app."
+    },
+    {
+      "name": "widget_open",
+      "value": "Open ArkClash"
+    },
+    {
+      "name": "widget_open_app",
+      "value": "Open app"
+    },
+    {
+      "name": "widget_refresh",
+      "value": "Refresh"
+    },
+    {
+      "name": "widget_vpn_start",
+      "value": "Connect VPN"
+    },
+    {
+      "name": "widget_vpn_stop",
+      "value": "Disconnect VPN"
+    },
+    {
+      "name": "widget_busy",
+      "value": "Working…"
+    },
+    {
+      "name": "widget_proxy_only",
+      "value": "Proxy only"
+    },
+    {
+      "name": "widget_failed",
+      "value": "Action failed"
+    },
+    {
+      "name": "widget_lan_enable",
+      "value": "Enable sharing"
+    },
+    {
+      "name": "widget_lan_disable",
+      "value": "Stop sharing"
+    },
+    {
+      "name": "widget_lan_wait",
+      "value": "Sharing pending"
+    },
+    {
+      "name": "widget_manage_sharing",
+      "value": "Manage sharing"
+    },
+    {
+      "name": "widget_lan_off",
+      "value": "Sharing off"
+    },
+    {
+      "name": "widget_lan_unknown",
+      "value": "Sharing status unknown"
+    },
+    {
+      "name": "widget_lan_no_endpoint",
+      "value": "Address unavailable"
+    },
+    {
+      "name": "widget_total",
+      "value": "Total"
+    },
+    {
+      "name": "widget_unavailable",
+      "value": "Unavailable"
+    },
+    {
+      "name": "widget_updated",
+      "value": "Updated %s"
+    },
+    {
+      "name": "widget_no_sample",
+      "value": "No reading yet"
+    },
+    {
+      "name": "widget_review",
+      "value": "Check in ArkClash"
+    },
+    {
+      "name": "widget_retry_hint",
+      "value": "Try again"
+    }
+  ]
+}

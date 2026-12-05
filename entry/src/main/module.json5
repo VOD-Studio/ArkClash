@@ -52,9 +52,25 @@
             ]
           }
         ]
+      },
+      {
+        "name": "WidgetActionAbility",
+        "srcEntry": "./ets/entryability/WidgetActionAbility.ets",
+        "launchType": "singleton",
+        "backgroundModes": ["dataTransfer", "taskKeeping"],
+        "exported": false
       }
     ],
     "extensionAbilities": [
+      {
+        "name": "DesktopFormAbility",
+        "srcEntry": "./ets/entryability/DesktopFormAbility.ets",
+        "type": "form",
+        "exported": false,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:desktop_widgets" }
+        ]
+      },
       {
         // Runs in its own process and hosts the mihomo core, so the proxy keeps
         // working when the UI is closed or killed.

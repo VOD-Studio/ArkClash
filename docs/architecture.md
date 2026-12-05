@@ -139,7 +139,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 | `features/<功能>/` | 一个功能的状态、页面片段和组件（订阅、代理组、连接、日志、设置） | `client/`、`shared/`、`components/` |
 | `components/` | 跨功能复用的界面组件及 UI 专属外观状态，不带网络或代理业务逻辑 | `shared/` |
 | `pages/` | 路由入口，只负责把 feature 组装成页面 | 上面所有 UI 层 |
-| `entryability/` | UI 进程入口 | `pages/` |
+| `entryability/` | UI 进程入口、桌面卡片提供方与卡片调用入口 | `pages/` |
 | `vpn/` | VPN 进程：核心宿主、可选 TUN、Geo、核心运行期间的订阅更新与统一命令队列 | `shared/`、`libarkclash.so` |
 
 规则：

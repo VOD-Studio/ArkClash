@@ -1,0 +1,20 @@
+{
+  "color": [
+    {
+      "name": "widget_surface",
+      "value": "#24262A"
+    },
+    {
+      "name": "widget_tile",
+      "value": "#34363A"
+    },
+    {
+      "name": "widget_brand",
+      "value": "#73ADFF"
+    },
+    {
+      "name": "widget_on_brand",
+      "value": "#000000"
+    }
+  ]
+}
