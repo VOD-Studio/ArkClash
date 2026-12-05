@@ -1,6 +1,6 @@
 import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { FrameCallback, LengthMetrics, UIContext } from '@kit.ArkUI';
+import { FrameCallback, LengthMetrics, UIContext, curves } from '@kit.ArkUI';
 import { DiagnosticDnsRecord } from '../../client/Diagnostics';
 import { AppGlyph } from '../../components/AppGlyph';
 import { formatBytes, formatDateTime, formatSpeed } from '../../components/Format';
@@ -760,8 +760,8 @@ struct ConnectionRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
-    .scale(this.pressed && !this.reduceMotion ? { x: 0.985, y: 0.985 } : { x: 1, y: 1 })
-    .animation(this.reduceMotion ? { duration: 0 } : { duration: 130, curve: Curve.EaseOut })
+    .scale(this.pressed && !this.reduceMotion ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 })
+    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
     .onClick((): void => this.open())
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
@@ -976,8 +976,8 @@ struct DnsRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
-    .scale(this.pressed && !this.reduceMotion ? { x: 0.985, y: 0.985 } : { x: 1, y: 1 })
-    .animation(this.reduceMotion ? { duration: 0 } : { duration: 130, curve: Curve.EaseOut })
+    .scale(this.pressed && !this.reduceMotion ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 })
+    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
     .onClick((): void => this.open())
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
