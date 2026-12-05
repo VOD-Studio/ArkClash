@@ -26,7 +26,6 @@ export struct DashboardProfile {
   @Param proxyCount: number = -1;
   @Param ruleCount: number = -1;
   @Event onAdd: () => void = () => {};
-  @Event onOpen: () => void = () => {};
   @Event onDetails: () => void = () => {};
   @Local clock: number = Date.now();
 
@@ -143,7 +142,12 @@ export struct DashboardProfile {
 
   build() {
     Column() {
-      DashboardCardHeader({ title: $r('app.string.card_profile'), glyph: 'profiles' })
+      DashboardCardHeader({
+        title: $r('app.string.card_profile'),
+        glyph: 'profiles',
+        chevron: true,
+        chevronVisible: this.interactive
+      })
       if (!this.profileLoaded) {
         Row() {
           Row()
@@ -197,12 +201,8 @@ export struct DashboardProfile {
     .accessibilityDescription($r(this.profileReady ? 'app.string.dash_profile_hint' : 'app.string.action_add_subscription'))
     .onClick((): void => {
       if (this.interactive && this.profileLoaded) {
-        if (this.profileReady) { this.onOpen(); } else { this.onAdd(); }
+        if (this.profileReady) { this.onDetails(); } else { this.onAdd(); }
       }
     })
-    .gesture(LongPressGesture()
-      .onAction((): void => {
-        if (this.interactive && this.profileReady) { this.onDetails(); }
-      }))
   }
 }

@@ -63,7 +63,12 @@ export struct DashboardVpn {
 
   build() {
     Column() {
-      DashboardCardHeader({ title: $r('app.string.dash_vpn'), glyph: 'vpn' })
+      DashboardCardHeader({
+        title: $r('app.string.dash_vpn'),
+        glyph: 'vpn',
+        chevron: true,
+        chevronVisible: this.interactive
+      })
       Text(this.title())
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(17.5)

@@ -495,7 +495,7 @@ export struct HomePage {
         profileUpdatable: this.profileUpdatable, profileSource: this.profileSource, usedBytes: this.usedBytes,
         totalBytes: this.totalBytes, expireAt: this.expireAt, groupCount: this.profileReady ? this.summaryGroups.length : -1,
         proxyCount: this.profileProxyCount, ruleCount: this.profileRuleCount,
-        onAdd: (): void => { this.onAddProfile(); }, onOpen: (): void => { this.onOpenProfiles(); },
+        onAdd: (): void => { this.onAddProfile(); },
         onDetails: (): void => { this.onOpenProfile(); }
       })
     } else if (id === 'groups') {

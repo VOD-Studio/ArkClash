@@ -5702,7 +5702,7 @@
     },
     {
       "name": "dash_profile_hint",
-      "value": "点按打开配置页，长按查看详情"
+      "value": "点按查看配置详情"
     },
     {
       "name": "dash_lan_port",

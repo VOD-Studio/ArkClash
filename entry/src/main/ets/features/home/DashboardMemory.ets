@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
 import { memoryStats, MemoryStats, uiMemoryStats, UiMemoryStats } from '../../client/Stats';
 import { dashboardTraffic } from './DashboardFormat';
+import { AppGlyph } from '../../components/AppGlyph';
 import { LabeledValue } from '../../components/Labels';
 import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
@@ -168,7 +169,7 @@ export struct DashboardMemory {
 
   build() {
     Column({ space: 12 }) {
-      // 过期提示放在标题行右侧占位，不为错误态在卡片底部新增一行。
+      // 过期提示与详情箭头放在标题行右侧占位，不为错误态或编辑态改动布局高度。
       Row({ space: 8 }) {
         Row() {
           DashboardCardHeader({ title: $r('app.string.card_memory'), glyph: 'memory' })
@@ -182,8 +183,10 @@ export struct DashboardMemory {
           .fontColor($r('app.color.warning'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '58%' })
+          .constraintSize({ maxWidth: '52%' })
           .visibility(this.stale() ? Visibility.Visible : Visibility.Hidden)
+        AppGlyph({ name: 'chevronForward', iconSize: 14, iconColor: $r('sys.color.font_tertiary') })
+          .visibility(this.interactive ? Visibility.Visible : Visibility.Hidden)
       }
       .width('100%')
       .height(18)

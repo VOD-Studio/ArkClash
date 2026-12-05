@@ -5722,7 +5722,7 @@
     },
     {
       "name": "dash_profile_hint",
-      "value": "Tap to open profiles, long press for details"
+      "value": "Tap to view profile details"
     },
     {
       "name": "dash_lan_port",
