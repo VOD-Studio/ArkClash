@@ -21,8 +21,42 @@ function colorFor(name) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
+// 提交者名字对应的 GitHub 账号：取最近的提交里 author.name → author.login。查不到就留空，应用里用首字母头像。
+function collectCommitLogins() {
+  const map = new Map();
+  try {
+    const raw = execFileSync(
+      'gh',
+      ['api', '--paginate', '--slurp', 'repos/VOD-Studio/ArkClash/commits?per_page=100'],
+      { cwd: ROOT, encoding: 'utf8', timeout: 30000, maxBuffer: 32 * 1024 * 1024 }
+    );
+    const pages = JSON.parse(raw);
+    for (const item of Array.isArray(pages) ? pages.flat() : []) {
+      const name = item.commit?.author?.name;
+      const login = item.author?.login;
+      if (name && login && !map.has(name)) { map.set(name, login); }
+    }
+  } catch {
+    // 没有网络或没登录 gh 时不影响其余数据
+  }
+  return map;
+}
+
+// 每位提交者第一次提交的日期（YYYY-MM-DD）。
+function collectFirstCommitDates() {
+  const raw = execFileSync('git', ['log', '--reverse', '--format=%an%x09%as', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+  const first = new Map();
+  for (const line of raw.split('\n')) {
+    const [name, date] = line.split('\t');
+    if (name && date && !first.has(name)) { first.set(name, date); }
+  }
+  return first;
+}
+
 function collectCodeContributors() {
   const raw = execFileSync('git', ['shortlog', '-sn', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+  const logins = collectCommitLogins();
+  const firstDates = collectFirstCommitDates();
   const list = [];
   let totalCommits = 0;
   for (const line of raw.split('\n')) {
@@ -34,7 +68,18 @@ function collectCodeContributors() {
       continue;
     }
     totalCommits += count;
-    list.push({ name, count, color: colorFor(name) });
+    const entry = { name, count, color: colorFor(name), firstAt: firstDates.get(name) ?? '' };
+    const login = logins.get(name);
+    if (login) { entry.login = login; }
+    list.push(entry);
+  }
+  // 同一个账号只认提交最多的那位：邮箱绑定到同一账号的几个名字里，其余的账号不可信，留空用首字母头像。
+  const owner = new Map();
+  for (const entry of list) {
+    if (entry.login && (!owner.has(entry.login) || owner.get(entry.login).count < entry.count)) { owner.set(entry.login, entry); }
+  }
+  for (const entry of list) {
+    if (entry.login && owner.get(entry.login) !== entry) { delete entry.login; }
   }
   return { code: list, totalCommits };
 }
@@ -49,6 +94,7 @@ function collectIssueContributors() {
     const pages = JSON.parse(raw);
     const items = Array.isArray(pages) ? pages.flat() : [];
     const counts = new Map();
+    const firstSeen = new Map();
     let totalIssues = 0;
     for (const item of items) {
       if (item.pull_request) { continue; }
@@ -56,9 +102,11 @@ function collectIssueContributors() {
       const login = item.user?.login;
       if (!login || login.toLowerCase().includes('[bot]')) { continue; }
       counts.set(login, (counts.get(login) ?? 0) + 1);
+      const day = String(item.created_at ?? '').slice(0, 10);
+      if (day && (!firstSeen.has(login) || day < firstSeen.get(login))) { firstSeen.set(login, day); }
     }
     const issues = Array.from(counts.entries())
-      .map(([name, count]) => ({ name, count, color: colorFor(name) }))
+      .map(([name, count]) => ({ name, count, color: colorFor(name), login: name, firstAt: firstSeen.get(name) ?? '' }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     return { issues, totalIssues };
   } catch {

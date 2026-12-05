@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-05",
-  "totalCommits": 477,
+  "totalCommits": 498,
   "totalIssues": 98,
   "milestones": [
     {
@@ -27,75 +27,99 @@
   "code": [
     {
       "name": "mizuki",
-      "count": 229,
-      "color": "#F59E0B"
+      "count": 250,
+      "color": "#F59E0B",
+      "firstAt": "2026-11-07",
+      "login": "xunrua"
     },
     {
       "name": "xfy",
       "count": 157,
-      "color": "#14B8A6"
+      "color": "#14B8A6",
+      "firstAt": "2026-11-16",
+      "login": "DefectingCat"
     },
     {
       "name": "meyou",
       "count": 31,
-      "color": "#6366F1"
+      "color": "#6366F1",
+      "firstAt": "2026-11-06"
     },
     {
       "name": "Yaya Touré",
       "count": 28,
-      "color": "#14B8A6"
+      "color": "#14B8A6",
+      "firstAt": "2026-11-27"
     },
     {
       "name": "promise",
       "count": 28,
-      "color": "#6366F1"
+      "color": "#6366F1",
+      "firstAt": "2026-11-07"
     },
     {
       "name": "Sonetto",
       "count": 4,
-      "color": "#E8701F"
+      "color": "#E8701F",
+      "firstAt": "2026-11-16"
     }
   ],
   "issues": [
     {
       "name": "xunrua",
       "count": 80,
-      "color": "#F59E0B"
+      "color": "#F59E0B",
+      "login": "xunrua",
+      "firstAt": "2026-11-07"
     },
     {
       "name": "DefectingCat",
       "count": 9,
-      "color": "#EC4899"
+      "color": "#EC4899",
+      "login": "DefectingCat",
+      "firstAt": "2026-11-16"
     },
     {
       "name": "LoVe2sWp",
       "count": 2,
-      "color": "#8B5CF6"
+      "color": "#8B5CF6",
+      "login": "LoVe2sWp",
+      "firstAt": "2026-11-10"
     },
     {
       "name": "montsilvan",
       "count": 2,
-      "color": "#6366F1"
+      "color": "#6366F1",
+      "login": "montsilvan",
+      "firstAt": "2026-11-28"
     },
     {
       "name": "rulesworld",
       "count": 2,
-      "color": "#2563EB"
+      "color": "#2563EB",
+      "login": "rulesworld",
+      "firstAt": "2026-11-24"
     },
     {
       "name": "Bin1999-Mo",
       "count": 1,
-      "color": "#E8701F"
+      "color": "#E8701F",
+      "login": "Bin1999-Mo",
+      "firstAt": "2026-11-28"
     },
     {
       "name": "l1414636401-arch",
       "count": 1,
-      "color": "#14B8A6"
+      "color": "#14B8A6",
+      "login": "l1414636401-arch",
+      "firstAt": "2026-11-30"
     },
     {
       "name": "tx25130",
       "count": 1,
-      "color": "#14B8A6"
+      "color": "#14B8A6",
+      "login": "tx25130",
+      "firstAt": "2026-12-01"
     }
   ]
 }
