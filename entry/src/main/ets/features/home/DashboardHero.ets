@@ -666,8 +666,9 @@ export struct DashboardHero {
           backgroundSystemMaterial: this.appStyle.regularMaterial()
         })
           .width('100%')
-          // 不把 visible 放进 enabled：切页签离场期间 enabled(false) 会把分段条瞬时调淡。
-          .enabled(this.interactive && !this.conn.modePending && !this.conn.busy)
+          // 不把 visible 和 interactive 放进 enabled：离场和收起首屏期间 enabled(false) 会把分段条瞬时调淡。
+          .enabled(!this.conn.modePending && !this.conn.busy)
+          .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
           .accessibilityDescription(this.conn.modeError)
       }
       .width('100%')

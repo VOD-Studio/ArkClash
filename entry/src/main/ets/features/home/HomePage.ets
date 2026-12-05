@@ -2,7 +2,6 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { curves, LengthMetrics, UIUtils } from '@kit.ArkUI';
-import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { TabPage } from '../../components/TabPage';
 import { uiResourceText } from '../../components/ResourceText';
 import { DiagnosticFeedTarget } from '../../client/Diagnostics';
@@ -30,7 +29,8 @@ import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import {
-  DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT
+  DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
+  TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 
 // 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏和天色。
@@ -54,6 +54,8 @@ const HERO_PIN_MARGIN = 40;
 // 入场动画总长约 0.9 秒；结束后把各属性的动画参数还原，不影响之后的状态过渡和滚动跟手。
 const ENTER_WINDOW = 1300;
 const ENTER_SHEET_CURVE = curves.cubicBezierCurve(0.2, 0.8, 0.2, 1);
+const EDIT_TRANSITION_CURVE = curves.springMotion(0.4, 0.92);
+const EDIT_CONTROLS_CURVE = curves.responsiveSpringMotion(0.32, 0.88);
 
 // 入场只在本次进程首次构建首页时播放，切页签回来走原生页签转场。
 let homeEnterPlayed = false;
@@ -90,6 +92,8 @@ export struct HomePage {
   @Event onEditingChanged: (editing: boolean) => void = () => {};
   @Local settings: DashboardSettings = dashboardSettings;
   @Local editing: boolean = false;
+  // 独立于 editing 控制首屏收起高度，避免离顶滚动补偿时连带取消编辑控件的过渡动画。
+  @Local private heroCollapsed: boolean = false;
   @Local private addShown: boolean = false;
   @Local displayedCards: string[] = [];
   @Local reduceMotion: boolean = true;
@@ -99,8 +103,8 @@ export struct HomePage {
   @Local pageWidth: number = 0;
   @Local entering: boolean = false;
   @Local private sheetShown: boolean = true;
-  // 首屏展开时的高度；编辑态首屏收起后仍保留，进出编辑态靠它换算滚动位置。
-  private heroHeight: number = 0;
+  // 首屏展开时的高度；编辑态首屏收起后仍保留，用于高度过渡与滚动位置换算。
+  @Local private heroHeight: number = 0;
   // 进入编辑态前后的滚动位置，退出时用来判断编辑期间有没有滚动过。
   private browseOffset: number = 0;
   private editOffset: number = 0;
@@ -278,19 +282,8 @@ export struct HomePage {
     });
   }
 
-  // 编辑态右上角换成「完成」胶囊（见 HeaderActions），菜单只在浏览态提供铅笔。
-  private menus(): HdsNavigationMenuItemOptions[] {
-    if (this.editing) { return []; }
-    return [{
-      content: {
-        label: !this.settings.ready && this.settings.failure !== '' ? $r('app.string.dash_retry') :
-          $r('app.string.dash_edit_cards'),
-        icon: $r('sys.symbol.pencil_line'),
-        isEnabled: !this.settings.saving && !this.loadingSettings &&
-          (this.settings.ready || this.settings.failure !== ''),
-        action: (): void => { this.editCards(); }
-      }
-    }];
+  private canEditCards(): boolean {
+    return !this.settings.saving && !this.loadingSettings && (this.settings.ready || this.settings.failure !== '');
   }
 
   private async saveCards(cards: string[]): Promise<boolean> {
@@ -330,31 +323,46 @@ export struct HomePage {
     }
     const offset = Math.max(0, this.scroller.currentOffset().yOffset);
     let target = 0;
-    // 首屏还在视野里时没有可保持的卡片位置，沿用收起、展开的过渡。
-    let animated = false;
+    // 首屏还在视野里时走首屏高度收起/展开弹簧过渡；已滚过首屏时同帧补偿滚动，只动画编辑控件。
+    let collapseAnimated = false;
     if (editing) {
-      animated = offset < this.heroHeight;
-      target = animated ? 0 : offset - this.heroHeight;
+      collapseAnimated = this.heroHeight > 0 && offset < this.heroHeight;
+      target = collapseAnimated ? 0 : Math.max(0, offset - this.heroHeight);
       this.browseOffset = offset;
       this.editOffset = target;
     } else {
       // 从首屏处进入且编辑期间没滚动过，回到进入前的位置。
       const untouched = this.browseOffset < this.heroHeight && Math.abs(offset - this.editOffset) < 1;
       target = untouched ? this.browseOffset : offset + this.heroHeight;
-      animated = target < 1;
+      collapseAnimated = this.heroHeight > 0 && target < this.heroHeight;
     }
-    if (animated && !this.reduceMotion) {
+    if (this.reduceMotion) {
+      this.heroCollapsed = editing;
+      this.editing = editing;
+      UIUtils.flushUIUpdates();
       this.scroller.scrollTo({ xOffset: 0, yOffset: target });
-      this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.95) }, (): void => {
+      return;
+    }
+    if (collapseAnimated) {
+      if (Math.abs(offset - target) >= 1) {
+        this.scroller.scrollTo({ xOffset: 0, yOffset: target,
+          animation: { duration: 380, curve: EDIT_TRANSITION_CURVE } });
+      }
+      this.getUIContext().animateTo({ curve: EDIT_TRANSITION_CURVE }, (): void => {
+        this.heroCollapsed = editing;
         this.editing = editing;
         UIUtils.flushUIUpdates();
       });
       return;
     }
-    // 首屏增减和滚动补偿要落在同一帧，布局不能带动画。
-    this.editing = editing;
+    // 已滚过首屏：首屏高度变化与滚动补偿落在同一帧保住眼前卡片不动，编辑控件随后做弹簧过渡。
+    this.heroCollapsed = editing;
     UIUtils.flushUIUpdates();
     this.scroller.scrollTo({ xOffset: 0, yOffset: target });
+    this.getUIContext().animateTo({ curve: EDIT_CONTROLS_CURVE }, (): void => {
+      this.editing = editing;
+      UIUtils.flushUIUpdates();
+    });
   }
 
   private pickUp(id: string, event: GestureEvent): void {
@@ -448,14 +456,14 @@ export struct HomePage {
     }
     .width('100%')
     .alignSelf(ItemAlign.Stretch)
-    .outline({ width: this.editing ? 1 : 0, color: this.appStyle.isDark ? '#0FFFFFFF' : '#14141E3C',
-      radius: CARD_RADIUS })
     .borderRadius(CARD_RADIUS)
     // 摆角只由 DashboardDrag 改：表达式里另加条件会绕过零时长终止，无限动画停不下来。
     .rotate({ angle: this.drag.motion(id).tilt })
     .scale({ x: this.drag.motion(id).lifted ? LIFT_SCALE : 1, y: this.drag.motion(id).lifted ? LIFT_SCALE : 1 })
-    .shadow({ radius: this.drag.motion(id).lifted ? 36 : 0, offsetY: this.drag.motion(id).lifted ? 14 : 0,
-      color: this.appStyle.isDark ? '#B3000000' : '#38141E3C' })
+    // 未浮起时不施加外层阴影与描边，保持与浏览态卡片一致的质感。
+    .shadow(this.drag.motion(id).lifted ? {
+      radius: 36, offsetY: 14, color: this.appStyle.isDark ? '#B3000000' : '#38141E3C'
+    } : { radius: 0, offsetY: 0, color: Color.Transparent })
     .gesture(GestureGroup(GestureMode.Sequence,
       LongPressGesture({ duration: PICK_UP_DELAY })
         .onAction((event: GestureEvent): void => { this.pickUp(id, event); }),
@@ -536,36 +544,59 @@ export struct HomePage {
   @Builder
   DashboardContent() {
     Column() {
-      DashboardHero({
-        visible: this.visible, interactive: !this.editing,
-        motionEnabled: this.visible && !this.editing && !this.reduceMotion,
-        profileLoaded: this.profileLoaded, profileReady: this.profileReady, profileId: this.profileId,
-        scrollOffset: this.heroScroll, entering: this.entering,
-        latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
-        onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
-        onTestLatency: (group: string): void => { this.onTestLatency(group); }
-      })
-        .width('100%')
-        .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-        .visibility(this.editing ? Visibility.None : Visibility.Visible)
-        .onAreaChange((_previous: Area, current: Area): void => {
-          if (Number(current.height) > 0) { this.heroHeight = Number(current.height); }
+      // 外层用数值高度加裁剪驱动收起与展开，Visibility.None 会跳过 animateTo 直接瞬切。
+      Stack({ alignContent: Alignment.Top }) {
+        DashboardHero({
+          visible: this.visible, interactive: !this.editing,
+          motionEnabled: this.visible && !this.editing && !this.reduceMotion,
+          profileLoaded: this.profileLoaded, profileReady: this.profileReady, profileId: this.profileId,
+          scrollOffset: this.heroScroll, entering: this.entering,
+          latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
+          onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
+          onTestLatency: (group: string): void => { this.onTestLatency(group); }
         })
+          .width('100%')
+          .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
+          // 收起时固定内层为已测高度，避免外层高度归零把首屏文字和分段条压空。
+          .height(this.heroCollapsed && this.heroHeight > 0 ? this.heroHeight : 'auto')
+          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+          .onAreaChange((_previous: Area, current: Area): void => {
+            const height = Number(current.height);
+            if (height > 0 && !this.heroCollapsed) { this.heroHeight = height; }
+          })
+      }
+      .width('100%')
+      .height(this.heroCollapsed ? 0 : (this.heroHeight > 0 ? this.heroHeight : 'auto'))
+      .opacity(this.heroCollapsed ? 0 : 1)
+      .translate({ y: this.heroCollapsed ? -24 : 0 })
+      .clip(true)
+      .hitTestBehavior(this.heroCollapsed ? HitTestMode.None : HitTestMode.Default)
+      .accessibilityLevel(this.heroCollapsed ? 'no-hide-descendants' : 'auto')
       Column() {
         this.Cards()
       }
       .width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER })
-      .borderRadius({ topLeft: SHEET_RADIUS, topRight: SHEET_RADIUS })
+      .borderRadius({ topLeft: this.heroCollapsed ? 0 : SHEET_RADIUS, topRight: this.heroCollapsed ? 0 : SHEET_RADIUS })
       .backgroundColor(this.appStyle.palette.pageBackground)
-      // 上沿一道发丝线加柔影，面板和首屏背景同色时仍能看出是盖上来的一层；编辑态首屏收起，不需要。
-      .border({ width: { top: this.editing ? 0 : 0.5 }, color: this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C' })
-      .shadow({ radius: this.editing ? 0 : 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C' })
+      // 上沿发丝线加柔影只在首屏展开时区分层级；编辑态把 offsetY 与颜色一并归零，否则 radius:0 会画出硬边灰弧。
+      .border({ width: { top: this.heroCollapsed ? 0 : 0.5 },
+        color: this.heroCollapsed ? Color.Transparent : (this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C') })
+      .shadow(this.heroCollapsed ? { radius: 0, offsetY: 0, color: Color.Transparent } : {
+        radius: 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C'
+      })
       .opacity(this.sheetShown ? 1 : 0)
       .translate({ y: this.sheetShown ? 0 : 28 })
-      .animation({ duration: this.entering ? 600 : 0, delay: this.entering ? 360 : 0, curve: ENTER_SHEET_CURVE })
-      .onAppear((): void => { this.sheetShown = true; })
+      .onAppear((): void => {
+        if (this.sheetShown) { return; }
+        if (this.entering) {
+          this.getUIContext().animateTo({ duration: 600, delay: 360, curve: ENTER_SHEET_CURVE }, (): void => {
+            this.sheetShown = true;
+          });
+        } else {
+          this.sheetShown = true;
+        }
+      })
     }
     .width('100%')
   }
@@ -694,54 +725,100 @@ export struct HomePage {
     }
   }
 
+  // 使用自定义标题栏保持节点稳定挂载：HDS 原生 title/menus 切换会重建标题栏，导致「完成」按钮闪跳。
   @Builder
-  TitleRate() {
-    if (!this.editing) {
-      DashboardMiniRate({ motionEnabled: this.visible && !this.reduceMotion })
-    }
-  }
-
-  @Builder
-  HeaderActions() {
-    if (this.editing) {
-      Button(this.settings.saving ? $r('app.string.dash_saving') : $r('app.string.dash_done'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(15)
-        .fontWeight(600)
-        .height(38)
-        .constraintSize({ minWidth: 74 })
-        .padding({ left: 18, right: 18 })
-        .backgroundColor(this.appStyle.palette.brand)
-        .fontColor(this.appStyle.palette.onBrand)
-        .stateEffect(!this.settings.saving)
-        .hitTestBehavior(this.settings.saving ? HitTestMode.None : HitTestMode.Default)
-        .onClick((): void => { this.editCards(); })
-    } else {
-      Row({ space: HEADER_GAP }) {
-        DashboardLiveStatus({ visible: this.visible, onOpenResources: (): void => this.onOpenResources() })
-        Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
-            .fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.icon_primary')])
+  HomeTitleBar() {
+    Row({ space: HEADER_GAP }) {
+      Stack({ alignContent: Alignment.Start }) {
+        Row({ space: HEADER_GAP }) {
+          Text($r('app.string.tab_home'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(TAB_TITLE_SIZE)
+            .lineHeight(TAB_TITLE_LINE_HEIGHT)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          DashboardMiniRate({ motionEnabled: this.visible && !this.reduceMotion })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.dash_records'))
-        .onClick((): void => { this.onOpenDiagnostic('live'); })
+        .opacity(this.editing ? 0 : 1)
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel(this.editing ? 'no-hide-descendants' : 'auto')
+        Text($r('app.string.dash_edit_cards'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(TAB_TITLE_SIZE)
+          .lineHeight(TAB_TITLE_LINE_HEIGHT)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .opacity(this.editing ? 1 : 0)
+          .accessibilityLevel(this.editing ? 'auto' : 'no')
+      }
+      .flexShrink(1)
+      Blank()
+        .layoutWeight(1)
+      Stack({ alignContent: Alignment.End }) {
+        Row({ space: HEADER_GAP }) {
+          DashboardLiveStatus({ visible: this.visible && !this.editing,
+            onOpenResources: (): void => { if (!this.editing) { this.onOpenResources(); } } })
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
+              .fontSize(HEADER_ICON_SIZE)
+              .fontColor([$r('sys.color.icon_primary')])
+          }
+          .attributeModifier(HEADER_ACTION)
+          .systemMaterial(this.appStyle.headerMaterial())
+          .accessibilityText($r('app.string.dash_records'))
+          .onClick((): void => { if (!this.editing) { this.onOpenDiagnostic('live'); } })
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.pencil_line'))
+              .fontSize(HEADER_ICON_SIZE)
+              .fontColor([$r('sys.color.icon_primary')])
+          }
+          .attributeModifier(HEADER_ACTION)
+          .systemMaterial(this.appStyle.headerMaterial())
+          .enabled(this.canEditCards())
+          .accessibilityText(uiResourceText(this.getUIContext(),
+            !this.settings.ready && this.settings.failure !== '' ? $r('app.string.dash_retry') :
+              $r('app.string.dash_edit_cards')))
+          .onClick((): void => { if (!this.editing) { this.editCards(); } })
+        }
+        .opacity(this.editing ? 0 : 1)
+        .scale({ x: this.editing ? 0.88 : 1, y: this.editing ? 0.88 : 1 })
+        .hitTestBehavior(this.editing ? HitTestMode.None : HitTestMode.Default)
+        .accessibilityLevel(this.editing ? 'no-hide-descendants' : 'auto')
+        Button(this.settings.saving ? $r('app.string.dash_saving') : $r('app.string.dash_done'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(600)
+          .height(38)
+          .constraintSize({ minWidth: 74 })
+          .padding({ left: 18, right: 18 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .fontColor(this.appStyle.palette.onBrand)
+          .stateEffect(!this.settings.saving)
+          .opacity(this.editing ? 1 : 0)
+          .scale({ x: this.editing ? 1 : 0.88, y: this.editing ? 1 : 0.88 })
+          .hitTestBehavior(this.editing && !this.settings.saving ? HitTestMode.Default : HitTestMode.None)
+          .accessibilityLevel(this.editing ? 'auto' : 'no-hide-descendants')
+          .onClick((): void => { if (this.editing) { this.editCards(); } })
       }
     }
+    .width('100%')
+    .height(TAB_HEADER_HEIGHT)
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
   }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
         motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scrollOffset: this.heroScroll })
-        .opacity(this.editing ? 0 : 1)
-      TabPage({ title: this.editing ? $r('app.string.dash_edit_cards') : $r('app.string.tab_home'),
+        .opacity(this.heroCollapsed ? 0 : 1)
+      TabPage({ customTitle: true, titleContent: (): void => this.HomeTitleBar(),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
-        gutter: 0, menus: this.menus(), headerAction: (): void => this.HeaderActions(),
-        titleAccessory: (): void => this.TitleRate(),
-        onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
+        gutter: 0, onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
     }
     .id(PAGE_ID)
     .width('100%')
