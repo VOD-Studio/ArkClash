@@ -295,22 +295,16 @@ export struct DnsPage {
     return true;
   }
 
+  // 菜单内容按设计稿：只有「清空 DNS 缓存」。
   @Builder
   MoreMenu() {
     Menu() {
       MenuItem({
-        content: $r('app.string.diagnostics_filters'),
-        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2'))
+        content: $r('app.string.diagnostics_clear_cache'),
+        startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath'))
       })
-        .onClick((): void => { this.openFilters(); })
-      MenuItemGroup() {
-        MenuItem({
-          content: $r('app.string.diagnostics_clear_cache'),
-          startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath'))
-        })
-          .enabled(this.store.canAct)
-          .onClick((): void => { this.clearCache(); })
-      }
+        .enabled(this.store.canAct)
+        .onClick((): void => { this.clearCache(); })
     }
     .font({ size: 15, weight: FontWeight.Normal })
     .width(216)

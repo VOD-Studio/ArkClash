@@ -2178,7 +2178,7 @@
     },
     {
       "name": "diagnostics_close_all",
-      "value": "Close all"
+      "value": "Close all connections"
     },
     {
       "name": "diagnostics_close_all_hint",
@@ -7819,6 +7819,18 @@
     {
       "name": "icon_set_sticker",
       "value": "Sticker"
+    },
+    {
+      "name": "records_close_all_title",
+      "value": "Close all connections?"
+    },
+    {
+      "name": "records_close_all_message",
+      "value": "%d connections will be closed. The app reconnects automatically."
+    },
+    {
+      "name": "records_confirm_close_all",
+      "value": "Close all"
     }
   ]
 }

@@ -240,28 +240,44 @@ export struct ConnectionsPage {
     }
   }
 
+  // 确认弹窗按设计稿：贴底浮起的圆角卡，标题居中，左「取消」右红色确认。
   private openConfirm(kind: 'closeAll' | 'clearRecent'): void {
-    if (!this.active || this.detailsShown || this.actionsShown || this.confirmShown ||
+    if (!this.active || this.detailsShown || this.actionsShown ||
       this.detailOpen || this.actionOpen || this.confirmationOpen) { return; }
     if (kind === 'closeAll' && (!this.isLive() || !this.store.canAct)) { return; }
     this.confirmKind = kind;
-    this.confirmShown = true;
+    this.confirmationOpen = true;
+    const closeAll = kind === 'closeAll';
+    this.getUIContext().showAlertDialog({
+      title: closeAll ? $r('app.string.records_close_all_title') : $r('app.string.records_clear_requests_title'),
+      message: closeAll ? $r('app.string.records_close_all_message', this.store.totalRecords) : '',
+      alignment: DialogAlignment.Bottom,
+      offset: { dx: 0, dy: -16 },
+      cornerRadius: 32,
+      autoCancel: true,
+      buttons: [
+        { value: $r('app.string.diagnostics_cancel'), fontColor: this.appStyle.palette.brand, action: (): void => {} },
+        {
+          value: closeAll ? $r('app.string.records_confirm_close_all') : $r('app.string.records_confirm_clear'),
+          fontColor: $r('app.color.status_error'),
+          action: (): void => { this.runConfirm(kind); }
+        }
+      ],
+      cancel: (): void => {}
+    });
+    // 弹窗关闭不再回调，用一次延时放开重复点击的保护。
+    setTimeout((): void => { this.confirmationOpen = false; }, 400);
   }
 
-  private async runConfirm(): Promise<void> {
-    if (!this.active || !this.confirmShown) { return; }
-    const generation = this.generation;
-    if (this.confirmKind === 'closeAll') {
+  private async runConfirm(kind: 'closeAll' | 'clearRecent'): Promise<void> {
+    if (!this.active) { return; }
+    if (kind === 'closeAll') {
       if (!this.store.canAct) { return; }
       await this.store.closeAll();
-      if (this.isCurrent(generation)) { this.confirmShown = false; }
       return;
     }
-    if (this.confirmKind === 'clearRecent') {
-      this.store.clearRecent();
-      this.confirmShown = false;
-      this.toast($r('app.string.records_cleared'));
-    }
+    this.store.clearRecent();
+    this.toast($r('app.string.records_cleared'));
   }
 
   private async retryPreferences(): Promise<void> {
@@ -350,10 +366,6 @@ export struct ConnectionsPage {
         .selected(this.store.sort.column === 'time')
         .selectIcon(true)
         .onClick((): void => { this.store.setSort({ column: 'time', direction: 'desc' }); })
-      MenuItem({ content: $r('app.string.records_sort_traffic') })
-        .selected(this.store.sort.column === 'traffic')
-        .selectIcon(true)
-        .onClick((): void => { this.store.setSort({ column: 'traffic', direction: 'desc' }); })
     }
     .font({ size: 15, weight: FontWeight.Normal })
   }
@@ -377,19 +389,7 @@ export struct ConnectionsPage {
     .font({ size: 15, weight: FontWeight.Normal })
   }
 
-  @Builder
-  GroupingSubmenu() {
-    Menu() {
-      ForEach(CONNECTION_GROUPINGS, (grouping: RecordGrouping) => {
-        MenuItem({ content: recordGroupingText(grouping) })
-          .selected(this.store.grouping === grouping)
-          .selectIcon(true)
-          .onClick((): void => { this.store.setGrouping(grouping); })
-      }, (grouping: RecordGrouping): string => grouping)
-    }
-    .font({ size: 15, weight: FontWeight.Normal })
-  }
-
+  // 菜单内容按设计稿：连接是 排序 / 只看 / 关闭全部连接，请求是 只看失败 / 清空记录。
   @Builder
   MoreMenu() {
     Menu() {
@@ -399,6 +399,12 @@ export struct ConnectionsPage {
           labelInfo: this.sortLabel(),
           startIcon: menuIcon($r('sys.symbol.sort')),
           builder: this.SortSubmenu
+        })
+        MenuItem({
+          content: $r('app.string.records_filter_only'),
+          labelInfo: this.routeFilterLabel(),
+          startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
+          builder: this.RouteFilterSubmenu
         })
       } else {
         MenuItem({
@@ -411,18 +417,6 @@ export struct ConnectionsPage {
             this.store.setFacetSingle('status', this.isOnlyFailed() ? '' : 'failed');
           })
       }
-      MenuItem({
-        content: $r('app.string.records_filter_only'),
-        labelInfo: this.routeFilterLabel(),
-        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
-        builder: this.RouteFilterSubmenu
-      })
-      MenuItem({
-        content: $r('app.string.diagnostics_grouping'),
-        labelInfo: recordGroupingText(this.store.grouping),
-        startIcon: menuIcon($r('sys.symbol.layer')),
-        builder: this.GroupingSubmenu
-      })
       MenuItemGroup() {
         if (this.isLive()) {
           MenuItem({
@@ -521,53 +515,6 @@ export struct ConnectionsPage {
         onAction: (key: string): void => { this.handleActionSheet(key); }
       })
     }
-  }
-
-  @Builder
-  ConfirmSheet() {
-    Scroll() {
-      Column({ space: 18 }) {
-        Text(this.confirmKind === 'closeAll' ?
-          $r('app.string.diagnostics_close_all') : $r('app.string.records_clear_requests_title'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(COMPACT_TITLE_SIZE)
-          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
-          .fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-        Text(this.confirmKind === 'closeAll' ?
-          $r('app.string.diagnostics_close_all_hint') : $r('app.string.records_clear_requests_hint'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontColor($r('sys.color.font_secondary'))
-        Button() {
-          Row({ space: 8 }) {
-            if (this.store.actionPending) { LoadingProgress().width(18).height(18) }
-            Text(this.confirmKind === 'closeAll' ?
-              $r('app.string.records_confirm_close') : $r('app.string.records_confirm_clear'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(16)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.appStyle.palette.onBrand)
-          }
-        }
-        .width('100%')
-        .constraintSize({ minHeight: 48 })
-        .backgroundColor($r('app.color.status_error'))
-        .enabled(this.confirmKind === 'clearRecent' || this.store.canAct)
-        .onClick((): void => { this.runConfirm(); })
-        Button($r('app.string.diagnostics_cancel'))
-          .fontFamily(this.appStyle.fontFamily)
-          .width('100%')
-          .constraintSize({ minHeight: 48 })
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .enabled(!this.store.actionPending)
-          .onClick((): void => { this.confirmShown = false; })
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 24, bottom: 28 })
-    }
-    .width('100%')
   }
 
   @Builder
@@ -690,17 +637,6 @@ export struct ConnectionsPage {
           showClose: false,
           onWillAppear: (): void => { this.actionOpen = true; },
           onDisappear: (): void => { this.actionOpen = false; this.actionRecord = undefined; }
-        })
-        Column().bindSheet($$this.confirmShown, this.ConfirmSheet, {
-          height: SheetSize.FIT_CONTENT,
-          preferType: SheetType.BOTTOM,
-          systemMaterial: this.appStyle.sheetMaterial(),
-          showClose: false,
-          onWillAppear: (): void => { this.confirmationOpen = true; },
-          onDisappear: (): void => { this.confirmationOpen = false; },
-          onWillDismiss: (action: DismissSheetAction): void => {
-            if (!this.store.actionPending || !this.active || !this.store.ready) { action.dismiss(); }
-          }
         })
       }
     }

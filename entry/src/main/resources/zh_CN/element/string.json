@@ -2158,7 +2158,7 @@
     },
     {
       "name": "diagnostics_close_all",
-      "value": "关闭全部"
+      "value": "关闭全部连接"
     },
     {
       "name": "diagnostics_close_all_hint",
@@ -2166,7 +2166,7 @@
     },
     {
       "name": "diagnostics_clear_cache",
-      "value": "清 DNS 缓存"
+      "value": "清空 DNS 缓存"
     },
     {
       "name": "diagnostics_copy_host",
@@ -7799,6 +7799,18 @@
     {
       "name": "icon_set_sticker",
       "value": "贴纸"
+    },
+    {
+      "name": "records_close_all_title",
+      "value": "关闭全部连接？"
+    },
+    {
+      "name": "records_close_all_message",
+      "value": "正在进行的 %d 个连接会断开，应用会自动重连。"
+    },
+    {
+      "name": "records_confirm_close_all",
+      "value": "全部关闭"
     }
   ]
 }
