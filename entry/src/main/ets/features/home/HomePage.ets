@@ -29,7 +29,9 @@ import { MaskPower } from './DashboardHeroColors';
 import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
+import {
+  DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT
+} from '../../components/Theme';
 
 // 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏和天色。
 const HERO_SCROLL_LIMIT = 320;
@@ -61,6 +63,7 @@ export struct HomePage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require scroller: Scroller;
   @Param topInset: number = 0;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param profileName: string = '';
@@ -475,10 +478,12 @@ export struct HomePage {
   @Builder
   Card(id: string) {
     if (id === 'exit') {
-      DashboardExit({ visible: this.visible, interactive: !this.editing })
+      DashboardExit({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.reduceMotion })
     } else if (id === 'profile') {
       DashboardProfile({
-        visible: this.visible, interactive: !this.editing, profileReady: this.profileReady, profileName: this.profileName,
+        visible: this.visible, interactive: !this.editing, profileLoaded: this.profileLoaded,
+        profileReady: this.profileReady, profileName: this.profileName,
         profileUpdatable: this.profileUpdatable, profileSource: this.profileSource, usedBytes: this.usedBytes,
         totalBytes: this.totalBytes, expireAt: this.expireAt, groupCount: this.profileReady ? this.summaryGroups.length : -1,
         proxyCount: this.profileProxyCount, ruleCount: this.profileRuleCount,
@@ -486,18 +491,22 @@ export struct HomePage {
         onDetails: (): void => { this.onOpenProfile(); }
       })
     } else if (id === 'groups') {
-      DashboardGroups({ visible: this.visible, interactive: !this.editing, profileReady: this.profileReady,
-        profileId: this.profileId, summaryGroups: this.summaryGroups, latencyRevision: this.latencyRevision,
-        onOpenGroup: (group: string): void => { this.onOpenNodes(group); } })
+      DashboardGroups({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.reduceMotion, profileLoaded: this.profileLoaded,
+        profileReady: this.profileReady, profileId: this.profileId, summaryGroups: this.summaryGroups,
+        latencyRevision: this.latencyRevision, onOpenGroup: (group: string): void => { this.onOpenNodes(group); } })
     } else if (id === 'vpn') {
-      DashboardVpn({ visible: this.visible, interactive: !this.editing })
+      DashboardVpn({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.reduceMotion })
     } else if (id === 'services') {
-      DashboardServices({ visible: this.visible, interactive: !this.editing, profileId: this.profileId })
+      DashboardServices({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.reduceMotion, profileId: this.profileId })
     } else if (id === 'connections') {
       DashboardConnections({ visible: this.visible, interactive: !this.editing,
         onOpen: (target: DiagnosticFeedTarget): void => { this.onOpenDiagnostic(target); } })
     } else if (id === 'lan') {
-      DashboardLan({ visible: this.visible, interactive: !this.editing, routeRevision: this.routeRevision })
+      DashboardLan({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.reduceMotion, routeRevision: this.routeRevision })
     } else if (id === 'lanp') {
       DashboardLanProxy({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'memory') {
@@ -530,8 +539,8 @@ export struct HomePage {
       DashboardHero({
         visible: this.visible, interactive: !this.editing,
         motionEnabled: this.visible && !this.editing && !this.reduceMotion,
-        profileReady: this.profileReady, profileId: this.profileId, scrollOffset: this.heroScroll,
-        entering: this.entering,
+        profileLoaded: this.profileLoaded, profileReady: this.profileReady, profileId: this.profileId,
+        scrollOffset: this.heroScroll, entering: this.entering,
         latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
         onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
         onTestLatency: (group: string): void => { this.onTestLatency(group); }
@@ -593,32 +602,97 @@ export struct HomePage {
       onAdd: (id: string): void => { this.addCard(id); } })
   }
 
+  private skeletonHeight(id: string): number {
+    if (dashboardCardHalf(id)) { return 138; }
+    if (id === 'groups') { return 170; }
+    if (id === 'connections') { return 188; }
+    if (id === 'memory') { return 108; }
+    return 132;
+  }
+
+  @Builder
+  SkeletonCard(id: string) {
+    Column({ space: 14 }) {
+      Row().width(76).height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+      Column({ space: 8 }) {
+        Row().width('68%').height(18).borderRadius(5).backgroundColor(this.appStyle.palette.track)
+        Row().width('48%').height(13).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .height(this.skeletonHeight(id))
+    .attributeModifier(DASHBOARD_CARD)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .opacity(0.6)
+  }
+
   @Builder
   Cards() {
-      if (this.settings.ready) {
-        Column({ space: 12 }) {
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Stretch,
-            space: { cross: LengthMetrics.vp(CARD_GAP) } }) {
-            ForEach(this.displayedCards, (id: string): void => {
-              Row() { this.EditableCard(id) }
-                .id(dashboardCardNodeId(id))
-                .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
-                .translate({ x: this.drag.motion(id).x, y: this.drag.motion(id).y })
-                .zIndex(this.drag.activeId === id ? 1 : 0)
-            }, (id: string): string => id)
-          }
-          .width('100%')
-          .id(DASHBOARD_GRID_ID)
-          if (this.editing) {
-            this.AddButton()
-          }
+    if (this.settings.ready) {
+      Column({ space: 12 }) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Stretch,
+          space: { cross: LengthMetrics.vp(CARD_GAP) } }) {
+          ForEach(this.displayedCards, (id: string): void => {
+            Row() { this.EditableCard(id) }
+              .id(dashboardCardNodeId(id))
+              .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
+              .translate({ x: this.drag.motion(id).x, y: this.drag.motion(id).y })
+              .zIndex(this.drag.activeId === id ? 1 : 0)
+          }, (id: string): string => id)
         }
         .width('100%')
-        .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
-      } else if (this.settings.failure === '') {
-        LoadingProgress().width(32).height(32)
+        .id(DASHBOARD_GRID_ID)
+        if (this.editing) {
+          this.AddButton()
+        }
       }
+      .width('100%')
+      .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
+    } else if (this.settings.failure === '') {
+      // 首次读取布局配置期间用与真实卡片同版式的骨架占位，避免居中转圈突然撑开。
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Stretch,
+        space: { cross: LengthMetrics.vp(CARD_GAP) } }) {
+        ForEach(this.displayedCards, (id: string): void => {
+          Row() { this.SkeletonCard(id) }
+            .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
+        }, (id: string): string => id)
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
+    } else {
+      Column() {
+        Row({ space: 8 }) {
+          Text($r('app.string.dash_save_failed'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .lineHeight(20)
+            .height(20)
+            .fontColor($r('app.color.status_error'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text($r('app.string.dash_retry'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .lineHeight(20)
+            .height(20)
+            .fontWeight(600)
+            .fontColor(this.appStyle.palette.brand)
+            .maxLines(1)
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: CONTENT_MAX_WIDTH, minHeight: 72 })
+      .justifyContent(FlexAlign.Center)
+      .attributeModifier(DASHBOARD_CARD)
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .onClick((): void => { this.loadSettings(); })
     }
+  }
 
   @Builder
   TitleRate() {
@@ -635,10 +709,12 @@ export struct HomePage {
         .fontSize(15)
         .fontWeight(600)
         .height(38)
+        .constraintSize({ minWidth: 74 })
         .padding({ left: 18, right: 18 })
         .backgroundColor(this.appStyle.palette.brand)
         .fontColor(this.appStyle.palette.onBrand)
-        .enabled(!this.settings.saving)
+        .stateEffect(!this.settings.saving)
+        .hitTestBehavior(this.settings.saving ? HitTestMode.None : HitTestMode.Default)
         .onClick((): void => { this.editCards(); })
     } else {
       Row({ space: HEADER_GAP }) {

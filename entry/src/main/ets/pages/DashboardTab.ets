@@ -137,6 +137,7 @@ export struct DashboardTab {
             scroller: this.scroller, topInset: this.topInset, visible: this.visible,
             closeEditSignal: this.closeEditSignal,
             onEditingChanged: (editing: boolean): void => this.onEditingChanged(editing),
+            profileLoaded: this.store.loaded,
             profileReady: this.store.ready,
             profileId: this.activeProfile?.id ?? '',
             profileProxyCount: this.store.summary?.proxies ?? -1,
