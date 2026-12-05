@@ -136,14 +136,16 @@ export struct DashboardMemory {
         .padding(16)
         .borderRadius(22)
         .backgroundColor(this.appStyle.palette.tileBackground)
-        if (this.stale()) {
-          Text($r('app.string.dash_memory_stale'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('app.color.warning'))
-            .width('100%')
-        }
+        Text($r('app.string.dash_memory_stale'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .lineHeight(16)
+          .height(16)
+          .fontColor($r('app.color.warning'))
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .visibility(this.stale() ? Visibility.Visible : Visibility.Hidden)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -166,7 +168,25 @@ export struct DashboardMemory {
 
   build() {
     Column({ space: 12 }) {
-      DashboardCardHeader({ title: $r('app.string.card_memory'), glyph: 'memory' })
+      // 过期提示放在标题行右侧占位，不为错误态在卡片底部新增一行。
+      Row({ space: 8 }) {
+        Row() {
+          DashboardCardHeader({ title: $r('app.string.card_memory'), glyph: 'memory' })
+        }
+        .layoutWeight(1)
+        Text($r('app.string.dash_memory_stale'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .lineHeight(18)
+          .height(18)
+          .fontColor($r('app.color.warning'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '58%' })
+          .visibility(this.stale() ? Visibility.Visible : Visibility.Hidden)
+      }
+      .width('100%')
+      .height(18)
       Column({ space: 10 }) {
         DashboardMemoryMeter({ label: $r('app.string.dash_memory_app'), share: this.appShare(),
           amount: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—',
@@ -174,12 +194,6 @@ export struct DashboardMemory {
         DashboardMemoryMeter({ label: $r('app.string.dash_memory_core'), share: this.coreShare(),
           amount: this.conn.coreReady && this.core.received ? dashboardTraffic(this.core.coreBytes) : '—',
           color: this.appStyle.palette.dashSeriesSecondary })
-        if (this.stale()) {
-          Text($r('app.string.dash_memory_stale'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('app.color.warning'))
-        }
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')

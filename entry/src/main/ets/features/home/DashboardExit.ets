@@ -15,6 +15,7 @@ export struct DashboardExit {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Local conn: Connection = connection;
   @Local settings: DashboardSettings = dashboardSettings;
   @Local probe: ExitIpProbe = exitIpProbe;
@@ -113,17 +114,27 @@ export struct DashboardExit {
     DashboardExitDetails({ visible: this.visible && this.details, onRefresh: (): void => { this.refresh(); } })
   }
 
+  private loadingExit(): boolean {
+    return this.conn.connected && this.probe.result === undefined && !this.probe.failed;
+  }
+
   build() {
     Column() {
       DashboardCardHeader({ title: $r('app.string.card_exit'), glyph: 'locate' })
-      if (this.conn.connected && this.probe.result === undefined && !this.probe.failed && !this.settings.hideIp) {
-        Row()
-          .width('64%')
-          .height(18)
-          .borderRadius(4)
-          .backgroundColor(this.appStyle.palette.track)
-          .opacity(0.55)
-          .margin({ top: 14, bottom: 2 })
+      if (this.loadingExit() && !this.settings.hideIp) {
+        // 骨架容器与真实地址行同高（24vp），加载完成后不改变卡片高度。
+        Row() {
+          Row()
+            .width('64%')
+            .height(18)
+            .borderRadius(4)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
+        }
+        .width('100%')
+        .height(24)
+        .alignItems(VerticalAlign.Center)
+        .margin({ top: 14 })
       } else {
         Text(this.address())
           .fontFamily(this.appStyle.fontFamily)
@@ -143,19 +154,38 @@ export struct DashboardExit {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 14 })
       }
-      Text(this.origin())
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(12.5)
-        .lineHeight(17)
-        .fontColor($r('sys.color.font_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.loadingExit()) {
+        Row() {
+          Row()
+            .width('56%')
+            .height(12)
+            .borderRadius(4)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
+        }
+        .width('100%')
+        .height(17)
+        .alignItems(VerticalAlign.Center)
         .margin({ top: 2 })
-      if (this.conn.connected) {
-        DashboardIpQuality({ quality: this.probe.quality,
-          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
-          .margin({ top: 10 })
+      } else {
+        Text(this.origin())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12.5)
+          .lineHeight(17)
+          .height(17)
+          .width('100%')
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
       }
+      // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动。
+      DashboardIpQuality({ quality: this.probe.quality,
+        busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
+        .margin({ top: 10 })
+        .visibility(this.conn.connected ? Visibility.Visible : Visibility.Hidden)
+        .opacity(this.conn.connected ? 1 : 0)
+        .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)

@@ -14,6 +14,7 @@ export struct DashboardProfile {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileName: string = '';
   @Param profileUpdatable: boolean = true;
@@ -78,6 +79,7 @@ export struct DashboardProfile {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(18)
+          .height(18)
           .fontWeight(600)
           .fontFeature('"tnum" on')
           .maxLines(1)
@@ -86,6 +88,7 @@ export struct DashboardProfile {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(11.5)
           .lineHeight(15)
+          .height(15)
           .fontFeature('"tnum" on')
           .fontColor(this.expiring() ? $r('app.color.warning') : $r('sys.color.font_tertiary'))
           .maxLines(1)
@@ -95,6 +98,7 @@ export struct DashboardProfile {
       .layoutWeight(1)
     }
     .width('100%')
+    .height(40)
   }
 
   // 没有订阅用量时（本地和自定义配置）改列规模。
@@ -104,6 +108,7 @@ export struct DashboardProfile {
       .fontFamily(this.appStyle.fontFamily)
       .fontSize(12)
       .lineHeight(16)
+      .height(16)
       .fontColor(this.expiring() ? $r('app.color.warning') : $r('sys.color.font_secondary'))
       .maxLines(1)
       .margin({ bottom: 8 })
@@ -116,36 +121,82 @@ export struct DashboardProfile {
     .justifyContent(FlexAlign.SpaceBetween)
   }
 
+  @Builder
+  LoadingUsage() {
+    Row({ space: 10 }) {
+      Row()
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .backgroundColor(this.appStyle.palette.track)
+      Column({ space: 5 }) {
+        Row().width('56%').height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+        Row().width('76%').height(11).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .height(40)
+    .opacity(0.55)
+  }
+
   build() {
     Column() {
       DashboardCardHeader({ title: $r('app.string.card_profile'), glyph: 'profiles' })
-      Text(this.profileReady ? this.profileName : $r('app.string.action_add_subscription'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(17)
-        .lineHeight(22)
-        .fontWeight(600)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (!this.profileLoaded) {
+        Row() {
+          Row()
+            .width('64%')
+            .height(16)
+            .borderRadius(4)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
+        }
+        .width('100%')
+        .height(22)
+        .alignItems(VerticalAlign.Center)
         .margin({ top: 14 })
-      if (this.profileReady) {
-        Column() {
+      } else {
+        Text(this.profileReady ? this.profileName : $r('app.string.action_add_subscription'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(17)
+          .lineHeight(22)
+          .height(22)
+          .width('100%')
+          .fontWeight(600)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 14 })
+      }
+      // 始终保留下方用量区高度，避免冷启动读取配置期间卡片高度跳动。
+      Column() {
+        if (!this.profileLoaded) {
+          this.LoadingUsage()
+        } else if (this.profileReady) {
           if (this.totalBytes > 0) {
             this.Usage()
           } else {
             this.Scale()
           }
+        } else {
+          Row()
+            .width('100%')
+            .height(40)
+            .visibility(Visibility.Hidden)
         }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .margin({ top: 12 })
       }
+      .width('100%')
+      .constraintSize({ minHeight: 40 })
+      .alignItems(HorizontalAlign.Start)
+      .margin({ top: 12 })
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
     .accessibilityDescription($r(this.profileReady ? 'app.string.dash_profile_hint' : 'app.string.action_add_subscription'))
     .onClick((): void => {
-      if (this.interactive) {
+      if (this.interactive && this.profileLoaded) {
         if (this.profileReady) { this.onOpen(); } else { this.onAdd(); }
       }
     })

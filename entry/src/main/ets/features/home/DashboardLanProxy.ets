@@ -51,10 +51,7 @@ export struct DashboardLanProxy {
         this.effectiveAllow = allow;
       }
     } catch (e) {
-      if (generation === this.generation) {
-        this.port = 0;
-        this.effectiveAllow = false;
-      }
+      // 在线刷新偶发失败时保留已有端口与状态，避免界面闪回「未开放端口」。
     }
   }
 
@@ -135,6 +132,7 @@ export struct DashboardLanProxy {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(17.5)
         .lineHeight(22)
+        .height(22)
         .fontWeight(600)
         .maxLines(1)
         .margin({ top: 12 })
@@ -142,6 +140,8 @@ export struct DashboardLanProxy {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(12.5)
         .lineHeight(17)
+        .height(17)
+        .fontFeature('"tnum" on')
         .fontColor($r('sys.color.font_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })

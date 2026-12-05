@@ -9,6 +9,7 @@ export struct DashboardVpn {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Local conn: Connection = connection;
   @Local details: boolean = false;
 
@@ -67,6 +68,7 @@ export struct DashboardVpn {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(17.5)
         .lineHeight(22)
+        .height(22)
         .fontWeight(600)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -75,20 +77,27 @@ export struct DashboardVpn {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(12.5)
         .lineHeight(17)
+        .height(17)
         .fontColor($r('sys.color.font_secondary'))
         .maxLines(1)
         .margin({ top: 2 })
       Row({ space: 5 }) {
-        Circle({ width: 6, height: 6 })
-          .fill(this.conn.tunAttached ? $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
+        Row()
+          .width(6)
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor(this.conn.tunAttached ? $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
+          .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
         Text(this.conn.tunAttached ? $r('app.string.dash_vpn_attached') : $r('app.string.dash_vpn_detached'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12.5)
           .lineHeight(17)
+          .height(17)
           .fontWeight(600)
           .fontColor(this.conn.tunAttached ? $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
           .maxLines(1)
       }
+      .height(17)
       .margin({ top: 10 })
     }
     .alignItems(HorizontalAlign.Start)

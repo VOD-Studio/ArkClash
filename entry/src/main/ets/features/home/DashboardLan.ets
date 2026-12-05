@@ -11,6 +11,7 @@ export struct DashboardLan {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Param routeRevision: string = '';
   @Local conn: Connection = connection;
   @Local network?: LanNetwork = undefined;
@@ -50,13 +51,11 @@ export struct DashboardLan {
   }
 
   private address(): ResourceStr {
-    if (this.failed) {
-      return $r('app.string.dash_lan_failed');
+    // 刷新失败时保留已有的内网地址，只在首次读取失败时在地址位显示错误。
+    if (this.network !== undefined) {
+      return this.network.address || $r('app.string.no_network');
     }
-    if (this.network === undefined) {
-      return '';
-    }
-    return this.network.address || $r('app.string.no_network');
+    return this.failed ? $r('app.string.dash_lan_failed') : '';
   }
 
   private networkName(): ResourceStr {
@@ -87,22 +86,32 @@ export struct DashboardLan {
     Column() {
       DashboardCardHeader({ title: $r('app.string.card_lan_ip'), glyph: 'devices' })
       if (this.network === undefined && !this.failed) {
-        Row()
-          .width('70%')
-          .height(22)
-          .borderRadius(6)
-          .backgroundColor(this.appStyle.palette.track)
-          .opacity(0.55)
-          .margin({ top: 12 })
+        Row() {
+          Row()
+            .width('70%')
+            .height(18)
+            .borderRadius(4)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
+        }
+        .width('100%')
+        .height(22)
+        .alignItems(VerticalAlign.Center)
+        .margin({ top: 12 })
       } else {
         Text(this.address())
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17.5)
           .minFontSize(13)
           .maxFontSize(17.5)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
           .lineHeight(22)
+          .height(22)
+          .width('100%')
           .fontWeight(600)
           .fontFeature('"tnum" on')
+          .fontColor(this.failed && this.network === undefined ? $r('app.color.status_error') :
+            $r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: 12 })
@@ -111,21 +120,29 @@ export struct DashboardLan {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(12.5)
         .lineHeight(17)
+        .height(17)
+        .width('100%')
         .fontColor(this.failed ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ top: 2 })
       Row({ space: 5 }) {
-        Circle({ width: 6, height: 6 })
-          .fill(this.network?.ipv6 ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
+        Row()
+          .width(6)
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor(this.network?.ipv6 ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
+          .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
         Text(this.network?.ipv6 ? $r('app.string.dash_lan_ipv6') : $r('app.string.dash_lan_no_ipv6'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12.5)
           .lineHeight(17)
+          .height(17)
           .fontWeight(600)
           .fontColor(this.network?.ipv6 ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
           .maxLines(1)
       }
+      .height(17)
       .margin({ top: 10 })
     }
     .alignItems(HorizontalAlign.Start)
