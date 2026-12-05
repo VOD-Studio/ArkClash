@@ -93,11 +93,11 @@ export struct DashboardGroups {
   @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode', 'latencyRevision')
   sync(): void {
     // 只有切换配置时才清空旧组数据；断开或重连保留上次读到的节点与延迟，新数据到达后原地替换。
+    // 不清空 itemPool：ForEach 按组名复用行组件，必须持续复用同一份 @ObservedV2 对象。
     if (this.profileId !== this.target) {
       this.rows = undefined;
       this.failed = false;
       this.target = this.profileId;
-      this.itemPool.clear();
       this.syncItems();
     }
     this.generation++;
