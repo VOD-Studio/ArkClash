@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ComponentContent, curves, RectShape, UIUtils } from '@kit.ArkUI';
+import { ComponentContent, curves, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
 import { SETTLE_SPRING } from '../../components/SheetParts';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
@@ -54,8 +54,8 @@ export struct ProxyGroupList {
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
   private groupTops: Map<string, number> = new Map<string, number>();
-  private groupClips: Map<string, ProxyGroupClip> = new Map<string, ProxyGroupClip>();
-  // 组标题挂在分组外单独建一次；分组属性逐帧变化（吸顶裁切）时，用 header 构建函数会把标题整个重建。
+  private groupShadows: Map<string, ProxyGroupShadow> = new Map<string, ProxyGroupShadow>();
+  // 组标题挂在分组外单独建一次；避免分组外阴影等属性变化时把标题整个重建。
   private headers: Map<string, ComponentContent<ProxyHeaderSlot>> = new Map<string, ComponentContent<ProxyHeaderSlot>>();
   private headerSlots: Map<string, ProxyHeaderSlot> = new Map<string, ProxyHeaderSlot>();
   private headerEnv: ProxyHeaderEnv = new ProxyHeaderEnv();
@@ -79,13 +79,14 @@ export struct ProxyGroupList {
     this.syncHeaderEnv();
   }
 
-  @Monitor('browser', 'active', 'motionEnabled', 'viewportHeight')
+  @Monitor('browser', 'active', 'motionEnabled', 'viewportHeight', 'contentInset')
   syncHeaderEnv(): void {
     const env = this.headerEnv;
     env.browser = this.browser;
     env.active = this.active;
     env.motionEnabled = this.motionEnabled;
     env.viewportHeight = this.viewportHeight;
+    env.contentInset = this.contentInset;
     env.headerExtent = this.headerExtent();
   }
 
@@ -118,7 +119,7 @@ export struct ProxyGroupList {
     this.listBound = false;
     this.finishReveal(false);
     this.groupTops.clear();
-    this.groupClips.clear();
+    this.groupShadows.clear();
     Array.from(this.headers.keys()).forEach((key: string): void => this.dropHeader(key));
     this.onScrollerRelease();
   }
@@ -139,7 +140,7 @@ export struct ProxyGroupList {
     this.groupTops.forEach((_top: number, key: string): void => {
       if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
         this.groupTops.delete(key);
-        this.groupClips.delete(key);
+        this.groupShadows.delete(key);
       }
     });
     Array.from(this.headers.keys()).forEach((key: string): void => {
@@ -195,16 +196,26 @@ export struct ProxyGroupList {
     if (group.lift !== lift) {
       group.lift = lift;
     }
-    this.clipFor(group).update(under, extent, Number(area.width));
+    this.shadowFor(group).update(floating);
   }
 
-  private clipFor(group: ProxyGroupView): ProxyGroupClip {
-    let clip = this.groupClips.get(group.key);
-    if (clip === undefined) {
-      clip = new ProxyGroupClip();
-      this.groupClips.set(group.key, clip);
+  private shadowFor(group: ProxyGroupView): ProxyGroupShadow {
+    let shadow = this.groupShadows.get(group.key);
+    if (shadow === undefined) {
+      shadow = new ProxyGroupShadow();
+      this.groupShadows.set(group.key, shadow);
     }
-    return clip;
+    return shadow;
+  }
+
+  private resetFloating(group: ProxyGroupView): void {
+    if (group.floating !== 0) {
+      group.floating = 0;
+    }
+    if (group.lift !== 0) {
+      group.lift = 0;
+    }
+    this.shadowFor(group).update(0);
   }
 
   private toggleGroup(group: ProxyGroupView): void {
@@ -241,6 +252,7 @@ export struct ProxyGroupList {
           reveal.begin(list, extents, this.viewportHeight - this.contentInset - this.headerExtent(), expanded);
           if (expanded) {
             this.browser.toggleGroup(group.name);
+            this.resetFloating(group);
           }
           this.movingGroup = group;
         });
@@ -274,6 +286,9 @@ export struct ProxyGroupList {
         UIUtils.applySync<void>((): void => {
           reveal.running = false;
           reveal.rows = [];
+          if (!group.expanded) {
+            this.resetFloating(group);
+          }
           this.movingGroup = undefined;
         });
         if (restore) {
@@ -283,6 +298,9 @@ export struct ProxyGroupList {
     } else {
       reveal.running = false;
       reveal.rows = [];
+      if (!group.expanded) {
+        this.resetFloating(group);
+      }
       this.movingGroup = undefined;
     }
   }
@@ -440,8 +458,7 @@ export struct ProxyGroupList {
         .backgroundColor(this.appStyle.palette.cardBackground)
         .borderRadius(PROXY_GROUP_RADIUS)
         .clip(true)
-        .attributeModifier(this.clipFor(group))
-        .shadow({ radius: 24, offsetY: 6, color: $r('app.color.dashboard_shadow') })
+        .attributeModifier(this.shadowFor(group))
         .transition(TransitionEffect.IDENTITY)
         .onAreaChange((_before: Area, after: Area): void => this.groupArea(group, after))
       }, (group: ProxyGroupView): string => group.key)
@@ -528,38 +545,31 @@ struct ProxyEnter {
 }
 
 /**
- * 吸顶后，组内滚过的节点和组阴影都不再从固定标题上方露出来；阴影跟着裁切形状画，
- * 未吸顶时也给和卡片一样的圆角矩形，否则阴影会变成直角。
- * 裁切随滚动逐帧变化，分组也跟着逐帧刷新；组标题因此改用 headerComponent 单独构建，不随分组重建。
+ * 吸顶后，本组顶部已经滚到固定标题上方；整组外阴影随吸顶过渡收起，避免阴影条在固定标题上方两侧露出。
+ * 不用按帧更新的 clipShape 裁切分组：onAreaChange 落后于原生滚动帧，快速回滚时会把吸顶标题一并裁掉。
  */
 @ObservedV2
-class ProxyGroupClip implements AttributeModifier<ListItemGroupAttribute> {
-  // 已滚到固定标题背后的高度、整组高度和宽度，单位 vp。
-  @Trace cover: number = 0;
-  @Trace extent: number = 0;
-  @Trace width: number = 0;
+class ProxyGroupShadow implements AttributeModifier<ListItemGroupAttribute> {
+  // 未吸顶时为 1，完全吸顶后为 0；正常滚览期间值不变，不触发每帧刷新。
+  @Trace strength: number = 1;
 
-  update(cover: number, extent: number, width: number): void {
-    const next = cover > 0 ? cover : 0;
-    if (this.cover !== next) {
-      this.cover = next;
-    }
-    if (this.extent !== extent) {
-      this.extent = extent;
-    }
-    if (this.width !== width) {
-      this.width = width;
+  update(floating: number): void {
+    const next = Math.max(0, Math.min(1, 1 - floating));
+    if (this.strength !== next) {
+      this.strength = next;
     }
   }
 
   applyNormalAttribute(instance: ListItemGroupAttribute): void {
-    // RectShape 的尺寸和偏移按 vp 解释（和 PathShape 的 px 坐标不同）。
-    if (this.cover <= 0) {
-      instance.clipShape(new RectShape({ width: '100%', height: '100%', radius: PROXY_GROUP_RADIUS }));
+    if (this.strength <= 0) {
+      instance.shadow(undefined);
       return;
     }
-    instance.clipShape(new RectShape({ width: this.width, height: this.extent - this.cover, radius: PROXY_GROUP_RADIUS })
-      .offset({ x: 0, y: this.cover }));
+    instance.shadow({
+      radius: 24 * this.strength,
+      offsetY: 6 * this.strength,
+      color: $r('app.color.dashboard_shadow')
+    });
   }
 }
 
@@ -570,6 +580,7 @@ class ProxyHeaderEnv {
   @Trace active: boolean = false;
   @Trace motionEnabled: boolean = false;
   @Trace viewportHeight: number = 0;
+  @Trace contentInset: number = 0;
   @Trace headerExtent: number = 0;
 }
 
@@ -603,14 +614,18 @@ struct ProxyHeaderHost {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require slot: ProxyHeaderSlot;
 
+  private maskExtent(): number {
+    return Math.max(this.slot.env.viewportHeight, this.slot.env.contentInset + 120);
+  }
+
   build() {
     Stack() {
       if (this.slot.group.expanded || this.slot.group.reveal.running) {
         // 遮挡层随原生吸顶标题同帧移动，由本组边界裁剪，不影响其他分组的沉浸滚动。
         Column()
           .width('100%')
-          .height(this.slot.env.viewportHeight + 24)
-          .position({ x: 0, y: -this.slot.env.viewportHeight })
+          .height(this.maskExtent() + PROXY_GROUP_RADIUS)
+          .position({ x: 0, y: -this.maskExtent() })
           .backgroundColor(this.appStyle.palette.pageBackground)
           .hitTestBehavior(HitTestMode.None)
       }
