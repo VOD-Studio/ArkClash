@@ -985,7 +985,7 @@
     },
     {
       "name": "dash_hide_ip",
-      "value": "隐藏出口 IP"
+      "value": "隐藏 IP"
     },
     {
       "name": "dash_lan_failed",
@@ -5686,7 +5686,7 @@
     },
     {
       "name": "dash_exit_hint",
-      "value": "点按复制出口 IP，长按查看详情"
+      "value": "点按查看出口详情"
     },
     {
       "name": "dash_copied_value",

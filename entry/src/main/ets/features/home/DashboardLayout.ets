@@ -1,12 +1,12 @@
 // 节点、开关、速率和出站模式固定在首屏，不再作为卡片；旧布局里的 speed、mode 读取时丢弃，status 改为出口卡。
-export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn',
-  'lan', 'memory'];
+export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'lan', 'groups', 'profile', 'vpn',
+  'connections', 'memory'];
 export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
 export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
   'memory', 'traffic', 'lanp'];
 
-// 设计稿里占半宽的卡片：相邻的两张并排成一行，其余整行。
-const HALF_WIDTH_CARDS: string[] = ['exit', 'profile', 'vpn', 'lan', 'lanp'];
+// 占半宽的卡片：相邻两张并排成一行，出口与内网 IP 占整行以完整显示地址与归属信息。
+const HALF_WIDTH_CARDS: string[] = ['profile', 'vpn', 'lanp'];
 
 export function dashboardCardHalf(id: string): boolean {
   return HALF_WIDTH_CARDS.includes(id);

@@ -330,7 +330,11 @@ try {
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
   assert.deepEqual(plain(fresh.cards),
-    ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan', 'memory']);
+    ['services', 'exit', 'lan', 'groups', 'profile', 'vpn', 'connections', 'memory']);
+  assert.equal(layout.dashboardCardHalf('exit'), false);
+  assert.equal(layout.dashboardCardHalf('lan'), false);
+  assert.equal(layout.dashboardCardHalf('profile'), true);
+  assert.equal(layout.dashboardCardHalf('vpn'), true);
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
@@ -339,23 +343,23 @@ try {
   assert.deepEqual(plain(fresh.cards), ['exit', 'groups']);
   assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['groups', 'exit']);
   // 拖动排序的落位推算：半宽卡并排取较高行高，被整行卡隔开时各占一行。
-  const heights = new Map([['exit', 100], ['vpn', 80], ['groups', 200]]);
-  const slots = layout.dashboardSlots(['exit', 'vpn', 'groups'], heights, 312, 12);
+  const heights = new Map([['profile', 100], ['vpn', 80], ['groups', 200]]);
+  const slots = layout.dashboardSlots(['profile', 'vpn', 'groups'], heights, 312, 12);
   assert.deepEqual(plain(slots.get('vpn')), { x: 162, y: 0, width: 150, height: 100 });
   assert.deepEqual(plain(slots.get('groups')), { x: 0, y: 112, width: 312, height: 200 });
-  assert.equal(layout.dashboardSlots(['exit', 'groups', 'vpn'], heights, 312, 12).get('vpn').y, 324);
-  const drop = (x, y) => plain(layout.dashboardDropOrder(['exit', 'vpn', 'groups'], 'groups', x, y,
+  assert.equal(layout.dashboardSlots(['profile', 'groups', 'vpn'], heights, 312, 12).get('vpn').y, 324);
+  const drop = (x, y) => plain(layout.dashboardDropOrder(['profile', 'vpn', 'groups'], 'groups', x, y,
     heights, 312, 12, 6));
-  assert.deepEqual(drop(156, 212), ['exit', 'vpn', 'groups']);
-  assert.deepEqual(drop(156, 90), ['groups', 'exit', 'vpn']);
-  assert.deepEqual(plain(layout.dashboardDropOrder(['exit', 'vpn'], 'exit', 237, 50, heights, 312, 12, 6)),
-    ['vpn', 'exit']);
+  assert.deepEqual(drop(156, 212), ['profile', 'vpn', 'groups']);
+  assert.deepEqual(drop(156, 90), ['groups', 'profile', 'vpn']);
+  assert.deepEqual(plain(layout.dashboardDropOrder(['profile', 'vpn'], 'profile', 237, 50, heights, 312, 12, 6)),
+    ['vpn', 'profile']);
   // 整行卡越过落单的半宽卡：自身落位不变，按手偏移的方向换位。
-  const lone = new Map([['exit', 100], ['services', 120], ['lan', 100]]);
-  const across = (y) => plain(layout.dashboardDropOrder(['exit', 'services', 'lan'], 'services', 156, y,
+  const lone = new Map([['profile', 100], ['services', 120], ['vpn', 100]]);
+  const across = (y) => plain(layout.dashboardDropOrder(['profile', 'services', 'vpn'], 'services', 156, y,
     lone, 312, 12, 6));
-  assert.deepEqual(across(180), ['exit', 'services', 'lan']);
-  assert.deepEqual(across(215), ['exit', 'lan', 'services']);
+  assert.deepEqual(across(180), ['profile', 'services', 'vpn']);
+  assert.deepEqual(across(215), ['profile', 'vpn', 'services']);
   await fresh.commit({ cards: [] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), []);
 

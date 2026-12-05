@@ -3,13 +3,12 @@ import { connection, Connection } from '../../client/Connection';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
-import { copyText } from './DashboardCopy';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
 import { LeafBadge } from '../../components/LeafBadge';
 
-/** 出口卡：当前出口 IP、归属和类型质量；点开看详情和重新检测。探测由首屏统一驱动。 */
+/** 出口卡：整行展示当前出口 IP、完整归属与类型质量；点按打开详情抽屉。探测由首屏统一驱动。 */
 @ComponentV2
 export struct DashboardExit {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -54,8 +53,11 @@ export struct DashboardExit {
     if (!this.conn.connected) { return $r('app.string.dash_exit_after_connect'); }
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
-    const owner = result.org || result.asn;
-    return [result.country, owner].filter((part: string): boolean => part !== '').join(' · ') || '—';
+    const parts: string[] = [];
+    if (result.country !== '') { parts.push(result.country); }
+    if (result.org !== '') { parts.push(result.org); }
+    if (result.asn !== '' && !result.org.includes(result.asn)) { parts.push(result.asn); }
+    return parts.join(' · ') || '—';
   }
 
   private showError(message: ResourceStr): void {
@@ -82,31 +84,10 @@ export struct DashboardExit {
     }
   }
 
-  // 点按复制出口 IP；IP 已隐藏或还没查到时打开详情。未连接时没有出口可看。
-  private async tap(): Promise<void> {
-    if (!this.interactive || !this.conn.connected) {
-      return;
-    }
-    const result = this.probe.result;
-    if (result === undefined || this.settings.hideIp) {
-      this.details = true;
-      return;
-    }
-    await copyText(this.getUIContext(), result.ip);
-  }
-
   private countryCode(): string {
     if (!this.conn.connected) { return ''; }
     const code = this.probe.result?.countryCode ?? '';
     return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
-  }
-
-  // 地区码和连接状态作为参数传入：overlay 内容只在属性重新求值时刷新，直接读状态不会随之更新。
-  @Builder
-  Leaf(code: string, active: boolean) {
-    if (code !== '') {
-      LeafBadge({ code: code, leafSize: 30, codeSize: 10, active: active })
-    }
   }
 
   @Builder
@@ -120,65 +101,85 @@ export struct DashboardExit {
 
   build() {
     Column() {
-      DashboardCardHeader({ title: $r('app.string.card_exit'), glyph: 'locate' })
-      if (this.loadingExit() && !this.settings.hideIp) {
-        // 骨架容器与真实地址行同高（24vp），加载完成后不改变卡片高度。
-        Row() {
-          Row()
-            .width('64%')
+      DashboardCardHeader({
+        title: $r('app.string.card_exit'),
+        glyph: 'locate',
+        chevron: true,
+        chevronVisible: this.interactive
+      })
+      Row({ space: 12 }) {
+        Column() {
+          if (this.loadingExit() && !this.settings.hideIp) {
+            // 骨架容器与真实地址行同高（26vp），加载完成后不改变卡片高度。
+            Row() {
+              Row()
+                .width(156)
+                .height(18)
+                .borderRadius(4)
+                .backgroundColor(this.appStyle.palette.track)
+                .opacity(0.55)
+            }
+            .width('100%')
+            .height(26)
+            .alignItems(VerticalAlign.Center)
+          } else {
+            Text(this.address())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(20)
+              .minFontSize(14)
+              .maxFontSize(20)
+              .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+              .lineHeight(26)
+              .height(26)
+              .width('100%')
+              .fontWeight(600)
+              .letterSpacing(-0.2)
+              .fontFeature('"tnum" on')
+              .fontColor(this.conn.connected && this.probe.failed && this.probe.result === undefined &&
+                !this.settings.hideIp ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          if (this.loadingExit()) {
+            Row() {
+              Row()
+                .width('56%')
+                .height(13)
+                .borderRadius(4)
+                .backgroundColor(this.appStyle.palette.track)
+                .opacity(0.55)
+            }
+            .width('100%')
             .height(18)
-            .borderRadius(4)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 3 })
+          } else {
+            Text(this.origin())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(18)
+              .height(18)
+              .width('100%')
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ top: 3 })
+          }
         }
-        .width('100%')
-        .height(24)
-        .alignItems(VerticalAlign.Center)
-        .margin({ top: 14 })
-      } else {
-        Text(this.address())
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(19)
-          .minFontSize(14)
-          .maxFontSize(19)
-          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
-          .lineHeight(24)
-          .height(24)
-          .width('100%')
-          .fontWeight(600)
-          .letterSpacing(-0.2)
-          .fontFeature('"tnum" on')
-          .fontColor(this.conn.connected && this.probe.failed && this.probe.result === undefined ?
-            $r('app.color.status_error') : $r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 14 })
-      }
-      if (this.loadingExit()) {
-        Row() {
-          Row()
-            .width('56%')
-            .height(12)
-            .borderRadius(4)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
+        Stack() {
+          if (this.countryCode() !== '') {
+            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: this.conn.connected })
+          }
         }
-        .width('100%')
-        .height(17)
-        .alignItems(VerticalAlign.Center)
-        .margin({ top: 2 })
-      } else {
-        Text(this.origin())
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12.5)
-          .lineHeight(17)
-          .height(17)
-          .width('100%')
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 2 })
+        .width(40)
+        .height(40)
       }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 12 })
       // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动。
       DashboardIpQuality({ quality: this.probe.quality,
         busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
@@ -190,13 +191,7 @@ export struct DashboardExit {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    // 编辑态右上角让给拖动提示点。
-    .overlay(this.Leaf(this.interactive ? this.countryCode() : '', this.conn.connected),
-      { align: Alignment.TopEnd, offset: { x: -14, y: 12 } })
-    .onClick((): void => { this.tap(); })
-    .gesture(LongPressGesture().onAction((): void => {
-      if (this.interactive && this.conn.connected) { this.details = true; }
-    }))
+    .onClick((): void => { if (this.interactive) { this.details = true; } })
     .accessibilityDescription($r('app.string.dash_exit_hint'))
     .bindSheet($$this.details, this.Details, {
       title: { title: $r('app.string.dash_exit_details') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],

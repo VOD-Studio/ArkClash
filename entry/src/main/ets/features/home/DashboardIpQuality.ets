@@ -59,27 +59,25 @@ export struct DashboardIpQuality {
         .fontColor($r('sys.color.font_secondary'))
         .padding({ left: 8, right: 8 })
         .height(22)
-        .constraintSize({ maxWidth: '60%' })
         .borderRadius(11)
         .backgroundColor(this.appStyle.palette.tileBackground)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      // 半宽卡片放不下「质量 」前缀，标签只写等级；读屏仍念完整。
-      // 没有结果时只留类型标签：不带前缀的「未知」看不出指什么。
+        .flexShrink(1)
+      // 没有质量结果时只留类型标签：单独的「未知」看不出指代对象。
       if (this.quality !== undefined) {
-        Text(exitIpQualityLabel(this.quality, this.busy))
+        Text(`${uiResourceText(this.getUIContext(), $r('app.string.dash_ip_quality'))} ${uiResourceText(this.getUIContext(), exitIpQualityLabel(this.quality, this.busy))}`)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(11.5)
           .fontWeight(600)
           .fontColor(this.qualityTextColor())
           .padding({ left: 8, right: 8 })
           .height(22)
-          .constraintSize({ maxWidth: '40%' })
           .borderRadius(11)
-          .accessibilityText(`${uiResourceText(this.getUIContext(), $r('app.string.dash_ip_quality'))} ${uiResourceText(this.getUIContext(), exitIpQualityLabel(this.quality, this.busy))}`)
           .backgroundColor(this.qualityBackgroundColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
       }
     }
     .width('100%')
@@ -90,12 +88,12 @@ export struct DashboardIpQuality {
     if (this.busy) {
       Row({ space: 6 }) {
         Row()
-          .width('50%')
+          .width(72)
           .height(22)
           .borderRadius(11)
           .backgroundColor(this.appStyle.palette.track)
         Row()
-          .width('28%')
+          .width(56)
           .height(22)
           .borderRadius(11)
           .backgroundColor(this.appStyle.palette.track)

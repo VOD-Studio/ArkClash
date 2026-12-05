@@ -1005,7 +1005,7 @@
     },
     {
       "name": "dash_hide_ip",
-      "value": "Hide exit IP"
+      "value": "Hide IP"
     },
     {
       "name": "dash_lan_failed",
@@ -5706,7 +5706,7 @@
     },
     {
       "name": "dash_exit_hint",
-      "value": "Tap to copy the exit IP, long press for details"
+      "value": "Tap to view exit IP details"
     },
     {
       "name": "dash_copied_value",

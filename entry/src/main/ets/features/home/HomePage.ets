@@ -635,6 +635,8 @@ export struct HomePage {
 
   private skeletonHeight(id: string): number {
     if (dashboardCardHalf(id)) { return 138; }
+    if (id === 'exit') { return 138; }
+    if (id === 'lan') { return 104; }
     if (id === 'groups') { return 170; }
     if (id === 'connections') { return 188; }
     if (id === 'memory') { return 108; }
