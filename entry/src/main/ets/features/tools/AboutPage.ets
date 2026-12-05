@@ -10,8 +10,10 @@ import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import { ContributorAvatar } from './ContributorAvatar';
+import { contributorAvatars } from './ContributorAvatars';
 import {
-  ContributorEntry, ContributorsBundle, contributorInitial, contributorsTotal, loadContributors,
+  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorTotals, contributorsTotal, loadContributors,
   loadOssComponents, OssComponentEntry
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
@@ -96,7 +98,16 @@ export struct AboutPage {
 
   private async load(): Promise<void> {
     const ctx = this.context();
-    loadContributors(ctx).then((data: ContributorsBundle): void => { this.contributors = data; }).catch((): void => {});
+    loadContributors(ctx).then((data: ContributorsBundle): void => {
+      this.contributors = data;
+      const logins: string[] = [];
+      for (const person of buildContributorPeople(data)) {
+        if (person.login !== '') {
+          logins.push(person.login);
+        }
+      }
+      contributorAvatars.prepare(ctx, logins).catch((): void => {});
+    }).catch((): void => {});
     loadOssComponents(ctx).then((items: OssComponentEntry[]): void => { this.ossItems = items; }).catch((): void => {});
     try {
       this.prefs = await preferences.getPreferences(ctx, { name: 'settings' });
@@ -181,20 +192,12 @@ export struct AboutPage {
     });
   }
 
-  private previewAvatars(): ContributorEntry[] {
-    const merged: ContributorEntry[] = [];
-    const seen = new Set<string>();
-    for (const item of this.contributors.code.concat(this.contributors.issues)) {
-      const key = item.name.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(item);
-      }
-      if (merged.length >= 5) {
-        break;
-      }
-    }
-    return merged;
+  // 卡片上的几张头像：同一个人只出现一次，贡献最多的在前
+  private previewAvatars(): ContributorPerson[] {
+    return buildContributorPeople(this.contributors)
+      .sort((a: ContributorPerson, b: ContributorPerson): number =>
+        (b.codeCount + b.issueCount) - (a.codeCount + a.issueCount))
+      .slice(0, 5);
   }
 
   private openSheet(kind: AboutSheetKind): void {
@@ -401,21 +404,17 @@ export struct AboutPage {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
         Row() {
-          ForEach(this.previewAvatars(), (item: ContributorEntry, index: number) => {
-            Stack() {
-              Text(contributorInitial(item.name))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontWeight(600)
-                .fontColor('#FFFFFF')
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(item.color)
-            .border({ width: 2, color: this.appStyle.palette.cardBackground })
-            .margin({ left: index === 0 ? 0 : -10 })
-          }, (item: ContributorEntry): string => item.name)
+          ForEach(this.previewAvatars(), (item: ContributorPerson, index: number) => {
+            ContributorAvatar({
+              name: item.name,
+              login: item.login,
+              tint: item.color,
+              avatarSize: 30,
+              ringWidth: 2,
+              ringColor: this.appStyle.palette.cardBackground
+            })
+              .margin({ left: index === 0 ? 0 : -10 })
+          }, (item: ContributorPerson): string => item.key)
         }
         .alignItems(VerticalAlign.Center)
 
@@ -426,7 +425,7 @@ export struct AboutPage {
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
-          Text($r('app.string.contributors_thank_sub', this.contributors.code.length, this.contributors.issues.length))
+          Text($r('app.string.contributors_totals', contributorTotals(this.contributors).commits, contributorTotals(this.contributors).issues))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
             .fontColor($r('sys.color.font_secondary'))

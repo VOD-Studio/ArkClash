@@ -9,7 +9,7 @@ import { ContributorAvatar } from './ContributorAvatar';
 import { contributorAvatars } from './ContributorAvatars';
 import { ContributorReplay } from './ContributorReplay';
 import {
-  ContributorPerson, ContributorsBundle, buildContributorPeople, loadContributors
+  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorTotals, loadContributors
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -154,7 +154,7 @@ export struct ContributorsPage {
         .fontWeight(700)
         .fontColor($r('sys.color.font_primary'))
         .margin({ top: 14 })
-      Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
+      Text($r('app.string.contributors_totals', contributorTotals(this.bundle).commits, contributorTotals(this.bundle).issues))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(13)
         .lineHeight(18)

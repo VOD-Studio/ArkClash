@@ -6,11 +6,14 @@ import { WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ContributorAvatar } from './ContributorAvatar';
 import { ContributorAvatarStore, contributorAvatars } from './ContributorAvatars';
 import {
-  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorInitial
+  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorInitial, contributorTotals
 } from './ContributorsData';
 import { ReplayModel, ReplayPerson } from './ContributorReplayModel';
 import { ReplayCue, ReplayCueEvent, ReplayScene } from './ContributorReplayScene';
 import { ReplaySound } from './ContributorReplaySound';
+
+// 用户上次选的声音开关：默认打开，本次运行内记住
+let soundPreferred: boolean = true;
 
 const FRAME_MS = 33;
 const BITMAP_PX = 64;
@@ -159,6 +162,9 @@ export struct ContributorReplay {
     this.syncState();
     this.lastTick = Date.now();
     this.timer = setInterval((): void => this.tick(), FRAME_MS);
+    if (soundPreferred) {
+      this.enableSound(false);
+    }
   }
 
   aboutToDisappear(): void {
@@ -269,18 +275,29 @@ export struct ContributorReplay {
     this.sound.setRustle(scene.rustleLevel());
   }
 
-  private async toggleSound(): Promise<void> {
+  private async enableSound(confirm: boolean): Promise<void> {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    // 先把开关亮起来，资源读完之前的触发点自然跳过
+    this.soundOn = true;
+    this.bedSlot = -1;
+    if (await this.sound.prepare(context)) {
+      if (confirm && this.soundOn) {
+        this.sound.blip();
+      }
+    } else {
+      this.soundOn = false;
+    }
+  }
+
+  private toggleSound(): void {
     if (this.soundOn) {
       this.soundOn = false;
+      soundPreferred = false;
       this.sound.hush();
       return;
     }
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    if (await this.sound.prepare(context)) {
-      this.bedSlot = -1;
-      this.soundOn = true;
-      this.sound.blip();
-    }
+    soundPreferred = true;
+    this.enableSound(true);
   }
 
   // 只在值变了才写状态，避免每帧触发界面重建
@@ -540,7 +557,7 @@ export struct ContributorReplay {
           .fontWeight(700)
           .fontColor('#FFFFFF')
           .maxLines(1)
-        Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
+        Text($r('app.string.contributors_totals', contributorTotals(this.bundle).commits, contributorTotals(this.bundle).issues))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(20)
@@ -705,11 +722,11 @@ export struct ContributorReplay {
         Row({ space: 10 }) {
           this.StatCell(0, $r('app.string.contributors_sheet_commits'))
           this.StatCell(1, $r('app.string.contributors_sheet_issues'))
-          this.StatCell(2, $r('app.string.contributors_sheet_first'))
         }
         .width('100%')
         .margin({ top: 14 })
 
+        this.FirstSeenRow()
         this.ShareBar()
 
         Row({ space: 10 }) {
@@ -766,8 +783,6 @@ export struct ContributorReplay {
       Text(this.statValue(kind))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(16)
-        .minFontSize(10)
-        .maxFontSize(16)
         .fontWeight(700)
         .fontFeature('"tnum" on')
         .fontColor($r('sys.color.font_primary'))
@@ -778,6 +793,25 @@ export struct ContributorReplay {
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     .borderRadius(16)
     .backgroundColor($r('sys.color.comp_background_tertiary'))
+  }
+
+  @Builder
+  FirstSeenRow() {
+    Row() {
+      Text($r('app.string.contributors_sheet_first'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12)
+        .fontColor($r('sys.color.font_secondary'))
+        .layoutWeight(1)
+      Text(this.statValue(2))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12)
+        .fontWeight(600)
+        .fontFeature('"tnum" on')
+        .fontColor($r('sys.color.font_primary'))
+    }
+    .width('100%')
+    .margin({ top: 12 })
   }
 
   @Builder

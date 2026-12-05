@@ -7629,8 +7629,8 @@
       "value": "感谢 %d 位贡献者"
     },
     {
-      "name": "contributors_thank_sub",
-      "value": "%d 位提交代码 · %d 位反馈问题"
+      "name": "contributors_totals",
+      "value": "%d 次提交 · %d 个问题"
     },
     {
       "name": "contributors_commits_count",

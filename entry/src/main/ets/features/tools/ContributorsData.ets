@@ -11,6 +11,11 @@ export interface ContributorEntry {
   firstAt?: string;
 }
 
+export interface ContributorTotals {
+  commits: number;
+  issues: number;
+}
+
 /** 同一个人在代码和反馈两份名单里只算一位（按 GitHub 账号合并）。 */
 export interface ContributorPerson {
   key: string;
@@ -127,6 +132,19 @@ export function buildContributorPeople(bundle: ContributorsBundle): ContributorP
 
 export function contributorsTotal(bundle: ContributorsBundle): number {
   return buildContributorPeople(bundle).length;
+}
+
+/** 累计的提交次数与反馈数：同一个人在两份名单里的数字按人合并后相加，总数不变。 */
+export function contributorTotals(bundle: ContributorsBundle): ContributorTotals {
+  let commits = 0;
+  let issues = 0;
+  for (const item of bundle.code) {
+    commits += item.count;
+  }
+  for (const item of bundle.issues) {
+    issues += item.count;
+  }
+  return { commits: commits, issues: issues };
 }
 
 export function personWeight(person: ContributorPerson): number {

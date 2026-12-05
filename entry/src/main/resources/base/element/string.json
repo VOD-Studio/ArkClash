@@ -7649,8 +7649,8 @@
       "value": "Thanks to %d contributors"
     },
     {
-      "name": "contributors_thank_sub",
-      "value": "%d code · %d issues"
+      "name": "contributors_totals",
+      "value": "%d commits · %d issues"
     },
     {
       "name": "contributors_commits_count",
