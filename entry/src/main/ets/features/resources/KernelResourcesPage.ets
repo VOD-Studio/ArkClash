@@ -26,6 +26,7 @@ import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
 import { geoErrorText } from './GeoResourceEditor';
 import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
 import { runtimeProvidersStore, RuntimeProvidersStore } from './RuntimeProvidersStore';
+import { AppIcon } from '../../components/AppIcon';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const LOG_LEVEL_KEYS: string[] = ['error', 'warning', 'info', 'debug'];
@@ -694,7 +695,7 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolIcon({ symbol: $r('sys.symbol.connection'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
+                  AppIcon({ name: 'proxies', iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.provider_proxy_section'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -720,7 +721,7 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolIcon({ symbol: $r('sys.symbol.list_bullet'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
+                  AppIcon({ name: 'ruleSets', iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.provider_rule_section'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -784,7 +785,7 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
+                  AppIcon({ name: 'record', iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.kernel_runtime_events'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)

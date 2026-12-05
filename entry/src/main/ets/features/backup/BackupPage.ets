@@ -18,6 +18,7 @@ import {
   applySavedBackup, BackupControl, chooseBackupFile, chooseBackupTarget, exportBackup, probeBackupDav,
   readBackupSettings, restoreBackup, validBackupDav, writeBackupSettings
 } from '../../client/BackupService';
+import { AppIcon } from '../../components/AppIcon';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const POLICY_OPTIONS: CapsuleSegOption[] = [
@@ -446,20 +447,20 @@ export struct BackupPage {
       this.Heading($r('app.string.backup_other_methods'))
       Column() {
         ListRow({
-          icon: $r('sys.symbol.arrow_down'),
+          icon: $r('sys.symbol.square_and_arrow_down'),
           title: $r('app.string.backup_export_file'),
           onTap: (): void => this.operate('local', false)
         })
         this.Rule()
         ListRow({
-          icon: $r('sys.symbol.arrow_up'),
+          icon: $r('sys.symbol.arrow_down'),
           title: $r('app.string.backup_restore_file'),
           onTap: (): void => this.operate('local', true)
         })
         this.Rule()
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           Row({ space: 12 }) {
-            SymbolIcon({ symbol: $r('sys.symbol.connection'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
+            AppIcon({ name: 'localNode', iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
             Text('WebDAV')
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(16)

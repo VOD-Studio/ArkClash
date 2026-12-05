@@ -3806,7 +3806,7 @@
     },
     {
       "name": "local_proxy_title",
-      "value": "代理"
+      "value": "本地节点"
     },
     {
       "name": "local_proxy_add",
@@ -3974,7 +3974,7 @@
     },
     {
       "name": "proxy_filters_title",
-      "value": "筛选"
+      "value": "代理过滤器"
     },
     {
       "name": "proxy_filter_label",

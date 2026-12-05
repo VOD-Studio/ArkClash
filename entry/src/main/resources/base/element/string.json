@@ -3826,7 +3826,7 @@
     },
     {
       "name": "local_proxy_title",
-      "value": "Proxies"
+      "value": "Local nodes"
     },
     {
       "name": "local_proxy_add",
@@ -3994,7 +3994,7 @@
     },
     {
       "name": "proxy_filters_title",
-      "value": "Filters"
+      "value": "Proxy filters"
     },
     {
       "name": "proxy_filter_label",

@@ -10,7 +10,7 @@ import { toolsSummary, ToolsSummaryState } from './ToolsSummary';
 
 interface ExtensionEntry {
   route: ToolRoute;
-  icon: Resource;
+  icon: string;
   title: Resource;
 }
 
@@ -21,11 +21,11 @@ export struct ExtensionsPage {
   @Local private summary: ToolsSummaryState = toolsSummary;
   @Event onOpen: (route: ToolRoute) => void = (_route: ToolRoute): void => {};
   private readonly entries: ExtensionEntry[] = [
-    { route: ToolRoute.RuleSets, icon: $r('sys.symbol.rectangle_stack'), title: $r('app.string.rule_set_title') },
-    { route: ToolRoute.LocalProxies, icon: $r('sys.symbol.connection'), title: $r('app.string.local_proxy_title') },
-    { route: ToolRoute.ProxyFilters, icon: $r('sys.symbol.line_3_horizontal'), title: $r('app.string.proxy_filters_title') },
-    { route: ToolRoute.Scripts, icon: $r('sys.symbol.doc_text'), title: $r('app.string.script_title') },
-    { route: ToolRoute.IconSets, icon: $r('sys.symbol.square_grid_2x2'), title: $r('app.string.icon_sets_title') }
+    { route: ToolRoute.RuleSets, icon: 'ruleSets', title: $r('app.string.rule_set_title') },
+    { route: ToolRoute.LocalProxies, icon: 'localNode', title: $r('app.string.local_proxy_title') },
+    { route: ToolRoute.ProxyFilters, icon: 'proxyFilter', title: $r('app.string.proxy_filters_title') },
+    { route: ToolRoute.Scripts, icon: 'script', title: $r('app.string.script_title') },
+    { route: ToolRoute.IconSets, icon: 'iconLibrary', title: $r('app.string.icon_sets_title') }
   ];
 
   private refresh(): void {
@@ -60,7 +60,7 @@ export struct ExtensionsPage {
           .margin({ left: 54, right: 0 })
       }
       ListRow({
-        icon: entry.icon,
+        iconName: entry.icon,
         title: entry.title,
         value: this.countLabel(entry.route),
         onTap: (): void => this.onOpen(entry.route)
