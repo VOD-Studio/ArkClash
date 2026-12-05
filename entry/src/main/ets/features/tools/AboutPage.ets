@@ -1,120 +1,634 @@
-import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { bundleManager, common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { connection, Connection } from '../../client/Connection';
+import { appReleaseUrl, AppUpdateChannel, AppUpdateState, appUpdateState } from '../../client/AppUpdate';
+import { Connection, connection } from '../../client/Connection';
+import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
+import { uiResourceText } from '../../components/ResourceText';
+import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import {
+  ContributorEntry, ContributorsBundle, contributorInitial, contributorsTotal, loadContributors,
+  loadOssComponents, OssComponentEntry
+} from './ContributorsData';
+import { SettingsSection } from './SettingsSection';
 
 const SOURCE_URL = 'https://github.com/VOD-Studio/ArkClash';
+const ISSUES_URL = 'https://github.com/VOD-Studio/ArkClash/issues';
+const LICENSE_URL = 'https://github.com/VOD-Studio/ArkClash/blob/main/LICENSE';
 const TELEGRAM_APP_URL = 'tg://join?invite=lPRXbR-vjiNkODU1';
 const TELEGRAM_WEB_URL = 'https://t.me/+lPRXbR-vjiNkODU1';
+const CONTACT_EMAIL = 'contact@vodstudio.dev';
+const PREF_DEV_MODE = 'developerModeEnabled';
+
+const CHANNEL_OPTIONS: CapsuleSegOption[] = [
+  { key: 'stable', label: $r('app.string.about_channel_stable') },
+  { key: 'prerelease', label: $r('app.string.about_channel_prerelease') }
+];
+
+type AboutSheetKind = 'none' | 'oss' | 'disclaimer' | 'developer';
 
 @ComponentV2
 export struct AboutPage {
+  @Param foreground: boolean = true;
+  @Param reduceMotion: boolean = false;
+  @Event onOpenContributors: () => void = () => {};
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Local private conn: Connection = connection;
+  @Local private updates: AppUpdateState = appUpdateState;
+  @Local private contributors: ContributorsBundle = {
+    generatedAt: '',
+    totalCommits: 0,
+    totalIssues: 0,
+    milestones: [],
+    code: [],
+    issues: []
+  };
+  @Local private ossItems: OssComponentEntry[] = [];
+  @Local private devUnlocked: boolean = false;
+  @Local private tapCount: number = 0;
+  @Local private glowUp: boolean = false;
+  @Local private sheetOpen: boolean = false;
+  @Local private sheetKind: AboutSheetKind = 'none';
+  private version: string =
+    bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName;
+  private prefs?: preferences.Preferences;
+  private shown: boolean = false;
+  private glowTimer: number = -1;
+
+  private context(): common.UIAbilityContext {
+    return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  }
+
+  private toast(message: ResourceStr): void {
+    if (this.shown && this.foreground) {
+      this.getUIContext().getPromptAction().showToast({ message: message });
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopGlow();
+  }
+
+  private startGlow(): void {
+    this.stopGlow();
+    if (this.reduceMotion) {
+      this.glowUp = false;
+      return;
+    }
+    this.glowTimer = setInterval((): void => {
+      if (this.shown && this.foreground && !this.reduceMotion) {
+        this.glowUp = !this.glowUp;
+      }
+    }, 2200);
+  }
+
+  private stopGlow(): void {
+    if (this.glowTimer !== -1) {
+      clearInterval(this.glowTimer);
+      this.glowTimer = -1;
+    }
+  }
+
+  private async load(): Promise<void> {
+    const ctx = this.context();
+    loadContributors(ctx).then((data: ContributorsBundle): void => { this.contributors = data; }).catch((): void => {});
+    loadOssComponents(ctx).then((items: OssComponentEntry[]): void => { this.ossItems = items; }).catch((): void => {});
+    try {
+      this.prefs = await preferences.getPreferences(ctx, { name: 'settings' });
+      this.devUnlocked = await this.prefs.get(PREF_DEV_MODE, false) === true;
+    } catch (_error) {}
+  }
+
+  private async handleHeroTap(): Promise<void> {
+    if (this.devUnlocked) {
+      return;
+    }
+    this.tapCount++;
+    if (this.tapCount >= 7) {
+      this.devUnlocked = true;
+      try {
+        this.prefs?.putSync(PREF_DEV_MODE, true);
+        await this.prefs?.flush();
+      } catch (_error) {}
+      this.toast($r('app.string.about_dev_unlocked'));
+    }
+  }
+
+  private async disableDevMode(): Promise<void> {
+    this.devUnlocked = false;
+    this.tapCount = 0;
+    this.sheetOpen = false;
+    try {
+      this.prefs?.putSync(PREF_DEV_MODE, false);
+      await this.prefs?.flush();
+    } catch (_error) {}
+  }
+
+  private heroTip(): ResourceStr {
+    if (this.devUnlocked) {
+      return $r('app.string.about_dev_unlocked');
+    }
+    if (this.tapCount >= 3 && this.tapCount < 7) {
+      return $r('app.string.about_dev_countdown', 7 - this.tapCount);
+    }
+    return '';
+  }
+
+  private hasUpdate(): boolean {
+    const rel = this.updates.release;
+    return rel !== undefined && (rel.available !== '' || rel.galleryUpdate);
+  }
+
+  private async triggerUpdateAction(): Promise<void> {
+    const ctx = this.context();
+    const rel = this.updates.release;
+    if (rel !== undefined && rel.galleryUpdate) {
+      this.updates.install(ctx).catch((): void => {
+        this.toast($r('app.string.network_save_failed'));
+      });
+      return;
+    }
+    if (rel !== undefined && rel.available !== '') {
+      ctx.openLink(appReleaseUrl(rel.available)).catch((): void => {});
+      return;
+    }
+    await this.updates.check(ctx, false);
+    if (!this.updates.checkFailed && !this.hasUpdate()) {
+      this.toast($r('app.string.about_update_latest'));
+    } else if (this.updates.checkFailed) {
+      this.toast($r('app.string.about_update_failed'));
+    }
+  }
+
+  private async copyText(text: string, notice: Resource): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast(notice);
+    } catch (_error) {}
+  }
+
+  private openTelegram(): void {
+    const ctx = this.context();
+    ctx.openLink(TELEGRAM_APP_URL).catch((): void => {
+      this.copyText(TELEGRAM_WEB_URL, $r('app.string.about_telegram_copied'));
+      ctx.openLink(TELEGRAM_WEB_URL).catch((): void => {});
+    });
+  }
+
+  private previewAvatars(): ContributorEntry[] {
+    const merged: ContributorEntry[] = [];
+    const seen = new Set<string>();
+    for (const item of this.contributors.code.concat(this.contributors.issues)) {
+      const key = item.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+      if (merged.length >= 5) {
+        break;
+      }
+    }
+    return merged;
+  }
+
+  private openSheet(kind: AboutSheetKind): void {
+    this.sheetKind = kind;
+    this.sheetOpen = true;
+  }
+
   @Builder
   HeaderTitle() {
     DestinationTitle({ titleText: $r('app.string.tools_about') })
   }
 
-  build() {
-    ScrollDestination({
-      heading: (): void => this.HeaderTitle()
-    }) {
-      Scroll() {
-        AboutContent()
+  @Builder
+  Rule() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+  }
+
+  @Builder
+  HeroSection() {
+    Column({ space: 8 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Circle({ width: 108, height: 108 })
+          .fill(this.appStyle.palette.brandSoft)
+          .opacity(this.glowUp ? 0.85 : 0.35)
+          .scale({ x: this.glowUp ? 1.08 : 0.94, y: this.glowUp ? 1.08 : 0.94 })
+          .animation(this.reduceMotion ? { duration: 0 } : { duration: 2000, curve: Curve.EaseInOut })
+        Image($r('app.media.startIcon'))
+          .width(84)
+          .height(84)
+          .borderRadius(20)
       }
-      .width('100%').height('100%').align(Alignment.Top)
-      .clipContent(ContentClipMode.SAFE_AREA).scrollBar(BarState.Off)
-    }
-  }
-}
+      .width(112)
+      .height(112)
+      .onClick((): void => { this.handleHeroTap(); })
 
-@ComponentV2
-struct AboutContent {
-  @Local private appStyle: AppearanceState = appAppearance;
-  @Local conn: Connection = connection;
-  private version: string =
-    bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName;
-  private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
-  private mounted: boolean = true;
-
-  aboutToDisappear(): void {
-    this.mounted = false;
-  }
-
-  private copyTelegramLink(): void {
-    pasteboard.getSystemPasteboard()
-      .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, TELEGRAM_WEB_URL))
-      .then((): void => {
-        if (this.mounted) {
-          this.getUIContext().getPromptAction().showToast({ message: $r('app.string.about_telegram_copied') });
-        }
-      })
-      .catch((): void => {});
-  }
-
-  private openTelegram(): void {
-    // 优先通过 tg:// 拉起原生客户端；未注册时自动复制群链接并回退浏览器，方便出境易/卓易通内直接粘贴。
-    this.context.openLink(TELEGRAM_APP_URL).catch((): void => {
-      this.copyTelegramLink();
-      this.context.openLink(TELEGRAM_WEB_URL).catch((): void => {});
-    });
-  }
-
-  build() {
-    Column() {
-      Image($r('app.media.startIcon'))
-        .width(88)
-        .height(88)
-        .borderRadius(20)
-        .margin({ top: 24, bottom: 12 })
       Text($r('app.string.app_title'))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(22)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary'))
-        .margin({ bottom: 24 })
-      Column() {
-        ListRow({ title: $r('app.string.about_version'), value: this.version, chevron: false })
-        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-        ListRow({
-          title: $r('app.string.about_core'),
-          value: this.conn.coreVersion !== '' ? `mihomo ${this.conn.coreVersion}` : $r('app.string.about_core_idle'),
-          chevron: false
-        })
-        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-        ListRow({ title: $r('app.string.about_license'), value: 'GPL-3.0', chevron: false })
-        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-        ListRow({
-          title: $r('app.string.about_source'),
-          value: 'GitHub',
-          onTap: () => {
-            this.context.openLink(SOURCE_URL).catch(() => {});
-          }
-        })
-        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-        Column() {
-          ListRow({
-            title: $r('app.string.about_telegram'),
-            value: 'Telegram',
-            onTap: (): void => {
-              this.openTelegram();
-            }
-          })
-        }
-        .width('100%')
-        .priorityGesture(LongPressGesture().onAction((): void => {
-          this.copyTelegramLink();
-        }))
+      Text(`v${this.version} · arm64`)
+        .fontFamily('monospace')
+        .fontSize(13)
+        .fontColor($r('sys.color.font_secondary'))
+      if (this.heroTip() !== '') {
+        Text(this.heroTip())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor(this.appStyle.palette.brand)
       }
-      .width('100%')
-      .borderRadius(CARD_RADIUS)
-      .clip(true)
-      .backgroundColor(this.appStyle.palette.cardBackground)
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+    .padding({ top: 12, bottom: 8 })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  UpdateRows() {
+    Row({ space: 12 }) {
+      Stack() {
+        SymbolGlyph(this.hasUpdate() ? $r('sys.symbol.arrow_down') : $r('sys.symbol.checkmark_circle_fill'))
+          .fontSize(20)
+          .fontColor([this.hasUpdate() ? this.appStyle.palette.brand : $r('app.color.success_foreground')])
+      }
+      .width(40)
+      .height(40)
+      .borderRadius(12)
+      .backgroundColor(this.hasUpdate() ? this.appStyle.palette.brandSoft : $r('app.color.success_soft'))
+      .flexShrink(0)
+
+      Column({ space: 2 }) {
+        Text(this.hasUpdate() ?
+          $r('app.string.about_update_available', this.updates.release?.available || $r('app.string.about_update_new')) :
+          $r('app.string.about_update_latest'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+        Text(this.conn.coreVersion !== '' ? `mihomo ${this.conn.coreVersion}` : $r('app.string.about_core_idle'))
+          .fontFamily('monospace')
+          .fontSize(12)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+        if (this.updates.checking) {
+          LoadingProgress().width(16).height(16).color(this.hasUpdate() ? this.appStyle.palette.onBrand : this.appStyle.palette.brand)
+        } else {
+          Text(this.hasUpdate() ? $r('app.string.about_update_action') : $r('app.string.about_update_check'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.hasUpdate() ? this.appStyle.palette.onBrand : $r('sys.color.font_primary'))
+        }
+      }
+      .height(32)
+      .padding({ left: 14, right: 14 })
+      .backgroundColor(this.hasUpdate() ? this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
+      .enabled(!this.updates.checking)
+      .onClick((): void => { this.triggerUpdateAction(); })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .alignItems(VerticalAlign.Center)
+
+    this.Rule()
+    Row({ space: 12 }) {
+      Text($r('app.string.about_auto_check'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: this.updates.automatic })
+        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.about_auto_check')))
+        .selectedColor(this.appStyle.palette.brand)
+        .enabled(!this.updates.preferenceSaving)
+        .onChange((isOn: boolean): void => {
+          this.updates.setAutomatic(this.context(), isOn).catch((): void => {});
+        })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 54 })
+    .padding({ left: 16, right: 16 })
+
+    this.Rule()
+    Column({ space: 10 }) {
+      Text($r('app.string.about_update_channel'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      CapsuleSeg({
+        options: CHANNEL_OPTIONS,
+        selectedIndex: this.updates.channel === 'prerelease' ? 1 : 0,
+        reduceMotion: this.reduceMotion,
+        onSelect: (index: number): void => {
+          const ch: AppUpdateChannel = index === 1 ? 'prerelease' : 'stable';
+          this.updates.setChannel(this.context(), ch).catch((): void => {});
+        }
+      })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+  }
+
+  @Builder
+  CommunityTile(icon: Resource, title: ResourceStr, sub: ResourceStr, fg: ResourceColor, bg: ResourceColor, onTap: () => void) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Column({ space: 6 }) {
+        Stack() {
+          SymbolGlyph(icon).fontSize(20).fontColor([fg])
+        }
+        .width(42)
+        .height(42)
+        .borderRadius(12)
+        .backgroundColor(bg)
+        Text(title)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+        Text(sub)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+      }
+      .width('100%')
+      .padding({ top: 12, bottom: 12 })
+      .alignItems(HorizontalAlign.Center)
+    }
+    .layoutWeight(1)
+    .padding(0)
+    .borderRadius(12)
+    .backgroundColor(Color.Transparent)
+    .onClick(onTap)
+  }
+
+  @Builder
+  CommunityRows() {
+    Row({ space: 4 }) {
+      this.CommunityTile($r('sys.symbol.link'), 'GitHub', $r('app.string.about_source'),
+        $r('sys.color.font_primary'), this.appStyle.palette.surfaceBlock,
+        (): void => { this.context().openLink(SOURCE_URL).catch((): void => {}); })
+      this.CommunityTile($r('sys.symbol.paperplane'), 'Telegram', $r('app.string.about_community_group'),
+        '#26A5E4', '#1F26A5E4', (): void => this.openTelegram())
+      this.CommunityTile($r('sys.symbol.exclamationmark_circle'), $r('app.string.about_feedback'), $r('app.string.about_feedback_sub'),
+        this.appStyle.palette.brand, this.appStyle.palette.brandSoft,
+        (): void => { this.context().openLink(ISSUES_URL).catch((): void => {}); })
+      this.CommunityTile($r('sys.symbol.doc_plaintext'), $r('app.string.about_email'), $r('app.string.about_email_sub'),
+        '#E0620F', '#1FE0620F',
+        (): void => { this.copyText(CONTACT_EMAIL, $r('app.string.about_email_copied')); })
+    }
+    .width('100%')
+    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+  }
+
+  @Builder
+  ContributorsCardRows() {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 12 }) {
+        Row() {
+          ForEach(this.previewAvatars(), (item: ContributorEntry, index: number) => {
+            Stack() {
+              Text(contributorInitial(item.name))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontWeight(600)
+                .fontColor('#FFFFFF')
+            }
+            .width(30)
+            .height(30)
+            .borderRadius(15)
+            .backgroundColor(item.color)
+            .border({ width: 2, color: this.appStyle.palette.cardBackground })
+            .margin({ left: index === 0 ? 0 : -10 })
+          }, (item: ContributorEntry): string => item.name)
+        }
+        .alignItems(VerticalAlign.Center)
+
+        Column({ space: 2 }) {
+          Text($r('app.string.contributors_thank_title', contributorsTotal(this.contributors)))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(15)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+          Text($r('app.string.contributors_thank_sub', this.contributors.code.length, this.contributors.issues.length))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14)
+          .fontColor([$r('sys.color.icon_secondary')])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 66 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .onClick((): void => this.onOpenContributors())
+  }
+
+  @Builder
+  LegalRows() {
+    ListRow({
+      title: $r('app.string.about_license'),
+      value: 'GPL-3.0',
+      onTap: (): void => { this.context().openLink(LICENSE_URL).catch((): void => {}); }
+    })
+    this.Rule()
+    ListRow({
+      title: $r('app.string.about_oss_components'),
+      value: $r('app.string.dns_override_count', this.ossItems.length),
+      onTap: (): void => this.openSheet('oss')
+    })
+    this.Rule()
+    ListRow({
+      title: $r('app.string.about_disclaimer'),
+      onTap: (): void => this.openSheet('disclaimer')
+    })
+    if (this.devUnlocked) {
+      this.Rule()
+      ListRow({
+        title: $r('app.string.about_developer'),
+        onTap: (): void => this.openSheet('developer')
+      })
+    }
+  }
+
+  @Builder
+  SheetBody() {
+    if (this.sheetKind === 'oss') {
+      Column({ space: 12 }) {
+        Text($r('app.string.about_oss_components'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(19)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        List() {
+          ForEach(this.ossItems, (item: OssComponentEntry, index: number) => {
+            ListItem() {
+              Column() {
+                if (index > 0) {
+                  Divider().color(this.appStyle.palette.divider)
+                }
+                Row({ space: 12 }) {
+                  Text(item.name)
+                    .fontFamily('monospace')
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(item.license)
+                    .fontFamily('monospace')
+                    .fontSize(12)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 46 })
+                .alignItems(VerticalAlign.Center)
+                .onClick((): void => {
+                  if (item.url !== '') {
+                    this.context().openLink(item.url).catch((): void => {});
+                  }
+                })
+              }
+            }
+          }, (item: OssComponentEntry): string => item.name)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: 20, right: 20, top: 20, bottom: 24 })
+    } else if (this.sheetKind === 'disclaimer') {
+      Column({ space: 14 }) {
+        Text($r('app.string.about_disclaimer'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(19)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        Text($r('app.string.about_disclaimer_body'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(22)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+        Button($r('app.string.action_done'))
+          .fontFamily(this.appStyle.fontFamily)
+          .width('100%')
+          .constraintSize({ minHeight: 44 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .fontColor(this.appStyle.palette.onBrand)
+          .onClick((): void => { this.sheetOpen = false; })
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    } else if (this.sheetKind === 'developer') {
+      Column({ space: 12 }) {
+        Text($r('app.string.about_developer'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(19)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        Column() {
+          ListRow({ title: 'Version', value: this.version, chevron: false })
+          this.Rule()
+          ListRow({ title: 'Core', value: this.conn.coreVersion || 'idle', chevron: false })
+          this.Rule()
+          ListRow({ title: 'Boot ID', value: this.conn.bootId || '—', chevron: false })
+          this.Rule()
+          ListRow({ title: 'Config Revision', value: `${this.conn.configRevision}`, chevron: false })
+        }
+        .width('100%')
+        .borderRadius(CARD_RADIUS)
+        .clip(true)
+        .backgroundColor(this.appStyle.palette.surfaceBlock)
+
+        Button($r('app.string.about_dev_disable'))
+          .fontFamily(this.appStyle.fontFamily)
+          .width('100%')
+          .constraintSize({ minHeight: 44 })
+          .role(ButtonRole.ERROR)
+          .onClick((): void => { this.disableDevMode(); })
+      }
+      .width('100%')
+      .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    }
+  }
+
+  build() {
+    ScrollDestination({
+      heading: (): void => this.HeaderTitle(),
+      pageShown: (): void => {
+        this.shown = true;
+        this.load();
+        this.startGlow();
+      },
+      pageHidden: (): void => {
+        this.shown = false;
+        this.stopGlow();
+      }
+    }) {
+      Scroll() {
+        Column({ space: 16 }) {
+          this.HeroSection()
+          SettingsSection({ rows: (): void => this.UpdateRows() })
+          SettingsSection({
+            heading: $r('app.string.about_section_community'),
+            rows: (): void => this.CommunityRows()
+          })
+          SettingsSection({
+            heading: $r('app.string.contributors_title'),
+            rows: (): void => this.ContributorsCardRows()
+          })
+          SettingsSection({ rows: (): void => this.LegalRows() })
+        }
+        .width('100%')
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 28 })
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .clipContent(ContentClipMode.SAFE_AREA)
+      .scrollBar(BarState.Off)
+      .bindSheet($$this.sheetOpen, this.SheetBody, {
+        height: this.sheetKind === 'oss' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        showClose: false,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        backgroundColor: this.appStyle.palette.cardBackground,
+        onDisappear: (): void => { this.sheetKind = 'none'; }
+      })
+    }
   }
 }

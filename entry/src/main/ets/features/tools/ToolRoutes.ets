@@ -29,5 +29,6 @@ export enum ToolRoute {
   TrafficStats = 'trafficStats',
   Resources = 'resources',
   Backup = 'backup',
-  About = 'about'
+  About = 'about',
+  Contributors = 'contributors'
 }

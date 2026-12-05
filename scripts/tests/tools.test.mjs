@@ -2135,3 +2135,22 @@ test('AddedRules 从目标推导规则草稿并解析剪贴板多行规则', asy
     assert.equal(parsed[2].target, 'REJECT');
   } finally { await h.cleanup(); }
 });
+
+test('AppUpdate 版本比较支持预发布通道与正式版晋级判断', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.AppGalleryKit': {},
+    '@kit.ArkData': {},
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {}
+  });
+  try {
+    const { isNewerRelease } = h.load('client/AppUpdate.ets');
+    assert.equal(isNewerRelease('0.6.9', 'v0.7.0'), true);
+    assert.equal(isNewerRelease('0.6.9', 'v0.7.0-beta.1'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0'), true);
+    assert.equal(isNewerRelease('0.7.0', 'v0.7.0-beta.1'), false);
+    assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0-beta.2'), true);
+  } finally { await h.cleanup(); }
+});

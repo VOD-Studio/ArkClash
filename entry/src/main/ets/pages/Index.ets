@@ -23,6 +23,7 @@ import { ProfileImportSheet } from '../features/profiles/ProfileImportSheet';
 import { ProfileInstallInbox } from './ProfileInstallInbox';
 import { ProxiesPage } from '../features/proxies/ProxiesPage';
 import { AboutPage } from '../features/tools/AboutPage';
+import { ContributorsPage } from '../features/tools/ContributorsPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
 import { ExtensionsPage } from '../features/tools/ExtensionsPage';
 import { LanSharingPage } from '../features/tools/LanSharingPage';
@@ -462,9 +463,15 @@ struct Index {
         onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
       })
     } else if (name === ToolRoute.Backup) {
-      BackupPage({ onChanged: (): void => this.backupChanged() })
+      BackupPage({ reduceMotion: this.reduceMotion, onChanged: (): void => this.backupChanged() })
     } else if (name === ToolRoute.About) {
-      AboutPage()
+      AboutPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        onOpenContributors: (): void => { this.stack.pushPath({ name: ToolRoute.Contributors }); }
+      })
+    } else if (name === ToolRoute.Contributors) {
+      ContributorsPage({ reduceMotion: this.reduceMotion })
     }
   }
 

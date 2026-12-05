@@ -1,0 +1,101 @@
+{
+  "generatedAt": "2026-12-05",
+  "totalCommits": 477,
+  "totalIssues": 98,
+  "milestones": [
+    {
+      "progress": 0,
+      "label": "首个原型 · 原生鸿蒙起步"
+    },
+    {
+      "progress": 0.25,
+      "label": "TUN 内核与多配置管理"
+    },
+    {
+      "progress": 0.5,
+      "label": "访问控制与实况窗保活"
+    },
+    {
+      "progress": 0.75,
+      "label": "实时连接、DNS 与诊断体系"
+    },
+    {
+      "progress": 0.9,
+      "label": "工具 v3 全面重构"
+    }
+  ],
+  "code": [
+    {
+      "name": "mizuki",
+      "count": 229,
+      "color": "#F59E0B"
+    },
+    {
+      "name": "xfy",
+      "count": 157,
+      "color": "#14B8A6"
+    },
+    {
+      "name": "meyou",
+      "count": 31,
+      "color": "#6366F1"
+    },
+    {
+      "name": "Yaya Touré",
+      "count": 28,
+      "color": "#14B8A6"
+    },
+    {
+      "name": "promise",
+      "count": 28,
+      "color": "#6366F1"
+    },
+    {
+      "name": "Sonetto",
+      "count": 4,
+      "color": "#E8701F"
+    }
+  ],
+  "issues": [
+    {
+      "name": "xunrua",
+      "count": 80,
+      "color": "#F59E0B"
+    },
+    {
+      "name": "DefectingCat",
+      "count": 9,
+      "color": "#EC4899"
+    },
+    {
+      "name": "LoVe2sWp",
+      "count": 2,
+      "color": "#8B5CF6"
+    },
+    {
+      "name": "montsilvan",
+      "count": 2,
+      "color": "#6366F1"
+    },
+    {
+      "name": "rulesworld",
+      "count": 2,
+      "color": "#2563EB"
+    },
+    {
+      "name": "Bin1999-Mo",
+      "count": 1,
+      "color": "#E8701F"
+    },
+    {
+      "name": "l1414636401-arch",
+      "count": 1,
+      "color": "#14B8A6"
+    },
+    {
+      "name": "tx25130",
+      "count": 1,
+      "color": "#14B8A6"
+    }
+  ]
+}

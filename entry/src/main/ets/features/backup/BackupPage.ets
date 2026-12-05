@@ -1,11 +1,15 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { CloudBackupState, cloudBackupState } from '../../client/CloudBackup';
 import { appAppearance, AppearanceState } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { formatUpdatedAgo } from '../../components/Format';
+import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
-import { PAGE_GUTTER } from '../../components/Theme';
+import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 import {
   backupDateName, BackupDav, BackupDestination, BackupPhase, BackupPlan, BackupPolicy, BackupScope, BackupSettings,
   emptyBackupDav
@@ -15,6 +19,11 @@ import {
   readBackupSettings, restoreBackup, validBackupDav, writeBackupSettings
 } from '../../client/BackupService';
 
+const POLICY_OPTIONS: CapsuleSegOption[] = [
+  { key: 'merge', label: $r('app.string.backup_merge') },
+  { key: 'replace', label: $r('app.string.backup_replace') }
+];
+
 type BackupPrompt = 'account' | 'export' | 'restore' | 'overwrite' | 'unbind';
 type BackupLinkState = 'idle' | 'checking' | 'ready' | 'failed';
 
@@ -22,8 +31,11 @@ let cachedBackupSettings: BackupSettings | undefined = undefined;
 
 @ComponentV2
 export struct BackupPage {
+  @Param reduceMotion: boolean = false;
   @Event onChanged: () => void = (): void => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private cloud: CloudBackupState = cloudBackupState;
+  @Local private davExpanded: boolean = false;
   @Local private settings: BackupSettings = cachedBackupSettings ?? { policy: 'merge' };
   @Local private configReady: boolean = cachedBackupSettings !== undefined;
   @Local private draft: BackupDav = emptyBackupDav();
@@ -264,62 +276,260 @@ export struct BackupPage {
     }
   }
 
+  private async enableCloudSync(): Promise<void> {
+    const ok = await this.cloud.enableAndSync(this.context());
+    if (ok) {
+      this.notify($r('app.string.backup_cloud_synced'));
+    } else {
+      this.cloud.openCloudSettings(this.context());
+    }
+  }
+
   @Builder
   Header() { DestinationTitle({ titleText: $r('app.string.backup_title') }) }
 
   @Builder
   Heading(title: ResourceStr) {
-    Text(title).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('sys.color.font_secondary'))
-      .width('100%').textAlign(TextAlign.Start).padding({ left: 12 })
+    Text(title).fontFamily(this.appStyle.fontFamily).fontSize(13).fontWeight(600).fontColor($r('sys.color.font_secondary'))
+      .width('100%').textAlign(TextAlign.Start).padding({ left: 4, right: 4 })
   }
 
   @Builder
-  Remote() {
-    this.Heading($r('app.string.backup_remote'))
+  Rule() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+  }
+
+  @Builder
+  CloudCard() {
     Column() {
-      if (this.settings.dav === undefined) {
-        ListRow({ title: $r('app.string.backup_bind'), onTap: (): void => this.editAccount() })
-      } else {
-        ListRow({ title: this.settings.dav.username, value: this.statusText(), onTap: (): void => this.editAccount() })
-        ListRow({ title: $r('app.string.backup_filename'), value: this.settings.dav.fileName,
-          onTap: (): void => this.editAccount() })
-        ListRow({ title: $r('app.string.backup_export'), onTap: (): void => this.operate('dav', false) })
-        ListRow({ title: $r('app.string.backup_restore'), onTap: (): void => this.operate('dav', true) })
-        ListRow({ title: $r('app.string.backup_unbind'), onTap: (): void => this.show('unbind') })
+      Row({ space: 12 }) {
+        Stack() {
+          SymbolGlyph(this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'))
+            .fontSize(22)
+            .fontColor([this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand])
+        }
+        .width(42)
+        .height(42)
+        .borderRadius(12)
+        .backgroundColor(this.cloud.status === 'synced' ? $r('app.color.success_soft') : this.appStyle.palette.brandSoft)
+        .flexShrink(0)
+
+        Column({ space: 2 }) {
+          Text(this.cloud.status === 'synced' ? $r('app.string.backup_cloud_synced') : $r('app.string.backup_cloud_title'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+          Text(this.cloud.status === 'synced' ?
+            (this.cloud.lastSyncedAt > 0 ? formatUpdatedAgo(this.cloud.lastSyncedAt, Date.now()) : $r('app.string.backup_cloud_huawei')) :
+            (this.cloud.status === 'unavailable' ? $r('app.string.backup_cloud_unavailable') : $r('app.string.backup_cloud_off')))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (this.cloud.status !== 'synced' && this.cloud.status !== 'unavailable') {
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            if (this.cloud.busy) {
+              LoadingProgress().width(16).height(16).color(this.appStyle.palette.onBrand)
+            } else {
+              Text($r('app.string.backup_cloud_enable'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.appStyle.palette.onBrand)
+            }
+          }
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .enabled(!this.cloud.busy)
+          .onClick((): void => { this.enableCloudSync(); })
+        }
       }
-    }.width('100%').backgroundColor(this.appStyle.palette.cardBackground).borderRadius(22).clip(true)
-      .enabled(this.configReady && !this.busy)
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+      .alignItems(VerticalAlign.Center)
+
+      if (this.cloud.status === 'synced') {
+        this.Rule()
+        ListRow({
+          title: $r('app.string.backup_cloud_manage'),
+          onTap: (): void => this.cloud.openCloudSettings(this.context())
+        })
+      }
+    }
+    .width('100%')
+    .borderRadius(CARD_RADIUS)
+    .clip(true)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+  }
+
+  @Builder
+  CloudSummarySection() {
+    Column({ space: 8 }) {
+      this.Heading($r('app.string.backup_cloud_contents'))
+      Column() {
+        ListRow({
+          icon: $r('sys.symbol.doc_text'),
+          title: $r('app.string.backup_cloud_profiles'),
+          value: $r('app.string.dns_override_count', this.cloud.profilesCount),
+          chevron: false
+        })
+        this.Rule()
+        ListRow({
+          icon: $r('sys.symbol.list_bullet'),
+          title: $r('app.string.backup_cloud_rules'),
+          value: $r('app.string.tools_count_rules', this.cloud.rulesCount),
+          chevron: false
+        })
+        this.Rule()
+        ListRow({
+          icon: $r('sys.symbol.slider_horizontal_2'),
+          title: $r('app.string.backup_cloud_settings'),
+          chevron: false
+        })
+      }
+      .width('100%')
+      .borderRadius(CARD_RADIUS)
+      .clip(true)
+      .backgroundColor(this.appStyle.palette.cardBackground)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  DavExpandedBody() {
     if (this.settings.dav === undefined) {
-      Text($r('app.string.backup_remote_hint')).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%').textAlign(TextAlign.Start).padding({ left: 12 })
+      this.Rule()
+      ListRow({ title: $r('app.string.backup_bind'), onTap: (): void => this.editAccount() })
+    } else {
+      this.Rule()
+      ListRow({ title: this.settings.dav.username, value: this.statusText(), onTap: (): void => this.editAccount() })
+      this.Rule()
+      ListRow({ title: $r('app.string.backup_filename'), value: this.settings.dav.fileName,
+        onTap: (): void => this.editAccount() })
+      this.Rule()
+      ListRow({ title: $r('app.string.backup_export'), onTap: (): void => this.operate('dav', false) })
+      this.Rule()
+      ListRow({ title: $r('app.string.backup_restore'), onTap: (): void => this.operate('dav', true) })
+      this.Rule()
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Row() {
+          Text($r('app.string.backup_unbind'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontColor($r('app.color.status_error'))
+            .layoutWeight(1)
+            .textAlign(TextAlign.Start)
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 54 })
+        .padding({ left: 16, right: 16 })
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .padding(0)
+      .borderRadius(0)
+      .backgroundColor(Color.Transparent)
+      .onClick((): void => this.show('unbind'))
     }
   }
 
   @Builder
-  Local() {
-    this.Heading($r('app.string.backup_local'))
-    Column() {
-      ListRow({ title: $r('app.string.backup_export'), onTap: (): void => this.operate('local', false) })
-      ListRow({ title: $r('app.string.backup_restore'), onTap: (): void => this.operate('local', true) })
-    }.width('100%').backgroundColor(this.appStyle.palette.cardBackground).borderRadius(22).clip(true)
+  OtherMethodsSection() {
+    Column({ space: 8 }) {
+      this.Heading($r('app.string.backup_other_methods'))
+      Column() {
+        ListRow({
+          icon: $r('sys.symbol.arrow_down'),
+          title: $r('app.string.backup_export_file'),
+          onTap: (): void => this.operate('local', false)
+        })
+        this.Rule()
+        ListRow({
+          icon: $r('sys.symbol.arrow_up'),
+          title: $r('app.string.backup_restore_file'),
+          onTap: (): void => this.operate('local', true)
+        })
+        this.Rule()
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 12 }) {
+            SymbolGlyph($r('sys.symbol.connection'))
+              .fontSize(20)
+              .fontColor([$r('sys.color.icon_secondary')])
+            Text('WebDAV')
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(16)
+              .fontColor($r('sys.color.font_primary'))
+              .layoutWeight(1)
+            if (this.settings.dav !== undefined) {
+              Text($r('app.string.backup_dav_bound'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            SymbolGlyph(this.davExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+              .fontSize(14)
+              .fontColor([$r('sys.color.icon_secondary')])
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 56 })
+          .padding({ left: 16, right: 16 })
+          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .padding(0)
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
+        .onClick((): void => { this.davExpanded = !this.davExpanded; })
+
+        InlineExpand({
+          expanded: this.davExpanded,
+          reduceMotion: this.reduceMotion,
+          content: (): void => this.DavExpandedBody()
+        })
+      }
+      .width('100%')
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .borderRadius(CARD_RADIUS)
+      .clip(true)
       .enabled(this.configReady && !this.busy)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   Policy() {
-    this.Heading($r('app.string.backup_policy'))
-    Column() {
-      this.PolicyRow('merge', $r('app.string.backup_merge'))
-      this.PolicyRow('replace', $r('app.string.backup_replace'))
-    }.width('100%').backgroundColor(this.appStyle.palette.cardBackground).borderRadius(22).clip(true)
+    Column({ space: 8 }) {
+      this.Heading($r('app.string.backup_policy'))
+      Column() {
+        CapsuleSeg({
+          options: POLICY_OPTIONS,
+          selectedIndex: this.settings.policy === 'replace' ? 1 : 0,
+          reduceMotion: this.reduceMotion,
+          onSelect: (index: number): void => {
+            const policy: BackupPolicy = index === 1 ? 'replace' : 'merge';
+            if (this.settings.policy !== policy) {
+              this.saveSettings({ dav: this.settings.dav, policy: policy });
+            }
+          }
+        })
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .borderRadius(CARD_RADIUS)
       .enabled(this.configReady && !this.busy)
-  }
-
-  @Builder
-  PolicyRow(policy: BackupPolicy, label: ResourceStr) {
-    ListRow({ title: label, value: this.settings.policy === policy ? $r('app.string.backup_selected') : '',
-      chevron: false, onTap: (): void => {
-        if (this.settings.policy !== policy) { this.saveSettings({ dav: this.settings.dav, policy: policy }); }
-      } })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -392,15 +602,20 @@ export struct BackupPage {
   build() {
     ScrollDestination({
       heading: (): void => this.Header(),
-      pageShown: (): void => { this.visible = true; this.load(true); },
+      pageShown: (): void => {
+        this.visible = true;
+        this.load(true);
+        this.cloud.refresh(this.context()).catch((): void => {});
+      },
       pageHidden: (): void => { this.visible = false; ++this.probeGeneration; }
     }) {
       Scroll() {
-        Column({ space: 10 }) {
-          this.Remote()
-          Blank().height(8)
-          this.Local()
-          Blank().height(8)
+        Column({ space: 16 }) {
+          this.CloudCard()
+          if (this.cloud.status === 'synced') {
+            this.CloudSummarySection()
+          }
+          this.OtherMethodsSection()
           this.Policy()
           if (this.operationPhase !== 'idle') {
             Row({ space: 8 }) {
@@ -419,7 +634,7 @@ export struct BackupPage {
           if (!this.configReady && !this.busy) {
             Button($r('app.string.action_retry')).onClick((): void => { this.load(true); })
           }
-        }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+        }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)

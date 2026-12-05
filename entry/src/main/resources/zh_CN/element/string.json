@@ -7511,6 +7511,234 @@
     {
       "name": "kernel_runtime_events",
       "value": "运行事件"
+    },
+    {
+      "name": "backup_cloud_synced",
+      "value": "已与云空间同步"
+    },
+    {
+      "name": "backup_cloud_title",
+      "value": "同步到华为云空间"
+    },
+    {
+      "name": "backup_cloud_huawei",
+      "value": "华为云空间"
+    },
+    {
+      "name": "backup_cloud_off",
+      "value": "未开启"
+    },
+    {
+      "name": "backup_cloud_unavailable",
+      "value": "当前设备暂不支持"
+    },
+    {
+      "name": "backup_cloud_enable",
+      "value": "去开启"
+    },
+    {
+      "name": "backup_cloud_manage",
+      "value": "管理云空间"
+    },
+    {
+      "name": "backup_cloud_contents",
+      "value": "同步内容"
+    },
+    {
+      "name": "backup_cloud_profiles",
+      "value": "订阅与配置"
+    },
+    {
+      "name": "backup_cloud_rules",
+      "value": "附加规则与扩展"
+    },
+    {
+      "name": "backup_cloud_settings",
+      "value": "设置"
+    },
+    {
+      "name": "backup_other_methods",
+      "value": "其他方式"
+    },
+    {
+      "name": "backup_export_file",
+      "value": "导出到文件"
+    },
+    {
+      "name": "backup_restore_file",
+      "value": "从文件恢复"
+    },
+    {
+      "name": "backup_dav_bound",
+      "value": "已绑定"
+    },
+    {
+      "name": "contributors_title",
+      "value": "贡献者"
+    },
+    {
+      "name": "contributors_replay_title",
+      "value": "贡献回顾"
+    },
+    {
+      "name": "contributors_replay_subtitle",
+      "value": "ArkClash · 贡献回顾"
+    },
+    {
+      "name": "contributors_replay_desc",
+      "value": "共 %d 位贡献者 · %d 次提交"
+    },
+    {
+      "name": "contributors_replay_play",
+      "value": "播放"
+    },
+    {
+      "name": "contributors_replay_skip",
+      "value": "跳过"
+    },
+    {
+      "name": "contributors_replay_again",
+      "value": "重播"
+    },
+    {
+      "name": "contributors_tab_code",
+      "value": "提交代码"
+    },
+    {
+      "name": "contributors_tab_issues",
+      "value": "反馈问题"
+    },
+    {
+      "name": "contributors_stat_people",
+      "value": "位贡献者"
+    },
+    {
+      "name": "contributors_stat_commits",
+      "value": "次提交"
+    },
+    {
+      "name": "contributors_stat_issues",
+      "value": "个问题"
+    },
+    {
+      "name": "contributors_thank_title",
+      "value": "感谢 %d 位贡献者"
+    },
+    {
+      "name": "contributors_thank_sub",
+      "value": "%d 位提交代码 · %d 位反馈问题"
+    },
+    {
+      "name": "contributors_commits_count",
+      "value": "%d 次提交"
+    },
+    {
+      "name": "contributors_issues_count",
+      "value": "%d 个问题"
+    },
+    {
+      "name": "contributors_empty",
+      "value": "暂无记录"
+    },
+    {
+      "name": "contributors_join",
+      "value": "成为贡献者"
+    },
+    {
+      "name": "about_channel_stable",
+      "value": "正式版"
+    },
+    {
+      "name": "about_channel_prerelease",
+      "value": "预发布"
+    },
+    {
+      "name": "about_dev_unlocked",
+      "value": "已进入开发者模式"
+    },
+    {
+      "name": "about_dev_countdown",
+      "value": "再点 %d 次进入开发者模式"
+    },
+    {
+      "name": "about_dev_disable",
+      "value": "退出开发者模式"
+    },
+    {
+      "name": "about_update_available",
+      "value": "%s 可以更新"
+    },
+    {
+      "name": "about_update_new",
+      "value": "新版本"
+    },
+    {
+      "name": "about_update_latest",
+      "value": "已是最新版本"
+    },
+    {
+      "name": "about_update_action",
+      "value": "更新"
+    },
+    {
+      "name": "about_update_check",
+      "value": "检查"
+    },
+    {
+      "name": "about_update_failed",
+      "value": "检查更新失败"
+    },
+    {
+      "name": "about_auto_check",
+      "value": "自动检查更新"
+    },
+    {
+      "name": "about_update_channel",
+      "value": "更新通道"
+    },
+    {
+      "name": "about_section_community",
+      "value": "联系与社区"
+    },
+    {
+      "name": "about_community_group",
+      "value": "交流群"
+    },
+    {
+      "name": "about_feedback",
+      "value": "反馈"
+    },
+    {
+      "name": "about_feedback_sub",
+      "value": "提交问题"
+    },
+    {
+      "name": "about_email",
+      "value": "邮件"
+    },
+    {
+      "name": "about_email_sub",
+      "value": "商务联系"
+    },
+    {
+      "name": "about_email_copied",
+      "value": "已复制邮箱"
+    },
+    {
+      "name": "about_oss_components",
+      "value": "开源组件"
+    },
+    {
+      "name": "about_disclaimer",
+      "value": "免责声明"
+    },
+    {
+      "name": "about_disclaimer_body",
+      "value": "ArkClash 是基于 GPL-3.0 协议发布的开源网络工具，不提供任何代理服务器或订阅服务。请在使用过程中遵守所在地法律法规，相关责任由使用者自行承担。"
+    },
+    {
+      "name": "about_developer",
+      "value": "开发者"
     }
   ]
 }

@@ -7531,6 +7531,234 @@
     {
       "name": "kernel_runtime_events",
       "value": "Runtime events"
+    },
+    {
+      "name": "backup_cloud_synced",
+      "value": "Synced with Cloud Space"
+    },
+    {
+      "name": "backup_cloud_title",
+      "value": "Sync to Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_huawei",
+      "value": "Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_off",
+      "value": "Off"
+    },
+    {
+      "name": "backup_cloud_unavailable",
+      "value": "Unavailable on this device"
+    },
+    {
+      "name": "backup_cloud_enable",
+      "value": "Enable"
+    },
+    {
+      "name": "backup_cloud_manage",
+      "value": "Manage Cloud Space"
+    },
+    {
+      "name": "backup_cloud_contents",
+      "value": "Synced contents"
+    },
+    {
+      "name": "backup_cloud_profiles",
+      "value": "Subscriptions & profiles"
+    },
+    {
+      "name": "backup_cloud_rules",
+      "value": "Added rules & extensions"
+    },
+    {
+      "name": "backup_cloud_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "backup_other_methods",
+      "value": "Other methods"
+    },
+    {
+      "name": "backup_export_file",
+      "value": "Export to file"
+    },
+    {
+      "name": "backup_restore_file",
+      "value": "Restore from file"
+    },
+    {
+      "name": "backup_dav_bound",
+      "value": "Connected"
+    },
+    {
+      "name": "contributors_title",
+      "value": "Contributors"
+    },
+    {
+      "name": "contributors_replay_title",
+      "value": "Contributor replay"
+    },
+    {
+      "name": "contributors_replay_subtitle",
+      "value": "ArkClash · Contributor Replay"
+    },
+    {
+      "name": "contributors_replay_desc",
+      "value": "%d contributors · %d commits"
+    },
+    {
+      "name": "contributors_replay_play",
+      "value": "Play"
+    },
+    {
+      "name": "contributors_replay_skip",
+      "value": "Skip"
+    },
+    {
+      "name": "contributors_replay_again",
+      "value": "Replay"
+    },
+    {
+      "name": "contributors_tab_code",
+      "value": "Code"
+    },
+    {
+      "name": "contributors_tab_issues",
+      "value": "Issues"
+    },
+    {
+      "name": "contributors_stat_people",
+      "value": "Contributors"
+    },
+    {
+      "name": "contributors_stat_commits",
+      "value": "Commits"
+    },
+    {
+      "name": "contributors_stat_issues",
+      "value": "Issues"
+    },
+    {
+      "name": "contributors_thank_title",
+      "value": "Thanks to %d contributors"
+    },
+    {
+      "name": "contributors_thank_sub",
+      "value": "%d code · %d issues"
+    },
+    {
+      "name": "contributors_commits_count",
+      "value": "%d commits"
+    },
+    {
+      "name": "contributors_issues_count",
+      "value": "%d issues"
+    },
+    {
+      "name": "contributors_empty",
+      "value": "No records yet"
+    },
+    {
+      "name": "contributors_join",
+      "value": "Become a contributor"
+    },
+    {
+      "name": "about_channel_stable",
+      "value": "Stable"
+    },
+    {
+      "name": "about_channel_prerelease",
+      "value": "Pre-release"
+    },
+    {
+      "name": "about_dev_unlocked",
+      "value": "Developer mode enabled"
+    },
+    {
+      "name": "about_dev_countdown",
+      "value": "Tap %d more times for developer mode"
+    },
+    {
+      "name": "about_dev_disable",
+      "value": "Disable developer mode"
+    },
+    {
+      "name": "about_update_available",
+      "value": "%s available"
+    },
+    {
+      "name": "about_update_new",
+      "value": "New version"
+    },
+    {
+      "name": "about_update_latest",
+      "value": "Up to date"
+    },
+    {
+      "name": "about_update_action",
+      "value": "Update"
+    },
+    {
+      "name": "about_update_check",
+      "value": "Check"
+    },
+    {
+      "name": "about_update_failed",
+      "value": "Failed to check for updates"
+    },
+    {
+      "name": "about_auto_check",
+      "value": "Check for updates automatically"
+    },
+    {
+      "name": "about_update_channel",
+      "value": "Update channel"
+    },
+    {
+      "name": "about_section_community",
+      "value": "Community & contact"
+    },
+    {
+      "name": "about_community_group",
+      "value": "Group"
+    },
+    {
+      "name": "about_feedback",
+      "value": "Feedback"
+    },
+    {
+      "name": "about_feedback_sub",
+      "value": "Report issue"
+    },
+    {
+      "name": "about_email",
+      "value": "Email"
+    },
+    {
+      "name": "about_email_sub",
+      "value": "Contact"
+    },
+    {
+      "name": "about_email_copied",
+      "value": "Email address copied"
+    },
+    {
+      "name": "about_oss_components",
+      "value": "Open-source libraries"
+    },
+    {
+      "name": "about_disclaimer",
+      "value": "Disclaimer"
+    },
+    {
+      "name": "about_disclaimer_body",
+      "value": "ArkClash is an open-source network utility licensed under GPL-3.0. It does not provide proxy servers or subscription services. Users are solely responsible for complying with applicable local laws and regulations."
+    },
+    {
+      "name": "about_developer",
+      "value": "Developer"
     }
   ]
 }
