@@ -24,6 +24,15 @@ const ROWS_ABOVE_SELECTED = 2;
 // 延迟分档和代理组卡一致。
 const FAST_DELAY_MS = 100;
 const SLOW_DELAY_MS = 200;
+const NODE_ROW_HEIGHT = 62;
+const NODE_DELAY_MIN_WIDTH = 66;
+const SKELETON_ROWS: number[] = [0, 1, 2, 3, 4, 5];
+const SKELETON_CHIPS: number[] = [72, 86, 68, 94];
+
+@ObservedV2
+class NodeGroupSelection {
+  @Trace name: string = '';
+}
 
 /** 首页节点抽屉：上方切换代理组，点节点即切换。选择和测速沿用代理页的 ProxyBrowser。 */
 @ComponentV2
@@ -39,6 +48,7 @@ export struct NodeSheet {
   @Local private conn: Connection = connection;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private current: string = '';
+  @Local private selection: NodeGroupSelection = new NodeGroupSelection();
   @Local private reduceMotion: boolean = true;
   private picking: string = '';
   private closeTimer: number = -1;
@@ -46,6 +56,7 @@ export struct NodeSheet {
 
   aboutToAppear(): void {
     this.current = this.initialGroup;
+    this.selection.name = this.initialGroup;
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     if (!this.general.loaded) {
       this.general.load(this.context).catch((): void => {});
@@ -83,6 +94,7 @@ export struct NodeSheet {
   // 切换成功（待定标记消失且节点已选中或固定）后收起抽屉；失败时留在抽屉里并给提示。
   @Monitor('browser.groups')
   settlePick(): void {
+    this.selection.name = this.group()?.name ?? this.current;
     const node = this.group()?.nodes.find((candidate: ProxyNodeView): boolean => candidate.id === this.picking);
     if (node === undefined || node.pending) {
       return;
@@ -179,20 +191,26 @@ export struct NodeSheet {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12.5)
           .lineHeight(17)
+          .height(17)
+          .fontFeature('"tnum" on')
           .fontColor($r('sys.color.font_secondary'))
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
-        AppGlyph({ name: 'bolt', iconSize: HEADER_ICON_SIZE,
-          iconColor: this.group()?.testing ? this.appStyle.palette.brand : $r('sys.color.font_primary') })
+        if (this.group()?.testing) {
+          LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE).color(this.appStyle.palette.brand)
+            .hitTestBehavior(HitTestMode.None)
+        } else {
+          AppGlyph({ name: 'bolt', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+        }
       }
       .attributeModifier(HEADER_ACTION)
       .systemMaterial(this.appStyle.headerMaterial())
-      .enabled(!(this.group()?.testing ?? false))
-      .opacity(this.group()?.testing ? 0.5 : 1)
+      .stateEffect(!(this.group()?.testing ?? false))
+      .hitTestBehavior(this.group()?.testing ? HitTestMode.None : HitTestMode.Default)
       .accessibilityText($r('app.string.dash_test_all'))
-      .onClick((): void => { this.testAll(); })
+      .onClick((): void => { if (!(this.group()?.testing ?? false)) { this.testAll(); } })
     }
     .width('100%')
     .padding({ left: 20, right: 16, top: 24, bottom: 8 })
@@ -204,10 +222,13 @@ export struct NodeSheet {
     List({ space: 8, initialIndex: this.initialChip() }) {
       ForEach(this.browser.groups, (group: ProxyGroupView): void => {
         ListItem() {
-          NodeGroupChip({ name: group.name, selected: this.group()?.name === group.name,
-            onPress: (): void => { this.current = group.name; } })
+          NodeGroupChip({ name: group.name, selection: this.selection,
+            onPress: (): void => {
+              this.current = group.name;
+              this.selection.name = group.name;
+            } })
         }
-      }, (group: ProxyGroupView): string => `${group.key}.${this.group()?.name === group.name}`)
+      }, (group: ProxyGroupView): string => group.key)
     }
     .listDirection(Axis.Horizontal)
     .scrollBar(BarState.Off)
@@ -216,6 +237,50 @@ export struct NodeSheet {
     .contentStartOffset(20)
     .contentEndOffset(20)
     .edgeEffect(EdgeEffect.Spring)
+  }
+
+  @Builder
+  SkeletonChips() {
+    Row({ space: 8 }) {
+      ForEach(SKELETON_CHIPS, (chipWidth: number, index: number): void => {
+        Row()
+          .width(chipWidth)
+          .height(34)
+          .borderRadius(17)
+          .backgroundColor(this.appStyle.palette.track)
+      }, (_chipWidth: number, index: number): string => `${index}`)
+    }
+    .width('100%')
+    .height(50)
+    .padding({ left: 20, right: 20 })
+    .alignItems(VerticalAlign.Center)
+    .opacity(0.55)
+  }
+
+  @Builder
+  SkeletonList() {
+    Column() {
+      ForEach(SKELETON_ROWS, (_row: number): void => {
+        Row({ space: 12 }) {
+          Row().width(40).height(40).borderRadius(14).backgroundColor(this.appStyle.palette.track)
+          Column({ space: 5 }) {
+            Row().width('52%').height(15).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+            Row().width('38%').height(12).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Row().width(NODE_DELAY_MIN_WIDTH).height(16).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+          Row().width(22).height(22).visibility(Visibility.Hidden)
+        }
+        .width('100%')
+        .height(NODE_ROW_HEIGHT)
+        .padding({ left: 12, right: 12 })
+      }, (row: number): string => `${row}`)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: 8, right: 8 })
+    .opacity(0.55)
   }
 
   @Builder
@@ -245,21 +310,23 @@ export struct NodeSheet {
       this.Header()
       if (this.browser.groups.length > 1) {
         this.GroupChips()
+      } else if (this.browser.loading && (this.summary?.groups.length ?? 0) > 1) {
+        this.SkeletonChips()
       }
       if (this.browser.groups.length === 0) {
-        Column() {
-          if (this.browser.loading) {
-            LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand)
-          } else {
+        if (this.browser.loading) {
+          this.SkeletonList()
+        } else {
+          Column() {
             Text(this.browser.loadError ? $r('app.string.proxy_load_failed') : $r('app.string.dash_groups_empty'))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(14)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor(this.browser.loadError ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
           }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
         }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
       } else {
         // 按代理组重建列表，initialIndex 才会对新的组生效。
         ForEach([this.group()?.key ?? ''], (_key: string): void => {
@@ -276,8 +343,12 @@ export struct NodeSheet {
 struct NodeGroupChip {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param name: string = '';
-  @Param selected: boolean = false;
+  @Param @Require selection: NodeGroupSelection;
   @Event onPress: () => void = (): void => {};
+
+  private isSelected(): boolean {
+    return this.selection.name === this.name;
+  }
 
   build() {
     Button({ type: ButtonType.Capsule, stateEffect: true }) {
@@ -285,13 +356,13 @@ struct NodeGroupChip {
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(13.5)
         .fontWeight(600)
-        .fontColor(this.selected ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+        .fontColor(this.isSelected() ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
         .maxLines(1)
     }
     .height(34)
     .padding({ left: 15, right: 15 })
-    .backgroundColor(this.selected ? this.appStyle.palette.brandSoft : this.appStyle.palette.tileBackground)
-    .accessibilitySelected(this.selected)
+    .backgroundColor(this.isSelected() ? this.appStyle.palette.brandSoft : this.appStyle.palette.tileBackground)
+    .accessibilitySelected(this.isSelected())
     .onClick((): void => { this.onPress(); })
   }
 }
@@ -332,17 +403,21 @@ struct NodeSheetRow {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15.5)
             .lineHeight(20)
+            .height(20)
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
           Text(this.subtitle)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12.5)
             .lineHeight(17)
+            .height(17)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -359,13 +434,13 @@ struct NodeSheetRow {
               .maxLines(1)
           }
         }
-        .constraintSize({ minWidth: 54 })
+        .constraintSize({ minWidth: NODE_DELAY_MIN_WIDTH })
         .justifyContent(FlexAlign.End)
         Stack() {
           if (this.node.pending) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else if (this.chosen()) {
-            Circle({ width: 22, height: 22 }).fill(this.appStyle.palette.brand)
+            Row().width(22).height(22).borderRadius(11).backgroundColor(this.appStyle.palette.brand)
             AppGlyph({ name: 'check', iconSize: 14, iconColor: this.appStyle.palette.onBrand })
           }
         }
@@ -373,7 +448,7 @@ struct NodeSheetRow {
         .height(22)
       }
       .width('100%')
-      .height(62)
+      .height(NODE_ROW_HEIGHT)
       .padding({ left: 12, right: 12 })
     }
     .width('100%')
