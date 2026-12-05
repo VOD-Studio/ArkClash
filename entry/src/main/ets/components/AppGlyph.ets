@@ -1,3 +1,5 @@
+import { AppIcon } from './AppIcon';
+
 const APP_GLYPHS: Record<string, Resource> = {
   'search': $r('sys.symbol.magnifyingglass'),
   'more': $r('sys.symbol.ellipsis_circle'),
@@ -48,18 +50,37 @@ const APP_GLYPHS: Record<string, Resource> = {
   'pause': $r('sys.symbol.pause')
 };
 
+// 应用图标名 → 设计稿「粗线圆润」图标集里的键；没有对应图标的名字继续用系统符号。
+const BOLD_KEYS: Record<string, string> = {
+  'search': 'search', 'more': 'more', 'locate': 'locate', 'chevronDown': 'expand', 'chevronUp': 'collapse',
+  'close': 'close', 'check': 'done', 'clock': 'expiry', 'sort': 'sort', 'dashboard': 'dashboard',
+  'textSize': 'textSize', 'iconTile': 'image', 'eyeOff': 'hide', 'edit': 'edit', 'proxies': 'proxies',
+  'profiles': 'profiles', 'tools': 'tools', 'connections': 'connections', 'target': 'locate',
+  'arrowUp': 'upload', 'arrowDown': 'download', 'sync': 'sync', 'add': 'add', 'remove': 'remove',
+  'rules': 'addedRules', 'layers': 'group', 'status': 'serviceStatus', 'verified': 'verified',
+  'swap': 'switch', 'split': 'split', 'speed': 'speedtest', 'memory': 'memory', 'usage': 'traffic',
+  'devices': 'lan', 'vpn': 'vpn', 'wifi': 'network', 'copy': 'copy', 'chevronForward': 'forward',
+  'arrowForward': 'jump', 'link': 'link', 'save': 'add', 'power': 'power', 'play': 'start', 'pause': 'pause'
+};
+
 @ComponentV2
 export struct AppGlyph {
   @Param name: string = 'search';
   @Param iconSize: number = 24;
   @Param iconColor: ResourceColor = $r('sys.color.icon_primary');
+  @Param solid: boolean = false;
 
   build() {
-    SymbolGlyph(APP_GLYPHS[this.name])
-      .fontSize(this.iconSize)
-      .fontColor([this.iconColor])
-      .width(this.iconSize)
-      .height(this.iconSize)
-      .hitTestBehavior(HitTestMode.None)
+    if (BOLD_KEYS[this.name] !== undefined) {
+      AppIcon({ name: BOLD_KEYS[this.name], iconSize: this.iconSize, iconColor: this.iconColor, solid: this.solid })
+        .hitTestBehavior(HitTestMode.None)
+    } else {
+      SymbolGlyph(APP_GLYPHS[this.name])
+        .fontSize(this.iconSize)
+        .fontColor([this.iconColor])
+        .width(this.iconSize)
+        .height(this.iconSize)
+        .hitTestBehavior(HitTestMode.None)
+    }
   }
 }
