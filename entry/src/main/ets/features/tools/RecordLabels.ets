@@ -37,6 +37,8 @@ export function recordColumnTitle(id: string): ResourceStr {
     case 'error': return $r('app.string.diagnostics_error');
     case 'rcode': return $r('app.string.diagnostics_rcode');
     case 'cache': return $r('app.string.diagnostics_cache');
+    case 'route': return $r('app.string.records_filter_only');
+    case 'status': return $r('app.string.records_filter_status');
     default: return '';
   }
 }
@@ -68,5 +70,8 @@ export function recordFacetText(field: string, value: string): ResourceStr {
   if (field === 'initiator') { return recordInitiatorText(value); }
   if (field === 'cache' && value === 'true') { return $r('app.string.diagnostics_cached'); }
   if (field === 'cache' && value === 'false') { return $r('app.string.diagnostics_network_query'); }
+  if (field === 'route' && value === 'proxy') { return $r('app.string.records_only_proxy'); }
+  if (field === 'route' && value === 'direct') { return $r('app.string.records_only_direct'); }
+  if (field === 'status' && value === 'failed') { return $r('app.string.records_only_failed'); }
   return value === '' ? $r('app.string.diagnostics_unknown') : value;
 }

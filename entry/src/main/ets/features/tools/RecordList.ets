@@ -7,8 +7,8 @@ import { formatBytes, formatDateTime, formatSpeed } from '../../components/Forma
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import {
-  ConnectionRecordView, RecordColumn, RecordSort, RecordView, connectionRule, diagnosticEndpoint,
-  nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
+  ConnectionExitKind, ConnectionRecordView, RecordColumn, RecordSort, RecordView, connectionExitKind,
+  connectionRule, diagnosticEndpoint, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
 } from './RecordLogic';
 import { recordColumnTitle, recordInitiatorText } from './RecordLabels';
 import { ConnectionListRow, ConnectionRecordsStore, DnsListRow, DnsRecordsStore } from './RecordStores';
@@ -449,6 +449,7 @@ struct ConnectionRecordLine {
   @Param @Require layout: RecordTableLayout;
   @Param live: boolean = false;
   @Param active: boolean = false;
+  @Param reduceMotion: boolean = true;
   @Event onOpen: (id: string) => void = () => {};
   @Event onActions: (row: ConnectionRecordView) => void = () => {};
   @Event onProxy: (name: string) => void = () => {};
@@ -460,9 +461,15 @@ struct ConnectionRecordLine {
   @Local networkText: string = '';
   @Local ruleText: string = '';
   @Local clockText: string = '';
+  @Local shortClockText: string = '';
   @Local durationText: string = '';
   @Local downloadText: string = '';
   @Local uploadText: string = '';
+  @Local totalTrafficText: string = '';
+  @Local exitName: string = '';
+  @Local exitKind: ConnectionExitKind = 'proxy';
+  @Local isUdp: boolean = false;
+  @Local pressed: boolean = false;
   @Local chainChips: RecordProxyChip[] = [];
   @Local groupText: ResourceStr = '';
   private consumed: boolean = false;
@@ -501,11 +508,16 @@ struct ConnectionRecordLine {
         diagnosticEndpoint(metadata.destinationIP, metadata.destinationPort) : '';
       this.sourceText = diagnosticEndpoint(metadata.sourceIP, metadata.sourcePort);
       this.networkText = metadata.network;
+      this.isUdp = metadata.network.toLowerCase() === 'udp';
       this.ruleText = connectionRule(record);
       this.clockText = formatDateTime(Date.parse(record.start));
+      this.shortClockText = recordClock(record.start);
       this.durationText = recordDuration(view.duration);
       this.downloadText = formatSpeed(view.downloadSpeed);
       this.uploadText = formatSpeed(view.uploadSpeed);
+      this.totalTrafficText = formatBytes(record.download + record.upload);
+      this.exitName = record.chains.length > 0 ? record.chains[0] : '';
+      this.exitKind = connectionExitKind(record);
       if (record.chains !== this.presentedChains) {
         this.chainChips = record.chains.slice().reverse().map<RecordProxyChip>((name: string, index: number): RecordProxyChip =>
           ({ key: `${index}:${name}`, name: name }));
@@ -610,123 +622,148 @@ struct ConnectionRecordLine {
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
 
+  private exitColor(): ResourceColor {
+    if (this.exitKind === 'reject') {
+      return $r('app.color.status_error');
+    }
+    if (this.exitKind === 'direct') {
+      return $r('sys.color.font_secondary');
+    }
+    return this.appStyle.palette.brand;
+  }
+
+  private exitLabel(): ResourceStr {
+    if (this.exitKind === 'reject') {
+      return $r('app.string.records_exit_reject');
+    }
+    if (this.exitKind === 'direct') {
+      return $r('app.string.records_exit_direct');
+    }
+    return this.exitName !== '' ? this.exitName : $r('app.string.diagnostics_unknown');
+  }
+
   @Builder
   private cardRow() {
-    Column({ space: 8 }) {
+    Column({ space: 6 }) {
+      // 第一行：目标主机 + 右侧协议/时间。
       Row({ space: 8 }) {
         Text(this.targetText)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
+          .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_primary'))
-          .maxLines(2)
+          .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        if (this.networkText !== '') {
-          Text(this.networkText)
+        if (this.live && this.isUdp) {
+          Text('UDP')
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor(this.appStyle.palette.brand)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .backgroundColor(this.appStyle.palette.brandSoft)
-            .borderRadius(10)
-        }
-      }
-      .width('100%')
-      if (this.destinationText !== '') {
-        Text(this.destinationText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      if (this.ruleText !== '') {
-        Text(this.ruleText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      if (this.chainChips.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.chainChips, (chip: RecordProxyChip) => {
-            Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-              Text(chip.name)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontColor(this.appStyle.palette.brand)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .constraintSize({ maxWidth: '100%' })
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_secondary'))
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .borderRadius(10)
-            .margin({ right: 6, bottom: 4 })
-            .onClick((): void => this.onProxy(chip.name))
-          }, (chip: RecordProxyChip): string => chip.key)
-        }
-        .width('100%')
-      }
-      if (this.sourceText !== '') {
-        Row({ space: 6 }) {
-          Text($r('app.string.diagnostics_source'))
+            .borderRadius(6)
+        } else if (!this.live && this.shortClockText !== '') {
+          Text(this.shortClockText)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
             .fontColor($r('sys.color.font_tertiary'))
-          Text(this.sourceText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
+            .fontFeature('"tnum" on')
         }
-        .width('100%')
       }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 第二行：命中规则 + 出口标签（点击按出口筛选）。
+      Row({ space: 10 }) {
+        Text(this.ruleText !== '' ? this.ruleText : $r('app.string.diagnostics_unknown'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Text(this.exitLabel())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.exitColor())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .padding({ left: 6, right: 0, top: 2, bottom: 2 })
+        .constraintSize({ minHeight: 0, minWidth: 0, maxWidth: '48%' })
+        .height('auto')
+        .backgroundColor(Color.Transparent)
+        .onClick((): void => {
+          if (this.active && this.exitName !== '') {
+            this.onProxy(this.exitName);
+          }
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 第三行：实时连接展示时长与上下行速率，历史请求展示流量或拒绝原因。
       if (this.live) {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+        Row({ space: 14 }) {
           Text(this.durationText)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor($r('sys.color.font_tertiary'))
+            .fontFeature('"tnum" on')
             .accessibilityDescription($r('app.string.diagnostics_duration'))
-          Row({ space: 4 }) {
-            AppGlyph({ name: 'arrowDown', iconSize: 12, iconColor: this.appStyle.palette.brand })
-            Text(this.downloadText)
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .fontColor(this.appStyle.palette.brand)
-          }
-          .accessibilityDescription($r('app.string.diagnostics_download_speed'))
-          Row({ space: 4 }) {
-            AppGlyph({ name: 'arrowUp', iconSize: 12, iconColor: $r('app.color.upload') })
-            Text(this.uploadText)
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .fontColor($r('app.color.upload'))
-          }
-          .accessibilityDescription($r('app.string.diagnostics_upload_speed'))
+          Text(`↓ ${this.downloadText}`)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor(this.appStyle.palette.brand)
+            .fontFeature('"tnum" on')
+            .accessibilityDescription($r('app.string.diagnostics_download_speed'))
+          Text(`↑ ${this.uploadText}`)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor($r('app.color.upload'))
+            .fontFeature('"tnum" on')
+            .accessibilityDescription($r('app.string.diagnostics_upload_speed'))
         }
         .width('100%')
       } else {
-        Text(this.clockText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-          .accessibilityDescription($r('app.string.diagnostics_time'))
+        Row({ space: 12 }) {
+          if (this.exitKind === 'reject') {
+            Text($r('app.string.records_rejected_by_rule'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('app.color.status_error'))
+          } else {
+            Text(this.totalTrafficText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .fontFeature('"tnum" on')
+          }
+          if (this.sourceText !== '' && !this.sourceText.startsWith('127.') && !this.sourceText.startsWith('198.18.')) {
+            Text(this.sourceText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .fontFeature('"tnum" on')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+        }
+        .width('100%')
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(22)
+    .borderRadius(16)
+    .scale(this.pressed && !this.reduceMotion ? { x: 0.985, y: 0.985 } : { x: 1, y: 1 })
+    .animation(this.reduceMotion ? { duration: 0 } : { duration: 130, curve: Curve.EaseOut })
     .onClick((): void => this.open())
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
@@ -743,7 +780,14 @@ struct ConnectionRecordLine {
     }
     .width('100%')
     .enabled(this.active)
-    .onTouch((event: TouchEvent): void => { if (event.type === TouchType.Down) { this.consumed = false; } })
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Down) {
+        this.consumed = false;
+        this.pressed = true;
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.pressed = false;
+      }
+    })
   }
 }
 
@@ -771,19 +815,30 @@ struct DnsRecordLine {
   @Param @Require row: DnsListRow;
   @Param @Require layout: RecordTableLayout;
   @Param active: boolean = false;
+  @Param reduceMotion: boolean = true;
   @Event onOpen: (id: string) => void = () => {};
+  @Event onActions: (record: DiagnosticDnsRecord) => void = () => {};
   @Local cells: RecordTableCell[] = [];
   @Local clockText: string = '';
-  @Local resultText: string = '';
-  @Local initiatorText: ResourceStr = '';
-  @Local upstreamText: string = '';
+  @Local primaryAnswer: string = '';
+  @Local extraAnswers: number = 0;
+  @Local failed: boolean = false;
+  @Local blocked: boolean = false;
+  @Local upstreamLabel: ResourceStr = '';
   @Local elapsedText: string = '';
-  @Local cacheText: ResourceStr = '';
   @Local resultColor: ResourceColor = $r('sys.color.font_primary');
+  @Local pressed: boolean = false;
+  private consumed: boolean = false;
   private presentedRecord?: DiagnosticDnsRecord;
 
   aboutToAppear(): void { this.present(); }
-  aboutToReuse(): void { this.presentedRecord = undefined; this.present(); }
+  aboutToReuse(): void {
+    this.consumed = false;
+    this.pressed = false;
+    this.presentedRecord = undefined;
+    this.present();
+  }
+  aboutToRecycle(): void { this.consumed = false; this.pressed = false; }
 
   @Monitor('row', 'layout.revision')
   updatePresentation(): void { this.present(); }
@@ -793,12 +848,15 @@ struct DnsRecordLine {
     const changed = record !== this.presentedRecord;
     if (changed) {
       const failed = record.error !== '' || (record.rcode !== '' && record.rcode !== 'NOERROR');
-      this.resultColor = failed ? $r('app.color.status_error') : $r('sys.color.font_primary');
+      const blocked = !failed && record.answers.length === 1 &&
+        (record.answers[0] === '0.0.0.0' || record.answers[0] === '::');
+      this.failed = failed;
+      this.blocked = blocked;
+      this.resultColor = failed || blocked ? $r('app.color.status_error') : $r('sys.color.font_primary');
       this.clockText = recordClock(record.time);
-      this.resultText = recordDnsSummary(record);
-      this.initiatorText = recordInitiatorText(record.initiator);
-      this.cacheText = record.cached ? $r('app.string.diagnostics_cached') : $r('app.string.diagnostics_network_query');
-      this.upstreamText = record.upstream || '—';
+      this.primaryAnswer = record.answers.length > 0 ? record.answers[0] : (record.error || record.rcode || '—');
+      this.extraAnswers = record.answers.length > 1 ? record.answers.length - 1 : 0;
+      this.upstreamLabel = record.cached ? $r('app.string.diagnostics_cached') : (record.upstream || '—');
       this.elapsedText = `${record.delay} ms`;
       this.presentedRecord = record;
     }
@@ -812,6 +870,17 @@ struct DnsRecordLine {
       cell.extent = slot.extent;
       cell.numeric = slot.column.numeric;
     });
+  }
+
+  private open(): void {
+    if (!this.active || this.consumed) { return; }
+    this.onOpen(this.row.record.id);
+  }
+
+  private actions(): void {
+    if (!this.active) { return; }
+    this.consumed = true;
+    this.onActions(this.row.record);
   }
 
   @Builder
@@ -834,97 +903,95 @@ struct DnsRecordLine {
     .width('100%')
     .height(this.layout.rowExtent)
     .backgroundColor(this.appStyle.palette.cardBackground)
+    .onClick((): void => this.open())
+    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
 
   @Builder
   private cardRow() {
-    Column({ space: 8 }) {
+    Column({ space: 6 }) {
+      // 第一行：查询域名 + 查询时间。
       Row({ space: 8 }) {
         Text(this.row.record.domain)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
+          .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_primary'))
-          .maxLines(2)
+          .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text(this.row.record.type)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor(this.appStyle.palette.brand)
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.appStyle.palette.brandSoft)
-          .borderRadius(10)
-      }
-      .width('100%')
-      Text(this.resultText)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(14)
-        .fontColor(this.resultColor)
-        .width('100%')
-        .maxLines(3)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Flex({ wrap: FlexWrap.Wrap }) {
-        Text(this.initiatorText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.appStyle.palette.surfaceBlock)
-          .borderRadius(10)
-          .margin({ right: 6, bottom: 4 })
-        Text(this.cacheText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.appStyle.palette.surfaceBlock)
-          .borderRadius(10)
-          .margin({ right: 6, bottom: 4 })
-        if (this.row.record.rcode !== '') {
-          Text(this.row.record.rcode)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor(this.resultColor)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .borderRadius(10)
-            .margin({ bottom: 4 })
-        }
-      }
-      .width('100%')
-      Row({ space: 6 }) {
-        Text($r('app.string.diagnostics_upstream'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_tertiary'))
-        Text(this.upstreamText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-      }
-      .width('100%')
-      Row({ space: 8 }) {
         Text(this.clockText)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor($r('sys.color.font_tertiary'))
+          .fontFeature('"tnum" on')
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 第二行：首条应答与余项数 + 右侧拦截/失败或记录类型标签。
+      Row({ space: 10 }) {
+        Text(this.extraAnswers > 0 ? `${this.primaryAnswer}  +${this.extraAnswers}` : this.primaryAnswer)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor(this.failed ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+          .fontFeature('"tnum" on')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+        if (this.blocked) {
+          Text($r('app.string.records_dns_blocked'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.status_error'))
+        } else if (this.failed) {
+          Text(this.row.record.rcode !== '' && this.row.record.rcode !== 'NOERROR' ?
+            this.row.record.rcode : $r('app.string.records_dns_failed'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.status_error'))
+        } else if (this.row.record.type !== '') {
+          Text(this.row.record.type)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_secondary'))
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .backgroundColor(this.appStyle.palette.surfaceBlock)
+            .borderRadius(6)
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      // 第三行：上游/缓存 + 耗时。
+      Row({ space: 14 }) {
+        Text(this.upstreamLabel)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor($r('sys.color.font_tertiary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '68%' })
         Text(this.elapsedText)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor(this.failed ? $r('app.color.status_error') : $r('sys.color.font_tertiary'))
+          .fontFeature('"tnum" on')
       }
       .width('100%')
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(22)
+    .borderRadius(16)
+    .scale(this.pressed && !this.reduceMotion ? { x: 0.985, y: 0.985 } : { x: 1, y: 1 })
+    .animation(this.reduceMotion ? { duration: 0 } : { duration: 130, curve: Curve.EaseOut })
+    .onClick((): void => this.open())
+    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
   }
 
   build() {
@@ -937,7 +1004,14 @@ struct DnsRecordLine {
     }
     .width('100%')
     .enabled(this.active)
-    .onClick((): void => { if (this.active) { this.onOpen(this.row.record.id); } })
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Down) {
+        this.consumed = false;
+        this.pressed = true;
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.pressed = false;
+      }
+    })
   }
 }
 
@@ -1018,8 +1092,19 @@ export struct ConnectionRecordList {
     this.viewport.reconcile<ConnectionListRow>(this.getUIContext(), this.store.source, true, '');
   }
 
+  private flushLiveArrivals(): void {
+    if (!this.active) { return; }
+    this.store.flushLive();
+    this.viewport.scroller.scrollToIndex(0, !this.reduceMotion, ScrollAlign.START);
+  }
+
   private recordVisible(first: number, last: number): void {
-    if (this.store.feed !== 'recent') { return; }
+    if (this.store.feed === 'live') {
+      if (first === 0 && this.store.livePaused && this.viewport.scroller.currentOffset().yOffset <= 2) {
+        this.store.flushLive();
+      }
+      return;
+    }
     this.viewport.capture<ConnectionListRow>(this.store.source, first, last,
       (key: string): void => this.store.setAnchor(key));
   }
@@ -1041,46 +1126,74 @@ export struct ConnectionRecordList {
 
   build() {
     ScrollControls({ controls: (): void => this.TableHeader() }) {
-      List({ scroller: this.viewport.scroller, space: this.rowSpacing }) {
-        LazyForEach(this.store.source, (row: ConnectionListRow) => {
-          ListItem() {
-            ConnectionRecordLine({ row: row, layout: this.layout, live: this.store.feed === 'live', active: this.active,
-              onOpen: (id: string): void => this.onOpen(id),
-              onActions: (record: ConnectionRecordView): void => this.onActions(record),
-              onProxy: (name: string): void => this.onProxy(name),
-              onGroup: (key: string): void => this.toggleGroup(key) })
+      Stack({ alignContent: Alignment.Top }) {
+        List({ scroller: this.viewport.scroller, space: this.rowSpacing }) {
+          LazyForEach(this.store.source, (row: ConnectionListRow) => {
+            ListItem() {
+              ConnectionRecordLine({ row: row, layout: this.layout, live: this.store.feed === 'live', active: this.active,
+                reduceMotion: this.reduceMotion,
+                onOpen: (id: string): void => this.onOpen(id),
+                onActions: (record: ConnectionRecordView): void => this.onActions(record),
+                onProxy: (name: string): void => this.onProxy(name),
+                onGroup: (key: string): void => this.toggleGroup(key) })
+            }
+            .width('100%')
+            .transition(this.active && !this.reduceMotion ? this.itemTransition : TransitionEffect.IDENTITY)
+          }, (row: ConnectionListRow): string => row.key)
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ left: this.layout.gutter, right: this.layout.gutter })
+        .cachedCount(this.layout.tableMode ? TABLE_CACHE_ROWS : 2, true)
+        .contentStartOffset(8)
+        .contentEndOffset(16)
+        .clipContent(ContentClipMode.SAFE_AREA)
+        .maintainVisibleContentPosition(!this.store.following && this.store.feed === 'recent')
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Auto)
+        .onAppear((): void => { this.viewport.bind(this.active); this.restore(); })
+        .onDisAppear((): void => this.viewport.release())
+        .onSizeChange((_previous: SizeOptions, next: SizeOptions): void => this.resizeContent(next))
+        .onScrollIndex((first: number, last: number, _center: number): void => this.recordVisible(first, last))
+        .onDidScroll((_offset: number, _state: ScrollState): void => {
+          if (this.store.feed === 'recent') {
+            this.viewport.captureCurrent<ConnectionListRow>(this.store.source, (key: string): void => this.store.setAnchor(key));
           }
-          .width('100%')
-          .transition(this.active && !this.reduceMotion ? this.itemTransition : TransitionEffect.IDENTITY)
-        }, (row: ConnectionListRow): string => row.key)
+        })
+        .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
+          const away = this.viewport.isUserAway(offset, source);
+          if (this.store.feed === 'recent') {
+            if (this.store.following && away) {
+              this.viewport.pauseForUser();
+              this.store.setFollowing(false);
+            }
+          } else if (away && !this.store.livePaused) {
+            this.store.setLivePaused(true);
+          }
+        })
+
+        // 实时连接下滚暂停时，顶部弹出「N 条新连接」浮标。
+        if (this.store.feed === 'live' && this.store.pendingLive > 0) {
+          Button({ type: ButtonType.Capsule }) {
+            Row({ space: 6 }) {
+              AppGlyph({ name: 'arrowUp', iconSize: 14, iconColor: this.appStyle.palette.onBrand })
+              Text($r('app.string.records_new_connections', this.store.pendingLive))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.appStyle.palette.onBrand)
+            }
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+          }
+          .backgroundColor(this.appStyle.palette.brand)
+          .shadow({ radius: 14, offsetY: 4, color: $r('app.color.dashboard_shadow') })
+          .margin({ top: 10 })
+          .enabled(this.active)
+          .onClick((): void => this.flushLiveArrivals())
+        }
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: this.layout.gutter, right: this.layout.gutter })
-      .cachedCount(this.layout.tableMode ? TABLE_CACHE_ROWS : 2, true)
-      .contentStartOffset(8)
-      .clipContent(ContentClipMode.SAFE_AREA)
-      .maintainVisibleContentPosition(!this.store.following && this.store.feed === 'recent')
-      .edgeEffect(EdgeEffect.Spring)
-      .scrollBar(BarState.Auto)
-      .onAppear((): void => { this.viewport.bind(this.active); this.restore(); })
-      .onDisAppear((): void => this.viewport.release())
-      .onSizeChange((_previous: SizeOptions, next: SizeOptions): void => this.resizeContent(next))
-      .onScrollIndex((first: number, last: number, _center: number): void => this.recordVisible(first, last))
-      .onDidScroll((_offset: number, _state: ScrollState): void => {
-        if (this.store.feed === 'recent') {
-          this.viewport.captureCurrent<ConnectionListRow>(this.store.source, (key: string): void => this.store.setAnchor(key));
-        }
-      })
-      .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
-        if (this.store.feed === 'recent') {
-          const away = this.viewport.isUserAway(offset, source);
-          if (this.store.following && away) {
-            this.viewport.pauseForUser();
-            this.store.setFollowing(false);
-          }
-        }
-      })
       if (this.store.feed === 'recent' && !this.store.following && this.store.visibleRecords > 0) {
         Button($r('app.string.diagnostics_latest'), { buttonStyle: ButtonStyleMode.TEXTUAL })
           .fontFamily(this.appStyle.fontFamily)
@@ -1099,6 +1212,7 @@ export struct DnsRecordList {
   @Param active: boolean = false;
   @Param reduceMotion: boolean = true;
   @Event onOpen: (id: string) => void = () => {};
+  @Event onActions: (record: DiagnosticDnsRecord) => void = () => {};
   private layout: RecordTableLayout = new RecordTableLayout();
   private viewport: RecordListViewport = new RecordListViewport();
   private contentWidth: number = 0;
@@ -1165,8 +1279,9 @@ export struct DnsRecordList {
       List({ scroller: this.viewport.scroller, space: this.rowSpacing }) {
         LazyForEach(this.store.source, (row: DnsListRow) => {
           ListItem() {
-            DnsRecordLine({ row: row, layout: this.layout, active: this.active,
-              onOpen: (id: string): void => this.onOpen(id) })
+            DnsRecordLine({ row: row, layout: this.layout, active: this.active, reduceMotion: this.reduceMotion,
+              onOpen: (id: string): void => this.onOpen(id),
+              onActions: (record: DiagnosticDnsRecord): void => this.onActions(record) })
           }
           .width('100%')
           .transition(this.active && this.store.following && !this.reduceMotion ?

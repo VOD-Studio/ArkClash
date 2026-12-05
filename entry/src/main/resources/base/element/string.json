@@ -6831,6 +6831,158 @@
     {
       "name": "tools_search_item_auto_update",
       "value": "Auto-check updates"
+    },
+    {
+      "name": "records_filter_only",
+      "value": "Show"
+    },
+    {
+      "name": "records_filter_status",
+      "value": "Status"
+    },
+    {
+      "name": "records_only_all",
+      "value": "All"
+    },
+    {
+      "name": "records_only_proxy",
+      "value": "Proxy"
+    },
+    {
+      "name": "records_only_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "records_only_failed",
+      "value": "Failed only"
+    },
+    {
+      "name": "records_menu_sort",
+      "value": "Sort"
+    },
+    {
+      "name": "records_sort_speed",
+      "value": "By speed"
+    },
+    {
+      "name": "records_sort_start_time",
+      "value": "By start time"
+    },
+    {
+      "name": "records_sort_traffic",
+      "value": "By traffic"
+    },
+    {
+      "name": "records_exit_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "records_exit_reject",
+      "value": "Reject"
+    },
+    {
+      "name": "records_rejected_by_rule",
+      "value": "Blocked by rule"
+    },
+    {
+      "name": "records_dns_blocked",
+      "value": "Blocked"
+    },
+    {
+      "name": "records_dns_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "records_new_connections",
+      "value": "%d new connections"
+    },
+    {
+      "name": "records_search_connections",
+      "value": "Search domain or IP"
+    },
+    {
+      "name": "records_search_requests",
+      "value": "Search domain"
+    },
+    {
+      "name": "records_clear_filters",
+      "value": "Clear filters"
+    },
+    {
+      "name": "records_clear_requests",
+      "value": "Clear records"
+    },
+    {
+      "name": "records_clear_requests_title",
+      "value": "Clear request records?"
+    },
+    {
+      "name": "records_clear_requests_hint",
+      "value": "History shown on this screen will be cleared."
+    },
+    {
+      "name": "records_confirm_close",
+      "value": "Close"
+    },
+    {
+      "name": "records_confirm_clear",
+      "value": "Clear"
+    },
+    {
+      "name": "records_cleared",
+      "value": "Cleared"
+    },
+    {
+      "name": "records_detail_route",
+      "value": "Route"
+    },
+    {
+      "name": "records_detail_location",
+      "value": "Location"
+    },
+    {
+      "name": "records_detail_failure",
+      "value": "Failure"
+    },
+    {
+      "name": "records_detail_reason",
+      "value": "Reason"
+    },
+    {
+      "name": "records_detail_query",
+      "value": "Query"
+    },
+    {
+      "name": "records_action_copy_target",
+      "value": "Copy target"
+    },
+    {
+      "name": "records_action_copy_answers",
+      "value": "Copy answers"
+    },
+    {
+      "name": "records_action_add_rule",
+      "value": "Add rule for target"
+    },
+    {
+      "name": "records_action_test_address",
+      "value": "Test this address"
+    },
+    {
+      "name": "records_log_pause",
+      "value": "Pause"
+    },
+    {
+      "name": "records_log_resume",
+      "value": "Resume"
+    },
+    {
+      "name": "records_log_copy_line",
+      "value": "Copy entry"
+    },
+    {
+      "name": "records_log_same_source",
+      "value": "Filter same source"
     }
   ]
 }

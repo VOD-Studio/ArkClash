@@ -4,6 +4,41 @@ export type RequestFeed = 'live' | 'recent';
 export type RecordGrouping = 'none' | 'host' | 'rule' | 'exit';
 export type RecordView = 'requests' | 'connections' | 'dns';
 export type RecordFacets = Record<string, string[]>;
+export type ConnectionExitKind = 'proxy' | 'direct' | 'reject';
+
+export function connectionExitKind(record: DiagnosticConnection): ConnectionExitKind {
+  const leaf = (record.chains.length > 0 ? record.chains[0] : '').trim().toUpperCase();
+  if (leaf === 'REJECT' || leaf === 'REJECT-DROP' || leaf === 'PASS') {
+    return 'reject';
+  }
+  if (leaf === 'DIRECT') {
+    return 'direct';
+  }
+  if (leaf === '') {
+    return record.rule.trim().toUpperCase() === 'REJECT' ? 'reject' : 'direct';
+  }
+  return 'proxy';
+}
+
+export function connectionIsRejected(record: DiagnosticConnection): boolean {
+  return connectionExitKind(record) === 'reject';
+}
+
+export function recordHostOrIp(record: DiagnosticConnection): string {
+  return record.metadata.host || record.metadata.destinationIP || record.metadata.remoteDestination;
+}
+
+export function recordDomainSuggestion(target: string): string {
+  const clean = target.trim().replace(/^\[|\]$/g, '').split(':')[0];
+  if (clean === '' || /^\d+(?:\.\d+){3}$/.test(clean) || clean.includes(':')) {
+    return clean;
+  }
+  const parts = clean.split('.').filter((part: string): boolean => part !== '');
+  if (parts.length <= 2) {
+    return clean;
+  }
+  return parts.slice(-2).join('.');
+}
 
 export function recordFacetsAfterToggle(facets: RecordFacets, field: string, option: string): RecordFacets {
   const next: RecordFacets = {};
@@ -79,6 +114,12 @@ function connectionFacet(record: DiagnosticConnection, field: string): string[] 
   }
   if (field === 'rule') {
     return [record.rule];
+  }
+  if (field === 'route') {
+    return [connectionExitKind(record)];
+  }
+  if (field === 'status') {
+    return [connectionIsRejected(record) ? 'failed' : 'ok'];
   }
   return field === 'proxy' ? record.chains : [];
 }

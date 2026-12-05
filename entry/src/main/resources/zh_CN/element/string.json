@@ -6811,6 +6811,158 @@
     {
       "name": "tools_search_item_auto_update",
       "value": "自动检查更新"
+    },
+    {
+      "name": "records_filter_only",
+      "value": "只看"
+    },
+    {
+      "name": "records_filter_status",
+      "value": "状态"
+    },
+    {
+      "name": "records_only_all",
+      "value": "全部"
+    },
+    {
+      "name": "records_only_proxy",
+      "value": "代理"
+    },
+    {
+      "name": "records_only_direct",
+      "value": "直连"
+    },
+    {
+      "name": "records_only_failed",
+      "value": "只看失败"
+    },
+    {
+      "name": "records_menu_sort",
+      "value": "排序"
+    },
+    {
+      "name": "records_sort_speed",
+      "value": "按速率"
+    },
+    {
+      "name": "records_sort_start_time",
+      "value": "按开始时间"
+    },
+    {
+      "name": "records_sort_traffic",
+      "value": "按流量"
+    },
+    {
+      "name": "records_exit_direct",
+      "value": "直连"
+    },
+    {
+      "name": "records_exit_reject",
+      "value": "拒绝"
+    },
+    {
+      "name": "records_rejected_by_rule",
+      "value": "已被规则拒绝"
+    },
+    {
+      "name": "records_dns_blocked",
+      "value": "已拦截"
+    },
+    {
+      "name": "records_dns_failed",
+      "value": "失败"
+    },
+    {
+      "name": "records_new_connections",
+      "value": "%d 条新连接"
+    },
+    {
+      "name": "records_search_connections",
+      "value": "搜索域名或 IP"
+    },
+    {
+      "name": "records_search_requests",
+      "value": "搜索域名"
+    },
+    {
+      "name": "records_clear_filters",
+      "value": "清除筛选"
+    },
+    {
+      "name": "records_clear_requests",
+      "value": "清空记录"
+    },
+    {
+      "name": "records_clear_requests_title",
+      "value": "清空请求记录？"
+    },
+    {
+      "name": "records_clear_requests_hint",
+      "value": "仅清空当前展示的历史记录，不影响内核运行。"
+    },
+    {
+      "name": "records_confirm_close",
+      "value": "关闭"
+    },
+    {
+      "name": "records_confirm_clear",
+      "value": "清空"
+    },
+    {
+      "name": "records_cleared",
+      "value": "已清空"
+    },
+    {
+      "name": "records_detail_route",
+      "value": "路线"
+    },
+    {
+      "name": "records_detail_location",
+      "value": "位置"
+    },
+    {
+      "name": "records_detail_failure",
+      "value": "失败原因"
+    },
+    {
+      "name": "records_detail_reason",
+      "value": "原因"
+    },
+    {
+      "name": "records_detail_query",
+      "value": "查询"
+    },
+    {
+      "name": "records_action_copy_target",
+      "value": "复制目标"
+    },
+    {
+      "name": "records_action_copy_answers",
+      "value": "复制应答"
+    },
+    {
+      "name": "records_action_add_rule",
+      "value": "按此目标添加规则"
+    },
+    {
+      "name": "records_action_test_address",
+      "value": "测试这个地址"
+    },
+    {
+      "name": "records_log_pause",
+      "value": "暂停"
+    },
+    {
+      "name": "records_log_resume",
+      "value": "继续"
+    },
+    {
+      "name": "records_log_copy_line",
+      "value": "复制这条"
+    },
+    {
+      "name": "records_log_same_source",
+      "value": "只看相同来源"
     }
   ]
 }

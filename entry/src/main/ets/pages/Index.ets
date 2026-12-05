@@ -80,6 +80,11 @@ interface ProfilePreviewRouteArgument {
 
 interface ConnectionsRouteArgument {
   feed?: RequestFeed;
+  query?: string;
+}
+
+interface LogsRouteArgument {
+  initialView?: string;
 }
 
 @Entry
@@ -302,13 +307,21 @@ struct Index {
     this.stack.pushPath({ name: ToolRoute.IconSetPreview, param: argument });
   }
 
-  private openDiagnostic(target: DiagnosticFeedTarget): void {
+  private openDiagnostic(target: DiagnosticFeedTarget, query: string = ''): void {
     if (target === 'dns') {
       this.stack.pushPath({ name: ToolRoute.Dns });
       return;
     }
-    const argument: ConnectionsRouteArgument = { feed: target };
-    this.stack.pushPath({ name: ToolRoute.Connections, param: argument });
+    const argument: ConnectionsRouteArgument = { feed: target, query: query };
+    this.stack.pushPath({ name: target === 'recent' ? ToolRoute.Requests : ToolRoute.Connections, param: argument });
+  }
+
+  private openAddRuleForTarget(_target: string): void {
+    this.stack.pushPath({ name: ToolRoute.AddedRules });
+  }
+
+  private openRuleTestForTarget(_target: string): void {
+    this.openToolRoute(ToolRoute.RuleTest);
   }
 
   private openToolRoute(route: ToolRoute): void {
@@ -348,7 +361,11 @@ struct Index {
     } else if (name === ToolRoute.General) {
       GeneralPage()
     } else if (name === ToolRoute.Logs) {
-      LogsPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
+      LogsPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        initialView: param !== undefined ? ((param as LogsRouteArgument).initialView ?? '') : ''
+      })
     } else if (name === ToolRoute.AdvancedConfig) {
       AdvancedConfigPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
     } else if (name === ToolRoute.Extensions) {
@@ -390,10 +407,27 @@ struct Index {
     } else if (name === ToolRoute.Resources) {
       ResourcesPage({ foreground: this.foreground, onScript: (id: string): void => this.openScriptEditor(id) })
     } else if (name === ToolRoute.Connections) {
-      ConnectionsPage({ foreground: this.foreground,
-        initialFeed: param !== undefined ? (param as ConnectionsRouteArgument).feed : undefined })
+      ConnectionsPage({
+        foreground: this.foreground,
+        initialFeed: 'live',
+        initialQuery: param !== undefined ? ((param as ConnectionsRouteArgument).query ?? '') : '',
+        onAddRule: (target: string): void => this.openAddRuleForTarget(target),
+        onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
+      })
+    } else if (name === ToolRoute.Requests) {
+      ConnectionsPage({
+        foreground: this.foreground,
+        initialFeed: 'recent',
+        initialQuery: param !== undefined ? ((param as ConnectionsRouteArgument).query ?? '') : '',
+        onAddRule: (target: string): void => this.openAddRuleForTarget(target),
+        onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
+      })
     } else if (name === ToolRoute.Dns) {
-      DnsPage({ foreground: this.foreground })
+      DnsPage({
+        foreground: this.foreground,
+        onAddRule: (target: string): void => this.openAddRuleForTarget(target),
+        onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
+      })
     } else if (name === ToolRoute.Backup) {
       BackupPage({ onChanged: (): void => this.backupChanged() })
     } else if (name === ToolRoute.About) {
