@@ -35,7 +35,7 @@ export struct ProxyDelay {
     Button({ type: ButtonType.Normal }) {
       if (this.chip) {
         ProxyLatencyChip({ delayValue: this.node.delay, testing: this.node.phase !== 'idle',
-          motionEnabled: this.motionEnabled && this.active, chipHeight: 26, minimumWidth: 64 })
+          motionEnabled: this.motionEnabled && this.active, chipHeight: 26, minimumWidth: 72 })
       } else if (this.node.phase !== 'idle') {
         PulseDots({ motionEnabled: this.motionEnabled && this.active })
       } else {

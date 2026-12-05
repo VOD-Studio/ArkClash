@@ -27,6 +27,7 @@ export struct ProxyNodeName {
     .fontWeight(600)
     .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
     .maxLines(this.lines)
+    .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
     .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 }

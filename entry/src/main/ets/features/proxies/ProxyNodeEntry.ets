@@ -111,6 +111,7 @@ export struct ProxyNodeEntry {
           .lineHeight(16)
           .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
           .maxLines(1)
+          .wordBreak(WordBreak.BREAK_ALL)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)

@@ -107,28 +107,28 @@ export struct ProxyGroupHeader {
         })
       }
     }
-    .margin({ right: 12 })
+    .margin({ right: 10 })
   }
 
   @Builder
-  private typeChip() {
-    Text(this.group.pinned !== '' ? $r('app.string.proxy_preferred') : proxyTypeLabel(this.group.type))
+  private pinnedChip() {
+    Text($r('app.string.proxy_preferred'))
       .fontFamily(this.appStyle.fontFamily)
       .fontSize(11)
       .lineHeight(14)
       .fontWeight(600)
-      .fontColor(this.group.pinned !== '' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+      .fontColor(this.appStyle.palette.brand)
       .maxLines(1)
       .padding({ left: 7, right: 7, top: 3, bottom: 3 })
       .flexShrink(0)
       .borderRadius(10)
-      .backgroundColor(this.group.pinned !== '' ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
+      .backgroundColor(this.appStyle.palette.brandSoft)
   }
 
   @Builder
   private titleColumn() {
     Column() {
-      // 类型胶囊跟在组名后面，链路独占第二行，免得出口名被挤得只剩几个字。
+      // 组名与链路各占整行，折叠态的类型移到右侧延迟下方，避免把组名或出口名挤短。
       Row({ space: 6 }) {
         Text(this.group.name)
           .fontFamily(this.appStyle.fontFamily)
@@ -137,11 +137,12 @@ export struct ProxyGroupHeader {
           .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
+          .wordBreak(WordBreak.BREAK_ALL)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1)
-        // 展开后定位和测速按钮占掉宽度，只留首选提示，类型胶囊让给组名。
-        if (!this.toolsShown() || this.group.pinned !== '') {
-          this.typeChip()
+        // 展开后右侧切换为定位和测速按钮，仅在存在手动首选时在组名旁保留提示。
+        if (this.toolsShown() && this.group.pinned !== '') {
+          this.pinnedChip()
         }
       }
       .width('100%')
@@ -155,8 +156,9 @@ export struct ProxyGroupHeader {
               .lineHeight(20)
               .fontColor(this.group.actualRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
               .maxLines(1)
+              .wordBreak(WordBreak.BREAK_ALL)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .flexShrink(1)
+              .width('100%')
               .transition(this.motionEnabled && this.active ?
                 TransitionEffect.asymmetric(
                   TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
@@ -181,11 +183,22 @@ export struct ProxyGroupHeader {
           }
           this.titleColumn()
           if (!this.toolsShown()) {
-            Row() {
-              ProxyLatencyChip({ delayValue: this.group.delay, testing: this.group.phase !== 'idle',
-                motionEnabled: this.motionEnabled && this.active })
+            Column({ space: 3 }) {
+              ProxyLatencyChip({
+                delayValue: this.group.delay, testing: this.group.phase !== 'idle',
+                motionEnabled: this.motionEnabled && this.active, chipHeight: 22, minimumWidth: 72
+              })
+              Text(this.group.pinned !== '' ? $r('app.string.proxy_preferred') : proxyTypeLabel(this.group.type))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(11)
+                .lineHeight(14)
+                .fontWeight(this.group.pinned !== '' ? 600 : 500)
+                .fontColor(this.group.pinned !== '' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .padding({ right: 2 })
             }
-            .margin({ left: 12, right: TOOL_GAP })
+            .alignItems(HorizontalAlign.End)
+            .margin({ left: 8, right: 2 })
             .transition(this.motionEnabled ? TransitionEffect.OPACITY.animation({ duration: 200 }) :
               TransitionEffect.IDENTITY)
           }
