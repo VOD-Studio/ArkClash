@@ -245,7 +245,6 @@ export struct SpeedSubscriptionPage {
       Toggle({ type: ToggleType.Switch, isOn: checked })
         .accessibilityText(uiResourceText(this.getUIContext(), label))
         .selectedColor(this.appStyle.palette.brand)
-        .enabled(!this.saving)
         .onChange(onToggle)
     }
     .width('100%')
@@ -302,7 +301,6 @@ export struct SpeedSubscriptionPage {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .enabled(!this.saving)
 
     this.Rule()
     this.ToggleRow($r('app.string.speed_unified_delay'), this.general.saved.coreOverrides?.unifiedDelay !== false,

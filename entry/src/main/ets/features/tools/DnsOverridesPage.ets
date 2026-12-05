@@ -531,7 +531,6 @@ export struct DnsOverridesPage {
       .height(40)
       .buttonStyle(ButtonStyleMode.NORMAL)
       .accessibilityText($r('app.string.dns_override_remove'))
-      .enabled(!this.saving)
       .onClick((): void => { this.commit(field); })
       if (field.kind === 'toggle') {
         Text(field.label)
@@ -543,13 +542,11 @@ export struct DnsOverridesPage {
         Toggle({ type: ToggleType.Switch, isOn: this.entry(field.key) === true })
           .accessibilityText(uiResourceText(this.getUIContext(), field.label))
           .selectedColor(this.appStyle.palette.brand)
-          .enabled(!this.saving)
           .onChange((checked: boolean): void => { this.commit(field, checked); })
           .margin({ right: 16 })
       } else {
         ListRow({ title: field.label, value: this.summary(field), onTap: (): void => this.openEditor(field) })
           .layoutWeight(1)
-          .enabled(!this.saving)
       }
     }
     .width('100%')
@@ -734,7 +731,6 @@ export struct DnsOverridesPage {
       Toggle({ type: ToggleType.Switch, isOn: this.overrideEnabled() })
         .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.dns_override_master')))
         .selectedColor(this.appStyle.palette.brand)
-        .enabled(!this.saving)
         .onChange((isOn: boolean): void => this.toggleOverrideMaster(isOn))
     }
     .width('100%')
@@ -767,7 +763,6 @@ export struct DnsOverridesPage {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .enabled(!this.saving)
   }
 
   @Builder
@@ -800,7 +795,6 @@ export struct DnsOverridesPage {
         .width(34)
         .height(34)
         .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.action_delete')))
-        .enabled(!this.saving)
         .onClick((): void => this.removeServer(listKey, server))
       }
       .width('100%')
@@ -832,7 +826,6 @@ export struct DnsOverridesPage {
     .padding(0)
     .borderRadius(0)
     .backgroundColor(Color.Transparent)
-    .enabled(!this.saving)
     .onClick((): void => this.openAddServer(listKey))
   }
 
@@ -854,7 +847,6 @@ export struct DnsOverridesPage {
       Toggle({ type: ToggleType.Switch, isOn: this.general.saved.appendSystemDns === true })
         .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.dns_append_system')))
         .selectedColor(this.appStyle.palette.brand)
-        .enabled(!this.saving)
         .onChange((isOn: boolean): void => { this.toggleAppendSystemDns(isOn); })
     }
     .width('100%')

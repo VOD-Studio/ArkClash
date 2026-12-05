@@ -272,7 +272,7 @@ export struct ProfileRuleOptions {
 
   build() {
     Column() {
-      SettingsSection({ rows: (): void => this.Options() }).enabled(!this.saving)
+      SettingsSection({ rows: (): void => this.Options() })
       Column().bindSheet($$this.exitsShown, this.ExitSheet, {
         title: { title: $r('app.string.added_rules_exits') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial(),

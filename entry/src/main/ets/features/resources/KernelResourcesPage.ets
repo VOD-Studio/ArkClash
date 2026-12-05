@@ -587,7 +587,6 @@ export struct KernelResourcesPage {
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .enabled(!this.saving)
 
               this.Rule()
               Row({ space: 12 }) {
@@ -599,7 +598,6 @@ export struct KernelResourcesPage {
                 Toggle({ type: ToggleType.Switch, isOn: this.general.saved.captureLogs })
                   .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.kernel_capture_logs')))
                   .selectedColor(this.appStyle.palette.brand)
-                  .enabled(!this.saving)
                   .onChange((isOn: boolean): void => { this.toggleCaptureLogs(isOn); })
               }
               .width('100%')
@@ -616,7 +614,6 @@ export struct KernelResourcesPage {
                 Toggle({ type: ToggleType.Switch, isOn: this.controllerEnabled() })
                   .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.kernel_external_controller')))
                   .selectedColor(this.appStyle.palette.brand)
-                  .enabled(!this.saving)
                   .onChange((isOn: boolean): void => this.toggleController(isOn))
               }
               .width('100%')
@@ -646,7 +643,6 @@ export struct KernelResourcesPage {
               }
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-              .enabled(!this.saving)
             }
             .width('100%')
             .borderRadius(CARD_RADIUS)

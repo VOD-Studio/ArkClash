@@ -264,7 +264,6 @@ export struct NetworkPage {
       value: this.accessControlSummary(),
       onTap: (): void => this.onOpenAccessControl()
     })
-    .enabled(!this.saving)
   }
 
   @Builder
