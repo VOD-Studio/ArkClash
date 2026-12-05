@@ -18,7 +18,7 @@ struct TrafficMetric {
           .layoutWeight(1)
       }
       .width('100%')
-      Text(this.value === '' ? '—' : this.value)
+      Text(this.value === '' ? $r('app.string.widget_unavailable') : this.value)
         .fontSize(20)
         .minFontSize(11)
         .maxFontSize(20)
@@ -26,7 +26,6 @@ struct TrafficMetric {
         .fontColor($r('sys.color.font_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .accessibilityText(this.value === '' ? $r('app.string.widget_unavailable') : this.value)
         .width('100%')
     }
     .accessibilityGroup(true)

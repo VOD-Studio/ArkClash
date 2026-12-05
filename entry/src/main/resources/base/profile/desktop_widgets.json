@@ -5,7 +5,6 @@
       "displayName": "$string:widget_quick_name",
       "description": "$string:widget_quick_description",
       "src": "./ets/pages/widgets/QuickWidget.ets",
-      "type": "JS",
       "uiSyntax": "arkts",
       "window": {
         "designWidth": 720,
@@ -23,7 +22,6 @@
       "displayName": "$string:lan_proxy",
       "description": "$string:widget_lan_description",
       "src": "./ets/pages/widgets/LanWidget.ets",
-      "type": "JS",
       "uiSyntax": "arkts",
       "window": {
         "designWidth": 720,
@@ -41,7 +39,6 @@
       "displayName": "$string:widget_traffic_name",
       "description": "$string:widget_traffic_description",
       "src": "./ets/pages/widgets/TrafficWidget.ets",
-      "type": "JS",
       "uiSyntax": "arkts",
       "window": {
         "designWidth": 720,

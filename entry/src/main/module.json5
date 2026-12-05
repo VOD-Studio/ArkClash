@@ -56,6 +56,8 @@
       {
         "name": "WidgetActionAbility",
         "srcEntry": "./ets/entryability/WidgetActionAbility.ets",
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
         "launchType": "singleton",
         "backgroundModes": ["dataTransfer", "taskKeeping"],
         "exported": false

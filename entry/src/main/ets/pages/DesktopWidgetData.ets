@@ -123,8 +123,12 @@ export async function widgetSnapshot(context: common.Context, withLan: boolean, 
   return data;
 }
 
+class WidgetBinding extends WidgetSnapshot {
+  formId: string = '';
+}
+
 export function publishWidget(formId: string, data: WidgetSnapshot): Promise<void> {
-  const fields: Record<string, string> = {
+  const fields: WidgetBinding = {
     formId: formId, state: data.state, vpnAction: data.vpnAction, canShare: data.canShare,
     lan: data.lan, endpoint: data.endpoint, profile: data.profile, up: data.up,
     down: data.down, total: data.total, stamp: data.stamp, problem: data.problem
