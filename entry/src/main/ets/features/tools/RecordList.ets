@@ -8,9 +8,9 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import {
   ConnectionExitKind, ConnectionRecordView, RecordColumn, RecordSort, RecordView, connectionExitKind,
-  connectionRule, diagnosticEndpoint, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
+  connectionRule, connectionRuleLine, diagnosticEndpoint, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
 } from './RecordLogic';
-import { recordColumnTitle, recordInitiatorText } from './RecordLabels';
+import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
 import { ConnectionListRow, ConnectionRecordsStore, DnsListRow, DnsRecordsStore } from './RecordStores';
 
 export const RECORD_LIST_ANIMATION: AnimateParam = { duration: 220, curve: Curve.EaseOut };
@@ -410,18 +410,6 @@ struct RecordTableHeader {
   }
 }
 
-function recordClock(time: string): string {
-  const milliseconds = Date.parse(time);
-  return Number.isFinite(milliseconds) ? new Date(milliseconds).toLocaleTimeString() : time;
-}
-
-function recordDuration(duration: number): string {
-  const seconds = Math.floor(duration / 1000);
-  if (seconds < 60) { return `${seconds} s`; }
-  if (seconds < 3600) { return `${Math.floor(seconds / 60)} min ${seconds % 60} s`; }
-  return `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;
-}
-
 function recordConnectionCell(view: ConnectionRecordView, field: string): ResourceStr {
   const record = view.connection;
   switch (field) {
@@ -436,7 +424,7 @@ function recordConnectionCell(view: ConnectionRecordView, field: string): Resour
     case 'upload': return formatBytes(record.upload);
     case 'downloadSpeed': return formatSpeed(view.downloadSpeed);
     case 'uploadSpeed': return formatSpeed(view.uploadSpeed);
-    case 'duration': return recordDuration(view.duration);
+    case 'duration': return recordDurationText(view.duration);
     default: return '';
   }
 }
@@ -462,7 +450,7 @@ struct ConnectionRecordLine {
   @Local ruleText: string = '';
   @Local clockText: string = '';
   @Local shortClockText: string = '';
-  @Local durationText: string = '';
+  @Local durationText: ResourceStr = '';
   @Local downloadText: string = '';
   @Local uploadText: string = '';
   @Local totalTrafficText: string = '';
@@ -509,10 +497,10 @@ struct ConnectionRecordLine {
       this.sourceText = diagnosticEndpoint(metadata.sourceIP, metadata.sourcePort);
       this.networkText = metadata.network;
       this.isUdp = metadata.network.toLowerCase() === 'udp';
-      this.ruleText = connectionRule(record);
+      this.ruleText = connectionRuleLine(record);
       this.clockText = formatDateTime(Date.parse(record.start));
       this.shortClockText = recordClock(record.start);
-      this.durationText = recordDuration(view.duration);
+      this.durationText = recordDurationText(view.duration);
       this.downloadText = formatSpeed(view.downloadSpeed);
       this.uploadText = formatSpeed(view.uploadSpeed);
       this.totalTrafficText = formatBytes(record.download + record.upload);
@@ -632,6 +620,16 @@ struct ConnectionRecordLine {
     return this.appStyle.palette.brand;
   }
 
+  private exitSoftColor(): ResourceColor {
+    if (this.exitKind === 'reject') {
+      return $r('app.color.error_soft');
+    }
+    if (this.exitKind === 'direct') {
+      return this.appStyle.palette.surfaceBlock;
+    }
+    return this.appStyle.palette.brandSoft;
+  }
+
   private exitLabel(): ResourceStr {
     if (this.exitKind === 'reject') {
       return $r('app.string.records_exit_reject');
@@ -675,33 +673,33 @@ struct ConnectionRecordLine {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      // 第二行：命中规则 + 出口标签（点击按出口筛选）。
-      Row({ space: 10 }) {
+      // 第二行：命中规则 + 紧跟的出口胶囊（点击按出口筛选）。
+      Row({ space: 6 }) {
         Text(this.ruleText !== '' ? this.ruleText : $r('app.string.diagnostics_unknown'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          Text(this.exitLabel())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.exitColor())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .padding({ left: 6, right: 0, top: 2, bottom: 2 })
-        .constraintSize({ minHeight: 0, minWidth: 0, maxWidth: '48%' })
-        .height('auto')
-        .backgroundColor(Color.Transparent)
-        .onClick((): void => {
-          if (this.active && this.exitName !== '') {
-            this.onProxy(this.exitName);
-          }
-        })
+          .flexShrink(1)
+        Text(this.exitLabel())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.exitColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .height(20)
+          .padding({ left: 8, right: 8 })
+          .borderRadius(10)
+          .backgroundColor(this.exitSoftColor())
+          .constraintSize({ maxWidth: '55%' })
+          .flexShrink(0)
+          .onClick((): void => {
+            if (this.active && this.exitName !== '') {
+              this.onProxy(this.exitName);
+            }
+          })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

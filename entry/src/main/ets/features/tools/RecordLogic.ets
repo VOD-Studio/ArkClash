@@ -91,6 +91,20 @@ export function connectionRule(record: DiagnosticConnection): string {
     (record.rule === '' ? record.rulePayload : `${record.rule}(${record.rulePayload})`);
 }
 
+// 把内核的驼峰规则名写成配置里的样子：RuleSet → RULE-SET，GeoSite → GEOSITE。
+function ruleTypeLabel(rule: string): string {
+  const compact = rule.toUpperCase();
+  if (compact === 'GEOSITE' || compact === 'GEOIP') { return compact; }
+  return rule.replace(new RegExp('([a-z0-9])([A-Z])', 'g'), '$1-$2').toUpperCase();
+}
+
+// 记录行第二行的规则文字：「RULE-SET • ai」，没有规则时只写类型。
+export function connectionRuleLine(record: DiagnosticConnection): string {
+  if (record.rule === '') { return record.rulePayload; }
+  const type = ruleTypeLabel(record.rule);
+  return record.rulePayload === '' ? type : `${type} • ${record.rulePayload}`;
+}
+
 function queryTerms(query: string): string[] {
   return query.trim().toLowerCase().split(new RegExp('\\s+')).filter((part: string): boolean => part !== '');
 }

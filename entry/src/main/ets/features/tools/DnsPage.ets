@@ -465,7 +465,7 @@ export struct DnsPage {
           onDisappear: (): void => { this.filterOpen = false; }
         })
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
-          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
         })

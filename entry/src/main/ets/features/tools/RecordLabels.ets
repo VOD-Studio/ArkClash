@@ -75,3 +75,21 @@ export function recordFacetText(field: string, value: string): ResourceStr {
   if (field === 'status' && value === 'failed') { return $r('app.string.records_only_failed'); }
   return value === '' ? $r('app.string.diagnostics_unknown') : value;
 }
+
+// 记录里的时长：41 秒、3 分 05 秒、1 时 02 分。
+export function recordDurationText(duration: number): Resource {
+  const seconds = Math.max(0, Math.floor(duration / 1000));
+  const pad = (value: number): string => value < 10 ? `0${value}` : `${value}`;
+  if (seconds < 60) { return $r('app.string.records_duration_sec', seconds); }
+  if (seconds < 3600) { return $r('app.string.records_duration_min', Math.floor(seconds / 60), pad(seconds % 60)); }
+  return $r('app.string.records_duration_hour', Math.floor(seconds / 3600), pad(Math.floor(seconds / 60) % 60));
+}
+
+// 24 小时制时刻，设计稿固定 14:02:31，不随系统区域变成 PM。
+export function recordClock(time: string): string {
+  const milliseconds = Date.parse(time);
+  if (!Number.isFinite(milliseconds)) { return time; }
+  const moment = new Date(milliseconds);
+  const two = (value: number): string => value < 10 ? `0${value}` : `${value}`;
+  return `${two(moment.getHours())}:${two(moment.getMinutes())}:${two(moment.getSeconds())}`;
+}

@@ -275,7 +275,8 @@
     {
       "name": "download_failed",
       "value": "下载失败：%s"
-    },    {
+    },
+    {
       "name": "proxies_empty_hint",
       "value": "以后在这里选择节点、做延迟测试。"
     },
@@ -1470,7 +1471,8 @@
     {
       "name": "proxy_cleanup_failed",
       "value": "节点已切换，但连接清理失败，已有连接可能仍使用原节点。"
-    },    {
+    },
+    {
       "name": "proxy_collapse_group",
       "value": "收起代理组"
     },
@@ -1489,7 +1491,8 @@
     {
       "name": "proxy_density_standard",
       "value": "标准"
-    },    {
+    },
+    {
       "name": "proxy_dynamic_offline",
       "value": "此组包含动态成员，连接后可读取完整列表。"
     },
@@ -1540,7 +1543,8 @@
     {
       "name": "proxy_load_failed",
       "value": "读取代理组失败"
-    },    {
+    },
+    {
       "name": "proxy_loading",
       "value": "正在读取代理组"
     },
@@ -7739,6 +7743,34 @@
     {
       "name": "about_developer",
       "value": "开发者"
+    },
+    {
+      "name": "records_detail_address",
+      "value": "地址"
+    },
+    {
+      "name": "records_source_local",
+      "value": "本机"
+    },
+    {
+      "name": "records_detail_answer",
+      "value": "应答"
+    },
+    {
+      "name": "records_detail_initiator",
+      "value": "发起方"
+    },
+    {
+      "name": "records_duration_sec",
+      "value": "%d 秒"
+    },
+    {
+      "name": "records_duration_min",
+      "value": "%d 分 %s 秒"
+    },
+    {
+      "name": "records_duration_hour",
+      "value": "%d 时 %s 分"
     }
   ]
 }

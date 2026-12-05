@@ -676,9 +676,10 @@ export struct ConnectionsPage {
             .margin({ bottom: 8 })
         }
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
-          height: SheetSize.LARGE,
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),
-          showClose: true,
+          showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
         })

@@ -295,7 +295,8 @@
     {
       "name": "download_failed",
       "value": "Download failed: %s"
-    },    {
+    },
+    {
       "name": "proxies_empty_hint",
       "value": "Choose nodes and run delay tests here."
     },
@@ -1490,7 +1491,8 @@
     {
       "name": "proxy_cleanup_failed",
       "value": "The node changed, but connection cleanup failed. Existing connections may still use the previous node."
-    },    {
+    },
+    {
       "name": "proxy_collapse_group",
       "value": "Collapse group"
     },
@@ -1509,7 +1511,8 @@
     {
       "name": "proxy_density_standard",
       "value": "Standard"
-    },    {
+    },
+    {
       "name": "proxy_dynamic_offline",
       "value": "Connect to load this group’s dynamic members."
     },
@@ -1560,7 +1563,8 @@
     {
       "name": "proxy_load_failed",
       "value": "Could not load proxy groups"
-    },    {
+    },
+    {
       "name": "proxy_loading",
       "value": "Loading proxy groups"
     },
@@ -7759,6 +7763,34 @@
     {
       "name": "about_developer",
       "value": "Developer"
+    },
+    {
+      "name": "records_detail_address",
+      "value": "Address"
+    },
+    {
+      "name": "records_source_local",
+      "value": "This device"
+    },
+    {
+      "name": "records_detail_answer",
+      "value": "Answer"
+    },
+    {
+      "name": "records_detail_initiator",
+      "value": "Initiator"
+    },
+    {
+      "name": "records_duration_sec",
+      "value": "%ds"
+    },
+    {
+      "name": "records_duration_min",
+      "value": "%dm %ss"
+    },
+    {
+      "name": "records_duration_hour",
+      "value": "%dh %sm"
     }
   ]
 }
