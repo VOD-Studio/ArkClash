@@ -375,7 +375,7 @@ export struct IconSetsPage {
         }
       }, (row: IconSetRowItem): string => row.key)
         .onMove(this.sorting && !this.busy && this.query.trim() === '' ? (from: number, to: number): void => this.move(from, to) : undefined)
-    }.width('100%').height('100%').enabled(!this.busy).scrollBar(BarState.Off)
+    }.width('100%').height('100%').scrollBar(BarState.Off)
       .cachedCount(2, true).contentStartOffset(12).contentEndOffset(24)
       .clipContent(ContentClipMode.SAFE_AREA)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
@@ -420,7 +420,7 @@ export struct IconSetsPage {
           }
         }.width('100%')
       }
-    }.width('100%').enabled(!this.busy)
+    }.width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 14, bottom: 24 })
   }
 

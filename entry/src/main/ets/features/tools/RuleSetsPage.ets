@@ -623,7 +623,7 @@ export struct RuleSetsPage {
           }.width('100%')
         }
       }
-      .width('100%').alignItems(HorizontalAlign.Start).enabled(!this.busy)
+      .width('100%').alignItems(HorizontalAlign.Start)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
     }
     .width('100%')
@@ -674,7 +674,7 @@ export struct RuleSetsPage {
             }, (row: RuleSetRowItem): string => row.key)
               .onMove(this.sorting && !this.busy && this.query.trim() === '' ? (from: number, to: number): void => this.move(from, to) : undefined)
           }
-          .width('100%').height('100%').enabled(!this.busy)
+          .width('100%').height('100%')
           .scrollBar(BarState.Off).cachedCount(2, true).contentStartOffset(12).contentEndOffset(24)
           .clipContent(ContentClipMode.SAFE_AREA)
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })

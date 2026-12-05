@@ -201,7 +201,7 @@ export struct ProfileRuleOptions {
           }.width('100%').layoutWeight(1).scrollBar(BarState.Off).cachedCount(2)
         }
       }
-    }.width('100%').height('100%').enabled(!this.saving).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
+    }.width('100%').height('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
   }
 
   @Builder
@@ -236,7 +236,7 @@ export struct ProfileRuleOptions {
         this.openGlobalRules = true;
         this.globalsShown = false;
       })
-    }.width('100%').height('100%').enabled(!this.saving)
+    }.width('100%').height('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 20 })
   }
 

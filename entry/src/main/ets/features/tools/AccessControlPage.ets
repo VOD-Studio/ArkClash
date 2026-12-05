@@ -940,7 +940,6 @@ export struct AccessControlPage {
           .width('100%')
           .height('100%')
           .sticky(StickyStyle.Header)
-          .enabled(!this.saving)
           .scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring)
           .cachedCount(4, true)

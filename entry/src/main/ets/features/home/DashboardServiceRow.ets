@@ -231,7 +231,7 @@ export struct DashboardServiceRow {
       .justifyContent(FlexAlign.Center)
       if (this.managing) {
         Toggle({ type: ToggleType.Switch, isOn: this.slot()?.visible ?? false })
-          .enabled(!this.saving() && (!(this.slot()?.visible ?? false) || this.canDisable()))
+          .enabled(!(this.slot()?.visible ?? false) || this.canDisable())
           .accessibilityText(this.accessibleName())
           .onChange((visible: boolean): void => { this.onToggle(visible); })
         AppGlyph({ name: 'sort', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })

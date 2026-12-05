@@ -328,7 +328,7 @@ export struct ProxyFiltersPage {
         .onMove(this.managing && !this.saving && this.query.trim() === '' ?
           (from: number, to: number): void => this.move(from, to) : undefined)
     }
-    .width('100%').layoutWeight(1).enabled(!this.saving).scrollBar(BarState.Off).cachedCount(2, true)
+    .width('100%').layoutWeight(1).scrollBar(BarState.Off).cachedCount(2, true)
     .clipContent(ContentClipMode.SAFE_AREA)
     .contentStartOffset(12).contentEndOffset(24).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
   }
@@ -406,7 +406,7 @@ export struct ProxyFiltersPage {
         }.width('100%')
       }
     }
-    .width('100%').enabled(!this.saving)
+    .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
   }
 

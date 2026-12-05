@@ -608,20 +608,17 @@ export struct AddedRuleEditor {
         .animation(enterMotion(this.motion, 0))
         Column() { this.MatchCard() }
           .width('100%')
-          .enabled(!this.saving)
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(enterMotion(this.motion, 1))
         Column() { this.TargetCard() }
           .width('100%')
-          .enabled(!this.saving)
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(enterMotion(this.motion, 2))
         if (addedRuleHasParams(this.draft.kind)) {
           Column() { this.ParamsCard() }
             .width('100%')
-            .enabled(!this.saving)
             .opacity(this.entered ? 1 : 0)
             .translate({ y: this.entered ? 0 : ENTER_OFFSET })
             .animation(enterMotion(this.motion, 3))

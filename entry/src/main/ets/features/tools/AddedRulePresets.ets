@@ -159,7 +159,6 @@ export struct AddedRulePresets {
           }, (preset: AddedRulePreset): string => preset.id)
         }
         .width('100%')
-        .enabled(!this.saving)
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 16 })
       }
       .width('100%')

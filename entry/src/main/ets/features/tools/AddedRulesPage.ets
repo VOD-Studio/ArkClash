@@ -595,7 +595,6 @@ export struct AddedRulesPage {
     }
     .width('100%')
     .layoutWeight(1)
-    .enabled(!this.saving)
     .scrollBar(BarState.Off)
     .cachedCount(2, true)
     .clipContent(ContentClipMode.SAFE_AREA)
