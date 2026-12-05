@@ -1,11 +1,13 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2ItemOptions, SegmentButtonV2Items, TextModifier
+  CapsuleSegmentButtonV2, ColorMetrics, curves, display, LengthMetrics, SegmentButtonV2ItemOptions,
+  SegmentButtonV2Items, TextModifier
 } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { uiResourceText } from '../../components/ResourceText';
+import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { getMainGroup, GroupSummary, OutboundMode } from '../../client/Controller';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
@@ -26,6 +28,11 @@ const HERO_MODES: OutboundMode[] = ['rule', 'global', 'direct'];
 // 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
 const MASK_MAX_WIDTH = 304;
 const MASK_SIDE = 27;
+// 与 HomePage 的内容区上限一致，首帧按屏宽预估眼罩宽度，避免 onAreaChange 后二次改高度。
+const HERO_CONTENT_MAX_WIDTH = 560;
+// 延迟列与累计流量预留常见最大位数宽度，避免数字或标签变化带着相邻元素横移。
+const LATENCY_COL_MIN_WIDTH = 66;
+const TOTAL_TRAFFIC_MIN_WIDTH = 62;
 // 入场（设计稿 v2.7）：节点行 60ms、眼罩 120ms、速率 240ms、出站模式 300ms 依次上浮出现，
 // 眼罩带一点回弹放大到位。只动 opacity / transform，第一帧就是真实内容、可以点。
 const ENTER_RISE = 12;
@@ -56,6 +63,7 @@ export struct DashboardHero {
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
   @Param motionEnabled: boolean = false;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param scrollOffset: number = 0;
@@ -81,9 +89,22 @@ export struct DashboardHero {
   aboutToAppear(): void {
     this.shown = !this.entering;
     this.appeared = true;
+    this.heroWidth = this.initialHeroWidth();
     this.buildModeItems();
     this.sync();
     this.refreshGroup();
+  }
+
+  private initialHeroWidth(): number {
+    try {
+      const screenWidth = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
+      if (screenWidth > PAGE_GUTTER * 2) {
+        return Math.min(HERO_CONTENT_MAX_WIDTH, screenWidth) - PAGE_GUTTER * 2;
+      }
+    } catch (_error) {
+      // 拿不到屏幕宽度时回退到 onAreaChange 回填。
+    }
+    return 0;
   }
 
   aboutToDisappear(): void {
@@ -261,8 +282,8 @@ export struct DashboardHero {
   }
 
   private nodeName(): ResourceStr {
-    // 内核刚就绪、运行中的配置还没查到时 profileReady 暂为 false，这段时间不能说没有配置。
-    if (!this.profileReady && !this.conn.busy && !this.conn.coreReady) {
+    // 列表还在读取或内核刚就绪尚未查到运行配置时，不提前闪成「未添加配置」。
+    if (this.profileLoaded && !this.profileReady && !this.conn.busy && !this.conn.coreReady) {
       return $r('app.string.home_no_profile');
     }
     if (this.group !== undefined && this.group.node !== '') {
@@ -398,23 +419,30 @@ export struct DashboardHero {
             }, (key: string): string => key)
           }
           .flexShrink(1)
-          if (this.profileReady) {
-            AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
-          }
+          AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
+            .visibility(this.profileReady ? Visibility.Visible : Visibility.Hidden)
         }
         // 给定整行宽度，长节点名才会让出箭头的位置，不压到右侧延迟上。
         .width('100%')
+        .height(30)
         .opacity(this.nodeOpacity())
         .animation({ duration: this.motionEnabled ? 350 : 0 })
         .onClick((): void => { this.openNodes(); })
         .accessibilityGroup(true)
         Row({ space: 6 }) {
           Row({ space: 5 }) {
-            Circle({ width: 6, height: 6 }).fill(this.statusColor()).strokeWidth(0)
+            // 用背景色画圆点：Circle.fill 不参与属性动画，状态切色时会跳变。
+            Row()
+              .width(6)
+              .height(6)
+              .borderRadius(3)
+              .backgroundColor(this.statusColor())
+              .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
             Text(this.statusText())
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(13)
               .lineHeight(18)
+              .height(18)
               .fontWeight(600)
               .fontColor(this.statusColor())
               .maxLines(1)
@@ -428,6 +456,7 @@ export struct DashboardHero {
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(13)
               .lineHeight(18)
+              .height(18)
               .fontWeight(600)
               .fontColor(this.appStyle.palette.brand)
               .padding({ left: 2, right: 2, top: 4, bottom: 4 })
@@ -438,6 +467,7 @@ export struct DashboardHero {
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(13)
               .lineHeight(18)
+              .height(18)
               .fontColor($r('sys.color.font_secondary'))
               .fontFeature('"tnum" on')
               .maxLines(1)
@@ -445,37 +475,46 @@ export struct DashboardHero {
               .flexShrink(1)
           }
         }
+        .height(18)
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
       Column({ space: 1 }) {
-        if (this.latencyTesting) {
-          Row() { PulseDots({ motionEnabled: this.motionEnabled }) }
+        Stack({ alignContent: Alignment.End }) {
+          if (this.latencyTesting) {
+            Row() { PulseDots({ motionEnabled: this.motionEnabled }) }
+              .height(24)
+              .alignItems(VerticalAlign.Center)
+          } else {
+            Text() {
+              Span(this.latency())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(20)
+                .fontWeight(600)
+                .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+              Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontWeight(500)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+            .lineHeight(24)
             .height(24)
-        } else {
-          Text() {
-            Span(this.latency())
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(20)
-              .fontWeight(600)
-              .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
-            Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .fontWeight(500)
-              .fontColor($r('sys.color.font_secondary'))
+            .fontFeature('"tnum" on')
+            .maxLines(1)
           }
-          .lineHeight(24)
-          .fontFeature('"tnum" on')
-          .maxLines(1)
         }
+        .height(24)
         Text(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(11.5)
+          .lineHeight(16)
+          .height(16)
           .fontColor($r('sys.color.font_tertiary'))
           .maxLines(1)
       }
       .alignItems(HorizontalAlign.End)
+      .constraintSize({ minWidth: LATENCY_COL_MIN_WIDTH })
       .accessibilityGroup(true)
       .onClick((): void => { this.testLatency(); })
       .opacity(this.nodeOpacity())
@@ -495,26 +534,35 @@ export struct DashboardHero {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
           .lineHeight(16)
+          .height(16)
           .letterSpacing(0.4)
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
-        if (this.conn.connected) {
+        Row({ space: 4 }) {
           Text('·')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
             .lineHeight(16)
+            .height(16)
             .fontColor($r('sys.color.font_tertiary'))
-          Text($r('app.string.traffic_total', dashboardTraffic(upload ? this.stats.upTotal : this.stats.downTotal)))
+          Text($r('app.string.traffic_total',
+            dashboardTraffic(this.conn.connected ? (upload ? this.stats.upTotal : this.stats.downTotal) : 0)))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
             .lineHeight(16)
+            .height(16)
             .fontColor($r('sys.color.font_tertiary'))
             .fontFeature('"tnum" on')
+            .textAlign(TextAlign.Start)
+            .constraintSize({ minWidth: TOTAL_TRAFFIC_MIN_WIDTH })
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
         }
+        .opacity(this.conn.connected ? 1 : 0.65)
+        .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
       }
+      .height(16)
       .justifyContent(FlexAlign.Center)
       Text() {
         Span(this.rateAmount(upload))
@@ -531,6 +579,7 @@ export struct DashboardHero {
           .fontColor($r('sys.color.font_secondary'))
       }
       .lineHeight(34)
+      .height(34)
       .fontFeature('"tnum" on')
       .maxLines(1)
     }
@@ -617,7 +666,8 @@ export struct DashboardHero {
           backgroundSystemMaterial: this.appStyle.regularMaterial()
         })
           .width('100%')
-          .enabled(this.visible && this.interactive && !this.conn.modePending && !this.conn.busy)
+          // 不把 visible 放进 enabled：切页签离场期间 enabled(false) 会把分段条瞬时调淡。
+          .enabled(this.interactive && !this.conn.modePending && !this.conn.busy)
           .accessibilityDescription(this.conn.modeError)
       }
       .width('100%')

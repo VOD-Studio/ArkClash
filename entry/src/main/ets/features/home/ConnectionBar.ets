@@ -33,16 +33,22 @@ export struct ConnectionBar {
   @Local group: GroupSummary | undefined = undefined;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private generation: number = 0;
+  private groupProfile: string = '';
 
   @Monitor('expanded', 'profileId', 'conn.state', 'conn.coreReady', 'conn.routeRevision', 'conn.mode')
   refresh(): void {
     const generation = ++this.generation;
     const profile = this.profileId;
-    this.group = undefined;
-    if (this.expanded && this.conn.coreReady) {
+    // 同配置在线刷新保留上次节点名，新结果到达后再原地替换，避免闪成「已连接」。
+    if (!this.conn.coreReady || profile !== this.groupProfile || this.conn.mode === 'direct') {
+      this.group = undefined;
+      this.groupProfile = profile;
+    }
+    if (this.expanded && this.conn.coreReady && this.conn.mode !== 'direct') {
       getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
         if (generation === this.generation && this.expanded && this.conn.coreReady) {
           this.group = group;
+          this.groupProfile = profile;
           if (group !== undefined && group.node !== '') {
             lastNode = group.node;
             lastNodeProfile = profile;
@@ -114,6 +120,8 @@ export struct ConnectionBar {
           Text(this.primaryText())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(14)
+            .lineHeight(18)
+            .height(18)
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
@@ -121,6 +129,8 @@ export struct ConnectionBar {
           Text(this.secondaryText())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
+            .lineHeight(16)
+            .height(16)
             .fontColor($r('sys.color.font_secondary'))
             .fontFeature('"tnum" on')
             .maxLines(1)

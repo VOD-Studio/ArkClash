@@ -43,6 +43,8 @@ export struct DashboardMiniRate {
         .maxLines(1)
     }
     .height(26)
+    .constraintSize({ minWidth: 92 })
+    .justifyContent(FlexAlign.Center)
     .padding({ left: 8, right: 10 })
     .borderRadius(13)
     .backgroundColor(this.appStyle.palette.brandSoft)

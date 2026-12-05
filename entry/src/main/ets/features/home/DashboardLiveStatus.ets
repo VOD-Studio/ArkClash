@@ -188,7 +188,7 @@ export struct DashboardLiveStatus {
         Text(item.phase === 'queued' ? $r('app.string.geo_queued') : (item.totalBytes ?? 0) > 0 ?
           $r('app.string.live_status_bytes_total', formatBytes(item.receivedBytes ?? 0), formatBytes(item.totalBytes ?? 0)) :
           $r('app.string.live_status_bytes_received', formatBytes(item.receivedBytes ?? 0)))
-          .fontSize(13).fontColor($r('sys.color.font_secondary'))
+          .fontSize(13).fontColor($r('sys.color.font_secondary')).fontFeature('"tnum" on')
       }.width('100%')
       if (item.phase === 'updating' && (item.totalBytes ?? 0) > 0) {
         Progress({ value: Math.min(item.receivedBytes ?? 0, item.totalBytes ?? 0), total: item.totalBytes })
