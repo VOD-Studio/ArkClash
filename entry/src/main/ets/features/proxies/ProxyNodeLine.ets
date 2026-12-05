@@ -3,28 +3,21 @@ import { nodeRegionName } from '../../components/NodeRegion';
 import { ProxyNodeCard } from './ProxyNodeCard';
 import { ProxyNodeEntry } from './ProxyNodeEntry';
 import { ProxyDensity, ProxyIconStyle } from './ProxyLogic';
-import { PROXY_ROW_GAP, proxyHeadingHeight, proxyTextScale } from './ProxyMetrics';
-import { PROXY_REGION_GROUPS, PROXY_REGION_OTHER, ProxyNodeRow, ProxyNodeView } from './ProxyView';
+import { PROXY_ROW_GAP, proxyHeadingHeight } from './ProxyMetrics';
+import { PROXY_REGION_GROUPS, PROXY_REGION_OTHER, ProxyListEnv, ProxyNodeRow, ProxyNodeView } from './ProxyView';
 
-/** 展开分组里的一行：单列时是节点行（可带地区小标题），否则是一排节点卡。 */
-@ReusableV2
+/** 展开分组里的一行：单列时是节点行（可带地区小标题），否则是一排节点卡。由 Repeat 按模板复用。 */
 @ComponentV2
 export struct ProxyNodeLine {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require row: ProxyNodeRow;
+  @Param @Require env: ProxyListEnv;
   @Param cardType: ProxyDensity = 'standard';
   @Param iconStyle: ProxyIconStyle = 'filled';
-  @Param active: boolean = true;
-  @Param motionEnabled: boolean = false;
   @Param nestedSurface: boolean = false;
-  @Local textScale: number = 1;
   @Event onChoose: (node: string) => void = () => {};
   @Event onTest: (node: string) => void = () => {};
   @Event onActions: (node: string) => void = () => {};
-
-  aboutToAppear(): void {
-    this.textScale = proxyTextScale(this.getUIContext());
-  }
 
   private regionTitle(): ResourceStr {
     if (this.row.heading === PROXY_REGION_GROUPS) {
@@ -54,30 +47,28 @@ export struct ProxyNodeLine {
             .fontColor($r('sys.color.font_tertiary'))
         }
         .width('100%')
-        .height(proxyHeadingHeight(this.textScale))
+        .height(proxyHeadingHeight(this.env.textScale))
         .padding({ left: 10, right: 10, top: 10, bottom: 4 })
       }
       if (this.row.columns === 1) {
-        ForEach(this.row.nodes, (node: ProxyNodeView) => {
+        if (this.row.nodes.length > 0) {
           ProxyNodeEntry({
-            node: node,
+            node: this.row.nodes[0],
+            env: this.env,
             iconStyle: this.iconStyle,
-            active: this.active,
-            motionEnabled: this.motionEnabled,
-            onChoose: () => this.onChoose(node.id),
-            onTest: () => this.onTest(node.id),
-            onActions: () => this.onActions(node.id)
+            onChoose: () => this.onChoose(this.row.nodes[0].id),
+            onTest: () => this.onTest(this.row.nodes[0].id),
+            onActions: () => this.onActions(this.row.nodes[0].id)
           })
-        }, (node: ProxyNodeView): string => node.key)
+        }
       } else {
         Row({ space: PROXY_ROW_GAP }) {
           ForEach(this.row.nodes, (node: ProxyNodeView) => {
             ProxyNodeCard({
               node: node,
+              env: this.env,
               cardType: this.cardType,
               tight: this.row.tight,
-              active: this.active,
-              motionEnabled: this.motionEnabled,
               nestedSurface: this.nestedSurface,
               onChoose: () => this.onChoose(node.id),
               onTest: () => this.onTest(node.id),

@@ -3,35 +3,28 @@ import { uiResourceText } from '../../components/ResourceText';
 import { ProxyDelay } from './ProxyDelay';
 import { proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
 import { ProxyDensity } from './ProxyLogic';
-import { proxyCardHeight, proxyTextScale } from './ProxyMetrics';
+import { proxyCardHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
 import { ProxyNodeName } from './ProxyNodeName';
 import { ProxyPressFeedback, ProxyPressState } from './ProxyPressFeedback';
-import { ProxyNodeView } from './ProxyView';
+import { ProxyListEnv, ProxyNodeView } from './ProxyView';
 
 const CARD_RADIUS = 16;
 
-/** 网格里的节点卡：节点名在上，协议和延迟在下。 */
-@ReusableV2
+/** 网格里的节点卡：节点名在上，协议和延迟在下。由外层 ProxyNodeLine 统一复用。 */
 @ComponentV2
 export struct ProxyNodeCard {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require node: ProxyNodeView;
+  @Param @Require env: ProxyListEnv;
   @Param cardType: ProxyDensity = 'standard';
   // 紧凑布局列多卡窄：不显示协议，标记移到右下角。
   @Param tight: boolean = false;
-  @Param active: boolean = true;
-  @Param motionEnabled: boolean = false;
   @Param nestedSurface: boolean = false;
-  @Local textScale: number = 1;
   private press: ProxyPressState = new ProxyPressState();
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onActions: () => void = () => {};
-
-  aboutToAppear(): void {
-    this.textScale = proxyTextScale(this.getUIContext());
-  }
 
   aboutToDisappear(): void {
     this.press.reset();
@@ -45,7 +38,7 @@ export struct ProxyNodeCard {
     this.press.reset();
   }
 
-  @Monitor('node', 'active', 'motionEnabled')
+  @Monitor('node')
   resetPress(): void {
     this.press.reset();
   }
@@ -90,50 +83,65 @@ export struct ProxyNodeCard {
         .backgroundColor(this.chosen() ? this.appStyle.palette.brandSoft : Color.Transparent)
         .borderRadius(CARD_RADIUS)
         .clip(true)
-        .stateEffect(!this.motionEnabled)
+        .stateEffect(!this.env.motionEnabled)
         .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
           this.press.resize(Number(after.width), Number(after.height));
         })
-        .onTouch((event: TouchEvent): void => this.press.touch(event, this.getUIContext(), this.motionEnabled))
+        .onTouch((event: TouchEvent): void =>
+          this.press.touch(event, this.getUIContext(), this.env.active && this.env.motionEnabled))
         .accessibilityText(this.node.name)
         .accessibilityDescription(this.accessibleState())
         .accessibilitySelected(this.chosen())
-        .enabled(this.active && this.node.selectable)
-        .onClick(() => this.onChoose())
+        .enabled(this.node.selectable)
+        .onClick(() => {
+          if (this.env.active && this.node.selectable) {
+            this.onChoose();
+          }
+        })
       Column() {
         Row() {
           ProxyNodeName({ node: this.node, textSize: this.tight ? 13 : 14.5, leading: this.tight ? 17 : 19,
             lines: this.cardType === 'compact' ? 1 : 2 })
         }
         .width('100%')
-        .height((this.cardType === 'compact' ? 19 : 38) * this.textScale)
+        .height((this.cardType === 'compact' ? 19 : 38) * this.env.textScale)
         .padding({ right: this.marked() && !this.tight ? 22 : 0 })
         .alignItems(VerticalAlign.Top)
         .hitTestBehavior(HitTestMode.None)
         Row({ space: 6 }) {
           if (!this.tight) {
-            Text() {
-              Span(proxyNodeProtocol(this.node))
-              if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+            if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+              Text() {
+                Span(proxyNodeProtocol(this.node))
                 Span(` · ${this.node.leafName}`)
               }
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(11.5)
+              .lineHeight(15)
+              .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+              .hitTestBehavior(HitTestMode.None)
+            } else {
+              Text(proxyNodeProtocol(this.node))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(11.5)
+                .lineHeight(15)
+                .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+                .hitTestBehavior(HitTestMode.None)
             }
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11.5)
-            .lineHeight(15)
-            .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-            .hitTestBehavior(HitTestMode.None)
           }
           Row() {
-            ProxyDelay({ node: this.node, active: this.active, motionEnabled: this.motionEnabled,
-              textScale: this.textScale, restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
+            ProxyDelay({ node: this.node, env: this.env,
+              restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
           }
           .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
         }
-        .height(15 * this.textScale)
+        .height(15 * this.env.textScale)
         .width('100%')
         .alignItems(VerticalAlign.Center)
         .hitTestBehavior(HitTestMode.None)
@@ -149,27 +157,27 @@ export struct ProxyNodeCard {
       .hitTestBehavior(HitTestMode.None)
       if (this.marked()) {
         Column() {
-          ProxyNodeMark({ node: this.node, markSize: this.tight ? 18 : 20, active: this.active })
+          ProxyNodeMark({ node: this.node, env: this.env, markSize: this.tight ? 18 : 20 })
         }
         .margin(this.tight ? 7 : 9)
         .hitTestBehavior(HitTestMode.None)
-        .transition(this.active && this.motionEnabled ?
+        .transition(this.env.motionEnabled ?
           TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.2, y: 0.2 })) : TransitionEffect.IDENTITY)
       }
     }
     .width('100%')
-    .height(proxyCardHeight(this.cardType, this.textScale))
+    .height(proxyCardHeight(this.cardType, this.env.textScale))
     .borderRadius(CARD_RADIUS)
     .border({
       width: this.node.located ? 2 : this.chosen() ? 1.5 : 0,
       color: this.node.located ? this.appStyle.palette.brand : this.appStyle.palette.brandPulse
     })
     .backgroundColor(this.surface())
-    .shadow({ radius: this.node.located ? 12 : 0, color: this.appStyle.palette.brandPulse })
-    .animation({ duration: this.active && this.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
+    .shadow(this.node.located ? { radius: 12, color: this.appStyle.palette.brandPulse } : undefined)
+    .animation({ duration: this.env.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
     // 长按优先于卡片自身的点击，松手早于阈值时仍按点击处理。
     .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {
-      if (this.active) {
+      if (this.env.active) {
         this.press.reset();
         this.onActions();
       }

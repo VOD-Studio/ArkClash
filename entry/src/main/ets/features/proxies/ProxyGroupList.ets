@@ -1,7 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ComponentContent, curves, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
-import { SETTLE_SPRING } from '../../components/SheetParts';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
 import { ProxyGroupHeader } from './ProxyGroupHeader';
@@ -10,24 +9,15 @@ import {
 } from './ProxyMetrics';
 import { ProxyNodeLine } from './ProxyNodeLine';
 import { ProxyNoticeState, ProxyStateCard } from './ProxyStateCard';
-import { ProxyGroupView, ProxyLocateTarget, ProxyNodeRow } from './ProxyView';
+import { ProxyGroupView, ProxyListEnv, ProxyLocateTarget, ProxyNodeRow } from './ProxyView';
 
 // 对齐 FlClash 的 Curves.easeOutCubic 控制点，避免在点击或滚动回调里重复创建曲线。
 const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
-
-// 展开时节点按行错开浮现；超过这一行数后一起出现。
-const ENTER_STEP_MS = 30;
-const ENTER_STEP_LIMIT = 6;
 
 // 逐帧更新布局高度；普通 height 动画只插值绘制尺寸，不能驱动懒加载列表逐帧排版。
 @AnimatableExtend(ListItem)
 function proxyPanelHeight(value: number) {
   .height(value)
-}
-
-interface ProxyBodyBinding {
-  group: ProxyGroupView;
-  row: ProxyNodeRow;
 }
 
 @ComponentV2
@@ -59,6 +49,7 @@ export struct ProxyGroupList {
   private headers: Map<string, ComponentContent<ProxyHeaderSlot>> = new Map<string, ComponentContent<ProxyHeaderSlot>>();
   private headerSlots: Map<string, ProxyHeaderSlot> = new Map<string, ProxyHeaderSlot>();
   private headerEnv: ProxyHeaderEnv = new ProxyHeaderEnv();
+  private listEnv: ProxyListEnv = new ProxyListEnv();
   private headerActions: ProxyHeaderActions = {
     toggle: (group: ProxyGroupView): void => this.toggleGroup(group),
     locate: (group: ProxyGroupView): void => this.locate(group),
@@ -88,6 +79,10 @@ export struct ProxyGroupList {
     env.viewportHeight = this.viewportHeight;
     env.contentInset = this.contentInset;
     env.headerExtent = this.headerExtent();
+    env.textScale = this.textScale;
+    this.listEnv.active = this.active;
+    this.listEnv.motionEnabled = this.motionEnabled;
+    this.listEnv.textScale = this.textScale;
   }
 
   private headerFor(group: ProxyGroupView): ComponentContent<ProxyHeaderSlot> {
@@ -152,6 +147,13 @@ export struct ProxyGroupList {
 
   private rowExtent(group: ProxyGroupView, row: ProxyNodeRow): number {
     return proxyRowExtent(row, group.cardType, this.textScale);
+  }
+
+  private rowTemplate(row: ProxyNodeRow): string {
+    if (row.columns !== 1) {
+      return 'grid';
+    }
+    return row.heading !== '' ? 'heading' : '';
   }
 
   private headerExtent(): number {
@@ -379,26 +381,6 @@ export struct ProxyGroupList {
     }
   }
 
-  @Builder
-  private nodeLine($$: ProxyBodyBinding) {
-    Row() {
-      ProxyNodeLine({
-        row: $$.row, cardType: $$.group.cardType, iconStyle: $$.group.iconStyle,
-        active: this.active && $$.group.expanded, motionEnabled: this.motionEnabled, nestedSurface: true,
-        onChoose: (node: string) => this.browser.choose($$.group.name, node),
-        onTest: (node: string) => this.browser.test($$.group.name, node),
-        onActions: (node: string) => this.onNodeActions($$.group.name, node)
-      })
-    }
-    .width('100%')
-    .height(this.rowExtent($$.group, $$.row))
-    .alignItems(VerticalAlign.Top)
-    .padding({
-      left: proxyBodySide($$.row.columns), right: proxyBodySide($$.row.columns),
-      top: $$.row.first ? proxyBodyTop($$.row.columns) : 0
-    })
-  }
-
   build() {
     List({ scroller: this.scroller, space: SECTION_GAP }) {
       if (this.notice !== '') {
@@ -416,10 +398,19 @@ export struct ProxyGroupList {
           if (group.reveal.running) {
             ListItem() {
               Column() {
-                ForEach(group.reveal.rows, (row: ProxyNodeRow, index: number) => {
-                  ProxyEnter({ wait: group.expanded ? Math.min(index, ENTER_STEP_LIMIT) * ENTER_STEP_MS : -1 }) {
-                    this.nodeLine({ group: group, row: row })
-                  }
+                ForEach(group.reveal.rows, (row: ProxyNodeRow) => {
+                  ProxyNodeRowFrame({
+                    row: row, group: group, env: this.listEnv,
+                    onChoose: (node: string) => {
+                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
+                    },
+                    onTest: (node: string) => {
+                      if (this.canUse(group)) { this.browser.test(group.name, node); }
+                    },
+                    onActions: (node: string) => {
+                      if (this.canUse(group)) { this.onNodeActions(group.name, node); }
+                    }
+                  })
                 }, (row: ProxyNodeRow): string => row.key)
               }
               .width('100%')
@@ -433,6 +424,7 @@ export struct ProxyGroupList {
             .backgroundColor(this.appStyle.palette.cardBackground)
             .borderRadius({ bottomLeft: PROXY_GROUP_RADIUS, bottomRight: PROXY_GROUP_RADIUS })
             .clip(true)
+            .hitTestBehavior(group.expanded ? HitTestMode.Default : HitTestMode.None)
             .transition(TransitionEffect.IDENTITY)
           } else if (group.expanded && group.rowCount === 0) {
             ListItem() {
@@ -443,16 +435,77 @@ export struct ProxyGroupList {
             .borderRadius({ bottomLeft: PROXY_GROUP_RADIUS, bottomRight: PROXY_GROUP_RADIUS })
             .transition(TransitionEffect.IDENTITY)
           } else {
-            LazyForEach(group.rows, (row: ProxyNodeRow) => {
-              ListItem() {
-                this.nodeLine({ group: group, row: row })
-              }
-              .backgroundColor(this.appStyle.palette.cardBackground)
-              .borderRadius({
-                bottomLeft: row.last ? PROXY_GROUP_RADIUS : 0, bottomRight: row.last ? PROXY_GROUP_RADIUS : 0
+            // 每组独立使用 V2 Repeat 虚拟滚动并按结构分模板，避免跨组复用池在动画收尾闪出旧行。
+            Repeat<ProxyNodeRow>(group.rowItems)
+              .each((item: RepeatItem<ProxyNodeRow>) => {
+                ListItem() {
+                  ProxyNodeRowFrame({
+                    row: item.item, group: group, env: this.listEnv,
+                    onChoose: (node: string) => {
+                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
+                    },
+                    onTest: (node: string) => {
+                      if (this.canUse(group)) { this.browser.test(group.name, node); }
+                    },
+                    onActions: (node: string) => {
+                      if (this.canUse(group)) { this.onNodeActions(group.name, node); }
+                    }
+                  })
+                }
+                .backgroundColor(this.appStyle.palette.cardBackground)
+                .borderRadius({
+                  bottomLeft: item.item.last ? PROXY_GROUP_RADIUS : 0,
+                  bottomRight: item.item.last ? PROXY_GROUP_RADIUS : 0
+                })
+                .transition(TransitionEffect.IDENTITY)
               })
-              .transition(TransitionEffect.IDENTITY)
-            }, (row: ProxyNodeRow): string => row.key)
+              .template('heading', (item: RepeatItem<ProxyNodeRow>) => {
+                ListItem() {
+                  ProxyNodeRowFrame({
+                    row: item.item, group: group, env: this.listEnv,
+                    onChoose: (node: string) => {
+                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
+                    },
+                    onTest: (node: string) => {
+                      if (this.canUse(group)) { this.browser.test(group.name, node); }
+                    },
+                    onActions: (node: string) => {
+                      if (this.canUse(group)) { this.onNodeActions(group.name, node); }
+                    }
+                  })
+                }
+                .backgroundColor(this.appStyle.palette.cardBackground)
+                .borderRadius({
+                  bottomLeft: item.item.last ? PROXY_GROUP_RADIUS : 0,
+                  bottomRight: item.item.last ? PROXY_GROUP_RADIUS : 0
+                })
+                .transition(TransitionEffect.IDENTITY)
+              })
+              .template('grid', (item: RepeatItem<ProxyNodeRow>) => {
+                ListItem() {
+                  ProxyNodeRowFrame({
+                    row: item.item, group: group, env: this.listEnv,
+                    onChoose: (node: string) => {
+                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
+                    },
+                    onTest: (node: string) => {
+                      if (this.canUse(group)) { this.browser.test(group.name, node); }
+                    },
+                    onActions: (node: string) => {
+                      if (this.canUse(group)) { this.onNodeActions(group.name, node); }
+                    }
+                  })
+                }
+                .backgroundColor(this.appStyle.palette.cardBackground)
+                .borderRadius({
+                  bottomLeft: item.item.last ? PROXY_GROUP_RADIUS : 0,
+                  bottomRight: item.item.last ? PROXY_GROUP_RADIUS : 0
+                })
+                .transition(TransitionEffect.IDENTITY)
+              })
+              .templateId((row: ProxyNodeRow): string => this.rowTemplate(row))
+              .key((row: ProxyNodeRow): string => row.key)
+              .virtualScroll()
           }
         }
         .backgroundColor(this.appStyle.palette.cardBackground)
@@ -495,6 +548,8 @@ export struct ProxyGroupList {
       this.viewportHeight = Number(after.height);
       this.textScale = proxyTextScale(this.getUIContext());
       this.headerEnv.headerExtent = this.headerExtent();
+      this.headerEnv.textScale = this.textScale;
+      this.listEnv.textScale = this.textScale;
     })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
       if (this.listBound) {
@@ -518,29 +573,6 @@ export struct ProxyGroupList {
         this.locateTargetOffset = undefined;
       }
     })
-  }
-}
-
-/** 展开动画里的一行节点：wait 不小于 0 时稍等片刻再浮现，负值直接显示。 */
-@ComponentV2
-struct ProxyEnter {
-  @Param wait: number = -1;
-  @BuilderParam content: () => void;
-  @Local shown: boolean = false;
-
-  aboutToAppear(): void {
-    this.shown = this.wait < 0;
-  }
-
-  build() {
-    Column() {
-      this.content()
-    }
-    .width('100%')
-    .opacity(this.shown ? 1 : 0)
-    .translate({ y: this.shown ? 0 : -8 })
-    .animation({ curve: SETTLE_SPRING, delay: Math.max(0, this.wait) })
-    .onAppear((): void => { this.shown = true; })
   }
 }
 
@@ -582,6 +614,7 @@ class ProxyHeaderEnv {
   @Trace viewportHeight: number = 0;
   @Trace contentInset: number = 0;
   @Trace headerExtent: number = 0;
+  @Trace textScale: number = 1;
 }
 
 interface ProxyHeaderActions {
@@ -633,7 +666,9 @@ struct ProxyHeaderHost {
         group: this.slot.group, online: this.slot.env.browser?.online ?? false,
         offlineWritable: this.slot.env.browser?.offlineWritable ?? false,
         searching: (this.slot.env.browser?.query ?? '').trim() !== '',
-        active: this.slot.env.active, motionEnabled: this.slot.env.motionEnabled,
+        statusMotion: (this.slot.group.testing || this.slot.group.phase !== 'idle') && this.slot.env.active,
+        motionEnabled: this.slot.env.motionEnabled,
+        textScale: this.slot.env.textScale,
         onToggle: (): void => this.slot.actions.toggle(this.slot.group),
         onLocate: (): void => this.slot.actions.locate(this.slot.group),
         onTest: (): void => this.slot.actions.test(this.slot.group),
@@ -644,5 +679,35 @@ struct ProxyHeaderHost {
     .height(this.slot.env.headerExtent)
     .zIndex(1)
     .transition(TransitionEffect.IDENTITY)
+  }
+}
+
+/** 节点行外框：统一计算行高和左右/首行内边距，供 Repeat 各模板复用。 */
+@ComponentV2
+struct ProxyNodeRowFrame {
+  @Param @Require row: ProxyNodeRow;
+  @Param @Require group: ProxyGroupView;
+  @Param @Require env: ProxyListEnv;
+  @Event onChoose: (node: string) => void = () => {};
+  @Event onTest: (node: string) => void = () => {};
+  @Event onActions: (node: string) => void = () => {};
+
+  build() {
+    Row() {
+      ProxyNodeLine({
+        row: this.row, env: this.env, cardType: this.group.cardType, iconStyle: this.group.iconStyle,
+        nestedSurface: true,
+        onChoose: this.onChoose,
+        onTest: this.onTest,
+        onActions: this.onActions
+      })
+    }
+    .width('100%')
+    .height(proxyRowExtent(this.row, this.group.cardType, this.env.textScale))
+    .alignItems(VerticalAlign.Top)
+    .padding({
+      left: proxyBodySide(this.row.columns), right: proxyBodySide(this.row.columns),
+      top: this.row.first ? proxyBodyTop(this.row.columns) : 0
+    })
   }
 }

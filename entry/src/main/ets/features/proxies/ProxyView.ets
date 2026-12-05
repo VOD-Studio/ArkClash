@@ -37,6 +37,14 @@ export interface ProxyLocateTarget {
   rowIndex: number;
 }
 
+/** 列表级运行态：静止节点只在测速或交互回调里读取 active，避免切页时批量重绘。 */
+@ObservedV2
+export class ProxyListEnv {
+  @Trace active: boolean = false;
+  @Trace motionEnabled: boolean = false;
+  @Trace textScale: number = 1;
+}
+
 
 @ObservedV2
 export class ProxyNodeView {
@@ -179,6 +187,7 @@ export class ProxyGroupView {
   @Trace iconStyle: ProxyIconStyle = 'filled';
   @Trace cardType: ProxyDensity = 'standard';
   @Trace rowCount: number = 0;
+  @Trace rowItems: ProxyNodeRow[] = [];
   @Trace floating: number = 0;
   @Trace lift: number = 0;
   @Trace reveal: ProxyGroupReveal = new ProxyGroupReveal();
@@ -361,6 +370,11 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       });
     }
     group.rowCount = rows.length;
+    const rowsSame = group.rowItems.length === rows.length &&
+      rows.every((row: ProxyNodeRow, index: number): boolean => row === group.rowItems[index]);
+    if (!rowsSame) {
+      group.rowItems = rows;
+    }
     group.rows.replace(rows);
     result.push(group);
   }

@@ -11,23 +11,31 @@ export struct ProxyNodeName {
   @Param lines: number = 2;
 
   build() {
-    Text() {
-      if (this.node.hitStart < 0) {
-        Span(this.node.name)
-      } else {
+    if (this.node.hitStart < 0) {
+      Text(this.node.name)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(this.textSize)
+        .lineHeight(this.leading)
+        .fontWeight(600)
+        .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+        .maxLines(this.lines)
+        .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    } else {
+      Text() {
         Span(this.node.name.slice(0, this.node.hitStart))
         Span(this.node.name.slice(this.node.hitStart, this.node.hitStart + this.node.hitLength))
           .fontColor(this.appStyle.palette.brand)
         Span(this.node.name.slice(this.node.hitStart + this.node.hitLength))
       }
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(this.textSize)
+      .lineHeight(this.leading)
+      .fontWeight(600)
+      .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+      .maxLines(this.lines)
+      .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
-    .fontFamily(this.appStyle.fontFamily)
-    .fontSize(this.textSize)
-    .lineHeight(this.leading)
-    .fontWeight(600)
-    .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
-    .maxLines(this.lines)
-    .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
-    .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 }

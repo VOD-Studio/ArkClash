@@ -4,32 +4,25 @@ import { uiResourceText } from '../../components/ResourceText';
 import { ProxyDelay } from './ProxyDelay';
 import { proxyBadgeCode, proxyBadgeGlyph, proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
 import { ProxyIconStyle } from './ProxyLogic';
-import { proxyEntryHeight, proxyTextScale } from './ProxyMetrics';
+import { proxyEntryHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
 import { ProxyNodeName } from './ProxyNodeName';
 import { ProxyPressFeedback, ProxyPressState } from './ProxyPressFeedback';
-import { ProxyNodeView } from './ProxyView';
+import { ProxyListEnv, ProxyNodeView } from './ProxyView';
 
 const ENTRY_RADIUS = 18;
 
-/** 单列布局的节点行：四叶徽章、名称与协议、延迟胶囊。 */
-@ReusableV2
+/** 单列布局的节点行：四叶徽章、名称与协议、延迟胶囊。由外层 ProxyNodeLine 统一复用。 */
 @ComponentV2
 export struct ProxyNodeEntry {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require node: ProxyNodeView;
+  @Param @Require env: ProxyListEnv;
   @Param iconStyle: ProxyIconStyle = 'filled';
-  @Param active: boolean = true;
-  @Param motionEnabled: boolean = false;
-  @Local textScale: number = 1;
   private press: ProxyPressState = new ProxyPressState();
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onActions: () => void = () => {};
-
-  aboutToAppear(): void {
-    this.textScale = proxyTextScale(this.getUIContext());
-  }
 
   aboutToDisappear(): void {
     this.press.reset();
@@ -43,7 +36,7 @@ export struct ProxyNodeEntry {
     this.press.reset();
   }
 
-  @Monitor('node', 'active', 'motionEnabled')
+  @Monitor('node')
   resetPress(): void {
     this.press.reset();
   }
@@ -69,16 +62,21 @@ export struct ProxyNodeEntry {
         .backgroundColor(this.chosen() ? this.appStyle.palette.brandSoft : Color.Transparent)
         .borderRadius(ENTRY_RADIUS)
         .clip(true)
-        .stateEffect(!this.motionEnabled)
+        .stateEffect(!this.env.motionEnabled)
         .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
           this.press.resize(Number(after.width), Number(after.height));
         })
-        .onTouch((event: TouchEvent): void => this.press.touch(event, this.getUIContext(), this.motionEnabled))
+        .onTouch((event: TouchEvent): void =>
+          this.press.touch(event, this.getUIContext(), this.env.active && this.env.motionEnabled))
         .accessibilityText(this.node.name)
         .accessibilityDescription(this.accessibleState())
         .accessibilitySelected(this.chosen())
-        .enabled(this.active && this.node.selectable)
-        .onClick(() => this.onChoose())
+        .enabled(this.node.selectable)
+        .onClick(() => {
+          if (this.env.active && this.node.selectable) {
+            this.onChoose();
+          }
+        })
       Row({ space: 12 }) {
         if (this.iconStyle !== 'hidden') {
           Stack({ alignContent: Alignment.BottomEnd }) {
@@ -87,7 +85,7 @@ export struct ProxyNodeEntry {
               active: this.chosen(), plain: this.iconStyle === 'icon' })
             if (this.chosen() || this.node.pending) {
               Column() {
-                ProxyNodeMark({ node: this.node, markSize: 18, active: this.active })
+                ProxyNodeMark({ node: this.node, env: this.env, markSize: 18 })
               }
               .borderRadius(11)
               .border({ width: 2, color: this.appStyle.palette.cardBackground })
@@ -100,30 +98,39 @@ export struct ProxyNodeEntry {
         }
         Column() {
           ProxyNodeName({ node: this.node, textSize: 15.5, leading: 21, lines: 1 })
-          Text() {
-            Span(proxyNodeProtocol(this.node))
-            if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+          if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+            Text() {
+              Span(proxyNodeProtocol(this.node))
               Span(` · ${this.node.leafName}`)
             }
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(16)
+            .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+            .maxLines(1)
+            .wordBreak(WordBreak.BREAK_ALL)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          } else {
+            Text(proxyNodeProtocol(this.node))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .lineHeight(16)
+              .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .wordBreak(WordBreak.BREAK_ALL)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-          .maxLines(1)
-          .wordBreak(WordBreak.BREAK_ALL)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .hitTestBehavior(HitTestMode.None)
         // 不显示徽章时，选中标记跟在名称后面。
         if (this.iconStyle === 'hidden' && (this.chosen() || this.node.pending)) {
-          ProxyNodeMark({ node: this.node, markSize: 18, active: this.active })
+          ProxyNodeMark({ node: this.node, env: this.env, markSize: 18 })
         }
         Row() {
-          ProxyDelay({ node: this.node, active: this.active, motionEnabled: this.motionEnabled, chip: true,
-            textScale: this.textScale, restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
+          ProxyDelay({ node: this.node, env: this.env, chip: true,
+            restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
         }
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       }
@@ -134,14 +141,14 @@ export struct ProxyNodeEntry {
       .hitTestBehavior(HitTestMode.None)
     }
     .width('100%')
-    .height(proxyEntryHeight(this.textScale))
+    .height(proxyEntryHeight(this.env.textScale))
     .borderRadius(ENTRY_RADIUS)
     .border({ width: this.node.located ? 2 : 0, color: this.appStyle.palette.brand })
-    .shadow({ radius: this.node.located ? 12 : 0, color: this.appStyle.palette.brandPulse })
-    .animation({ duration: this.active && this.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
+    .shadow(this.node.located ? { radius: 12, color: this.appStyle.palette.brandPulse } : undefined)
+    .animation({ duration: this.env.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
     // 长按优先于行自身的点击，松手早于阈值时仍按点击处理。
     .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {
-      if (this.active) {
+      if (this.env.active) {
         this.press.reset();
         this.onActions();
       }

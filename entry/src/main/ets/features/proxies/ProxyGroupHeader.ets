@@ -6,7 +6,7 @@ import { SETTLE_SPRING } from '../../components/SheetParts';
 import { uiResourceText } from '../../components/ResourceText';
 import { ProxyLatencyChip } from './ProxyLatencyChip';
 import { proxyBadgeCode, proxyBadgeGlyph, proxyTypeLabel } from './ProxyLabels';
-import { PROXY_GROUP_RADIUS, proxyHeaderHeight, proxyTextScale } from './ProxyMetrics';
+import { PROXY_GROUP_RADIUS, proxyHeaderHeight } from './ProxyMetrics';
 import { ProxyTestGlyph } from './ProxyTestGlyph';
 import { ProxyGroupView } from './ProxyView';
 
@@ -15,6 +15,8 @@ const PLAIN_BADGE_SIZE = 28;
 const TOOL_SIZE = 38;
 const TOOL_GAP = 6;
 const HEADER_END = 12;
+// 预留常见延迟与未测标签宽度，避免测速前后挤压左侧标题。
+const HEADER_LATENCY_MIN_WIDTH = 72;
 // 按压反馈和卡片边缘之间留出的一圈卡片色。
 const PRESS_INSET = 4;
 
@@ -25,18 +27,15 @@ export struct ProxyGroupHeader {
   @Param online: boolean = false;
   @Param offlineWritable: boolean = false;
   @Param searching: boolean = false;
-  @Param active: boolean = true;
+  // 仅在测速等持续动效运行时由宿主传入 true，避免切页触发静止标题重绘。
+  @Param statusMotion: boolean = false;
   @Param motionEnabled: boolean = false;
+  @Param textScale: number = 1;
   @Event onToggle: () => void = () => {};
   @Event onLocate: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onClearPin: () => void = () => {};
   @Local iconFailed: boolean = false;
-  @Local textScale: number = 1;
-
-  aboutToAppear(): void {
-    this.textScale = proxyTextScale(this.getUIContext());
-  }
 
   @Monitor('group.icon')
   resetIcon(): void {
@@ -68,6 +67,15 @@ export struct ProxyGroupHeader {
     return this.motionEnabled ? { curve: curves.springMotion(0.32, 1) } : { duration: 0 };
   }
 
+  // 右侧延迟与操作按钮共用同一固定槽位，先淡出再淡入，避免两层重叠叠影。
+  private slotFade(showing: boolean): AnimateParam {
+    if (!this.motionEnabled) {
+      return { duration: 0 };
+    }
+    return showing ? { duration: 140, delay: 70, curve: Curve.EaseOut } :
+      { duration: 70, curve: Curve.EaseOut };
+  }
+
   @Builder
   private groupMenu() {
     Menu() {
@@ -79,7 +87,7 @@ export struct ProxyGroupHeader {
         MenuItem({ content: $r('app.string.proxy_pinned_name', this.group.pinned) })
           .enabled(false)
         MenuItem({ content: $r('app.string.proxy_clear_pin') })
-          .enabled(this.active && (this.online || this.offlineWritable))
+          .enabled(this.online || this.offlineWritable)
           .onClick(() => this.onClearPin())
       }
     }
@@ -159,7 +167,7 @@ export struct ProxyGroupHeader {
               .wordBreak(WordBreak.BREAK_ALL)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
-              .transition(this.motionEnabled && this.active ?
+              .transition(this.motionEnabled ?
                 TransitionEffect.asymmetric(
                   TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 }))
                     .animation({ curve: SETTLE_SPRING }),
@@ -182,11 +190,13 @@ export struct ProxyGroupHeader {
             this.badge()
           }
           this.titleColumn()
-          if (!this.toolsShown()) {
+          // 固定槽位容纳延迟与类型，展开后原地淡出给定位与测速按钮，标题宽度保持稳定。
+          Stack({ alignContent: Alignment.End }) {
             Column({ space: 3 }) {
               ProxyLatencyChip({
                 delayValue: this.group.delay, testing: this.group.phase !== 'idle',
-                motionEnabled: this.motionEnabled && this.active, chipHeight: 22, minimumWidth: 72
+                motionEnabled: this.motionEnabled && this.statusMotion, chipHeight: 22,
+                minimumWidth: HEADER_LATENCY_MIN_WIDTH
               })
               Text(this.group.pinned !== '' ? $r('app.string.proxy_preferred') : proxyTypeLabel(this.group.type))
                 .fontFamily(this.appStyle.fontFamily)
@@ -198,14 +208,11 @@ export struct ProxyGroupHeader {
                 .padding({ right: 2 })
             }
             .alignItems(HorizontalAlign.End)
-            .margin({ left: 8, right: 2 })
-            .transition(this.motionEnabled ? TransitionEffect.OPACITY.animation({ duration: 200 }) :
-              TransitionEffect.IDENTITY)
+            .opacity(this.toolsShown() ? 0 : 1)
+            .animation(this.slotFade(!this.toolsShown()))
           }
-          // 定位和测速浮在整行按钮上面，这里只给它们让出宽度。
-          Row()
-            .width(this.toolsShown() ? this.toolsWidth() + TOOL_GAP : 0)
-            .animation(this.spring())
+          .width(this.toolsWidth())
+          .margin({ left: 8 })
           Stack() {
             AppGlyph({ name: 'chevronDown', iconSize: 20 })
               .rotate({ angle: this.group.expanded ? 180 : 0 })
@@ -228,8 +235,7 @@ export struct ProxyGroupHeader {
       .accessibilityText(this.group.name)
       .accessibilityDescription(this.group.actualRetired ?
         uiResourceText(this.getUIContext(), $r('app.string.proxy_actual_retired')) : this.group.chain)
-      // 搜索时分组固定展开，标题只展示不响应。
-      .enabled(this.active)
+      // 点击有效性由列表侧按页签可见态拦截，不靠禁用态置灰整行导致切页闪烁。
       .onClick(() => this.onToggle())
       if (!this.searching) {
         Row({ space: TOOL_GAP }) {
@@ -241,10 +247,13 @@ export struct ProxyGroupHeader {
           .padding(0)
           .backgroundColor(this.appStyle.palette.surfaceBlock)
           .accessibilityText($r('app.string.proxy_locate_selected'))
-          .enabled(this.active && this.toolsShown())
-          .onClick(() => this.onLocate())
+          .onClick(() => {
+            if (this.toolsShown()) {
+              this.onLocate();
+            }
+          })
           Button({ type: ButtonType.Circle }) {
-            if (this.group.testing && this.active) {
+            if (this.group.testing && this.statusMotion) {
               ProxyTestGlyph({ motionEnabled: this.motionEnabled })
             } else {
               AppGlyph({ name: 'bolt', iconSize: 20,
@@ -257,15 +266,17 @@ export struct ProxyGroupHeader {
           .backgroundColor(this.group.testing ? this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
           .accessibilityText($r('app.string.proxy_test_current_group'))
           // 内核未就绪时仍可点，由页面提示连接后再测。
-          .enabled(this.active && this.toolsShown() && !this.group.testing)
-          .onClick(() => this.onTest())
+          .onClick(() => {
+            if (this.toolsShown() && !this.group.testing) {
+              this.onTest();
+            }
+          })
         }
-        .width(this.toolsShown() ? this.toolsWidth() : 0)
+        .width(this.toolsWidth())
         .height(TOOL_SIZE)
         .justifyContent(FlexAlign.End)
-        .clip(true)
         .opacity(this.toolsShown() ? 1 : 0)
-        .animation(this.spring())
+        .animation(this.slotFade(this.toolsShown()))
         // 默认命中保留子按钮并挡住下层的折叠按钮；收起时整行都归折叠按钮。
         .hitTestBehavior(this.toolsShown() ? HitTestMode.Default : HitTestMode.None)
         .margin({ right: HEADER_END + TOOL_SIZE + TOOL_GAP })
@@ -276,8 +287,8 @@ export struct ProxyGroupHeader {
     .borderRadius({ topLeft: PROXY_GROUP_RADIUS, topRight: PROXY_GROUP_RADIUS,
       bottomLeft: this.bottomRadius(), bottomRight: this.bottomRadius() })
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .shadow({ radius: 16 * this.group.lift, offsetY: 4 * this.group.lift,
-      color: $r('app.color.dashboard_shadow') })
+    .shadow(this.group.lift > 0 ? { radius: 16 * this.group.lift, offsetY: 4 * this.group.lift,
+      color: $r('app.color.dashboard_shadow') } : undefined)
     .bindContextMenu(this.groupMenu, ResponseType.LongPress)
   }
 }

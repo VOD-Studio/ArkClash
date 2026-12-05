@@ -307,8 +307,10 @@ test('真实视图展开和快速反向保留组身份，向LazyForEach发送局
   assert.deepEqual(rowEvents, [[{ type: 'add', index: 0, count: 2 }]]);
   assert.deepEqual(groupEvents, []);
   const firstRow = group.rows.getData(0);
+  const firstItems = group.rowItems;
   source.replace(rebuild(['Main']));
   assert.equal(group.rows.getData(0), firstRow);
+  assert.equal(group.rowItems, firstItems);
   assert.equal(rowEvents.length, 1);
   source.replace(rebuild([]));
   source.replace(rebuild(['Main']));
