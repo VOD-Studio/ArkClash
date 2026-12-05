@@ -7331,6 +7331,206 @@
     {
       "name": "action_done",
       "value": "Done"
+    },
+    {
+      "name": "network_stack_system",
+      "value": "System"
+    },
+    {
+      "name": "network_stack_mixed",
+      "value": "Mixed"
+    },
+    {
+      "name": "network_advanced",
+      "value": "Advanced"
+    },
+    {
+      "name": "network_advanced_hint",
+      "value": "MTU, route addresses"
+    },
+    {
+      "name": "network_value_default",
+      "value": "Default"
+    },
+    {
+      "name": "network_value_none",
+      "value": "None"
+    },
+    {
+      "name": "dns_override_master",
+      "value": "Override profile DNS"
+    },
+    {
+      "name": "dns_mode_title",
+      "value": "Resolution mode"
+    },
+    {
+      "name": "dns_mode_real_ip",
+      "value": "Real IP"
+    },
+    {
+      "name": "dns_section_upstream",
+      "value": "Upstream"
+    },
+    {
+      "name": "dns_section_fallback",
+      "value": "Fallback"
+    },
+    {
+      "name": "dns_add_server",
+      "value": "Add server"
+    },
+    {
+      "name": "dns_append_system",
+      "value": "Append system DNS"
+    },
+    {
+      "name": "dns_more_overrides",
+      "value": "More DNS override fields"
+    },
+    {
+      "name": "dns_hosts_hint",
+      "value": "One entry per line: domain address"
+    },
+    {
+      "name": "dns_hosts_saved",
+      "value": "Hosts saved"
+    },
+    {
+      "name": "dns_hosts_invalid",
+      "value": "Invalid hosts format"
+    },
+    {
+      "name": "speed_section_speed",
+      "value": "Speed test"
+    },
+    {
+      "name": "speed_section_subscription",
+      "value": "Subscription"
+    },
+    {
+      "name": "speed_test_url",
+      "value": "Test URL"
+    },
+    {
+      "name": "speed_test_url_invalid",
+      "value": "Enter a valid http or https URL"
+    },
+    {
+      "name": "speed_ua_invalid",
+      "value": "Invalid User-Agent"
+    },
+    {
+      "name": "speed_timeout",
+      "value": "Timeout"
+    },
+    {
+      "name": "speed_timeout_3s",
+      "value": "3 s"
+    },
+    {
+      "name": "speed_timeout_5s",
+      "value": "5 s"
+    },
+    {
+      "name": "speed_timeout_10s",
+      "value": "10 s"
+    },
+    {
+      "name": "speed_unified_delay",
+      "value": "Unified delay"
+    },
+    {
+      "name": "speed_close_on_switch",
+      "value": "Close connections on switch"
+    },
+    {
+      "name": "speed_tcp_concurrent",
+      "value": "TCP concurrent"
+    },
+    {
+      "name": "speed_verify_tls",
+      "value": "Verify TLS certificates"
+    },
+    {
+      "name": "speed_sub_auto_update",
+      "value": "Default auto-update"
+    },
+    {
+      "name": "speed_sub_off",
+      "value": "Off"
+    },
+    {
+      "name": "speed_sub_6h",
+      "value": "6 h"
+    },
+    {
+      "name": "speed_sub_12h",
+      "value": "12 h"
+    },
+    {
+      "name": "speed_sub_daily",
+      "value": "Daily"
+    },
+    {
+      "name": "kernel_section_core",
+      "value": "Core"
+    },
+    {
+      "name": "kernel_section_resources",
+      "value": "Resources"
+    },
+    {
+      "name": "kernel_section_diagnostics",
+      "value": "Diagnostics"
+    },
+    {
+      "name": "kernel_capture_logs",
+      "value": "Capture logs"
+    },
+    {
+      "name": "kernel_log_started",
+      "value": "Log capture enabled"
+    },
+    {
+      "name": "kernel_log_stopped",
+      "value": "Log capture disabled"
+    },
+    {
+      "name": "kernel_external_controller",
+      "value": "External controller"
+    },
+    {
+      "name": "kernel_controller_address",
+      "value": "Address"
+    },
+    {
+      "name": "kernel_controller_secret",
+      "value": "Secret"
+    },
+    {
+      "name": "kernel_secret_regenerate",
+      "value": "Regenerate"
+    },
+    {
+      "name": "kernel_geo_builtin",
+      "value": "Built-in"
+    },
+    {
+      "name": "kernel_geo_update_now",
+      "value": "Update now"
+    },
+    {
+      "name": "kernel_geo_updating",
+      "value": "Updating Geo databases"
+    },
+    {
+      "name": "kernel_diag_hint",
+      "value": "Choose whether to redact URLs and IPs before exporting"
+    },
+    {
+      "name": "kernel_runtime_events",
+      "value": "Runtime events"
     }
   ]
 }

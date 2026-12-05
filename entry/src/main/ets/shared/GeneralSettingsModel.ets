@@ -1,6 +1,6 @@
 export const GENERAL_SETTINGS_FILE = 'general-settings.json';
 export const GENERAL_LEVELS: string[] = ['debug', 'info', 'warning', 'error', 'silent'];
-export const GENERAL_TIMEOUTS: number[] = [500, 1000, 2000, 5000, 8000];
+export const GENERAL_TIMEOUTS: number[] = [500, 1000, 2000, 3000, 5000, 8000, 10000];
 export const GENERAL_GEODATA_LOADERS: string[] = ['standard', 'memconservative'];
 export const DEFAULT_GENERAL_TEST_URL = 'https://www.gstatic.com/generate_204';
 export const GENERAL_USER_AGENT_LIMIT = 64;

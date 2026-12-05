@@ -28,9 +28,11 @@ import { ExtensionsPage } from '../features/tools/ExtensionsPage';
 import { LanSharingPage } from '../features/tools/LanSharingPage';
 import { NetworkPage } from '../features/tools/NetworkPage';
 import { RunPage } from '../features/tools/RunPage';
+import { SpeedSubscriptionPage } from '../features/tools/SpeedSubscriptionPage';
 import { ThemePage } from '../features/tools/ThemePage';
 import { ToolRoute } from '../features/tools/ToolRoutes';
 import { ToolsPage } from '../features/tools/ToolsPage';
+import { KernelResourcesPage } from '../features/resources/KernelResourcesPage';
 import { ResourcesPage } from '../features/resources/ResourcesPage';
 import { ConnectionsPage } from '../features/tools/ConnectionsPage';
 import { RequestFeed } from '../features/tools/RecordLogic';
@@ -341,15 +343,6 @@ struct Index {
       this.openDiagnostic('recent');
       return;
     }
-    // 测速与订阅、内核与资源在后续子 issue 独立拆分前先衔接现有设置/资源页。
-    if (route === ToolRoute.SpeedSubscription) {
-      this.stack.pushPath({ name: ToolRoute.General });
-      return;
-    }
-    if (route === ToolRoute.KernelResources) {
-      this.stack.pushPath({ name: ToolRoute.Resources });
-      return;
-    }
     this.stack.pushPath({ name: route });
   }
 
@@ -379,8 +372,23 @@ struct Index {
     } else if (name === ToolRoute.Extensions) {
       ExtensionsPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
     } else if (name === ToolRoute.Network) {
-      NetworkPage({ foreground: this.foreground,
-        onOpenAccessControl: (): void => { this.stack.pushPath({ name: ToolRoute.AccessControl }); } })
+      NetworkPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        onOpenAccessControl: (): void => { this.stack.pushPath({ name: ToolRoute.AccessControl }); }
+      })
+    } else if (name === ToolRoute.SpeedSubscription) {
+      SpeedSubscriptionPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
+    } else if (name === ToolRoute.KernelResources) {
+      KernelResourcesPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        onOpenResources: (): void => { this.stack.pushPath({ name: ToolRoute.Resources }); },
+        onOpenEvents: (): void => {
+          const argument: LogsRouteArgument = { initialView: 'events' };
+          this.stack.pushPath({ name: ToolRoute.Logs, param: argument });
+        }
+      })
     } else if (name === ToolRoute.DnsOverrides) {
       DnsOverridesPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
     } else if (name === ToolRoute.AddedRules) {

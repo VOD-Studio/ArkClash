@@ -7311,6 +7311,206 @@
     {
       "name": "action_done",
       "value": "完成"
+    },
+    {
+      "name": "network_stack_system",
+      "value": "系统"
+    },
+    {
+      "name": "network_stack_mixed",
+      "value": "混合"
+    },
+    {
+      "name": "network_advanced",
+      "value": "高级"
+    },
+    {
+      "name": "network_advanced_hint",
+      "value": "MTU、路由地址"
+    },
+    {
+      "name": "network_value_default",
+      "value": "默认"
+    },
+    {
+      "name": "network_value_none",
+      "value": "无"
+    },
+    {
+      "name": "dns_override_master",
+      "value": "覆写配置里的 DNS"
+    },
+    {
+      "name": "dns_mode_title",
+      "value": "解析模式"
+    },
+    {
+      "name": "dns_mode_real_ip",
+      "value": "真实 IP"
+    },
+    {
+      "name": "dns_section_upstream",
+      "value": "上游"
+    },
+    {
+      "name": "dns_section_fallback",
+      "value": "回退"
+    },
+    {
+      "name": "dns_add_server",
+      "value": "添加服务器"
+    },
+    {
+      "name": "dns_append_system",
+      "value": "追加系统 DNS"
+    },
+    {
+      "name": "dns_more_overrides",
+      "value": "更多 DNS 覆写项"
+    },
+    {
+      "name": "dns_hosts_hint",
+      "value": "每行「域名 地址」"
+    },
+    {
+      "name": "dns_hosts_saved",
+      "value": "已保存 Hosts"
+    },
+    {
+      "name": "dns_hosts_invalid",
+      "value": "Hosts 格式无效，每行请填写「域名 地址」"
+    },
+    {
+      "name": "speed_section_speed",
+      "value": "测速"
+    },
+    {
+      "name": "speed_section_subscription",
+      "value": "订阅"
+    },
+    {
+      "name": "speed_test_url",
+      "value": "测速链接"
+    },
+    {
+      "name": "speed_test_url_invalid",
+      "value": "请输入有效的 http 或 https 测速链接"
+    },
+    {
+      "name": "speed_ua_invalid",
+      "value": "User-Agent 格式无效"
+    },
+    {
+      "name": "speed_timeout",
+      "value": "超时"
+    },
+    {
+      "name": "speed_timeout_3s",
+      "value": "3 秒"
+    },
+    {
+      "name": "speed_timeout_5s",
+      "value": "5 秒"
+    },
+    {
+      "name": "speed_timeout_10s",
+      "value": "10 秒"
+    },
+    {
+      "name": "speed_unified_delay",
+      "value": "统一延迟"
+    },
+    {
+      "name": "speed_close_on_switch",
+      "value": "切换节点后断开旧连接"
+    },
+    {
+      "name": "speed_tcp_concurrent",
+      "value": "TCP 并发"
+    },
+    {
+      "name": "speed_verify_tls",
+      "value": "校验 TLS 证书"
+    },
+    {
+      "name": "speed_sub_auto_update",
+      "value": "自动更新"
+    },
+    {
+      "name": "speed_sub_off",
+      "value": "关闭"
+    },
+    {
+      "name": "speed_sub_6h",
+      "value": "6 小时"
+    },
+    {
+      "name": "speed_sub_12h",
+      "value": "12 小时"
+    },
+    {
+      "name": "speed_sub_daily",
+      "value": "每天"
+    },
+    {
+      "name": "kernel_section_core",
+      "value": "内核"
+    },
+    {
+      "name": "kernel_section_resources",
+      "value": "资源"
+    },
+    {
+      "name": "kernel_section_diagnostics",
+      "value": "诊断"
+    },
+    {
+      "name": "kernel_capture_logs",
+      "value": "记录日志"
+    },
+    {
+      "name": "kernel_log_started",
+      "value": "已开始记录"
+    },
+    {
+      "name": "kernel_log_stopped",
+      "value": "已停止记录"
+    },
+    {
+      "name": "kernel_external_controller",
+      "value": "外部控制器"
+    },
+    {
+      "name": "kernel_controller_address",
+      "value": "地址"
+    },
+    {
+      "name": "kernel_controller_secret",
+      "value": "密钥"
+    },
+    {
+      "name": "kernel_secret_regenerate",
+      "value": "随机生成"
+    },
+    {
+      "name": "kernel_geo_builtin",
+      "value": "内置"
+    },
+    {
+      "name": "kernel_geo_update_now",
+      "value": "立即更新"
+    },
+    {
+      "name": "kernel_geo_updating",
+      "value": "正在更新 Geo 数据"
+    },
+    {
+      "name": "kernel_diag_hint",
+      "value": "可选择离开沙箱前是否抹掉链接与地址"
+    },
+    {
+      "name": "kernel_runtime_events",
+      "value": "运行事件"
     }
   ]
 }

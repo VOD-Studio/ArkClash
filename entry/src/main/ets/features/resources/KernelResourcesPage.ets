@@ -1,0 +1,868 @@
+import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
+import { pasteboard } from '@kit.BasicServicesKit';
+import { Connection, connection } from '../../client/Connection';
+import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
+import {
+  diagnosticHeader, DiagnosticState, exportDiagnostics, LogRecord, redactLogRecord
+} from '../../client/Logs';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
+import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
+import { DestinationTitle } from '../../components/DestinationTitle';
+import { formatBytes, formatUpdatedAgo } from '../../components/Format';
+import { InlineExpand } from '../../components/InlineExpand';
+import { uiResourceText } from '../../components/ResourceText';
+import { ScrollDestination } from '../../components/ScrollDestination';
+import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import {
+  CoreCrashReport, flushEventLog, readCoreCrashes, readEventLog, redactAppEvent,
+  redactDiagnosticLines, sanitizeDiagnosticText
+} from '../../shared/EventLog';
+import {
+  compactGeneralCoreOverrides, GeneralCoreOverrides, GeneralGeodataLoader, GeneralSettings
+} from '../../shared/GeneralSettings';
+import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
+import { geoErrorText } from './GeoResourceEditor';
+import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
+import { runtimeProvidersStore, RuntimeProvidersStore } from './RuntimeProvidersStore';
+
+const LOG_LEVEL_KEYS: string[] = ['error', 'warning', 'info', 'debug'];
+const LOG_LEVEL_OPTIONS: CapsuleSegOption[] = [
+  { key: 'error', label: $r('app.string.general_log_error') },
+  { key: 'warning', label: $r('app.string.general_log_warning') },
+  { key: 'info', label: $r('app.string.general_log_info') },
+  { key: 'debug', label: $r('app.string.general_log_debug') }
+];
+
+const LOADER_KEYS: GeneralGeodataLoader[] = ['standard', 'memconservative'];
+const LOADER_OPTIONS: CapsuleSegOption[] = [
+  { key: 'standard', label: $r('app.string.general_core_geodata_standard') },
+  { key: 'memconservative', label: $r('app.string.general_core_geodata_memconservative') }
+];
+
+function randomControllerSecret(): string {
+  return util.generateRandomUUID(true).replace(/-/g, '').slice(0, 16);
+}
+
+function cloneGeneralForKernel(source: GeneralSettings): GeneralSettings {
+  let overrides: GeneralCoreOverrides | undefined = undefined;
+  if (source.coreOverrides !== undefined) {
+    overrides = {};
+    if (source.coreOverrides.testUrl !== undefined) { overrides.testUrl = source.coreOverrides.testUrl; }
+    if (source.coreOverrides.unifiedDelay !== undefined) { overrides.unifiedDelay = source.coreOverrides.unifiedDelay; }
+    if (source.coreOverrides.tcpConcurrent !== undefined) { overrides.tcpConcurrent = source.coreOverrides.tcpConcurrent; }
+    if (source.coreOverrides.ipv6 !== undefined) { overrides.ipv6 = source.coreOverrides.ipv6; }
+    if (source.coreOverrides.geodataLoader !== undefined) { overrides.geodataLoader = source.coreOverrides.geodataLoader; }
+  }
+  return {
+    revision: source.revision,
+    ports: source.ports,
+    authentication: source.authentication,
+    controllerSecret: source.controllerSecret,
+    userAgent: source.userAgent,
+    userAgents: source.userAgents !== undefined ? source.userAgents.slice() : undefined,
+    appendSystemDns: source.appendSystemDns,
+    hosts: source.hosts,
+    delayTimeout: source.delayTimeout,
+    closeConnections: source.closeConnections,
+    logLevel: source.logLevel,
+    captureLogs: source.captureLogs,
+    redactLogs: source.redactLogs,
+    coreOverrides: overrides
+  };
+}
+
+// 内核与资源整合页：统一呈现内核参数、外部控制器、Geo 数据展开管理、集合摘要与诊断导出/运行事件入口。
+@ComponentV2
+export struct KernelResourcesPage {
+  @Param foreground: boolean = true;
+  @Param reduceMotion: boolean = false;
+  @Event onOpenResources: () => void = () => {};
+  @Event onOpenEvents: () => void = () => {};
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Local private conn: Connection = connection;
+  @Local private general: GeneralSettingsState = generalSettingsState;
+  @Local private store: ResourcesStore = resourcesStore;
+  @Local private providers: RuntimeProvidersStore = runtimeProvidersStore;
+  @Local private saving: boolean = false;
+  @Local private geoOpen: boolean = false;
+  @Local private geoBusy: boolean = false;
+  @Local private exporting: boolean = false;
+  @Local private secretSheetOpen: boolean = false;
+  @Local private secretDraft: string = '';
+  @Local private diagSheetOpen: boolean = false;
+  private shown: boolean = false;
+  private active: boolean = false;
+
+  private context(): common.UIAbilityContext {
+    return this.getUIContext().getHostContext() as common.UIAbilityContext;
+  }
+
+  private toast(message: ResourceStr): void {
+    if (this.shown && this.foreground) {
+      this.getUIContext().getPromptAction().showToast({ message: message });
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.shown = false;
+    this.syncLifecycle();
+  }
+
+  @Monitor('foreground', 'conn.state', 'conn.forward', 'conn.bootId', 'conn.coreReady', 'conn.configRevision')
+  syncLifecycle(): void {
+    this.store.setConnection(this.conn.connected && !this.conn.busy, this.conn.bootId);
+    this.providers.setConnection(this.conn.coreReady && !this.conn.busy, this.conn.connected && !this.conn.busy,
+      this.conn.bootId, this.conn.configRevision);
+    const visible = this.shown && this.foreground;
+    this.store.setVisible(visible);
+    this.providers.setVisible(visible);
+    if (visible === this.active) {
+      return;
+    }
+    this.active = visible;
+    if (visible) {
+      const ctx = this.context();
+      this.general.load(ctx).catch((): void => {});
+      this.store.load(ctx).catch((): void => {});
+      this.providers.load(ctx);
+    }
+  }
+
+  private logLevelIndex(): number {
+    const idx = LOG_LEVEL_KEYS.indexOf(this.general.saved.logLevel);
+    return idx >= 0 ? idx : 0;
+  }
+
+  private loaderIndex(): number {
+    return this.general.saved.coreOverrides?.geodataLoader === 'memconservative' ? 1 : 0;
+  }
+
+  private controllerEnabled(): boolean {
+    return this.general.saved.controllerSecret !== '';
+  }
+
+  private latestGeoUpdated(): ResourceStr {
+    let latest = 0;
+    for (const item of this.store.items) {
+      if (item.modifiedAt > latest) {
+        latest = item.modifiedAt;
+      }
+    }
+    return latest > 0 ? formatUpdatedAgo(latest, this.store.now) : $r('app.string.kernel_geo_builtin');
+  }
+
+  private geoItemLabel(id: string): string {
+    switch (id) {
+      case 'geoip': return 'GeoIP';
+      case 'geosite': return 'GeoSite';
+      case 'mmdb': return 'MMDB';
+      case 'asn': return 'ASN';
+      default: return id.toUpperCase();
+    }
+  }
+
+  private geoItemSummary(item: GeoResourceItem): string {
+    if (item.phase === 'updating') {
+      return uiResourceText(this.getUIContext(), $r('app.string.profile_detail_updating'));
+    }
+    const sizeText = item.size > 0 ? formatBytes(item.size) : '';
+    const agoText = item.modifiedAt > 0 ?
+      uiResourceText(this.getUIContext(), formatUpdatedAgo(item.modifiedAt, this.store.now)) : '';
+    if (agoText !== '' && sizeText !== '') {
+      return `${agoText} · ${sizeText}`;
+    }
+    return sizeText || agoText || '—';
+  }
+
+  private async saveGeneral(update: (draft: GeneralSettings) => void): Promise<boolean> {
+    if (this.saving) {
+      return false;
+    }
+    this.saving = true;
+    try {
+      const draft = cloneGeneralForKernel(this.general.saved);
+      update(draft);
+      draft.coreOverrides = compactGeneralCoreOverrides(draft.coreOverrides);
+      await this.general.save(this.context(), draft);
+      return true;
+    } catch (_error) {
+      this.toast($r('app.string.network_save_failed'));
+      return false;
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  private selectLogLevel(index: number): void {
+    const level = LOG_LEVEL_KEYS[index] ?? 'error';
+    if (level === this.general.saved.logLevel) {
+      return;
+    }
+    this.saveGeneral((draft: GeneralSettings): void => {
+      draft.logLevel = level;
+    });
+  }
+
+  private async toggleCaptureLogs(isOn: boolean): Promise<void> {
+    if (isOn === this.general.saved.captureLogs) {
+      return;
+    }
+    const ok = await this.saveGeneral((draft: GeneralSettings): void => {
+      draft.captureLogs = isOn;
+    });
+    if (ok) {
+      this.toast(isOn ? $r('app.string.kernel_log_started') : $r('app.string.kernel_log_stopped'));
+    }
+  }
+
+  private toggleController(isOn: boolean): void {
+    if (isOn === this.controllerEnabled()) {
+      return;
+    }
+    this.saveGeneral((draft: GeneralSettings): void => {
+      draft.controllerSecret = isOn ? randomControllerSecret() : '';
+    });
+  }
+
+  private selectLoader(index: number): void {
+    const loader = LOADER_KEYS[index] ?? 'standard';
+    this.saveGeneral((draft: GeneralSettings): void => {
+      const overrides: GeneralCoreOverrides = draft.coreOverrides ?? {};
+      overrides.geodataLoader = loader;
+      draft.coreOverrides = overrides;
+    });
+  }
+
+  private async copyControllerAddress(): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, '127.0.0.1:9090');
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast($r('app.string.lan_sharing_copied'));
+    } catch (_error) {
+      this.toast($r('app.string.dash_copy_failed'));
+    }
+  }
+
+  private openSecretSheet(): void {
+    this.secretDraft = this.general.saved.controllerSecret;
+    this.secretSheetOpen = true;
+  }
+
+  private async saveSecret(): Promise<void> {
+    const clean = this.secretDraft.trim();
+    if (clean === '' || clean.includes(' ')) {
+      return;
+    }
+    const ok = await this.saveGeneral((draft: GeneralSettings): void => {
+      draft.controllerSecret = clean;
+    });
+    if (ok) {
+      this.secretSheetOpen = false;
+      this.toast($r('app.string.lan_sharing_saved'));
+    }
+  }
+
+  private async toggleGeoAuto(isOn: boolean): Promise<void> {
+    if (!this.store.loaded || this.store.saving) {
+      return;
+    }
+    try {
+      await this.store.saveAutoUpdate(isOn);
+    } catch (error) {
+      this.toast(geoErrorText((error as Error).message));
+    }
+  }
+
+  private async syncGeoNow(): Promise<void> {
+    if (this.geoBusy) {
+      return;
+    }
+    if (!this.store.canSync) {
+      this.toast($r('app.string.geo_connect_to_update'));
+      return;
+    }
+    this.geoBusy = true;
+    try {
+      await this.store.sync(GEO_RESOURCE_IDS);
+      this.toast($r('app.string.kernel_geo_updating'));
+    } catch (error) {
+      this.toast(geoErrorText((error as Error).message));
+    } finally {
+      this.geoBusy = false;
+    }
+  }
+
+  private async exportDiag(redact: boolean): Promise<void> {
+    if (this.exporting) {
+      return;
+    }
+    this.exporting = true;
+    const state: DiagnosticState = {
+      hostState: this.conn.hostState,
+      coreReady: this.conn.coreReady,
+      forward: this.conn.forward,
+      vpnCreated: this.conn.vpnCreated,
+      tunAttached: this.conn.tunAttached,
+      coreVersion: this.conn.coreVersion,
+      captureLogs: this.general.saved.captureLogs,
+      logLevel: this.general.saved.logLevel
+    };
+    try {
+      const ctx = this.context();
+      await flushEventLog();
+      const events = await readEventLog(ctx.filesDir);
+      const header = await diagnosticHeader(ctx, state);
+      header.push(`redaction: ${redact ? 'on' : 'off'}`);
+      const crashes = (await readCoreCrashes(ctx.filesDir)).map((crash: CoreCrashReport): CoreCrashReport =>
+        redact ? {
+          t: crash.t,
+          name: crash.name,
+          message: sanitizeDiagnosticText(crash.message, '', Number.MAX_SAFE_INTEGER),
+          frame: crash.frame,
+          text: redactDiagnosticLines(crash.text)
+        } : crash);
+      const emptyLogs: LogRecord[] = [];
+      const coreLogs = redact ? emptyLogs.map(redactLogRecord) : emptyLogs;
+      if (await exportDiagnostics(ctx, header, redact ? events.map(redactAppEvent) : events, coreLogs, crashes)) {
+        this.toast($r('app.string.logs_exported'));
+      }
+    } catch (_error) {
+      this.toast($r('app.string.logs_export_failed'));
+    } finally {
+      this.exporting = false;
+    }
+  }
+
+  @Builder
+  HeaderTitle() {
+    DestinationTitle({ titleText: $r('app.string.tools_kernel_resources') })
+  }
+
+  @Builder
+  SectionLabel(title: ResourceStr) {
+    Text(title)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(13)
+      .lineHeight(18)
+      .fontWeight(600)
+      .fontColor($r('sys.color.font_secondary'))
+      .padding({ left: 4, right: 4 })
+  }
+
+  @Builder
+  Rule() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+  }
+
+  @Builder
+  ControllerExpandedBody() {
+    this.Rule()
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 12 }) {
+        Text($r('app.string.kernel_controller_address'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text('127.0.0.1:9090')
+          .fontFamily('monospace')
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+        SymbolGlyph($r('sys.symbol.rectangle_on_rectangle'))
+          .fontSize(16)
+          .fontColor([this.appStyle.palette.brand])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 54 })
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .onClick((): void => { this.copyControllerAddress(); })
+
+    this.Rule()
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 12 }) {
+        Text($r('app.string.kernel_controller_secret'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text('••••••')
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontColor($r('sys.color.font_secondary'))
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14)
+          .fontColor([$r('sys.color.icon_secondary')])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 54 })
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .onClick((): void => this.openSecretSheet())
+  }
+
+  @Builder
+  GeoExpandedBody() {
+    ForEach(this.store.items, (item: GeoResourceItem) => {
+      this.Rule()
+      Row({ space: 12 }) {
+        Text(this.geoItemLabel(item.id))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text(this.geoItemSummary(item))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 48 })
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }, (item: GeoResourceItem): string => item.id)
+
+    this.Rule()
+    Row({ space: 12 }) {
+      Text($r('app.string.geo_auto_update'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: this.store.settings.autoUpdate })
+        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.geo_auto_update')))
+        .selectedColor(this.appStyle.palette.brand)
+        .enabled(this.store.loaded && !this.store.saving)
+        .onChange((isOn: boolean): void => { this.toggleGeoAuto(isOn); })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 54 })
+    .padding({ left: 16, right: 16 })
+
+    this.Rule()
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 10 }) {
+        if (this.geoBusy) {
+          LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
+        } else {
+          SymbolGlyph($r('sys.symbol.arrow_2_circlepath'))
+            .fontSize(18)
+            .fontColor([this.appStyle.palette.brand])
+        }
+        Text($r('app.string.kernel_geo_update_now'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.appStyle.palette.brand)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Start)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 52 })
+      .padding({ left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .enabled(!this.geoBusy)
+    .onClick((): void => { this.syncGeoNow(); })
+  }
+
+  @Builder
+  SecretSheet() {
+    Column({ space: 14 }) {
+      Text($r('app.string.kernel_controller_secret'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(19)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      TextInput({ text: this.secretDraft, placeholder: $r('app.string.kernel_controller_secret') })
+        .fontFamily('monospace')
+        .fontSize(14)
+        .height(46)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onChange((value: string): void => { this.secretDraft = value; })
+        .onSubmit((): void => { this.saveSecret(); })
+      Row({ space: 10 }) {
+        Button($r('app.string.kernel_secret_regenerate'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .onClick((): void => { this.secretDraft = randomControllerSecret(); })
+        Button($r('app.string.action_save'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .fontColor(this.appStyle.palette.onBrand)
+          .enabled(!this.saving && this.secretDraft.trim() !== '' && !this.secretDraft.trim().includes(' '))
+          .onClick((): void => { this.saveSecret(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+  }
+
+  @Builder
+  DiagnosticSheet() {
+    ObjectActionSheet({
+      header: {
+        badgeIcon: $r('sys.symbol.doc_plaintext'),
+        badgeTint: 'brand',
+        title: $r('app.string.logs_export_diagnostics'),
+        subtitle: $r('app.string.kernel_diag_hint')
+      } as SheetObjectHeader,
+      actions: [
+        { key: 'redacted', label: $r('app.string.logs_export_redacted'), icon: $r('sys.symbol.checkmark_shield') },
+        { key: 'raw', label: $r('app.string.logs_export_raw'), icon: $r('sys.symbol.doc_plaintext') }
+      ] as SheetActionItem[],
+      onAction: (key: string): void => {
+        this.diagSheetOpen = false;
+        this.exportDiag(key !== 'raw');
+      }
+    })
+  }
+
+  build() {
+    ScrollDestination({
+      heading: (): void => this.HeaderTitle(),
+      pageShown: (): void => {
+        this.shown = true;
+        this.syncLifecycle();
+      },
+      pageHidden: (): void => {
+        this.shown = false;
+        this.syncLifecycle();
+      }
+    }) {
+      Scroll() {
+        Column({ space: 16 }) {
+          // 内核区块
+          Column({ space: 8 }) {
+            this.SectionLabel($r('app.string.kernel_section_core'))
+            Column() {
+              Row({ space: 12 }) {
+                Text($r('app.string.about_version'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(16)
+                  .fontColor($r('sys.color.font_primary'))
+                  .layoutWeight(1)
+                Text(this.conn.coreVersion !== '' ? `mihomo ${this.conn.coreVersion}` : $r('app.string.about_core_idle'))
+                  .fontFamily('monospace')
+                  .fontSize(13)
+                  .fontColor($r('sys.color.font_secondary'))
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 54 })
+              .padding({ left: 16, right: 16 })
+
+              this.Rule()
+              Column({ space: 10 }) {
+                Text($r('app.string.general_log_level'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+                  .width('100%')
+                CapsuleSeg({
+                  options: LOG_LEVEL_OPTIONS,
+                  selectedIndex: this.logLevelIndex(),
+                  reduceMotion: this.reduceMotion,
+                  onSelect: (index: number): void => this.selectLogLevel(index)
+                })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              .enabled(!this.saving)
+
+              this.Rule()
+              Row({ space: 12 }) {
+                Text($r('app.string.kernel_capture_logs'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(16)
+                  .fontColor($r('sys.color.font_primary'))
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.general.saved.captureLogs })
+                  .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.kernel_capture_logs')))
+                  .selectedColor(this.appStyle.palette.brand)
+                  .enabled(!this.saving)
+                  .onChange((isOn: boolean): void => { this.toggleCaptureLogs(isOn); })
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 56 })
+              .padding({ left: 16, right: 16 })
+
+              this.Rule()
+              Row({ space: 12 }) {
+                Text($r('app.string.kernel_external_controller'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(16)
+                  .fontColor($r('sys.color.font_primary'))
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.controllerEnabled() })
+                  .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.kernel_external_controller')))
+                  .selectedColor(this.appStyle.palette.brand)
+                  .enabled(!this.saving)
+                  .onChange((isOn: boolean): void => this.toggleController(isOn))
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 56 })
+              .padding({ left: 16, right: 16 })
+
+              InlineExpand({
+                expanded: this.controllerEnabled(),
+                reduceMotion: this.reduceMotion,
+                content: (): void => this.ControllerExpandedBody()
+              })
+
+              this.Rule()
+              Column({ space: 10 }) {
+                Text($r('app.string.general_core_geodata_loader'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+                  .width('100%')
+                CapsuleSeg({
+                  options: LOADER_OPTIONS,
+                  selectedIndex: this.loaderIndex(),
+                  reduceMotion: this.reduceMotion,
+                  onSelect: (index: number): void => this.selectLoader(index)
+                })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+              .enabled(!this.saving)
+            }
+            .width('100%')
+            .borderRadius(CARD_RADIUS)
+            .clip(true)
+            .backgroundColor(this.appStyle.palette.cardBackground)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+
+          // 资源区块
+          Column({ space: 8 }) {
+            this.SectionLabel($r('app.string.kernel_section_resources'))
+            Column() {
+              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.cloud'))
+                    .fontSize(20)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  Text($r('app.string.geo_section_title'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(16)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                  if (this.geoBusy) {
+                    LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
+                  } else {
+                    Text(this.latestGeoUpdated())
+                      .fontFamily(this.appStyle.fontFamily)
+                      .fontSize(13)
+                      .fontColor($r('sys.color.font_secondary'))
+                  }
+                  SymbolGlyph(this.geoOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                    .fontSize(14)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16 })
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .onClick((): void => { this.geoOpen = !this.geoOpen; })
+
+              InlineExpand({
+                expanded: this.geoOpen,
+                reduceMotion: this.reduceMotion,
+                content: (): void => this.GeoExpandedBody()
+              })
+
+              this.Rule()
+              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.connection'))
+                    .fontSize(20)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  Text($r('app.string.provider_proxy_section'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(16)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                  Text($r('app.string.dns_override_count', this.providers.proxyItems.length))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16 })
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .onClick((): void => this.onOpenResources())
+
+              this.Rule()
+              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.list_bullet'))
+                    .fontSize(20)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  Text($r('app.string.provider_rule_section'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(16)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                  Text($r('app.string.dns_override_count', this.providers.ruleItems.length))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16 })
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .onClick((): void => this.onOpenResources())
+            }
+            .width('100%')
+            .borderRadius(CARD_RADIUS)
+            .clip(true)
+            .backgroundColor(this.appStyle.palette.cardBackground)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+
+          // 诊断区块（含 ADR-0047 运行事件稳定入口）
+          Column({ space: 8 }) {
+            this.SectionLabel($r('app.string.kernel_section_diagnostics'))
+            Column() {
+              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.doc_plaintext'))
+                    .fontSize(20)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  Text($r('app.string.logs_export_diagnostics'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(16)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                  if (this.exporting) {
+                    LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
+                  } else {
+                    SymbolGlyph($r('sys.symbol.chevron_right'))
+                      .fontSize(14)
+                      .fontColor([$r('sys.color.icon_secondary')])
+                  }
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16 })
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .enabled(!this.exporting)
+              .onClick((): void => { this.diagSheetOpen = true; })
+
+              this.Rule()
+              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                Row({ space: 12 }) {
+                  SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
+                    .fontSize(20)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                  Text($r('app.string.kernel_runtime_events'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(16)
+                    .fontColor($r('sys.color.font_primary'))
+                    .layoutWeight(1)
+                  SymbolGlyph($r('sys.symbol.chevron_right'))
+                    .fontSize(14)
+                    .fontColor([$r('sys.color.icon_secondary')])
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 56 })
+                .padding({ left: 16, right: 16 })
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .onClick((): void => this.onOpenEvents())
+            }
+            .width('100%')
+            .borderRadius(CARD_RADIUS)
+            .clip(true)
+            .backgroundColor(this.appStyle.palette.cardBackground)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .clipContent(ContentClipMode.SAFE_AREA)
+      .scrollBar(BarState.Off)
+      .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        showClose: false,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        backgroundColor: this.appStyle.palette.cardBackground
+      })
+      .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        showClose: false,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        backgroundColor: this.appStyle.palette.pageBackground
+      })
+    }
+  }
+}

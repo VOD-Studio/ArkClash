@@ -2,9 +2,11 @@ import { common } from '@kit.AbilityKit';
 import { Connection, connection } from '../../client/Connection';
 import { peekVpnNetworkSettings, readVpnNetworkSettings, saveVpnNetworkSettings } from '../../client/VpnNetworkSettings';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { ScrollDestination } from '../../components/ScrollDestination';
+import { InlineExpand } from '../../components/InlineExpand';
 import { ListRow } from '../../components/ListRow';
+import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import {
   MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_CONGESTION_CONTROLLERS, TUN_STACKS, VpnNetworkSettings
@@ -12,16 +14,23 @@ import {
 import { SettingsSection } from './SettingsSection';
 
 enum NetworkEditor {
-  Stack,
   Mtu,
   Congestion,
   Routes,
   Exclusions
 }
 
+const STACK_OPTIONS: CapsuleSegOption[] = [
+  { key: 'gvisor', label: 'gVisor' },
+  { key: 'system', label: $r('app.string.network_stack_system') },
+  { key: 'mixed', label: $r('app.string.network_stack_mixed') },
+  { key: 'mips', label: 'MIPS' }
+];
+
 @ComponentV2
 export struct NetworkPage {
   @Param foreground: boolean = true;
+  @Param reduceMotion: boolean = false;
   @Event onOpenAccessControl: () => void = (): void => {};
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
@@ -29,8 +38,9 @@ export struct NetworkPage {
   @Local private loading: boolean = peekVpnNetworkSettings() === undefined;
   @Local private loadFailed: boolean = false;
   @Local private saving: boolean = false;
+  @Local private advancedOpen: boolean = false;
   @Local private editing: boolean = false;
-  @Local private editKind: NetworkEditor = NetworkEditor.Stack;
+  @Local private editKind: NetworkEditor = NetworkEditor.Mtu;
   @Local private draft: string = '';
   @Local private editError: ResourceStr = '';
   private active: boolean = false;
@@ -68,6 +78,11 @@ export struct NetworkPage {
 
   private editable(): boolean {
     return !this.loading && !this.loadFailed && !this.saving && !this.conn.busy;
+  }
+
+  private stackIndex(): number {
+    const idx = TUN_STACKS.indexOf(this.settings.stack);
+    return idx >= 0 ? idx : 0;
   }
 
   private async changeVpn(isOn: boolean): Promise<void> {
@@ -132,6 +147,16 @@ export struct NetworkPage {
     return $r('app.string.access_control_mode_off');
   }
 
+  private selectStack(index: number): void {
+    const stack = TUN_STACKS[index];
+    if (stack === undefined || stack === this.settings.stack || !this.editable()) {
+      return;
+    }
+    const next = this.settings.copy();
+    next.stack = stack;
+    this.save(next, false);
+  }
+
   private setIPv6(isOn: boolean): void {
     const next = this.settings.copy();
     next.ipv6 = isOn;
@@ -153,7 +178,6 @@ export struct NetworkPage {
 
   private editorTitle(): ResourceStr {
     switch (this.editKind) {
-      case NetworkEditor.Stack: return $r('app.string.network_stack');
       case NetworkEditor.Congestion: return $r('app.string.network_congestion');
       case NetworkEditor.Mtu: return 'MTU';
       case NetworkEditor.Routes: return $r('app.string.network_routes');
@@ -168,13 +192,9 @@ export struct NetworkPage {
     this.editing = true;
   }
 
-  private chooseOption(option: string): void {
+  private chooseCongestion(option: string): void {
     const next = this.settings.copy();
-    if (this.editKind === NetworkEditor.Stack) {
-      next.stack = option;
-    } else {
-      next.congestionController = option;
-    }
+    next.congestionController = option;
     this.save(next, true);
   }
 
@@ -214,92 +234,154 @@ export struct NetworkPage {
     })
   }
 
+  // 依 ADR-0020 隐藏 HarmonyOS VpnConfig 不支持的系统代理与绕过域名占位行。
   @Builder
   VpnRows() {
-    ListRow({ title: $r('app.string.network_system_proxy'),
-      value: $r('app.string.network_platform_unsupported'), chevron: false }).enabled(false)
-    this.Rule()
-    ListRow({ title: $r('app.string.network_bypass_domains'),
-      value: $r('app.string.network_platform_unsupported'), chevron: false })
-      .enabled(false)
-    this.Rule()
-    ListRow({ title: $r('app.string.access_control_title'), value: this.accessControlSummary(),
-      onTap: (): void => this.onOpenAccessControl() })
-      .enabled(!this.saving)
+    NetworkToggleRow({
+      label: $r('app.string.network_bypass_private'),
+      checked: this.settings.bypassPrivateRoute,
+      available: this.editable(),
+      onToggle: (isOn: boolean): void => this.setBypassPrivateRoute(isOn)
+    })
     this.Rule()
     NetworkToggleRow({
-      label: $r('app.string.network_ipv6'), checked: this.settings.ipv6, available: this.editable(),
+      label: $r('app.string.network_ipv6'),
+      checked: this.settings.ipv6,
+      available: this.editable(),
       onToggle: (isOn: boolean): void => this.setIPv6(isOn)
     })
     this.Rule()
     NetworkToggleRow({
-      label: $r('app.string.network_dns_hijacking'), checked: this.settings.dnsHijacking,
-      available: this.editable(), onToggle: (isOn: boolean): void => this.setDnsHijacking(isOn)
+      label: $r('app.string.network_dns_hijacking'),
+      checked: this.settings.dnsHijacking,
+      available: this.editable(),
+      onToggle: (isOn: boolean): void => this.setDnsHijacking(isOn)
     })
+    this.Rule()
+    ListRow({
+      title: $r('app.string.access_control_title'),
+      value: this.accessControlSummary(),
+      onTap: (): void => this.onOpenAccessControl()
+    })
+    .enabled(!this.saving)
   }
 
   @Builder
-  StackRow() {
+  TunAdvancedRows() {
+    this.Rule()
     ListRow({
-      title: $r('app.string.network_stack'), value: this.settings.stack,
-      onTap: (): void => this.openEditor(NetworkEditor.Stack)
-    })
-    .enabled(this.editable())
-  }
-
-  @Builder
-  TunRows() {
-    ListRow({
-      title: 'MTU', value: this.settings.mtu.toString(),
+      title: 'MTU',
+      value: this.settings.mtu.toString(),
       onTap: (): void => this.openEditor(NetworkEditor.Mtu, this.settings.mtu.toString())
     })
     .enabled(this.editable())
     if (this.settings.stack === 'mips') {
       this.Rule()
       ListRow({
-        title: $r('app.string.network_congestion'), value: this.settings.congestionController,
+        title: $r('app.string.network_congestion'),
+        value: this.settings.congestionController,
         onTap: (): void => this.openEditor(NetworkEditor.Congestion)
       })
       .enabled(this.editable())
     }
     this.Rule()
-    NetworkToggleRow({
-      label: $r('app.string.network_bypass_private'), checked: this.settings.bypassPrivateRoute,
-      available: this.editable(), onToggle: (isOn: boolean): void => this.setBypassPrivateRoute(isOn)
-    })
-    this.Rule()
     ListRow({
-      title: $r('app.string.network_routes'), value: this.settings.routeAddress.length.toString(),
+      title: $r('app.string.network_routes'),
+      value: this.settings.routeAddress.length > 0 ?
+        this.settings.routeAddress.length.toString() : $r('app.string.network_value_default'),
       onTap: (): void => this.openEditor(NetworkEditor.Routes, this.settings.routeAddress.join('\n'))
     })
     .enabled(this.editable())
     this.Rule()
     ListRow({
-      title: $r('app.string.network_exclusions'), value: this.settings.routeExcludeAddress.length.toString(),
+      title: $r('app.string.network_exclusions'),
+      value: this.settings.routeExcludeAddress.length > 0 ?
+        this.settings.routeExcludeAddress.length.toString() : $r('app.string.network_value_none'),
       onTap: (): void => this.openEditor(NetworkEditor.Exclusions, this.settings.routeExcludeAddress.join('\n'))
     })
     .enabled(this.editable())
   }
 
   @Builder
+  TunRows() {
+    Column({ space: 10 }) {
+      Text($r('app.string.network_stack'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      CapsuleSeg({
+        options: STACK_OPTIONS,
+        selectedIndex: this.stackIndex(),
+        reduceMotion: this.reduceMotion,
+        onSelect: (index: number): void => this.selectStack(index)
+      })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .enabled(this.editable())
+
+    this.Rule()
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 12 }) {
+        Column({ space: 2 }) {
+          Text($r('app.string.network_advanced'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontColor($r('sys.color.font_primary'))
+          if (!this.advancedOpen) {
+            Text($r('app.string.network_advanced_hint'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_secondary'))
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        SymbolGlyph(this.advancedOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+          .fontSize(15)
+          .fontColor([$r('sys.color.icon_secondary')])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 56 })
+      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .onClick((): void => { this.advancedOpen = !this.advancedOpen; })
+
+    InlineExpand({
+      expanded: this.advancedOpen,
+      reduceMotion: this.reduceMotion,
+      content: (): void => this.TunAdvancedRows()
+    })
+  }
+
+  @Builder
   Editor() {
     Scroll() {
       Column({ space: 12 }) {
-        if (this.editKind === NetworkEditor.Stack || this.editKind === NetworkEditor.Congestion) {
-          ForEach(this.editKind === NetworkEditor.Stack ? TUN_STACKS : TUN_CONGESTION_CONTROLLERS,
-            (option: string) => {
-              ListRow({
-                title: option, chevron: false,
-                trailingIcon: option === (this.editKind === NetworkEditor.Stack ?
-                  this.settings.stack : this.settings.congestionController) ? $r('sys.symbol.checkmark') : undefined,
-                onTap: (): void => this.chooseOption(option)
-              })
-              .enabled(this.editable())
-            }, (option: string): string => option)
+        if (this.editKind === NetworkEditor.Congestion) {
+          ForEach(TUN_CONGESTION_CONTROLLERS, (option: string) => {
+            ListRow({
+              title: option,
+              chevron: false,
+              trailingIcon: option === this.settings.congestionController ? $r('sys.symbol.checkmark') : undefined,
+              onTap: (): void => this.chooseCongestion(option)
+            })
+            .enabled(this.editable())
+          }, (option: string): string => option)
         } else {
           if (this.editKind === NetworkEditor.Mtu) {
-            TextInput({ text: this.draft,
-              placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU) })
+            TextInput({
+              text: this.draft,
+              placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
+            })
               .type(InputType.Number)
               .maxLength(4)
               .onChange((input: string): void => { this.draft = input; this.editError = ''; })
@@ -356,16 +438,17 @@ export struct NetworkPage {
           }
           SettingsSection({ rows: (): void => this.VpnSwitch() })
           SettingsSection({
-            heading: 'VPN', footer: $r('app.string.network_platform_limit'),
+            heading: 'VPN',
             rows: (): void => this.VpnRows()
           })
-          SettingsSection({ heading: $r('app.string.network_options'), rows: (): void => this.StackRow() })
           SettingsSection({
-            heading: 'TUN', footer: $r('app.string.network_applies_on_connect'), rows: (): void => this.TunRows()
+            heading: 'TUN',
+            footer: $r('app.string.network_applies_on_connect'),
+            rows: (): void => this.TunRows()
           })
         }
         .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
       }
       .width('100%')
       .height('100%')

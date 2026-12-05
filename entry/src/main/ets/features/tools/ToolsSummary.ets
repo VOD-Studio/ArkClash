@@ -1,7 +1,7 @@
 import { bundleManager, common } from '@kit.AbilityKit';
 import { readAddedRules } from '../../client/AddedRules';
 import { readBackupSettings } from '../../client/BackupService';
-import { readDnsOverrides } from '../../client/DnsOverrides';
+import { isDnsOverrideEnabled, readDnsOverrides } from '../../client/DnsOverrides';
 import { generalSettingsState } from '../../client/GeneralSettings';
 import { readRuleSets } from '../../client/RuleSets';
 import { peekVpnNetworkSettings, readVpnNetworkSettings } from '../../client/VpnNetworkSettings';
@@ -81,7 +81,7 @@ export class ToolsSummaryState {
       }).catch((): void => {}),
       readDnsOverrides(filesDir).then((dns): void => {
         if (generation !== this.generation) { return; }
-        this.dnsOverridden = Object.keys(dns.entries).length > 0;
+        this.dnsOverridden = isDnsOverrideEnabled(dns);
       }).catch((): void => {}),
       readBackupSettings(filesDir).then((backup): void => {
         if (generation !== this.generation) { return; }
