@@ -18,8 +18,14 @@ import (
 )
 
 type DNSOverrideSettings struct {
-	Revision string             `json:"revision"`
-	Entries  DNSOverrideEntries `json:"entries"`
+	Revision string `json:"revision"`
+	// 覆写总开关；缺省（nil）视为启用，保持与旧版配置文件兼容。
+	Enabled *bool              `json:"enabled,omitempty"`
+	Entries DNSOverrideEntries `json:"entries"`
+}
+
+func (s DNSOverrideSettings) IsEnabled() bool {
+	return s.Enabled == nil || *s.Enabled
 }
 
 type DNSOverrideEntries struct {

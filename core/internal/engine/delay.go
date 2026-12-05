@@ -44,7 +44,7 @@ func (e *Engine) MeasureDelay(reqCtx context.Context, req DelayRequest) (uint16,
 	timeout := 0
 	if req.TimeoutText != "" {
 		value, err := strconv.Atoi(req.TimeoutText)
-		if err != nil || value < 1 || value > 8000 {
+		if err != nil || value < 1 || value > 10000 {
 			return 0, http.StatusBadRequest, errors.New("invalid_delay_timeout")
 		}
 		timeout = value

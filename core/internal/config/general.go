@@ -105,7 +105,7 @@ func (s GeneralSettings) Validate() error {
 		agents[agent] = true
 	}
 	switch s.DelayTimeout {
-	case 500, 1000, 2000, 5000, 8000:
+	case 500, 1000, 2000, 3000, 5000, 8000, 10000:
 	default:
 		return ErrGeneralInvalid
 	}
@@ -319,7 +319,7 @@ func cloneRawHosts(source map[string]any) map[string]any {
 
 func CaptureGeneralBaseline(rawCfg *mihomoConfig.RawConfig, opts StartOptions) GeneralBaseline {
 	rawServers := rawCfg.DNS.NameServer
-	if opts.Profile != "" && opts.DNS.Entries.Servers != nil {
+	if opts.Profile != "" && opts.DNS.IsEnabled() && opts.DNS.Entries.Servers != nil {
 		rawServers = *opts.DNS.Entries.Servers
 	}
 	return GeneralBaseline{
