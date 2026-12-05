@@ -22,6 +22,7 @@ import {
 import { recordErrorText } from './RecordLabels';
 import { ConnectionRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
 import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
+import { LatestPill } from './LatestPill';
 import { menuIcon } from '../../components/MenuIcon';
 
 const CONNECTION_GROUPINGS: RecordGrouping[] = ['none', 'host', 'rule', 'exit'];
@@ -619,17 +620,25 @@ export struct ConnectionsPage {
             .clipContent(ContentClipMode.SAFE_AREA)
             .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.emptyTransition)
           }
+          // 暂停跟随且列表是空的时候，底部同样浮出「回到最新」胶囊。
+          if (!this.isLive()) {
+            Column() {
+              LatestPill({
+                shown: !this.store.following && this.store.visibleRecords === 0,
+                label: $r('app.string.diagnostics_latest'),
+                inspectorId: 'requests-follow-empty',
+                reduceMotion: this.reduceMotion,
+                onPress: (): void => { this.store.setFollowing(true); }
+              })
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.End)
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
         }
         .layoutWeight(1)
         .width('100%')
-        if (!this.store.following && !this.isLive() && this.store.visibleRecords === 0) {
-          Button($r('app.string.diagnostics_latest'))
-            .fontFamily(this.appStyle.fontFamily)
-            .buttonStyle(ButtonStyleMode.NORMAL)
-            .accessibilityDescription($r('app.string.diagnostics_paused'))
-            .onClick((): void => { this.store.setFollowing(true); })
-            .margin({ bottom: 8 })
-        }
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
           height: SheetSize.FIT_CONTENT,
           preferType: SheetType.BOTTOM,

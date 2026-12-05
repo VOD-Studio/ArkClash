@@ -10,6 +10,7 @@ import {
   ConnectionExitKind, ConnectionRecordView, RecordColumn, RecordSort, RecordView, connectionExitKind,
   connectionRule, connectionRuleLine, diagnosticEndpoint, recordTargetText, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
 } from './RecordLogic';
+import { LatestPill } from './LatestPill';
 import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
 import { ConnectionListRow, ConnectionRecordsStore, DnsListRow, DnsRecordsStore } from './RecordStores';
 
@@ -1162,6 +1163,23 @@ export struct ConnectionRecordList {
           }
         })
 
+        // 请求页下滚暂停跟随后，底部浮出「回到最新」胶囊（与日志、DNS 页同一个组件）。
+        if (this.store.feed === 'recent') {
+          Column() {
+            LatestPill({
+              shown: !this.store.following && this.store.visibleRecords > 0,
+              label: $r('app.string.diagnostics_latest'),
+              inspectorId: 'requests-follow',
+              reduceMotion: this.reduceMotion,
+              onPress: (): void => this.backToLatest()
+            })
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.End)
+          .hitTestBehavior(HitTestMode.Transparent)
+        }
+
         // 实时连接下滚暂停时，顶部弹出「N 条新连接」浮标。
         if (this.store.feed === 'live' && this.store.pendingLive > 0) {
           Button({ type: ButtonType.Capsule }) {
@@ -1184,14 +1202,6 @@ export struct ConnectionRecordList {
       }
       .width('100%')
       .layoutWeight(1)
-      if (this.store.feed === 'recent' && !this.store.following && this.store.visibleRecords > 0) {
-        Button($r('app.string.diagnostics_latest'), { buttonStyle: ButtonStyleMode.TEXTUAL })
-          .fontFamily(this.appStyle.fontFamily)
-          .margin({ top: 8, bottom: 8 })
-          .accessibilityDescription($r('app.string.diagnostics_paused'))
-          .enabled(this.active)
-          .onClick((): void => this.backToLatest())
-      }
     }
   }
 }
