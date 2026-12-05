@@ -39,11 +39,9 @@ export struct ProxyGroupList {
   @Local movingGroup: ProxyGroupView | undefined = undefined;
   @Local viewportHeight: number = 0;
   private textScale: number = 1;
-  private listY: number = 0;
   private listBound: boolean = false;
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
-  private groupTops: Map<string, number> = new Map<string, number>();
   private groupShadows: Map<string, ProxyGroupShadow> = new Map<string, ProxyGroupShadow>();
   // 组标题挂在分组外单独建一次；避免分组外阴影等属性变化时把标题整个重建。
   private headers: Map<string, ComponentContent<ProxyHeaderSlot>> = new Map<string, ComponentContent<ProxyHeaderSlot>>();
@@ -113,7 +111,6 @@ export struct ProxyGroupList {
     this.stopLocateScroll();
     this.listBound = false;
     this.finishReveal(false);
-    this.groupTops.clear();
     this.groupShadows.clear();
     Array.from(this.headers.keys()).forEach((key: string): void => this.dropHeader(key));
     this.onScrollerRelease();
@@ -124,6 +121,7 @@ export struct ProxyGroupList {
     // Monitor可能由外层applySync触发；这里只清视觉状态，交给外层提交。
     this.stopLocateScroll();
     this.finishReveal(false);
+    this.syncFloating();
   }
 
   @Monitor('browser.groups')
@@ -132,9 +130,8 @@ export struct ProxyGroupList {
     if (this.movingGroup !== undefined && !this.browser.groups.includes(this.movingGroup)) {
       this.finishReveal(false);
     }
-    this.groupTops.forEach((_top: number, key: string): void => {
+    Array.from(this.groupShadows.keys()).forEach((key: string): void => {
       if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
-        this.groupTops.delete(key);
         this.groupShadows.delete(key);
       }
     });
@@ -143,6 +140,7 @@ export struct ProxyGroupList {
         this.dropHeader(key);
       }
     });
+    this.syncFloating();
   }
 
   private rowExtent(group: ProxyGroupView, row: ProxyNodeRow): number {
@@ -179,26 +177,63 @@ export struct ProxyGroupList {
     return this.listBound && this.active && this.browser.groups.includes(group);
   }
 
-  private groupArea(group: ProxyGroupView, area: Area): void {
-    if (!this.browser.groups.includes(group)) {
+  private groupRect(group: ProxyGroupView): RectResult | undefined {
+    if (!this.listBound) {
+      return undefined;
+    }
+    const index = this.browser.groups.indexOf(group);
+    if (index < 0) {
+      return undefined;
+    }
+    try {
+      const rect = this.scroller.getItemRect(index + (this.notice === '' ? 0 : 1));
+      return rect.height > 0 ? rect : undefined;
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  // 只在列表滚动或布局变化时按需读取展开组的边界，避免给每个分组挂 onAreaChange 在横滑切页时逐帧回调。
+  private syncFloating(): void {
+    if (!this.listBound) {
       return;
     }
-    const top = Number(area.globalPosition.y);
-    const extent = Number(area.height);
-    this.groupTops.set(group.key, top);
-    // 只在本组内容滚过标题后浮起；组尾推出标题时先收掉阴影。
-    const under = group.expanded && !group.reveal.running ?
-      Math.max(0, this.listY + this.contentInset - top) : 0;
-    const floating = Math.min(1, under / 16);
-    const remaining = extent - this.headerExtent() - under;
-    const lift = Math.max(0, Math.min(1, Math.min(under, remaining) / 16));
-    if (group.floating !== floating) {
-      group.floating = floating;
+    const headerHeight = this.headerExtent();
+    const noticeOffset = this.notice === '' ? 0 : 1;
+    for (let index = 0; index < this.browser.groups.length; index++) {
+      const group = this.browser.groups[index];
+      if (!group.expanded || group.reveal.running) {
+        if (group.floating !== 0 || group.lift !== 0) {
+          this.resetFloating(group);
+        }
+        continue;
+      }
+      let rect: RectResult | undefined = undefined;
+      try {
+        const candidate = this.scroller.getItemRect(index + noticeOffset);
+        if (candidate.height > 0) {
+          rect = candidate;
+        }
+      } catch (_error) {}
+      if (rect === undefined) {
+        if (group.floating !== 0 || group.lift !== 0) {
+          this.resetFloating(group);
+        }
+        continue;
+      }
+      // 只在本组内容滚过标题后浮起；组尾推出标题时先收掉阴影。
+      const under = Math.max(0, this.contentInset - rect.y);
+      const floating = Math.min(1, under / 16);
+      const remaining = rect.height - headerHeight - under;
+      const lift = Math.max(0, Math.min(1, Math.min(under, remaining) / 16));
+      if (group.floating !== floating) {
+        group.floating = floating;
+      }
+      if (group.lift !== lift) {
+        group.lift = lift;
+      }
+      this.shadowFor(group).update(floating);
     }
-    if (group.lift !== lift) {
-      group.lift = lift;
-    }
-    this.shadowFor(group).update(floating);
   }
 
   private shadowFor(group: ProxyGroupView): ProxyGroupShadow {
@@ -228,10 +263,11 @@ export struct ProxyGroupList {
     if (this.movingGroup !== undefined && this.movingGroup !== group) {
       this.finishReveal(true);
     }
-    const top = this.groupTops.get(group.key);
-    if (!this.motionEnabled || this.viewportHeight <= 0 || group.nodes.length === 0 || top === undefined) {
+    const rect = this.groupRect(group);
+    if (!this.motionEnabled || this.viewportHeight <= 0 || group.nodes.length === 0 || rect === undefined) {
       this.finishReveal(true);
       UIUtils.applySync<void>((): void => this.browser.toggleGroup(group.name));
+      this.syncFloating();
       return;
     }
     const reveal = group.reveal;
@@ -239,7 +275,7 @@ export struct ProxyGroupList {
     if (this.movingGroup !== group) {
       const expanded = group.expanded;
       const rows = group.rows.values();
-      const distance = expanded ? Math.max(0, this.listY + this.contentInset - top) : 0;
+      const distance = expanded ? Math.max(0, this.contentInset - rect.y) : 0;
       const offset = this.scroller.currentOffset().yOffset;
       // 只绘制当前视口内的节点，ListItem 的真实高度驱动后续分组布局。
       this.getUIContext().animateToImmediately({ duration: 0 }, (): void => {
@@ -297,6 +333,7 @@ export struct ProxyGroupList {
           this.scroller.scrollTo({ xOffset: 0, yOffset: restoreOffset, animation: false });
         }
       });
+      this.syncFloating();
     } else {
       reveal.running = false;
       reveal.rows = [];
@@ -332,35 +369,23 @@ export struct ProxyGroupList {
       return;
     }
     const currentOffset = this.scroller.currentOffset().yOffset;
-    let groupY: number | undefined = undefined;
-    try {
-      const rect = this.scroller.getItemRect(target.groupIndex + (this.notice === '' ? 0 : 1));
-      if (rect.height > 0) {
-        groupY = rect.y;
-      }
-    } catch (_error) {}
-    if (groupY === undefined) {
-      const top = this.groupTops.get(group.key);
-      if (top !== undefined) {
-        groupY = top - this.listY;
-      }
-    }
-    if (groupY === undefined) {
+    const rect = this.groupRect(group);
+    if (rect === undefined) {
       return;
     }
-    // groupY 和期望可见位置（吸顶标题下方）各含同一份 headerExtent()，计算时抵消。
+    // rect.y 和期望可见位置（吸顶标题下方）各含同一份 headerExtent()，计算时抵消。
     const above = group.rows.values().slice(0, target.rowIndex)
       .reduce((total: number, row: ProxyNodeRow): number => total + this.rowExtent(group, row), 0);
-    this.scrollWithin(currentOffset, Math.max(0, currentOffset + groupY - this.contentInset + above));
+    this.scrollWithin(currentOffset, Math.max(0, currentOffset + rect.y - this.contentInset + above));
   }
 
   // 展开后把分组标题滚到页面标题下方，节点尽量多露出来。
   private settleUnderTitle(group: ProxyGroupView): void {
-    const top = this.groupTops.get(group.key);
-    if (!this.canUse(group) || top === undefined) {
+    const rect = this.groupRect(group);
+    if (!this.canUse(group) || rect === undefined) {
       return;
     }
-    const distance = top - this.listY - this.contentInset;
+    const distance = rect.y - this.contentInset;
     if (distance > 1) {
       const currentOffset = this.scroller.currentOffset().yOffset;
       this.scrollWithin(currentOffset, currentOffset + distance);
@@ -513,7 +538,6 @@ export struct ProxyGroupList {
         .clip(true)
         .attributeModifier(this.shadowFor(group))
         .transition(TransitionEffect.IDENTITY)
-        .onAreaChange((_before: Area, after: Area): void => this.groupArea(group, after))
       }, (group: ProxyGroupView): string => group.key)
     }
     .width('100%')
@@ -531,6 +555,7 @@ export struct ProxyGroupList {
       this.listBound = true;
       this.onScrollerReady();
       this.lastScrollOffset = this.scroller.currentOffset().yOffset;
+      this.syncFloating();
     })
     .onDisAppear((): void => {
       this.listBound = false;
@@ -543,13 +568,13 @@ export struct ProxyGroupList {
         this.stopLocateScroll();
       }
     })
-    .onAreaChange((_before: Area, after: Area): void => { this.listY = Number(after.globalPosition.y); })
     .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
       this.viewportHeight = Number(after.height);
       this.textScale = proxyTextScale(this.getUIContext());
       this.headerEnv.headerExtent = this.headerExtent();
       this.headerEnv.textScale = this.textScale;
       this.listEnv.textScale = this.textScale;
+      this.syncFloating();
     })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
       if (this.listBound) {
@@ -572,6 +597,7 @@ export struct ProxyGroupList {
           (this.scroller.isAtEnd() && this.locateTargetOffset >= offset))) {
         this.locateTargetOffset = undefined;
       }
+      this.syncFloating();
     })
   }
 }

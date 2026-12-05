@@ -13,6 +13,12 @@ function copyViewPatch(patch: ProxyViewPatch): ProxyViewPatch {
   return { expanded: patch.expanded?.slice(), currentGroup: patch.currentGroup };
 }
 
+function sameProxyStyle(first: ProxyStyle, second: ProxyStyle): boolean {
+  return first.sortType === second.sortType && first.layout === second.layout &&
+    first.cardType === second.cardType && first.iconStyle === second.iconStyle &&
+    first.hideTimeoutProxies === second.hideTimeoutProxies;
+}
+
 @ObservedV2
 export class ProxyAppearance {
   @Trace style: ProxyStyle = defaultProxyStyle();
@@ -44,7 +50,9 @@ export class ProxyAppearance {
       throw new Error('proxy_preferences_stale');
     }
     this.currentProfile = profile;
-    this.style = saved.style;
+    if (!sameProxyStyle(this.style, saved.style)) {
+      this.style = saved.style;
+    }
     this.saved = copyProxyStyle(saved.style);
     this.revision = saved.styleRevision;
     this.viewRevisions.set(profile, saved.viewRevision);
@@ -117,7 +125,7 @@ export class ProxyAppearance {
       this.saved = copyProxyStyle(saved.style);
       if (this.draft !== undefined) {
         this.change(context, this.draft);
-      } else {
+      } else if (!sameProxyStyle(this.style, saved.style)) {
         this.style = saved.style;
       }
     }

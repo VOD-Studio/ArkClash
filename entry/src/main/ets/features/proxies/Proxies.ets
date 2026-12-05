@@ -17,6 +17,8 @@ import {
 
 // 定位到的节点高亮这么久后自己褪去。
 const LOCATE_PULSE_MS = 1200;
+// 切回已缓存的代理页签时，等页签滑动转场结束后再发起后台刷新与事件订阅，避免占用转场主线程。
+const TAB_RETURN_REFRESH_DELAY_MS = 260;
 
 
 @ObservedV2
@@ -43,6 +45,7 @@ export class ProxyBrowser {
   private preferencesLoaded: boolean = false;
   private availableWidth: number = 360;
   private refreshSequence: number = 0;
+  private refreshTimer: number = -1;
   private contextEpoch: number = 0;
   private snapshotEpoch: number = -1;
   private loginRequest?: RuntimeProxyTarget;
@@ -118,6 +121,7 @@ export class ProxyBrowser {
       this.loadError = false;
       this.stale = false;
     }
+    this.cancelDeferredRefresh();
     this.selection.unobserve();
     this.events.stop();
     if (!input.visible) {
@@ -128,6 +132,22 @@ export class ProxyBrowser {
     }
     this.selection.observe((): ProxySnapshot | undefined =>
       this.snapshotEpoch === this.contextEpoch ? this.snapshot : undefined);
+    const returningTab = previous?.visible === false && !changedContext && !changedTestUrl && !input.picker &&
+      this.snapshot !== undefined && previous?.mode === input.mode &&
+      previous?.summary === input.summary && previous?.ready === input.ready;
+    if (returningTab) {
+      this.refreshTimer = setTimeout((): void => {
+        this.refreshTimer = -1;
+        if (this.input?.visible !== true) {
+          return;
+        }
+        if (this.input.online) {
+          this.events.start(this.input.context.filesDir);
+        }
+        this.refresh();
+      }, TAB_RETURN_REFRESH_DELAY_MS);
+      return;
+    }
     if (input.online) {
       this.events.start(input.context.filesDir);
     }
@@ -139,7 +159,15 @@ export class ProxyBrowser {
     }
   }
 
+  private cancelDeferredRefresh(): void {
+    if (this.refreshTimer !== -1) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = -1;
+    }
+  }
+
   suspend(): void {
+    this.cancelDeferredRefresh();
     this.clearLocated();
     this.refreshSequence++;
     this.loginRequest = undefined;
@@ -153,9 +181,13 @@ export class ProxyBrowser {
   }
 
   async refresh(): Promise<void> {
+    this.cancelDeferredRefresh();
     const input = this.input;
     if (input === undefined || !input.visible || input.profile === '') {
       return;
+    }
+    if (input.online) {
+      this.events.start(input.context.filesDir);
     }
     const sequence = ++this.refreshSequence;
     const mutation = this.mutation;

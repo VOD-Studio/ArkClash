@@ -1409,3 +1409,29 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
   assert.ok(browser.groups.find(group => group.name === 'Main').nodes.some(node => node.id === 'Delta SG'));
   browser.suspend();
 });
+
+test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  const initialReads = module.reads;
+  const loadedStyle = browser.appearance.style;
+
+  // 切走再切回且上下文未变：先复用缓存视图，不同步在转场首帧拉起刷新。
+  browser.configure({ ...input, visible: false });
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(module.reads, initialReads);
+
+  // 未等延迟到期就离开页签时取消待执行的刷新。
+  browser.configure({ ...input, visible: false });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads);
+
+  // 再次切回并等待延迟到期后自动补刷，且样式未变时保留原对象引用。
+  browser.configure({ ...input, visible: true });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads + 1);
+  assert.equal(browser.appearance.style, loadedStyle);
+  browser.suspend();
+});

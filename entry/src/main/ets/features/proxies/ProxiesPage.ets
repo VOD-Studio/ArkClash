@@ -410,7 +410,7 @@ export struct ProxiesPage {
     ProxyToolbar({
       browser: this.browser,
       active: this.visible,
-      motionEnabled: this.motionEnabled(),
+      motionEnabled: !this.reduceMotion,
       searching: this.searchShown,
       onSearch: (shown: boolean): void => this.showSearch(shown)
     })
@@ -516,7 +516,7 @@ export struct ProxiesPage {
           notice: this.noticeState(),
           modeBusy: this.link.modePending || this.link.busy,
           onRuleMode: (): void => { this.useRuleMode(); },
-          motionEnabled: this.motionEnabled(),
+          motionEnabled: !this.reduceMotion,
           onNodeActions: (group: string, node: string): void => { this.presentActions(group, node); },
           onScrollerReady: (): void => this.listReady('groups'),
           onScrollerRelease: (): void => this.listRelease('groups'),

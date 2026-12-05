@@ -333,9 +333,16 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       }
     });
     const sections = proxySections(group.nodes,
-      input.columns === 1 && !input.picker && input.style.sortType === 'none');
-    group.nodes = sections.reduce((all: ProxyNodeView[], section: ProxyRowSection): ProxyNodeView[] =>
-      all.concat(section.nodes), []);
+      group.expanded && input.columns === 1 && !input.picker && input.style.sortType === 'none');
+    if (sections.length > 1) {
+      const ordered: ProxyNodeView[] = [];
+      for (const section of sections) {
+        for (const card of section.nodes) {
+          ordered.push(card);
+        }
+      }
+      group.nodes = ordered;
+    }
     const tight = input.style.layout === 'compact';
     const previousRows = group.rows.values();
     const rows: ProxyNodeRow[] = [];
