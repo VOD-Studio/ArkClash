@@ -88,7 +88,7 @@ export async function wasRuntimeStopped(filesDir: string, secret: string): Promi
   }
 }
 
-/** 只有清理回执或系统确认除调用方外没有本应用进程，才允许离线写入。仅供 UI 进程调用。 */
+/** 只有清理回执或系统确认没有可能持有核心的进程，才允许离线写入。仅供 UI 进程调用。 */
 export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   const path = `${filesDir}/runtime-instance.json`;
   const before = await readText(path);
@@ -106,9 +106,9 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   }
   try {
     const processes = await appManager.getRunningProcessInformation();
-    // 本模块只能从 UI 查询。其他本应用进程一律保守视为可能持有 VPN，不猜系统进程名。
+    const others = processes.filter((info: appManager.ProcessInformation): boolean => info.pid !== process.pid);
     if (!processes.some((info: appManager.ProcessInformation): boolean => info.pid === process.pid) ||
-      processes.some((info: appManager.ProcessInformation): boolean => info.pid !== process.pid)) {
+      (others.length > 0 && !await onlyDesktopForm(filesDir, others))) {
       return true;
     }
     if (before !== await readText(path) || config !== await readText(runtimePath(filesDir))) {
@@ -118,6 +118,19 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   } catch (_error) {
     return true;
   }
+}
+
+interface DesktopProcessIdentity {
+  pid: number;
+  name: string;
+}
+
+async function onlyDesktopForm(filesDir: string, others: appManager.ProcessInformation[]): Promise<boolean> {
+  if (others.length !== 1) { return false; }
+  const text = await readText(`${filesDir}/desktop-form-process.json`);
+  if (!text) { return false; }
+  const identity = JSON.parse(text) as DesktopProcessIdentity;
+  return identity.pid === others[0].pid && !!identity.name && identity.name === others[0].processName;
 }
 
 export interface HostEvidence {
