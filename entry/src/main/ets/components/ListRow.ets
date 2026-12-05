@@ -1,10 +1,13 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
-/** 分组列表里的一行，点按时显示按压背景。 */
+
+/** 分组列表里的一行，单行 56vp、双行 64vp，点按时显示按压背景。 */
 @ComponentV2
 export struct ListRow {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param icon: Resource | undefined = undefined;
+  @Param iconColor: ResourceColor = $r('sys.color.icon_secondary');
   @Param title: ResourceStr = '';
+  @Param subtitle: ResourceStr = '';
   @Param value: ResourceStr = '';
   @Param valueDot: ResourceColor | undefined = undefined;
   @Param trailingIcon: Resource | undefined = undefined;
@@ -13,33 +16,52 @@ export struct ListRow {
   @Event onTap: () => void = () => {};
 
   build() {
-    Row({ space: 12 }) {
+    Row({ space: 14 }) {
       if (this.icon !== undefined) {
         SymbolGlyph(this.icon)
-          .fontSize(22)
-          .fontColor([$r('sys.color.font_primary')])
+          .fontSize(24)
+          .fontColor([this.iconColor])
       }
-      Text(this.title)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .fontColor($r('sys.color.font_primary'))
-        .layoutWeight(1)
-      if (this.value !== '') {
-        Row({ space: 6 }) {
-          if (this.valueDot !== undefined) {
-            Circle({ width: 6, height: 6 })
-              .fill(this.valueDot)
-              .strokeWidth(0)
-          }
-          Text(this.value)
+      Column({ space: 2 }) {
+        Text(this.title)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .lineHeight(22)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.subtitle !== '') {
+          Text(this.subtitle)
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
+            .fontSize(13)
+            .lineHeight(18)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      if (this.value !== '') {
+        Row({ space: 6 }) {
+          if (this.valueDot !== undefined) {
+            Row()
+              .width(8)
+              .height(8)
+              .borderRadius(4)
+              .backgroundColor(this.valueDot)
+          }
+          Text(this.value)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .fontFeature('"tnum" on')
+            .fontColor($r('sys.color.font_tertiary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
         .alignItems(VerticalAlign.Center)
-        .constraintSize({ maxWidth: '55%' })
+        .constraintSize({ maxWidth: '52%' })
       }
       if (this.busy) {
         LoadingProgress()
@@ -50,18 +72,18 @@ export struct ListRow {
         if (this.trailingIcon !== undefined) {
           SymbolGlyph(this.trailingIcon)
             .fontSize(22)
-            .fontColor([$r('sys.color.font_primary')])
+            .fontColor([$r('sys.color.icon_secondary')])
         }
         if (this.chevron) {
           SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(16)
+            .fontSize(18)
             .fontColor([$r('sys.color.font_tertiary')])
         }
       }
     }
     .width('100%')
-    .height(56)
-    .padding({ left: 16, right: 12 })
+    .constraintSize({ minHeight: this.subtitle !== '' ? 64 : 56 })
+    .padding({ left: 16, right: 14, top: 8, bottom: 8 })
     .stateStyles({
       pressed: {
         .backgroundColor($r('sys.color.interactive_pressed'))

@@ -1898,3 +1898,54 @@ test('应用访问控制草稿支持目录搜索、进入置顶不跳行、可�
   assert.equal(overflowOutcome.error, 'too_many_apps');
   assert.deepEqual(draft.excluded, ['com.custom.bankapp']);
 }));
+
+test('工具一级页设置搜索索引按关键词命中并精确拆分高亮片段', async () => toolsCase(async h => {
+  const { buildToolSearchIndex, filterToolSearchItems, splitToolHighlight } =
+    h.load('features/tools/ToolSearchIndex.ets');
+  const items = buildToolSearchIndex();
+  assert.ok(items.length >= 30);
+  const timeoutHits = filterToolSearchItems(items, '超时', item => item.id, () => '');
+  assert.ok(timeoutHits.some(item => item.id === 'speed_timeout'));
+  const webdavHits = filterToolSearchItems(items, 'webdav', item => item.id, () => '');
+  assert.ok(webdavHits.some(item => item.id === 'backup_webdav'));
+  assert.deepEqual(filterToolSearchItems(items, '   ', item => item.id, () => ''), []);
+  assert.deepEqual(splitToolHighlight('测速超时', '超时'), [
+    { text: '测速', highlighted: false },
+    { text: '超时', highlighted: true }
+  ]);
+  assert.deepEqual(splitToolHighlight('Fake-IP', 'fake'), [
+    { text: 'Fake', highlighted: true },
+    { text: '-IP', highlighted: false }
+  ]);
+  assert.deepEqual(splitToolHighlight('端口', '不存在'), [
+    { text: '端口', highlighted: false }
+  ]);
+}));
+
+test('DiagnosticStats 多消费方共享同一条统计流，全部退出后才断开', async () => toolsCase(async h => {
+  const { DiagnosticStats } = h.load('client/Diagnostics.ets');
+  const stats = new DiagnosticStats();
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1, 'dashboard');
+  await h.flush();
+  assert.equal(h.sockets.length, 1);
+  const socket = h.sockets[0];
+  socket.open();
+  socket.emit({
+    type: 'stats', bootId: 'boot-a', configRevision: 1,
+    live: 31, recent: 50, dns: 20, opened: 60, failed: 2, queried: 40, dnsCached: 10
+  });
+  assert.equal(stats.live, 31);
+  assert.equal(stats.failed, 2);
+
+  // 工具页接手后，仪表盘隐藏不会提前关闭流。
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1, 'tools');
+  stats.observe(h.context.filesDir, false, true, 'boot-a', 1, 'dashboard');
+  await h.flush();
+  assert.equal(socket.closed, false);
+  assert.equal(h.sockets.length, 1);
+
+  // 工具页也离开后，流才关闭。
+  stats.stop('tools');
+  await h.flush();
+  assert.equal(socket.closed, true);
+}));

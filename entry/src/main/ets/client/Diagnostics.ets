@@ -262,6 +262,7 @@ export class DiagnosticStats {
   // 上次采样时的累计值；换流后先对齐，不把离页期间的增量算成一个尖峰。
   private sampledOpened?: number;
   private sampledQueried?: number;
+  private consumers: Set<string> = new Set<string>();
 
   /** 由首页按流量推送的节奏调用；统计帧只在有变化时到达，不能直接当时间轴。 */
   sample(): void {
@@ -274,7 +275,8 @@ export class DiagnosticStats {
     this.sampledQueried = this.queried;
   }
 
-  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string, configRevision: number): void {
+  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string, configRevision: number,
+    consumer: string = 'dashboard'): void {
     this.filesDir = filesDir;
     const valid = bootId !== '' && Number.isSafeInteger(configRevision) && configRevision > 0;
     const nextBoot = valid ? bootId : '';
@@ -284,7 +286,12 @@ export class DiagnosticStats {
       this.runtime = { bootId: nextBoot, configRevision: nextRevision };
       this.resetCounts();
     }
-    this.visible = visible;
+    if (visible) {
+      this.consumers.add(consumer);
+    } else {
+      this.consumers.delete(consumer);
+    }
+    this.visible = this.consumers.size > 0;
     this.ready = ready && valid;
     if (runtimeChanged || !this.visible || !this.ready || this.filesDir === '') {
       this.stopStream();
@@ -294,9 +301,12 @@ export class DiagnosticStats {
     }
   }
 
-  stop(): void {
-    this.visible = false;
-    this.stopStream();
+  stop(consumer: string = 'dashboard'): void {
+    this.consumers.delete(consumer);
+    this.visible = this.consumers.size > 0;
+    if (!this.visible) {
+      this.stopStream();
+    }
   }
 
   private startStream(): void {

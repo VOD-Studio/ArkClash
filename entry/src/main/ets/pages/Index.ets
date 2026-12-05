@@ -25,6 +25,7 @@ import { ProxiesPage } from '../features/proxies/ProxiesPage';
 import { AboutPage } from '../features/tools/AboutPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
 import { AdvancedConfigPage } from '../features/tools/AdvancedConfigPage';
+import { ExtensionsPage } from '../features/tools/ExtensionsPage';
 import { NetworkPage } from '../features/tools/NetworkPage';
 import { RunPage } from '../features/tools/RunPage';
 import { ThemePage } from '../features/tools/ThemePage';
@@ -100,6 +101,8 @@ struct Index {
   @Local closeEditSignal: number = 0;
   @Local proxySearching: boolean = false;
   @Local closeProxySearchSignal: number = 0;
+  @Local toolsSearching: boolean = false;
+  @Local closeToolsSearchSignal: number = 0;
   @Local conn: Connection = connection;
   @Local insets: WindowInsets = windowInsets();
   @Local miniBarExpanded: boolean = false;
@@ -216,6 +219,10 @@ struct Index {
       ++this.closeProxySearchSignal;
       return true;
     }
+    if (this.tab === Tab.Tools && this.toolsSearching) {
+      ++this.closeToolsSearchSignal;
+      return true;
+    }
     return false;
   }
 
@@ -256,6 +263,7 @@ struct Index {
       this.tab = index;
     }
     if (index !== Tab.Home && this.homeEditing) { ++this.closeEditSignal; }
+    if (index !== Tab.Tools && this.toolsSearching) { ++this.closeToolsSearchSignal; }
     this.onScrollDirection(false);
   }
 
@@ -303,6 +311,31 @@ struct Index {
     this.stack.pushPath({ name: ToolRoute.Connections, param: argument });
   }
 
+  private openToolRoute(route: ToolRoute): void {
+    if (route === ToolRoute.Connections) {
+      this.openDiagnostic('live');
+      return;
+    }
+    if (route === ToolRoute.Requests) {
+      this.openDiagnostic('recent');
+      return;
+    }
+    // 局域网共享、测速与订阅、内核与资源在各自子 issue 独立拆分前先衔接现有设置/资源页。
+    if (route === ToolRoute.LanSharing || route === ToolRoute.SpeedSubscription) {
+      this.stack.pushPath({ name: ToolRoute.General });
+      return;
+    }
+    if (route === ToolRoute.KernelResources) {
+      this.stack.pushPath({ name: ToolRoute.Resources });
+      return;
+    }
+    if (route === ToolRoute.TrafficStats || route === ToolRoute.RuleTest) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.tools_coming_soon') });
+      return;
+    }
+    this.stack.pushPath({ name: route });
+  }
+
   @Builder
   Routes(name: string, param: Object) {
     if (name === ToolRoute.Run) {
@@ -318,6 +351,8 @@ struct Index {
       LogsPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
     } else if (name === ToolRoute.AdvancedConfig) {
       AdvancedConfigPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
+    } else if (name === ToolRoute.Extensions) {
+      ExtensionsPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
     } else if (name === ToolRoute.Network) {
       NetworkPage({ foreground: this.foreground,
         onOpenAccessControl: (): void => { this.stack.pushPath({ name: ToolRoute.AccessControl }); } })
@@ -437,11 +472,13 @@ struct Index {
           TabContent() {
             ToolsPage({
               scroller: this.scrollers[Tab.Tools],
-              onScrollDirection: (down: boolean) => this.onScrollDirection(down),
+              onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
               topInset: this.topInset(),
-              onOpen: (route: ToolRoute) => {
-                this.stack.pushPath({ name: route });
-              }
+              visible: this.tab === Tab.Tools && this.foreground && this.mainVisible,
+              reduceMotion: this.reduceMotion,
+              closeSearchSignal: this.closeToolsSearchSignal,
+              onSearchingChanged: (searching: boolean): void => { this.toolsSearching = searching; },
+              onOpen: (route: ToolRoute): void => this.openToolRoute(route)
             })
           }
           .tabBar(tabBar($r('sys.symbol.square_grid_2x2'), $r('sys.symbol.square_grid_2x2'),

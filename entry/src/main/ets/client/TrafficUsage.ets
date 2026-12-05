@@ -64,14 +64,20 @@ export class TrafficUsage {
   private generation: number = 0;
   // 推送帧比文件新，之后才读完的文件结果要丢掉。
   private frames: number = 0;
+  private consumers: Set<string> = new Set<string>();
 
-  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string): void {
-    if (!visible) {
-      this.stop();
+  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string, consumer: string = 'dashboard'): void {
+    if (visible) {
+      this.consumers.add(consumer);
+    } else {
+      this.consumers.delete(consumer);
+    }
+    if (this.consumers.size === 0) {
+      this.stopStream();
       return;
     }
     if (!ready || bootId !== this.bootId || this.socket?.state === 'failed') {
-      this.stop();
+      this.stopStream();
     }
     this.bootId = bootId;
     // 离页期间可能跨天，先用手头的数据重新归类。
@@ -81,7 +87,14 @@ export class TrafficUsage {
     if (ready) { this.start(filesDir); }
   }
 
-  stop(): void {
+  stop(consumer: string = 'dashboard'): void {
+    this.consumers.delete(consumer);
+    if (this.consumers.size === 0) {
+      this.stopStream();
+    }
+  }
+
+  private stopStream(): void {
     ++this.generation;
     const socket = this.socket;
     this.socket = undefined;

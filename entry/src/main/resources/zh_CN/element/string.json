@@ -6571,6 +6571,246 @@
     {
       "name": "header_search_close",
       "value": "收起搜索"
+    },
+    {
+      "name": "tools_search_placeholder",
+      "value": "搜索设置"
+    },
+    {
+      "name": "tools_search_empty_title",
+      "value": "没有匹配的设置"
+    },
+    {
+      "name": "tools_search_empty_hint",
+      "value": "换个关键词试试"
+    },
+    {
+      "name": "tools_group_records",
+      "value": "记录"
+    },
+    {
+      "name": "tools_group_daily",
+      "value": "日常"
+    },
+    {
+      "name": "tools_group_rules",
+      "value": "规则"
+    },
+    {
+      "name": "tools_group_network_kernel",
+      "value": "网络与内核"
+    },
+    {
+      "name": "tools_requests",
+      "value": "请求"
+    },
+    {
+      "name": "tools_traffic_stats",
+      "value": "流量统计"
+    },
+    {
+      "name": "tools_lan_sharing",
+      "value": "局域网共享"
+    },
+    {
+      "name": "tools_rule_test",
+      "value": "规则测试"
+    },
+    {
+      "name": "tools_extensions",
+      "value": "扩展"
+    },
+    {
+      "name": "tools_dns_settings",
+      "value": "DNS"
+    },
+    {
+      "name": "tools_speed_sub",
+      "value": "测速与订阅"
+    },
+    {
+      "name": "tools_kernel_resources",
+      "value": "内核与资源"
+    },
+    {
+      "name": "tools_failed_count",
+      "value": "%d 个失败"
+    },
+    {
+      "name": "tools_today_usage",
+      "value": "今天 %s"
+    },
+    {
+      "name": "tools_run_foreground_only",
+      "value": "仅前台"
+    },
+    {
+      "name": "tools_access_whitelist",
+      "value": "白名单 · %d"
+    },
+    {
+      "name": "tools_access_blacklist",
+      "value": "黑名单 · %d"
+    },
+    {
+      "name": "tools_state_off",
+      "value": "关闭"
+    },
+    {
+      "name": "tools_lan_enabled",
+      "value": "已开启 · %d"
+    },
+    {
+      "name": "tools_count_rules",
+      "value": "%d 条"
+    },
+    {
+      "name": "tools_count_items",
+      "value": "%d 项"
+    },
+    {
+      "name": "tools_count_units",
+      "value": "%d 个"
+    },
+    {
+      "name": "tools_count_sets",
+      "value": "%d 套"
+    },
+    {
+      "name": "tools_dns_overridden",
+      "value": "已覆写"
+    },
+    {
+      "name": "tools_dns_follow",
+      "value": "跟随配置"
+    },
+    {
+      "name": "tools_backup_webdav_bound",
+      "value": "已绑定"
+    },
+    {
+      "name": "tools_about_update_available",
+      "value": "有新版本"
+    },
+    {
+      "name": "tools_coming_soon",
+      "value": "即将上线"
+    },
+    {
+      "name": "tools_search_item_auto_connect",
+      "value": "打开应用时连接"
+    },
+    {
+      "name": "tools_search_item_background_keep",
+      "value": "后台保活"
+    },
+    {
+      "name": "tools_search_item_trusted_wifi",
+      "value": "信任的 Wi-Fi"
+    },
+    {
+      "name": "tools_search_item_live_window",
+      "value": "实况窗"
+    },
+    {
+      "name": "tools_search_item_whitelist",
+      "value": "白名单"
+    },
+    {
+      "name": "tools_search_item_lan_allow",
+      "value": "局域网连接"
+    },
+    {
+      "name": "tools_search_item_port",
+      "value": "端口"
+    },
+    {
+      "name": "tools_search_item_auth",
+      "value": "认证"
+    },
+    {
+      "name": "tools_search_item_display_mode",
+      "value": "显示模式"
+    },
+    {
+      "name": "tools_search_item_accent_color",
+      "value": "主题色"
+    },
+    {
+      "name": "tools_search_item_font_size",
+      "value": "文字大小"
+    },
+    {
+      "name": "tools_search_item_glass",
+      "value": "沉浸光感"
+    },
+    {
+      "name": "tools_search_item_ipv6",
+      "value": "IPv6"
+    },
+    {
+      "name": "tools_search_item_dns_hijack",
+      "value": "DNS 劫持"
+    },
+    {
+      "name": "tools_search_item_mtu",
+      "value": "MTU"
+    },
+    {
+      "name": "tools_search_item_stack",
+      "value": "栈模式"
+    },
+    {
+      "name": "tools_search_item_fakeip",
+      "value": "Fake-IP"
+    },
+    {
+      "name": "tools_search_item_hosts",
+      "value": "Hosts"
+    },
+    {
+      "name": "tools_search_item_test_url",
+      "value": "测速链接"
+    },
+    {
+      "name": "tools_search_item_test_timeout",
+      "value": "测速超时"
+    },
+    {
+      "name": "tools_search_item_ua",
+      "value": "User-Agent"
+    },
+    {
+      "name": "tools_search_item_sub_auto",
+      "value": "订阅自动更新"
+    },
+    {
+      "name": "tools_search_item_log_level",
+      "value": "日志等级"
+    },
+    {
+      "name": "tools_search_item_capture_log",
+      "value": "记录日志"
+    },
+    {
+      "name": "tools_search_item_controller",
+      "value": "外部控制器"
+    },
+    {
+      "name": "tools_search_item_geo",
+      "value": "Geo 数据"
+    },
+    {
+      "name": "tools_search_item_export_diag",
+      "value": "导出诊断"
+    },
+    {
+      "name": "tools_search_item_webdav",
+      "value": "WebDAV"
+    },
+    {
+      "name": "tools_search_item_auto_update",
+      "value": "自动检查更新"
     }
   ]
 }

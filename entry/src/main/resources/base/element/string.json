@@ -6591,6 +6591,246 @@
     {
       "name": "header_search_close",
       "value": "Close search"
+    },
+    {
+      "name": "tools_search_placeholder",
+      "value": "Search settings"
+    },
+    {
+      "name": "tools_search_empty_title",
+      "value": "No matching settings"
+    },
+    {
+      "name": "tools_search_empty_hint",
+      "value": "Try a different keyword"
+    },
+    {
+      "name": "tools_group_records",
+      "value": "Records"
+    },
+    {
+      "name": "tools_group_daily",
+      "value": "Daily"
+    },
+    {
+      "name": "tools_group_rules",
+      "value": "Rules"
+    },
+    {
+      "name": "tools_group_network_kernel",
+      "value": "Network & Core"
+    },
+    {
+      "name": "tools_requests",
+      "value": "Requests"
+    },
+    {
+      "name": "tools_traffic_stats",
+      "value": "Traffic Stats"
+    },
+    {
+      "name": "tools_lan_sharing",
+      "value": "LAN Sharing"
+    },
+    {
+      "name": "tools_rule_test",
+      "value": "Rule Test"
+    },
+    {
+      "name": "tools_extensions",
+      "value": "Extensions"
+    },
+    {
+      "name": "tools_dns_settings",
+      "value": "DNS"
+    },
+    {
+      "name": "tools_speed_sub",
+      "value": "Latency & Subscription"
+    },
+    {
+      "name": "tools_kernel_resources",
+      "value": "Core & Resources"
+    },
+    {
+      "name": "tools_failed_count",
+      "value": "%d failed"
+    },
+    {
+      "name": "tools_today_usage",
+      "value": "Today %s"
+    },
+    {
+      "name": "tools_run_foreground_only",
+      "value": "Foreground only"
+    },
+    {
+      "name": "tools_access_whitelist",
+      "value": "Allowlist · %d"
+    },
+    {
+      "name": "tools_access_blacklist",
+      "value": "Blocklist · %d"
+    },
+    {
+      "name": "tools_state_off",
+      "value": "Off"
+    },
+    {
+      "name": "tools_lan_enabled",
+      "value": "On · %d"
+    },
+    {
+      "name": "tools_count_rules",
+      "value": "%d"
+    },
+    {
+      "name": "tools_count_items",
+      "value": "%d items"
+    },
+    {
+      "name": "tools_count_units",
+      "value": "%d"
+    },
+    {
+      "name": "tools_count_sets",
+      "value": "%d sets"
+    },
+    {
+      "name": "tools_dns_overridden",
+      "value": "Overridden"
+    },
+    {
+      "name": "tools_dns_follow",
+      "value": "Follow profile"
+    },
+    {
+      "name": "tools_backup_webdav_bound",
+      "value": "WebDAV bound"
+    },
+    {
+      "name": "tools_about_update_available",
+      "value": "Update available"
+    },
+    {
+      "name": "tools_coming_soon",
+      "value": "Coming soon"
+    },
+    {
+      "name": "tools_search_item_auto_connect",
+      "value": "Connect on launch"
+    },
+    {
+      "name": "tools_search_item_background_keep",
+      "value": "Background keepalive"
+    },
+    {
+      "name": "tools_search_item_trusted_wifi",
+      "value": "Trusted Wi-Fi"
+    },
+    {
+      "name": "tools_search_item_live_window",
+      "value": "Live window"
+    },
+    {
+      "name": "tools_search_item_whitelist",
+      "value": "Allowlist & Blocklist"
+    },
+    {
+      "name": "tools_search_item_lan_allow",
+      "value": "Allow LAN"
+    },
+    {
+      "name": "tools_search_item_port",
+      "value": "Port"
+    },
+    {
+      "name": "tools_search_item_auth",
+      "value": "Authentication"
+    },
+    {
+      "name": "tools_search_item_display_mode",
+      "value": "Display mode"
+    },
+    {
+      "name": "tools_search_item_accent_color",
+      "value": "Accent color"
+    },
+    {
+      "name": "tools_search_item_font_size",
+      "value": "Text size"
+    },
+    {
+      "name": "tools_search_item_glass",
+      "value": "Glass material"
+    },
+    {
+      "name": "tools_search_item_ipv6",
+      "value": "IPv6"
+    },
+    {
+      "name": "tools_search_item_dns_hijack",
+      "value": "DNS hijacking"
+    },
+    {
+      "name": "tools_search_item_mtu",
+      "value": "MTU"
+    },
+    {
+      "name": "tools_search_item_stack",
+      "value": "TUN stack"
+    },
+    {
+      "name": "tools_search_item_fakeip",
+      "value": "Fake-IP"
+    },
+    {
+      "name": "tools_search_item_hosts",
+      "value": "Hosts"
+    },
+    {
+      "name": "tools_search_item_test_url",
+      "value": "Latency test URL"
+    },
+    {
+      "name": "tools_search_item_test_timeout",
+      "value": "Latency test timeout"
+    },
+    {
+      "name": "tools_search_item_ua",
+      "value": "User-Agent"
+    },
+    {
+      "name": "tools_search_item_sub_auto",
+      "value": "Subscription auto-update"
+    },
+    {
+      "name": "tools_search_item_log_level",
+      "value": "Log level"
+    },
+    {
+      "name": "tools_search_item_capture_log",
+      "value": "Capture logs"
+    },
+    {
+      "name": "tools_search_item_controller",
+      "value": "External controller"
+    },
+    {
+      "name": "tools_search_item_geo",
+      "value": "Geo data"
+    },
+    {
+      "name": "tools_search_item_export_diag",
+      "value": "Export diagnostics"
+    },
+    {
+      "name": "tools_search_item_webdav",
+      "value": "WebDAV"
+    },
+    {
+      "name": "tools_search_item_auto_update",
+      "value": "Auto-check updates"
     }
   ]
 }
