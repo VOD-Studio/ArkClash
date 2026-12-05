@@ -27,8 +27,11 @@ const hostBinding = { binds: [], releases: 0, listener: undefined,
 // 后台保持只暴露是否持有长时任务；任务申请由真机验证。
 const keep = { running: false, wanted: false, restore() {}, foreground() {}, pressureDelayMs() { return 0; },
   syncs: [], sync(wanted) { this.wanted = wanted; this.syncs.push(wanted); } };
+// 落盘事件日志的替身：只记录调用，断言关键事件是否写出。
+const eventLog = { events: [], initEventLog() {}, async flushEventLog() {}, newEventRun: () => 'run.fixture',
+  logEvent(level, name, detail = {}) { eventLog.events.push({ level, name, ...detail }); } };
 const kits = {
-  '@kit.AbilityKit': {},
+  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '../shared/EventLog': eventLog,
   '@kit.CryptoArchitectureKit': { cryptoFramework: {
     createRandom: () => ({ generateRandomSync: () => ({ data: new Uint8Array(16).fill(++state.random) }) })
   } },
@@ -77,10 +80,13 @@ const kits = {
   },
   '../shared/Runtime': {
     CONTROLLER_ADDRESS: '127.0.0.1:19090',
+    clearCoreStartupStage: async () => { state.startupStage = undefined; },
+    readCoreStartupStage: async (_filesDir, secret) =>
+      state.startupStage?.secret === secret ? state.startupStage.stage : undefined,
     readRuntime: async () => state.runtime,
     readRuntimeInstance: async () => state.instance,
     takeCoreError: async () => undefined,
-    writeLastCoreError: () => {},
+    readHostEvidence: async () => ({ others: state.active ? 1 : 0, instance: true, receipt: state.receipt !== undefined }),
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
       state.writingRuntime = true;
@@ -120,8 +126,8 @@ function loadConsumer(relative, bindings, modules = new Map()) {
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
-      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       if (name in bindings) { return bindings[name]; }
+      if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
     },
@@ -160,7 +166,7 @@ const geoSettings = loadConsumer('../../entry/src/main/ets/shared/GeoResources.e
   } }
 });
 const connectionBindings = {
-  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {},
+  '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {}, '../shared/EventLog': eventLog,
   '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
   './Controller': {}, './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
   './CoreClient': core, './Proxies': { flushProxySelections: async () => {} },
@@ -176,6 +182,7 @@ const { Connection } = loadConsumer('../../entry/src/main/ets/client/Connection.
 const runControls = loadConsumer('../../entry/src/main/ets/features/home/HomeRunControls.ets', {});
 
 beforeEach(() => {
+  eventLog.events.length = 0;
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
     receipt: undefined, startError: undefined, stopError: undefined, stopCleans: false,
@@ -691,7 +698,7 @@ function runtimeConsumers() {
     ...kits, '@kit.NetworkKit': network, '../shared/Runtime': runtime
   });
   const { Connection: ConsumerConnection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
-    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {},
+    '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {}, '../shared/EventLog': eventLog,
     '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
     './Controller': {}, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
     './CoreClient': client, './Proxies': { flushProxySelections: async () => {} },
@@ -1384,17 +1391,12 @@ test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 
   assert.equal(connection.connected, true);
 });
 
-test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍保留直到显式清理', async () => {
+test('启动阶段标记只对同一 secret 有效，清除后读不到', async () => {
   const files = new Map();
   const runtimeMod = loadConsumer('../../entry/src/main/ets/shared/Runtime.ets', {
     '@kit.AbilityKit': { appManager: {} },
     '@kit.ArkTS': { process: { pid: 1 } },
-    '@kit.CoreFileKit': {
-      fileIo: {
-        async unlink(file) { files.delete(file); },
-        async access(file) { return files.has(file); }
-      }
-    },
+    '@kit.CoreFileKit': { fileIo: { async unlink(file) { files.delete(file); }, async access(file) { return files.has(file); } } },
     './Files': {
       async readText(file) { return files.get(file); },
       writeText(file, text) { files.set(file, text); },
@@ -1403,22 +1405,185 @@ test('内核启动失败脱敏持久化到 last-core-error.json，读取后仍�
     './VpnNetwork': {}
   });
   const dir = '/data/storage/el2/base/haps/entry/files';
-  runtimeMod.writeCoreError(dir,
-    `parse proxy provider sub error: ${dir}/profiles/p1.yaml failed fetching https://gist.githubusercontent.com/u/token/raw\nnext line`);
-
-  // takeCoreError 消费一次性 core_error.txt 后，last-core-error.json 仍可供日志页展示与导出。
-  const once = await runtimeMod.takeCoreError(dir);
-  assert.ok(once.includes('parse proxy provider sub error'));
+  runtimeMod.writeCoreError(dir, 'parse failed');
+  assert.equal(await runtimeMod.takeCoreError(dir), 'parse failed');
   assert.equal(await runtimeMod.takeCoreError(dir), undefined);
-
-  const persisted = await runtimeMod.readLastCoreError(dir);
-  assert.ok(persisted !== undefined);
-  assert.equal(persisted.message.includes('gist.githubusercontent.com'), false);
-  assert.equal(persisted.message.includes(dir), false);
-  assert.equal(persisted.message.includes('\n'), false);
-  assert.ok(persisted.message.includes('<sandbox>/profiles/p1.yaml'));
-  assert.ok(persisted.message.includes('[url]'));
-
-  await runtimeMod.clearLastCoreError(dir);
-  assert.equal(await runtimeMod.readLastCoreError(dir), undefined);
+  await runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), 'core_start');
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-2'), undefined);
+  await runtimeMod.clearCoreStartupStage(dir);
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), undefined);
 });
+
+test('运行事件分写入方落盘：写盘只遮凭据，写满滚动，读取按时间合并并尊重清空时间点', async () => {
+  const files = new Map();
+  const dirs = new Set();
+  const memfs = {
+    OpenMode: { CREATE: 1, WRITE_ONLY: 2, APPEND: 4 },
+    async access(path) { return files.has(path) || dirs.has(path); },
+    async mkdir(path) { dirs.add(path); },
+    async open(path) { if (!files.has(path)) files.set(path, ''); return { fd: path }; },
+    async stat(path) { return { size: Buffer.byteLength(files.get(path) ?? '') }; },
+    async write(fd, text) { files.set(fd, (files.get(fd) ?? '') + text); return Buffer.byteLength(text); },
+    async close() {},
+    async rename(from, to) { files.set(to, files.get(from)); files.delete(from); }
+  };
+  const log = loadConsumer('../../entry/src/main/ets/shared/EventLog.ets', {
+    '@kit.ArkTS': { process: { pid: 7 } },
+    '@kit.CoreFileKit': { fileIo: memfs },
+    './Files': {
+      async readText(path) { return files.get(path); },
+      async writeTextAsync(path, text) { files.set(path, text); }
+    }
+  });
+  const dir = '/data/storage/el2/base/haps/entry/files';
+  log.logEvent('info', 'before_init');
+  log.initEventLog(dir, 'ui');
+  log.logEvent('error', 'core_start_failed', { run: 'r1', ms: 1500.4,
+    msg: `parse ${dir}/profiles/p1.yaml fetch https://sub.example/x?token=abc password=hunter2\nnext`,
+    kv: { stage: 'parse_config', ok: false } });
+  await log.flushEventLog();
+  const written = files.get(`${dir}/logs/ui.jsonl`).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(written.map(event => event.ev), ['before_init', 'core_start_failed']);
+  assert.equal(written[0].src, 'ui');
+  assert.equal(written[0].pid, 7, 'events buffered before init take the process id at init');
+  assert.equal(written[1].ms, 1500);
+  const message = written[1].msg;
+  assert.ok(message.includes('~/profiles/p1.yaml') && message.includes('sub.example'), message);
+  assert.ok(!message.includes('hunter2') && !message.includes('token=abc') && !message.includes('\n'), message);
+
+  // 其他写入方的文件（含进程被杀留下的半行）一起按时间合并。
+  files.set(`${dir}/logs/core.jsonl`,
+    `${JSON.stringify({ t: 900, src: 'core', lv: 'info', ev: 'core_stage', kv: { stage: 'parse_config' } })}\n{"t":9`);
+  files.set(`${dir}/logs/vpn.jsonl.1`, `${JSON.stringify({ t: 800, src: 'vpn', lv: 'info', ev: 'vpn_create' })}\n`);
+  const merged = await log.readEventLog(dir);
+  assert.deepEqual(Array.from(merged, event => event.ev), ['vpn_create', 'core_stage', 'before_init', 'core_start_failed']);
+  const redacted = log.redactAppEvent(merged[3]);
+  assert.ok(!redacted.msg.includes('sub.example') && redacted.kv.stage === 'parse_config', redacted.msg);
+  const sanitized = log.sanitizeDiagnosticText(
+    'dial tcp: lookup secret.node.example on 8.8.8.8:53 via 2001:db8::1 fe80::1%eth0 ::1 [2001:db8::2]:443 at 20:05:12 std::vector');
+  assert.ok(!sanitized.includes('secret.node.example') && sanitized.includes('lookup …'), sanitized);
+  assert.ok(!sanitized.includes('8.8.8.8') && !sanitized.includes('2001:db8') && !sanitized.includes('fe80::1'), sanitized);
+  assert.ok(!sanitized.includes('::1') && sanitized.includes('20:05:12') && sanitized.includes('std::vector'), sanitized);
+  const frames = log.sanitizeDiagnosticText('abort ← OHOS::AppExecFwk::EventQueueBase::GetEvent() ← Foo::create via fe80::1%eth0');
+  assert.ok(frames.includes('OHOS::AppExecFwk::EventQueueBase::GetEvent()') && frames.includes('Foo::create'), frames);
+  assert.ok(!frames.includes('fe80::1'), frames);
+
+  state.now = 2000;
+  await log.clearEventLog(dir);
+  assert.equal((await log.readEventLog(dir)).length, 0);
+
+  state.now = 3000;
+  for (let round = 0; round < 4; round++) {
+    for (let index = 0; index < 100; index++) log.logEvent('info', 'vpn_stage', { kv: { stage: 'x'.repeat(200) } });
+    await log.flushEventLog();
+  }
+  assert.ok(files.has(`${dir}/logs/ui.jsonl.1`), 'a full file rotates to .1');
+  assert.ok(Buffer.byteLength(files.get(`${dir}/logs/ui.jsonl`) ?? '') < 64 * 1024);
+  assert.equal((await log.readEventLog(dir)).every(event => event.t > 2000), true);
+});
+
+test('内核崩溃原文在读取运行事件时现场转成事件：取 panic 行与出错协程的业务栈顶，归档文件同样读取', async () => {
+  const dir = '/fixture-files';
+  const files = new Map();
+  const crashText = [
+    'panic: arkclash crash test',
+    '',
+    'goroutine 57 gp=0x4000682a80 m=5 mp=0x4000100008 [running]:',
+    'panic({0x7b8e40?, 0x9a1f30?})',
+    '\t/go/src/runtime/panic.go:860 +0x13c',
+    'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest({0x89a1b2, 0x5})',
+    '\tgithub.com/VOD-Studio/ArkClash/core/internal/diagnostics/events.go:211 +0x5c',
+    'created by github.com/VOD-Studio/ArkClash/core/internal/diagnostics.(*EventLog).armCrashTestLocked in goroutine 1',
+    '',
+    'goroutine 1 gp=0x40000021c0 m=nil [select]:'
+  ].join('\n');
+  files.set(`${dir}/logs/core-crash.txt`, crashText);
+  files.set(`${dir}/logs/core-crash-1500.txt`, 'fatal error: concurrent map writes\n\ngoroutine 9 [running]:\nmain.write()\n');
+  files.set(`${dir}/logs/core-crash-1600.txt`, '');
+  const log = loadConsumer('../../entry/src/main/ets/shared/EventLog.ets', {
+    '@kit.ArkTS': { process: { pid: 7 } },
+    '@kit.CoreFileKit': { fileIo: {
+      async listFile(path) {
+        return [...files.keys()].filter(key => key.startsWith(`${path}/`)).map(key => key.slice(path.length + 1));
+      },
+      async readText(path, options) { return files.get(path).slice(0, options.length); },
+      async stat() { return { mtime: 1700 } },
+      async access() { return false; }
+    } },
+    './Files': { async readText(path) { return files.get(path); }, async writeTextAsync() {} }
+  });
+  const summary = log.parseCoreCrash(crashText);
+  assert.equal(summary.message, 'panic: arkclash crash test');
+  assert.equal(summary.frame, 'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest');
+  const events = await log.readEventLog(dir);
+  const crashes = Array.from(events).filter(event => event.ev === 'core_crash');
+  assert.equal(crashes.length, 2, 'empty archives are not crashes');
+  assert.equal(crashes[0].t, 1500);
+  assert.equal(crashes[0].msg, 'fatal error: concurrent map writes');
+  assert.equal(crashes[0].kv.frame, 'main.write');
+  assert.equal(crashes[1].t, 1700 * 1000, 'the pending crash file is dated by its modification time');
+  assert.equal(crashes[1].kv.file, 'core-crash.txt');
+});
+
+test('系统崩溃与冻屏事件按进程归属写成运行事件，时间用系统记录的发生时刻', async () => {
+  const recorded = [];
+  const appLog = loadConsumer('../../entry/src/main/ets/pages/AppEventLog.ets', {
+    '@kit.AbilityKit': { AbilityConstant: { LastExitReason: {} } },
+    '@kit.ArkTS': { process: { pid: 41 } },
+    '@kit.CoreFileKit': { fileIo: { async unlink() {} } },
+    '@kit.PerformanceAnalysisKit': { hiAppEvent: { event: { APP_CRASH: 'APP_CRASH', APP_FREEZE: 'APP_FREEZE' } } },
+    '../shared/EventLog': { initEventLog() {}, logEvent(level, name, detail) { recorded.push({ level, name, ...detail }); } },
+    '../shared/Files': { async removeFile() {} }
+  });
+  assert.equal(appLog.faultProcess({ process_name: 'com.vodstudio.arkclash:vpn', pid: 99 }, 41), 'vpn');
+  assert.equal(appLog.faultProcess({ process_name: 'com.vodstudio.arkclash', pid: 99 }, 41), 'ui');
+  assert.equal(appLog.faultProcess({ pid: 41 }, 41), 'ui');
+  assert.equal(appLog.faultProcess({ pid: 50 }, 41), 'other');
+  appLog.recordFault('APP_CRASH', { time: 1234, crash_type: 'NativeCrash', process_name: 'com.vodstudio.arkclash:vpn',
+    pid: 99, foreground: false, process_life_time: 3, memory: { rss: 40960 },
+    exception: { message: 'Failed to unwind stack, try to get unreliable call stack', thread_name: 'arkclash:vpn',
+      signal: { signo: 6, code: -6 },
+      frames: [{ file: '/system/lib64/libc.so', symbol: 'abort' }, { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', pc: '00000000004a1b2c' }] } }, 41);
+  appLog.recordFault('APP_FREEZE', { time: 2345, process_name: 'com.vodstudio.arkclash',
+    exception: { name: 'THREAD_BLOCK_6S', message: 'App main thread is not response!' } }, 41);
+  assert.equal(recorded[0].name, 'app_crash');
+  assert.equal(recorded[0].level, 'error');
+  assert.equal(recorded[0].at, 1234);
+  assert.equal(recorded[0].msg, 'SIGABRT', 'the unwinder notice is not the crash reason');
+  assert.deepEqual({ ...recorded[0].kv }, { process: 'vpn', type: 'NativeCrash', foreground: false, signal: 'SIGABRT(-6)',
+    frame: 'abort ← libclash.so@00000000004a1b2c', thread: 'arkclash:vpn', uptime: 3, rss: 40960 });
+  appLog.recordFault('APP_CRASH', { time: 3456, crash_type: 'NativeCrash', process_name: 'com.vodstudio.arkclash:vpn',
+    bundle_version: '0.6.8', release_type: 'release',
+    exception: { signal: { signo: 11, code: 2, address: '0x0000005e0cf2888c' }, frames: [
+      { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', symbol: '_cgo_x_Cfunc_watch', offset: 40,
+        buildId: '2d0309726ca30062953f9d383ae33d37ae2b1886' },
+      { file: '/data/storage/el1/bundle/libs/arm64/libclash.so', symbol: '_cgo_x_Cfunc_watch', offset: 20 }] } }, 41);
+  assert.equal(recorded[2].kv.frame, '_cgo_x_Cfunc_watch+40 ← _cgo_x_Cfunc_watch+20');
+  assert.equal(recorded[2].kv.build, '2d0309726ca30062953f9d383ae33d37ae2b1886');
+  assert.equal(recorded[2].kv.version, '0.6.8');
+  assert.equal(recorded[2].kv.release, 'release');
+  assert.equal(recorded[2].kv.address, '0x0000005e0cf2888c');
+  assert.equal(recorded[1].name, 'app_freeze');
+  assert.equal(recorded[1].level, 'warning');
+  assert.deepEqual({ ...recorded[1].kv }, { process: 'ui', type: 'THREAD_BLOCK_6S' });
+});
+
+test('用户主动启动遇到连不上的残留宿主时先停掉再启动，自动预热不停宿主', async () => {
+  state.active = true;
+  state.stopCleans = true;
+  await assert.rejects(core.startCore(context, 'rule', undefined, () => true), /尚未确认/);
+  assert.equal(state.stopped, 0);
+  assert.ok(eventLog.events.some(event => event.name === 'core_start_blocked'));
+
+  state.startGate = { then(resolve) { state.status = ready; resolve(); } };
+  const start = await core.startCore(context, 'rule', undefined, () => true, true);
+  assert.equal(start.status.running, true);
+  assert.equal(state.stopped, 1);
+  assert.equal(state.started, 1);
+  const names = eventLog.events.map(event => event.name);
+  assert.ok(names.indexOf('host_recover_stop') < names.indexOf('host_stopped'), names.join(','));
+  assert.ok(names.includes('core_ready'), names.join(','));
+  assert.equal(state.runtime.attempt, 'run.fixture', 'the attempt id must reach runtime.json for VPN and core');
+});
+

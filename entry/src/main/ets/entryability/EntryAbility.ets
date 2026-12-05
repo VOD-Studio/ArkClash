@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppStorageV2, window } from '@kit.ArkUI';
 import { AppearanceLifecycle } from '../pages/AppearanceLifecycle';
+import { startAppEventLog } from '../pages/AppEventLog';
 import { ProfileInstallInbox } from '../pages/ProfileInstallInbox';
 import { observeWindowInsets } from '../pages/WindowInsets';
 
@@ -15,6 +16,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate');
+    startAppEventLog(this.context, launchParam);
     this.appearance.load(this.context);
     this.acceptInstall(want);
   }

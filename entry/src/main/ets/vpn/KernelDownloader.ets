@@ -1,3 +1,4 @@
+import { logEvent } from '../shared/EventLog';
 import { generalUserAgent } from '../shared/GeneralSettings';
 import core from 'libarkclash.so';
 import { DOWNLOAD_TIMEOUT_MS, DownloadInfo, DownloadRequestIdentity, Downloader, infoFromHeaders,
@@ -37,6 +38,8 @@ export class KernelDownloader implements Downloader {
       path: path,
       timeoutMs: DOWNLOAD_TIMEOUT_MS, maxBytes: identity?.maxBytes, ageSecretKey: identity?.ageSecretKey
     };
+    const begin = Date.now();
+    let raw = '';
     try {
       const pending: Promise<string> = core.fetch(JSON.stringify(request));
       const result = JSON.parse(await pending) as FetchResult;
@@ -44,14 +47,19 @@ export class KernelDownloader implements Downloader {
         throw new ProfileError('canceled');
       }
       if (result.error !== undefined) {
+        raw = result.error;
         throw new ProfileError(errorString(new Error(result.error)));
       }
       if (result.status !== 200) {
         throw new ProfileError('http', `${result.status}`);
       }
+      logEvent('info', 'profile_fetch', { ms: Date.now() - begin, kv: { 'via': 'core', 'status': result.status } });
       return infoFromHeaders(result.header ?? {});
     } catch (error) {
-      throw new ProfileError(errorString(error as Error));
+      const code = errorString(error as Error);
+      // 错误码用于归类，原始错误正文保留在事件里（写盘只遮凭据，显示时按脱敏开关处理）。
+      logEvent('warning', 'profile_fetch', { ms: Date.now() - begin, msg: raw, kv: { 'via': 'core', 'error': code } });
+      throw new ProfileError(code);
     }
   }
 }

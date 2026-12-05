@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -479,5 +481,60 @@ rules:
 	if cfg.General.TProxyPort != 0 || cfg.General.RedirPort != 0 || cfg.General.Port != 0 ||
 		cfg.General.SocksPort != 0 || cfg.General.MixedPort != 7890 {
 		t.Fatalf("unexpected parsed ports: %+v", cfg.General.Inbound)
+	}
+}
+
+// 启动失败时 controller 不会起来，落盘事件日志必须留下关联号、最后到达的阶段和脱敏后的原因（ADR-0047）。
+func TestLifecycleStartRecordsEventTrail(t *testing.T) {
+	options := lifecycleOptions(t)
+	options.Profile = "selected"
+	options.Trace = "trace-1"
+	options.ConfigPath = lifecycleWriteProfile(t, options, "malformed", "rules: [")
+	if err := start(options); err == nil {
+		stop()
+		t.Fatal("malformed configuration started")
+	}
+	good := options
+	good.Profile = "good"
+	good.Trace = "trace-2"
+	good.ConfigPath = lifecycleWriteProfile(t, options, "good", lifecycleProfile)
+	if err := start(good); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(options.HomeDir, "logs", "core.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type line struct {
+		Run    string         `json:"run"`
+		Event  string         `json:"ev"`
+		Msg    string         `json:"msg"`
+		Values map[string]any `json:"kv"`
+	}
+	var events []line
+	for _, raw := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		var item line
+		if err := json.Unmarshal(raw, &item); err != nil {
+			t.Fatalf("invalid event %q: %v", raw, err)
+		}
+		events = append(events, item)
+	}
+	var failed, started, stopped bool
+	for _, item := range events {
+		switch item.Event {
+		case "core_start_failed":
+			failed = item.Run == "trace-1" && item.Values["stage"] == "parse_config" &&
+				!strings.Contains(item.Msg, options.HomeDir)
+		case "core_started":
+			started = item.Run == "trace-2"
+		case "core_stop":
+			stopped = true
+		}
+	}
+	if !failed || !started || !stopped {
+		t.Fatalf("missing lifecycle events (failed=%v started=%v stopped=%v): %s", failed, started, stopped, data)
 	}
 }

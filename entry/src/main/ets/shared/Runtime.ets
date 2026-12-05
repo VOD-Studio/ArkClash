@@ -20,6 +20,7 @@ export interface RuntimeConfig {
   allowLan?: boolean; // 没有 = 用配置里的值
   vpnIntent: 'started' | 'stopped';
   vpnOperation: string;
+  attempt?: string; // UI 每次启动写入的诊断关联号，VPN 与内核的事件沿用；不是凭据
 }
 
 function runtimePath(filesDir: string): string {
@@ -30,29 +31,13 @@ function errorPath(filesDir: string): string {
   return `${filesDir}/core_error.txt`;
 }
 
-function lastErrorPath(filesDir: string): string {
-  return `${filesDir}/last-core-error.json`;
+function startupStagePath(filesDir: string): string {
+  return `${filesDir}/core-startup-stage.json`;
 }
 
-export interface CoreStartFailure {
-  time: number;
-  message: string;
-}
-
-const CORE_ERROR_MAX_LENGTH = 400;
-
-/** 脱敏内核启动失败文本，避免把订阅链接、沙箱绝对路径或换行写进持久诊断记录。 */
-export function sanitizeCoreError(raw: string, filesDir: string = ''): string {
-  let text = typeof raw === 'string' ? raw : '';
-  if (filesDir !== '') {
-    text = text.split(filesDir).join('<sandbox>');
-  }
-  text = text.replace(new RegExp('https?://\\S+', 'gi'), '[url]');
-  text = text.replace(new RegExp('[\\r\\n\\t]+', 'g'), ' ').replace(new RegExp(' {2,}', 'g'), ' ').trim();
-  if (text.length > CORE_ERROR_MAX_LENGTH) {
-    text = `${text.slice(0, CORE_ERROR_MAX_LENGTH - 3)}...`;
-  }
-  return text;
+interface CoreStartupStage {
+  secret: string;
+  stage: string;
 }
 
 export interface RuntimeInstance {
@@ -135,6 +120,31 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   }
 }
 
+export interface HostEvidence {
+  others: number; // 除调用方外本应用的进程数，-1 = 查询失败
+  instance: boolean;
+  receipt: boolean;
+}
+
+/** 只用于诊断事件：说明宿主为何无法确认停止。仅供 UI 进程调用。 */
+export async function readHostEvidence(filesDir: string): Promise<HostEvidence> {
+  let others = -1;
+  try {
+    const processes = await appManager.getRunningProcessInformation();
+    others = processes.filter((info: appManager.ProcessInformation): boolean => info.pid !== process.pid).length;
+  } catch (_error) {
+    // 保持 -1。
+  }
+  let receipt = false;
+  try {
+    const runtime = await readRuntime(filesDir);
+    receipt = runtime !== undefined && await wasRuntimeStopped(filesDir, runtime.secret);
+  } catch (_error) {
+    // 损坏的 runtime.json 视为没有回执。
+  }
+  return { others: others, instance: await fs.access(`${filesDir}/runtime-instance.json`), receipt: receipt };
+}
+
 export function writeRuntime(filesDir: string, config: RuntimeConfig): Promise<void> {
   return writeTextAsync(runtimePath(filesDir), JSON.stringify(config));
 }
@@ -159,47 +169,46 @@ export async function readRuntime(filesDir: string): Promise<RuntimeConfig | und
   return config;
 }
 
-/** Written by ClashVpnAbility when the core fails to start, read by the UI. */
+/** 内核启动失败时由 ClashVpnAbility 写入，UI 读取一次后删除；完整经过见落盘事件日志（shared/EventLog.ets）。 */
 export function writeCoreError(filesDir: string, message: string): void {
   writeText(errorPath(filesDir), message);
-  writeLastCoreError(filesDir, message);
 }
 
-/** 持久化最近一次内核启动失败原因，供内核未就绪时在日志页查看与导出。 */
-export function writeLastCoreError(filesDir: string, message: string): void {
-  const clean = sanitizeCoreError(message, filesDir);
-  if (clean === '') {
+/** 记录当前启动代次所处阶段，启动超时时用于定位卡住步骤，仅含固定阶段名不含隐私。 */
+export async function writeCoreStartupStage(filesDir: string, secret: string, stage: string): Promise<void> {
+  if (secret === '' || stage === '') {
     return;
   }
   try {
-    const record: CoreStartFailure = { time: Date.now(), message: clean };
-    writeText(lastErrorPath(filesDir), JSON.stringify(record));
+    const record: CoreStartupStage = { secret: secret, stage: stage };
+    await writeTextAsync(startupStagePath(filesDir), JSON.stringify(record));
   } catch (_error) {
-    // 持久诊断写入失败不影响原有错误回传。
+    // 诊断标记写入失败不阻断启动流程。
   }
 }
 
-export async function readLastCoreError(filesDir: string): Promise<CoreStartFailure | undefined> {
+export async function readCoreStartupStage(filesDir: string, secret: string): Promise<string | undefined> {
+  if (secret === '') {
+    return undefined;
+  }
   try {
-    const text = await readText(lastErrorPath(filesDir));
+    const text = await readText(startupStagePath(filesDir));
     if (text === undefined) {
       return undefined;
     }
-    const parsed = JSON.parse(text) as CoreStartFailure;
-    if (typeof parsed.time !== 'number' || !Number.isSafeInteger(parsed.time) || parsed.time <= 0 ||
-      typeof parsed.message !== 'string') {
+    const parsed = JSON.parse(text) as CoreStartupStage;
+    if (parsed.secret !== secret || typeof parsed.stage !== 'string' || parsed.stage === '') {
       return undefined;
     }
-    const clean = sanitizeCoreError(parsed.message, filesDir);
-    return clean === '' ? undefined : { time: parsed.time, message: clean };
+    return parsed.stage;
   } catch (_error) {
     return undefined;
   }
 }
 
-export async function clearLastCoreError(filesDir: string): Promise<void> {
+export async function clearCoreStartupStage(filesDir: string): Promise<void> {
   try {
-    await fs.unlink(lastErrorPath(filesDir));
+    await fs.unlink(startupStagePath(filesDir));
   } catch (_error) {
     // 文件不存在或删除失败不阻断正常启动。
   }

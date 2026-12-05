@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳。更新 [ADR-0029](0029-general-settings-and-log-capture.md) 中的日志采集生命周期与日志记录格式。
+已采纳。更新 [ADR-0029](0029-general-settings-and-log-capture.md) 中的日志采集生命周期与日志记录格式。脱敏策略由 [ADR-0047](0047-persistent-run-events-and-log-redaction-switch.md) 改为可开关、默认关闭。
 
 ## 背景
 

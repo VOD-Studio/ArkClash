@@ -1339,6 +1339,67 @@ test('日志中文搜索、详情快照和单条复制独立于完整实时导�
     assert.match(logCopyText(selected.record, selected.summary), /\.789 \[warning\] 连接失败 · 超时\nConnection failed: timeout$/);
     assert.equal(await exportLogs(h.context, history.window.latest().map(row => row.record)), true);
     assert.equal(exported, '1970-01-01T00:00:00.003Z [info] sanitized 3\n1970-01-01T00:00:00.004Z [info] sanitized 4\n');
+
+    // 关闭脱敏时已缓存的内核日志，在用户开启脱敏后导出诊断前必须补做脱敏。
+    exported = '';
+    const { exportDiagnostics, redactLogRecord } = h.load('client/Logs.ets');
+    const cachedCore = [{
+      id: 'c1', time: 1000, level: 'warning', event: 'dial_failed', tag: 'TCP',
+      target: 'www.example.com:443', source: '198.18.0.1:52341', proxy: 'Proxy[HK-01]',
+      detail: 'dial tcp 203.0.113.10:443: lookup origin.secret.example via 2001:db8::1',
+      message: '[TCP] dial Proxy[HK-01] 198.18.0.1:52341 --> www.example.com:443 error: lookup origin.secret.example via https://u:p@sub.example/path?token=xyz at 20:05:12 203.0.113.10:443 [2001:db8::2]:443 2001:db8::1'
+    }];
+    const redactedCore = cachedCore.map(redactLogRecord);
+    assert.ok(!redactedCore[0].detail.includes('203.0.113.10') && !redactedCore[0].detail.includes('origin.secret.example'));
+    assert.ok(!redactedCore[0].detail.includes('2001:db8') && redactedCore[0].source === '…');
+    assert.equal(await exportDiagnostics(h.context, ['# ArkClash diagnostics', 'redaction: on'], [], redactedCore, []), true);
+    assert.ok(!exported.includes('origin.secret.example') && !exported.includes('sub.example') &&
+      !exported.includes('203.0.113.10') && !exported.includes('198.18.0.1') && !exported.includes('2001:db8'), exported);
+    assert.ok(exported.includes('lookup …') && exported.includes('https://…') && exported.includes('20:05:12'), exported);
+  } finally { h.cleanup(); }
+});
+
+test('诊断头记录安装包变体、签名类型、分发方式与设备 ABI', async () => {
+  let deviceTypes = ['phone', 'tablet'];
+  let provisionType = 'debug';
+  let distributionType = 'none';
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async flags => {
+          assert.equal(flags, 3);
+          return {
+            versionName: '0.6.9',
+            versionCode: 6009,
+            appInfo: { appProvisionType: provisionType, appDistributionType: distributionType },
+            hapModulesInfo: [{ name: 'entry', deviceTypes }]
+          };
+        }
+      }
+    },
+    '@kit.BasicServicesKit': {
+      deviceInfo: { osFullName: 'OpenHarmony-7.0.0.111', sdkApiVersion: 26, abiList: 'arm64-v8a' }
+    },
+    '@kit.ArkTS': { process: { pid: 1 } },
+    '@kit.CoreFileKit': { fileIo: { access: async () => false } }
+  });
+  try {
+    const { diagnosticHeader } = h.load('client/Logs.ets');
+    const state = {
+      hostState: 'running', coreReady: true, forward: 'running', vpnCreated: true, tunAttached: true,
+      coreVersion: 'mihomo', captureLogs: true, logLevel: 'info'
+    };
+    const phoneHeader = await diagnosticHeader(h.context, state);
+    assert.ok(phoneHeader.includes('app: 0.6.9 (6009)'), phoneHeader.join('\n'));
+    assert.ok(phoneHeader.includes('package: default signing=debug distribution=none'), phoneHeader.join('\n'));
+    assert.ok(phoneHeader.includes('os: OpenHarmony-7.0.0.111 (api 26) abi=arm64-v8a'), phoneHeader.join('\n'));
+
+    deviceTypes = ['tablet', '2in1'];
+    provisionType = 'release';
+    distributionType = 'app_gallery';
+    const tabletHeader = await diagnosticHeader(h.context, state);
+    assert.ok(tabletHeader.includes('package: tablet-pc signing=release distribution=app_gallery'), tabletHeader.join('\n'));
   } finally { h.cleanup(); }
 });
 

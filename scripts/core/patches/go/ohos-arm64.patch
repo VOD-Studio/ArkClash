@@ -35,7 +35,7 @@ diff -ruN a/src/runtime/asm_arm64.s b/src/runtime/asm_arm64.s
 diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linux_arm64.S
 --- a/src/runtime/cgo/gcc_tls_linux_arm64.S	1970-01-01 08:00:00
 +++ b/src/runtime/cgo/gcc_tls_linux_arm64.S	2026-11-06 23:14:45
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,61 @@
 +// ArkClash（OHOS）补丁：用 TLSDESC（general-dynamic 模型）保存当前 g。
 +// musl 支持在 dlopen 加载的库里使用这种模型，系统线程和 Go 自己创建的
 +// 线程都能拿到各自的副本，初始值为 0（即“这个线程上没有 g”）。
@@ -44,6 +44,11 @@ diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linu
 +//   x_cgo_load_g：返回值放在 x0。
 +//   x_cgo_save_g：保存 x28（g 寄存器）的值。
 +// 两者除 x0 和 x30 外不改任何寄存器；TLSDESC 解析函数本身也遵守这一点。
++//
++// 两者都由 NOFRAME 的 load_g / save_g 直接调用，进来时 sp 仍是上层 Go 函数的。
++// Go 在 arm64 上把帧指针存在 [sp-8]（栈指针下方），所以先把 sp 下移 32 字节、
++// 留出 16 字节空隙再保存寄存器。直接压栈会覆盖它，上层恢复出错误的 x29，
++// 例如 _cgo_topofstack 返回后 cgo 包装函数再按 x29 寻址局部变量就会崩。
 +
 +	.section .tbss,"awT",%nobits
 +	.p2align 3
@@ -58,7 +63,8 @@ diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linu
 +	.hidden x_cgo_load_g
 +	.type x_cgo_load_g, %function
 +x_cgo_load_g:
-+	stp x1, x30, [sp, #-16]!
++	sub sp, sp, #32
++	stp x1, x30, [sp]
 +	adrp x0, :tlsdesc:arkclash_tls_g
 +	ldr x1, [x0, #:tlsdesc_lo12:arkclash_tls_g]
 +	add x0, x0, #:tlsdesc_lo12:arkclash_tls_g
@@ -66,7 +72,8 @@ diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linu
 +	blr x1
 +	mrs x1, tpidr_el0
 +	ldr x0, [x1, x0]
-+	ldp x1, x30, [sp], #16
++	ldp x1, x30, [sp]
++	add sp, sp, #32
 +	ret
 +	.size x_cgo_load_g, .-x_cgo_load_g
 +
@@ -75,7 +82,8 @@ diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linu
 +	.hidden x_cgo_save_g
 +	.type x_cgo_save_g, %function
 +x_cgo_save_g:
-+	stp x1, x30, [sp, #-16]!
++	sub sp, sp, #32
++	stp x1, x30, [sp]
 +	adrp x0, :tlsdesc:arkclash_tls_g
 +	ldr x1, [x0, #:tlsdesc_lo12:arkclash_tls_g]
 +	add x0, x0, #:tlsdesc_lo12:arkclash_tls_g
@@ -83,7 +91,8 @@ diff -ruN a/src/runtime/cgo/gcc_tls_linux_arm64.S b/src/runtime/cgo/gcc_tls_linu
 +	blr x1
 +	mrs x1, tpidr_el0
 +	str x28, [x1, x0]
-+	ldp x1, x30, [sp], #16
++	ldp x1, x30, [sp]
++	add sp, sp, #32
 +	ret
 +	.size x_cgo_save_g, .-x_cgo_save_g
 +
