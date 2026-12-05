@@ -10,6 +10,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
+import { EmptyKind } from '../../components/IllustratedEmpty';
 import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER
 } from '../../components/Theme';
@@ -165,6 +166,12 @@ export struct ConnectionsPage {
     if (!this.store.synced) { return $r('app.string.diagnostics_connecting'); }
     return this.store.totalRecords > 0 ? $r('app.string.diagnostics_no_matches') :
       $r('app.string.diagnostics_no_records');
+  }
+
+  @Computed
+  get emptyKind(): EmptyKind {
+    if (this.store.ready && (this.store.error !== '' || this.store.streamState === 'failed')) { return 'failed'; }
+    return this.store.ready && this.store.synced && this.store.totalRecords > 0 ? 'noMatch' : 'empty';
   }
 
   @Computed
@@ -407,12 +414,12 @@ export struct ConnectionsPage {
           builder: this.RouteFilterSubmenu
         })
       } else {
+        // 勾放在右边（设计稿），不用系统的选中图标，它会在左侧留出一块位置。
         MenuItem({
           content: $r('app.string.records_only_failed'),
+          labelInfo: this.isOnlyFailed() ? '✓' : '',
           startIcon: menuIcon($r('sys.symbol.exclamationmark_circle'))
         })
-          .selected(this.isOnlyFailed())
-          .selectIcon(true)
           .onClick((): void => {
             this.store.setFacetSingle('status', this.isOnlyFailed() ? '' : 'failed');
           })
@@ -594,6 +601,7 @@ export struct ConnectionsPage {
             Scroll() {
               EmptyState({
                 icon: $r('sys.symbol.connection'),
+                kind: this.emptyKind,
                 title: this.emptyTitle,
                 hint: this.emptyHint,
                 actionLabel: this.emptyAction,

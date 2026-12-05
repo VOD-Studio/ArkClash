@@ -42,6 +42,8 @@ export struct IllustratedEmpty {
   @Param motion: boolean = true;
   @Param @Require heading: ResourceStr;
   @Param hint: ResourceStr = '';
+  // 搜索无结果时通常不放操作；EmptyState 有「清除筛选」这类入口时设为 true。
+  @Param actionsForNoMatch: boolean = false;
   // 插画最前那张卡里的内容，34 的圆形图标块、两道骨架条和一枚语义色胶囊。
   @BuilderParam front: () => void = noContent;
   // 操作按钮，用 EmptyAction；搜索无结果时不显示这一行。
@@ -160,7 +162,7 @@ export struct IllustratedEmpty {
       .opacity(this.entered ? 1 : 0)
       .translate({ y: this.entered ? 0 : ENTER_OFFSET })
       .animation(enterMotion(this.motion, 3))
-      if (this.kind !== 'noMatch') {
+      if (this.kind !== 'noMatch' || this.actionsForNoMatch) {
         Row({ space: 12 }) {
           this.actions()
         }

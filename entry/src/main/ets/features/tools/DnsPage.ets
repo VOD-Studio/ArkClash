@@ -11,6 +11,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
+import { EmptyKind } from '../../components/IllustratedEmpty';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { DnsFilterSheet } from './DnsFilterSheet';
 import { LatestPill } from './LatestPill';
@@ -141,6 +142,12 @@ export struct DnsPage {
     }
     return this.store.totalRecords > 0 ? $r('app.string.diagnostics_no_matches') :
       $r('app.string.diagnostics_no_records');
+  }
+
+  @Computed
+  get emptyKind(): EmptyKind {
+    if (this.store.ready && (this.store.error !== '' || this.store.streamState === 'failed')) { return 'failed'; }
+    return this.store.ready && this.store.synced && this.store.totalRecords > 0 ? 'noMatch' : 'empty';
   }
 
   @Computed
@@ -435,7 +442,7 @@ export struct DnsPage {
             .width('100%').height('100%')
           if (this.store.visibleRecords === 0) {
             Scroll() {
-              EmptyState({ icon: $r('sys.symbol.connection'), title: this.emptyTitle, hint: this.emptyHint,
+              EmptyState({ icon: $r('sys.symbol.connection'), kind: this.emptyKind, title: this.emptyTitle, hint: this.emptyHint,
                 actionLabel: this.emptyAction, onAction: (): void => { this.store.retry(); } })
             }
             .width('100%').height('100%')
