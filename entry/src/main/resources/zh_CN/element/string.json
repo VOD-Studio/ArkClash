@@ -7778,23 +7778,27 @@
     },
     {
       "name": "icon_set_line",
-      "value": "细线"
+      "value": "纤细"
     },
     {
       "name": "icon_set_solid",
-      "value": "圆润实心"
+      "value": "实心"
     },
     {
       "name": "icon_set_glass",
-      "value": "通透玻璃"
+      "value": "玻璃"
     },
     {
       "name": "icon_set_bold",
-      "value": "粗线圆润"
+      "value": "圆润"
     },
     {
       "name": "icon_set_flow",
-      "value": "流光描边"
+      "value": "流光"
+    },
+    {
+      "name": "icon_set_sticker",
+      "value": "贴纸"
     }
   ]
 }

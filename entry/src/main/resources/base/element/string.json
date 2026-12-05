@@ -7798,11 +7798,11 @@
     },
     {
       "name": "icon_set_line",
-      "value": "Thin line"
+      "value": "Thin"
     },
     {
       "name": "icon_set_solid",
-      "value": "Rounded solid"
+      "value": "Solid"
     },
     {
       "name": "icon_set_glass",
@@ -7810,11 +7810,15 @@
     },
     {
       "name": "icon_set_bold",
-      "value": "Bold rounded"
+      "value": "Rounded"
     },
     {
       "name": "icon_set_flow",
-      "value": "Flow outline"
+      "value": "Glow"
+    },
+    {
+      "name": "icon_set_sticker",
+      "value": "Sticker"
     }
   ]
 }

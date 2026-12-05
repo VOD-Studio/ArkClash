@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """从画布「全套 · 粗线圆润」导出的 FullBold.dc.html 生成 ArkTS 图标数据。
-用法：gen-icons.py <FullBold.dc.html> <输出 .ets>"""
+用法：gen-icons.py <FullBold.dc.html> <输出 .ets> [FullSticker.dc.html]
+手绘贴纸每个图标有自己的颜色，从 FullSticker 里取（--c 主色、--sh 阴影色、旋转角）。"""
 import re, sys
 
 KEYS = """dashboard proxies profiles tools
@@ -41,18 +42,31 @@ def layers(svg):
         out.append((kind, d))
     return out
 
+def sticker_styles(path):
+    out = []
+    b = open(path, encoding='utf-8').read().split('<x-dc>')[1]
+    for pair, _ in re.findall(r'<div class="cell"><div class="pair">(.*?)</div><small>([^<]*)</small></div>', b, re.S):
+        m = re.search(r'<svg class="g F"[^>]*style="([^"]*)"', pair)
+        st = m.group(1) if m else ''
+        c = re.search(r'--c:(#[0-9A-Fa-f]{6})', st); sh = re.search(r'--sh:(#[0-9A-Fa-f]{6})', st)
+        rot = re.search(r'rotate\((-?[\d.]+)deg\)', st)
+        out.append((c.group(1) if c else '#C9D3E0', sh.group(1) if sh else '#9097A1', rot.group(1) if rot else '0'))
+    return out
+
+stickers = sticker_styles(sys.argv[3]) if len(sys.argv) > 3 else None
 src = open(sys.argv[1], encoding='utf-8').read().split('<x-dc>')[1]
 cells = re.findall(r'<div class="cell"><div class="pair">(.*?)</div><small>([^<]*)</small></div>', src, re.S)
 assert len(cells) == len(KEYS) == 86, (len(cells), len(KEYS))
 lines = ['// 由 scripts/design/gen-icons.py 从设计稿「全套 · 粗线圆润」生成，勿手改。',
          '// 每个图标两套图层：l 线性、f 实心；图层是 [类型, 路径] ，坐标系 24×24。', '',
-         'export interface BoldIconDef {', '  label: string;', '  l: string[][];', '  f: string[][];', '}', '',
+         'export interface BoldIconDef {', '  label: string;', '  l: string[][];', '  f: string[][];', '  c: string;   // 手绘贴纸：主色', '  sh: string;  // 手绘贴纸：阴影色', '  rot: number; // 手绘贴纸：旋转角度', '}', '',
          'export const BOLD_ICONS: Record<string, BoldIconDef> = {']
-for key, (pair, label) in zip(KEYS, cells):
+for idx, (key, (pair, label)) in enumerate(zip(KEYS, cells)):
+    sc, ssh, srot = stickers[idx] if stickers else ('#C9D3E0', '#9097A1', '0')
     l_svg, f_svg = re.findall(r'<svg class="g (?:L|F)".*?</svg>', pair, re.S)
     def enc(ls):
         return '[' + ', '.join("['%s', '%s']" % (k, d) for k, d in ls) + ']'
-    lines.append(f"  '{key}': {{ label: '{label}', l: {enc(layers(l_svg))}, f: {enc(layers(f_svg))} }},")
+    lines.append(f"  '{key}': {{ label: '{label}', l: {enc(layers(l_svg))}, f: {enc(layers(f_svg))}, c: '{sc}', sh: '{ssh}', rot: {srot} }},")
 lines.append('};')
 open(sys.argv[2], 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
 print('ok', len(cells))

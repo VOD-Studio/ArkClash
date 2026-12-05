@@ -45,13 +45,14 @@ interface IconSetOption {
   label: Resource;
 }
 
-// 设置里可选的图标集；手绘贴纸需要位移滤镜，暂未提供。
+// 设置里可选的图标集。
 const ICON_SETS: IconSetOption[] = [
   { key: 'bold', label: $r('app.string.icon_set_bold') },
   { key: 'line', label: $r('app.string.icon_set_line') },
   { key: 'solid', label: $r('app.string.icon_set_solid') },
   { key: 'glass', label: $r('app.string.icon_set_glass') },
-  { key: 'flow', label: $r('app.string.icon_set_flow') }
+  { key: 'flow', label: $r('app.string.icon_set_flow') },
+  { key: 'sticker', label: $r('app.string.icon_set_sticker') }
 ];
 
 const ICON_SAMPLES: string[] = ['dashboard', 'proxies', 'profiles', 'tools', 'search'];

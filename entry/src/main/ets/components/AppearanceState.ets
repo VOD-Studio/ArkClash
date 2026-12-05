@@ -26,7 +26,7 @@ export class AppearanceSettings {
   motion: AppearanceMotion = 'slide';
   glass: AppearanceGlass = 'standard';
   font: string = '';
-  // 图标集：line 细线 / solid 圆润实心 / glass 通透玻璃 / bold 粗线圆润 / flow 流光描边。
+  // 图标集：line 细线 / solid 圆润实心 / glass 通透玻璃 / bold 粗线圆润 / flow 流光描边 / sticker 手绘贴纸。
   iconSet: string = 'bold';
   customScale: boolean = false;
   scale: number = 1;
@@ -81,7 +81,7 @@ function decodeAppearance(text: string): AppearanceSettings {
   if (glass === 'none' || glass === 'ultra') { config.glass = glass as AppearanceGlass; }
   if (typeof raw['font'] === 'string') { config.font = raw['font'] as string; }
   const iconSet = raw['iconSet'];
-  if (iconSet === 'line' || iconSet === 'solid' || iconSet === 'glass' || iconSet === 'flow') { config.iconSet = iconSet as string; }
+  if (iconSet === 'line' || iconSet === 'solid' || iconSet === 'glass' || iconSet === 'flow' || iconSet === 'sticker') { config.iconSet = iconSet as string; }
   config.customScale = raw['customScale'] === true;
   const scale = raw['scale'];
   if (typeof scale === 'number' && Number.isFinite(scale) && scale >= TEXT_SCALE_MIN && scale <= TEXT_SCALE_MAX) {
