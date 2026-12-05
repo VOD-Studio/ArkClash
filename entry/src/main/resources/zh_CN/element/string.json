@@ -7649,6 +7649,22 @@
       "value": "成为贡献者"
     },
     {
+      "name": "contributors_solo_title",
+      "value": "只有 1 位贡献者"
+    },
+    {
+      "name": "contributors_solo_sub",
+      "value": "下一位会是你"
+    },
+    {
+      "name": "contributors_card_play",
+      "value": "播放回顾"
+    },
+    {
+      "name": "contributors_more_count",
+      "value": "+%d"
+    },
+    {
       "name": "about_channel_stable",
       "value": "正式版"
     },

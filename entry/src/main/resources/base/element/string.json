@@ -7669,6 +7669,22 @@
       "value": "Become a contributor"
     },
     {
+      "name": "contributors_solo_title",
+      "value": "Only 1 contributor"
+    },
+    {
+      "name": "contributors_solo_sub",
+      "value": "The next one could be you"
+    },
+    {
+      "name": "contributors_card_play",
+      "value": "Play replay"
+    },
+    {
+      "name": "contributors_more_count",
+      "value": "+%d"
+    },
+    {
       "name": "about_channel_stable",
       "value": "Stable"
     },

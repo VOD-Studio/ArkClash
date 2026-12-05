@@ -30,7 +30,11 @@ export class ContributorAvatarStore {
   private generation: number = 0;
 
   get(login: string): image.PixelMap | undefined {
-    return login === '' ? undefined : this.maps.get(login.toLowerCase());
+    // 读一下 version，让调用它的界面在新头像到达时刷新。
+    if (this.version < 0 || login === '') {
+      return undefined;
+    }
+    return this.maps.get(login.toLowerCase());
   }
 
   /** 先读缓存，再把缺的依次下载；页面不可见时调用 stop() 终止。 */
