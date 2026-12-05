@@ -4,7 +4,7 @@ import lazy { antifraudPicker } from '@kit.DeviceSecurityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { i18n } from '@kit.LocalizationKit';
 import {
-  CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2Items, SymbolGlyphModifier, TextModifier
+  CapsuleSegmentButtonV2, ColorMetrics, curves, LengthMetrics, SegmentButtonV2Items, TextModifier
 } from '@kit.ArkUI';
 import { peekAccessAppLabels, readAccessAppLabels, saveAccessAppLabels } from '../../client/AccessAppLabels';
 import { connection, Connection } from '../../client/Connection';
@@ -22,6 +22,7 @@ import {
 } from './AccessControlLogic';
 import { AccessLeaveSheet } from './AccessLeaveSheet';
 import { SymbolIcon } from '../../components/SymbolIcon';
+import { menuIcon } from '../../components/MenuIcon';
 
 const PICKER_MAX_SELECT = 50; // selectFraudApp 的 maxSelectNumber 只接受 1~50
 const PICKER_UNSUPPORTED = 1017600002; // 设备类型不支持（PC/2in1 等）
@@ -503,13 +504,13 @@ export struct AccessControlPage {
   MoreMenu() {
     Menu() {
       MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_on_rectangle')),
+        startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')),
         content: $r('app.string.access_control_export')
       })
         .enabled(this.selectedBundles.length > 0)
         .onClick((): void => { this.exportToClipboard(); })
       MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.list_bullet')),
+        startIcon: menuIcon($r('sys.symbol.list_bullet')),
         content: this.allVisibleSelected() ?
           $r('app.string.access_control_unselect_visible') : $r('app.string.access_control_select_visible')
       })
@@ -517,7 +518,7 @@ export struct AccessControlPage {
         .onClick((): void => this.toggleVisible())
       MenuItemGroup() {
         MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([$r('app.color.status_error')]),
+          startIcon: menuIcon($r('sys.symbol.trash'), true),
           content: $r('app.string.access_control_clear_list')
         })
           .contentFontColor($r('app.color.status_error'))
@@ -532,14 +533,14 @@ export struct AccessControlPage {
     Menu() {
       if (this.pickerSupported) {
         MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')),
+          startIcon: menuIcon($r('sys.symbol.square_grid_2x2')),
           content: $r('app.string.access_control_pick_installed')
         })
           .enabled(!this.picking)
           .onClick((): void => { this.pickInstalledApps(); })
       }
       MenuItem({
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.character_textbox')),
+        startIcon: menuIcon($r('sys.symbol.character_textbox')),
         content: $r('app.string.access_control_import')
       })
         .onClick((): void => this.openImport())

@@ -52,6 +52,7 @@ const APP_GLYPHS: Record<string, Resource> = {
 
 // 应用图标名 → 设计稿「粗线圆润」图标集里的键；没有对应图标的名字继续用系统符号。
 const BOLD_KEYS: Record<string, string> = {
+  'bolt': 'speedtest', 'pin': 'prefer', 'wrench': 'tools',
   'search': 'search', 'more': 'more', 'locate': 'locate', 'chevronDown': 'expand', 'chevronUp': 'collapse',
   'close': 'close', 'check': 'done', 'clock': 'expiry', 'sort': 'sort', 'dashboard': 'dashboard',
   'textSize': 'textSize', 'iconTile': 'image', 'eyeOff': 'hide', 'edit': 'edit', 'proxies': 'proxies',

@@ -2,7 +2,6 @@ import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { DiagnosticDnsRecord } from '../../client/Diagnostics';
@@ -21,6 +20,7 @@ import { recordErrorText } from './RecordLabels';
 import { DnsRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
 import { RecordFacets } from './RecordLogic';
 import { dnsRecords, DnsRecordsStore } from './RecordStores';
+import { menuIcon } from '../../components/MenuIcon';
 
 @ComponentV2
 export struct DnsPage {
@@ -300,13 +300,13 @@ export struct DnsPage {
     Menu() {
       MenuItem({
         content: $r('app.string.diagnostics_filters'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.slider_horizontal_2'))
+        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2'))
       })
         .onClick((): void => { this.openFilters(); })
       MenuItemGroup() {
         MenuItem({
           content: $r('app.string.diagnostics_clear_cache'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_2_circlepath'))
+          startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath'))
         })
           .enabled(this.store.canAct)
           .onClick((): void => { this.clearCache(); })

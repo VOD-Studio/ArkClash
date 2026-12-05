@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
@@ -19,6 +18,7 @@ import { ScriptRow } from './ScriptRow';
 import { ScriptsEmpty } from './ScriptsEmpty';
 import { ScriptUrlDraft, ScriptUrlSheet } from './ScriptUrlSheet';
 import { SymbolIcon } from '../../components/SymbolIcon';
+import { menuIcon } from '../../components/MenuIcon';
 
 /**
  * 列表里的一项。重新读取后按 id 复用同一个对象、只替换 script：
@@ -313,13 +313,13 @@ export struct ScriptsPage {
   AddMenu() {
     Menu() {
       MenuItem({ content: $r('app.string.script_new'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')) })
+        startIcon: menuIcon($r('sys.symbol.square_and_pencil')) })
         .onClick((): void => this.createScript())
       MenuItem({ content: $r('app.string.script_import_url'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')) })
+        startIcon: menuIcon($r('sys.symbol.link')) })
         .onClick((): void => this.openUrl())
       MenuItem({ content: $r('app.string.script_import_file'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')) })
+        startIcon: menuIcon($r('sys.symbol.folder')) })
         .onClick((): void => { this.importFile(); })
     }
   }

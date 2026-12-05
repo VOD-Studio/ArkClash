@@ -1,10 +1,10 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { formatUpdatedAgo } from '../../components/Format';
 import { sectionTransition, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET,
   SHEET_TILE_SIZE } from '../../components/SheetParts';
 import { ConfigScript } from '../../shared/profiles/Scripts';
 import { SymbolIcon } from '../../components/SymbolIcon';
+import { menuIcon } from '../../components/MenuIcon';
 
 /**
  * 脚本列表的一行：来源图标块、名称、「来源 · 更新时间」，右侧是更多按钮。
@@ -34,18 +34,18 @@ export struct ScriptRow {
   RowActions() {
     Menu() {
       MenuItem({ content: $r('app.string.action_edit'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')) })
+        startIcon: menuIcon($r('sys.symbol.square_and_pencil')) })
         .onClick((): void => this.onEdit())
       if (this.remote()) {
         MenuItem({ content: $r('app.string.script_url'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')) })
+          startIcon: menuIcon($r('sys.symbol.link')) })
           .onClick((): void => this.onUrl())
         MenuItem({ content: $r('app.string.script_sync'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise')) })
+          startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
           .onClick((): void => this.onSync())
       }
       MenuItem({ content: $r('app.string.action_delete'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([$r('app.color.status_error')]) })
+        startIcon: menuIcon($r('sys.symbol.trash'), true) })
         .contentFontColor($r('app.color.status_error'))
         .onClick((): void => this.onDelete())
     }

@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Connection, connection } from '../../client/Connection';
 import { ControllerSocket, ControllerSocketState } from '../../client/ControllerSocket';
@@ -32,6 +31,7 @@ import { logCopyText, logLevelLabel, logSummaryLabel } from './LogLabels';
 import { logLevelLetter, LogRecordDetails, LogRecordItem } from './LogRecordView';
 import { RecordActionMenu, RecordMenuOption, RecordMenuState } from './RecordFilters';
 import { RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport } from './RecordList';
+import { menuIcon } from '../../components/MenuIcon';
 
 const LOG_SEGMENT_LEVELS: string[] = ['', 'error', 'warning', 'info'];
 const LOG_MORE_MENU_WIDTH = 236;
@@ -794,18 +794,18 @@ export struct LogsPage {
     Menu() {
       MenuItem({
         content: this.paused ? $r('app.string.records_log_resume') : $r('app.string.records_log_pause'),
-        symbolStartIcon: new SymbolGlyphModifier(this.paused ? $r('sys.symbol.play') : $r('sys.symbol.pause'))
+        startIcon: menuIcon(this.paused ? $r('sys.symbol.play') : $r('sys.symbol.pause'))
       })
         .onClick((): void => { this.setPaused(!this.paused); })
       MenuItem({
         content: $r('app.string.logs_level_menu'),
         labelInfo: logLevelLabel(this.settings.saved.logLevel),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.slider_horizontal_2')),
+        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
         builder: this.LevelSubmenu
       })
       MenuItem({
         content: $r('app.string.general_capture_logs'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.waveform_path_ecg_square'))
+        startIcon: menuIcon($r('sys.symbol.waveform_path_ecg_square'))
       })
         .selected(this.settings.saved.captureLogs)
         .selectIcon(true)
@@ -813,7 +813,7 @@ export struct LogsPage {
         .onClick((): void => { this.updateLogSettings(!this.settings.saved.captureLogs); })
       MenuItem({
         content: $r('app.string.logs_redact'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.eye_slash'))
+        startIcon: menuIcon($r('sys.symbol.eye_slash'))
       })
         .selected(this.settings.saved.redactLogs === true)
         .selectIcon(true)
@@ -823,14 +823,14 @@ export struct LogsPage {
         })
       MenuItem({
         content: $r('app.string.logs_export_diagnostics'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_down_to_line'))
+        startIcon: menuIcon($r('sys.symbol.arrow_down_to_line'))
       })
         .enabled(!this.isExporting)
         .onClick((): void => { this.openExportMenu(); })
       MenuItemGroup() {
         MenuItem({
           content: $r('app.string.logs_clear'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([$r('app.color.status_error')])
+          startIcon: menuIcon($r('sys.symbol.trash'), true)
         })
           .contentFontColor($r('app.color.status_error'))
           .enabled(this.canClear)

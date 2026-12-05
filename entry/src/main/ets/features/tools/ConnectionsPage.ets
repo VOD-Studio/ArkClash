@@ -2,7 +2,6 @@ import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
@@ -22,6 +21,7 @@ import {
 import { recordErrorText } from './RecordLabels';
 import { ConnectionRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
 import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
+import { menuIcon } from '../../components/MenuIcon';
 
 const CONNECTION_GROUPINGS: RecordGrouping[] = ['none', 'host', 'rule', 'exit'];
 const MORE_MENU_WIDTH = 228;
@@ -397,13 +397,13 @@ export struct ConnectionsPage {
         MenuItem({
           content: $r('app.string.records_menu_sort'),
           labelInfo: this.sortLabel(),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.sort')),
+          startIcon: menuIcon($r('sys.symbol.sort')),
           builder: this.SortSubmenu
         })
       } else {
         MenuItem({
           content: $r('app.string.records_only_failed'),
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.exclamationmark_circle'))
+          startIcon: menuIcon($r('sys.symbol.exclamationmark_circle'))
         })
           .selected(this.isOnlyFailed())
           .selectIcon(true)
@@ -414,20 +414,20 @@ export struct ConnectionsPage {
       MenuItem({
         content: $r('app.string.records_filter_only'),
         labelInfo: this.routeFilterLabel(),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.slider_horizontal_2')),
+        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
         builder: this.RouteFilterSubmenu
       })
       MenuItem({
         content: $r('app.string.diagnostics_grouping'),
         labelInfo: recordGroupingText(this.store.grouping),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.layer')),
+        startIcon: menuIcon($r('sys.symbol.layer')),
         builder: this.GroupingSubmenu
       })
       MenuItemGroup() {
         if (this.isLive()) {
           MenuItem({
             content: $r('app.string.diagnostics_close_all'),
-            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontColor([$r('app.color.status_error')])
+            startIcon: menuIcon($r('sys.symbol.xmark'), true)
           })
             .contentFontColor($r('app.color.status_error'))
             .enabled(this.store.canAct)
@@ -435,7 +435,7 @@ export struct ConnectionsPage {
         } else {
           MenuItem({
             content: $r('app.string.records_clear_requests'),
-            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([$r('app.color.status_error')])
+            startIcon: menuIcon($r('sys.symbol.trash'), true)
           })
             .contentFontColor($r('app.color.status_error'))
             .enabled(this.store.totalRecords > 0)

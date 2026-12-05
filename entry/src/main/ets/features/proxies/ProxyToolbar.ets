@@ -1,7 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { Connection, connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
+import { menuIcon } from '../../components/MenuIcon';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import {
   HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
@@ -167,21 +167,21 @@ export struct ProxyToolbar {
       }
       MenuItem({
         content: $r('app.string.proxy_sort'), labelInfo: this.sortLabel(this.browser.style.sortType),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.sort')), builder: this.sortMenu
+        startIcon: menuIcon($r('sys.symbol.sort')), builder: this.sortMenu
       })
       MenuItem({
         content: $r('app.string.proxy_menu_layout'), labelInfo: this.layoutLabel(this.browser.style.layout),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')), builder: this.gridMenu
+        startIcon: menuIcon($r('sys.symbol.square_grid_2x2')), builder: this.gridMenu
       })
       MenuItem({
         content: $r('app.string.proxy_menu_size'), labelInfo: this.densityLabel(this.browser.style.cardType),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.textformat')), builder: this.cardMenu
+        startIcon: menuIcon($r('sys.symbol.textformat')), builder: this.cardMenu
       })
       MenuItem({
         content: $r('app.string.proxy_menu_icon_style'), labelInfo: this.iconLabel(this.browser.style.iconStyle),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')), builder: this.iconMenu
+        startIcon: menuIcon($r('sys.symbol.picture')), builder: this.iconMenu
       })
-      MenuItem({ content: $r('app.string.proxy_hide_timeout'), symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.eye_slash')) })
+      MenuItem({ content: $r('app.string.proxy_hide_timeout'), startIcon: menuIcon($r('sys.symbol.eye_slash')) })
         .selected(this.browser.style.hideTimeoutProxies)
         .selectIcon(true)
         .onClick(() => this.toggleTimeout())

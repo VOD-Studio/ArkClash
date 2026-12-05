@@ -1,6 +1,6 @@
 import { AppIcon } from './AppIcon';
 
-interface SymbolIconRule {
+export interface SymbolIconRule {
   key: string;
   solid: boolean;
 }
@@ -12,6 +12,8 @@ function rule(key: string, solid: boolean = false): SymbolIconRule {
 // 系统符号名 → 设计稿「粗线圆润」图标集。表里没有的符号继续用系统符号。
 // 系统符号资源只有数字 id，没有名字，所以用 $r 的 id 建表。
 const SYMBOL_RULES: Map<number, SymbolIconRule> = new Map<number, SymbolIconRule>([
+  [$r('sys.symbol.bolt').id, rule('speedtest')],
+  [$r('sys.symbol.bolt_fill').id, rule('speedtest', true)],
   [$r('sys.symbol.chevron_right').id, rule('forward')],
   [$r('sys.symbol.chevron_down').id, rule('expand')],
   [$r('sys.symbol.chevron_up').id, rule('collapse')],
@@ -119,4 +121,9 @@ export struct SymbolIcon {
         .height(this.iconSize)
     }
   }
+}
+
+// 按系统符号资源查它在设计稿图标集里的对应项，菜单图标等不能放自定义组件的地方用。
+export function symbolIconRule(symbol: Resource): SymbolIconRule | undefined {
+  return SYMBOL_RULES.get(symbol.id);
 }

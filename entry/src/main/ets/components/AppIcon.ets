@@ -1,7 +1,7 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { BOLD_ICONS, BoldIconDef } from './BoldIconData';
 
-interface IconStyle {
+export interface IconStyle {
   base: number;   // 线性描边与实心里普通描边的粗细
   fillStroke: number; // 实心填充图层额外的描边
   ring: number;   // 实心里 ring / thick 图层的描边
@@ -221,4 +221,8 @@ export struct AppIcon {
     .height(this.iconSize)
     .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
   }
+}
+
+export function iconStyleOf(set: string): IconStyle {
+  return STYLES[set] ?? STYLES['bold'];
 }
