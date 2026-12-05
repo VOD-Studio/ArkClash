@@ -6,7 +6,7 @@ import { GeneralPage } from '../features/tools/GeneralPage';
 import { LogsPage } from '../features/tools/LogsPage';
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
-import { AppStorageV2, SymbolGlyphModifier } from '@kit.ArkUI';
+import { AppStorageV2 } from '@kit.ArkUI';
 import { HdsBarStyle, HdsTabs, HdsTabsBarChangeMode, HdsAnimationMode, HdsTabsController, HdsTabsFloatingStyle } from '@kit.UIDesignKit';
 import { appUpdateState } from '../client/AppUpdate';
 import { connection, Connection } from '../client/Connection';
@@ -50,6 +50,7 @@ import { RuleTestPage } from '../features/tools/RuleTestPage';
 import { TrafficStatsPage } from '../features/tools/TrafficStatsPage';
 import { ProxyFiltersPage } from '../features/tools/ProxyFiltersPage';
 import { IconSetPreviewPage, IconSetsPage } from '../features/tools/IconSetsPage';
+import { AppIcon } from '../components/AppIcon';
 import { WindowInsets, windowInsets } from '../components/WindowInsets';
 import { DashboardTab } from './DashboardTab';
 
@@ -58,18 +59,6 @@ enum Tab {
   Proxies,
   Profiles,
   Tools
-}
-
-function tabBar(icon: Resource, selectedIcon: Resource, label: Resource, accent: number,
-  family: string): BottomTabBarStyle {
-  return new BottomTabBarStyle({
-    normal: new SymbolGlyphModifier(icon).fontColor([$r('sys.color.font_secondary')]),
-    selected: new SymbolGlyphModifier(selectedIcon).fontColor([accent])
-  }, label).labelStyle({
-    selectedColor: accent,
-    unselectedColor: $r('sys.color.font_secondary'),
-    font: { size: TAB_LABEL_SIZE, weight: 600, family: family }
-  });
 }
 
 interface IconSetRouteArgument {
@@ -486,6 +475,25 @@ struct Index {
       } })
   }
 
+  // 页签：设计稿图标集，选中换实心并用主题色。
+  @Builder
+  TabItem(icon: string, label: Resource, index: number) {
+    Column({ space: 3 }) {
+      AppIcon({
+        name: icon, iconSize: 24, solid: this.tab === index,
+        iconColor: this.tab === index ? this.appStyle.palette.brand : $r('sys.color.font_secondary')
+      })
+      Text(label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(TAB_LABEL_SIZE)
+        .fontWeight(600)
+        .fontColor(this.tab === index ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+    }
+    .justifyContent(FlexAlign.Center)
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
     // 窗口是沉浸式布局（EntryAbility）：背景和 Tabs 铺满整个窗口，悬浮栏的 barBottomMargin
     // 从屏幕底边算起；各页签用 TabPage 让开状态栏，内容从标题栏下面滚过去。
@@ -504,8 +512,7 @@ struct Index {
               onRuntimePreview: (profile: string, name: string): void => this.openProfileRuntimePreview(profile, name)
             })
           }
-          .tabBar(tabBar($r('sys.symbol.house'), $r('sys.symbol.house_fill'), $r('app.string.tab_home'),
-            this.appStyle.palette.brand, this.appStyle.fontFamily))
+          .tabBar(this.TabItem('dashboard', $r('app.string.tab_home'), Tab.Home))
           .opacity(this.tabAlpha)
 
           TabContent() {
@@ -524,8 +531,7 @@ struct Index {
               onSearchingChanged: (searching: boolean): void => { this.proxySearching = searching; }
             })
           }
-          .tabBar(tabBar($r('sys.symbol.paperplane'), $r('sys.symbol.paperplane_fill'), $r('app.string.tab_proxies'),
-            this.appStyle.palette.brand, this.appStyle.fontFamily))
+          .tabBar(this.TabItem('proxies', $r('app.string.tab_proxies'), Tab.Proxies))
           .opacity(this.tabAlpha)
 
           TabContent() {
@@ -539,8 +545,7 @@ struct Index {
               onRuntimePreview: (profile: string, name: string): void => this.openProfileRuntimePreview(profile, name),
             })
           }
-          .tabBar(tabBar($r('sys.symbol.doc_text'), $r('sys.symbol.doc_text_fill'), $r('app.string.tab_profiles'),
-            this.appStyle.palette.brand, this.appStyle.fontFamily))
+          .tabBar(this.TabItem('profiles', $r('app.string.tab_profiles'), Tab.Profiles))
           .opacity(this.tabAlpha)
 
           TabContent() {
@@ -555,8 +560,7 @@ struct Index {
               onOpen: (route: ToolRoute): void => this.openToolRoute(route)
             })
           }
-          .tabBar(tabBar($r('sys.symbol.square_grid_2x2'), $r('sys.symbol.square_grid_2x2'),
-            $r('app.string.tab_tools'), this.appStyle.palette.brand, this.appStyle.fontFamily))
+          .tabBar(this.TabItem('tools', $r('app.string.tab_tools'), Tab.Tools))
           .opacity(this.tabAlpha)
         }
         .scrollable(false)

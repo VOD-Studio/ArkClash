@@ -2,6 +2,7 @@ import { AppearanceColorStyle, appearanceHex } from '../../components/Appearance
 import {
   AppearanceGlass, AppearanceMode, AppearanceSettings, AppearanceState, appAppearance
 } from '../../components/AppearanceState';
+import { AppIcon } from '../../components/AppIcon';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -39,6 +40,22 @@ const NAV_OPTIONS: CapsuleSegOption[] = [
   { key: 'docked', label: $r('app.string.theme_docked') }
 ];
 
+interface IconSetOption {
+  key: string;
+  label: Resource;
+}
+
+// 设置里可选的图标集；手绘贴纸需要位移滤镜，暂未提供。
+const ICON_SETS: IconSetOption[] = [
+  { key: 'bold', label: $r('app.string.icon_set_bold') },
+  { key: 'line', label: $r('app.string.icon_set_line') },
+  { key: 'solid', label: $r('app.string.icon_set_solid') },
+  { key: 'glass', label: $r('app.string.icon_set_glass') },
+  { key: 'flow', label: $r('app.string.icon_set_flow') }
+];
+
+const ICON_SAMPLES: string[] = ['dashboard', 'proxies', 'profiles', 'tools', 'search'];
+
 const SCALE_OPTIONS: CapsuleSegOption[] = [
   { key: 'small', label: $r('app.string.theme_scale_small') },
   { key: 'standard', label: $r('app.string.theme_standard') },
@@ -50,11 +67,59 @@ const GLASS_OPTIONS: CapsuleSegOption[] = [
   { key: 'on', label: $r('app.string.theme_ultra') }
 ];
 
+// 分段行：选中项由自己从外观设置里读，设置一变就刷新；
+// 之前由父级把下标传进来，设置保存后下标不更新，界面看起来像没点中。
+@ComponentV2
+struct ThemeSegRow {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param label: Resource = $r('app.string.theme_mode');
+  @Param options: CapsuleSegOption[] = [];
+  // mode / darkBg / style / scale / nav / glass
+  @Param field: string = 'mode';
+  @Param reduceMotion: boolean = true;
+  @Event onSelect: (idx: number) => void = () => {};
+
+  private selectedIndex(): number {
+    const config = this.appStyle.config;
+    switch (this.field) {
+      case 'mode': return config.mode === 'light' ? 1 : (config.mode === 'dark' ? 2 : 0);
+      case 'darkBg': return config.pureBlack ? 1 : 0;
+      case 'style': return Math.max(0, STYLE_KEYS.indexOf(config.style));
+      case 'scale': {
+        const scale = Math.min(1.75, config.customScale ? config.scale : this.appStyle.systemScale);
+        return scale <= 0.92 ? 0 : (scale >= 1.1 ? 2 : 1);
+      }
+      case 'nav': return this.appStyle.floating ? 0 : 1;
+      default: return this.appStyle.glass === 'none' ? 0 : 1;
+    }
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      Text(this.label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      CapsuleSeg({
+        options: this.options,
+        selectedIndex: this.selectedIndex(),
+        reduceMotion: this.reduceMotion,
+        onSelect: (idx: number): void => this.onSelect(idx)
+      })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+  }
+}
+
 @ComponentV2
 export struct ThemePage {
   @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private fontsOpen: boolean = false;
+  @Local private iconsOpen: boolean = false;
   private shown: boolean = false;
 
   @Computed
@@ -63,22 +128,7 @@ export struct ThemePage {
     return Math.min(1.75, scale);
   }
 
-  private modeIndex(): number {
-    const mode = this.appStyle.config.mode;
-    return mode === 'light' ? 1 : (mode === 'dark' ? 2 : 0);
-  }
-
-  private styleIndex(): number {
-    const idx = STYLE_KEYS.indexOf(this.appStyle.config.style);
-    return idx >= 0 ? idx : 0;
-  }
-
   // 文字大小三档：按当前生效的缩放归到小 / 标准 / 大。
-  private scaleIndex(): number {
-    const scale = this.displayedScale;
-    return scale <= 0.92 ? 0 : (scale >= 1.1 ? 2 : 1);
-  }
-
   private async change(update: (config: AppearanceSettings) => void): Promise<void> {
     try {
       await this.appStyle.save(update);
@@ -139,33 +189,18 @@ export struct ThemePage {
   }
 
   @Builder
-  SegmentRow(label: Resource, options: CapsuleSegOption[], selected: number, onSelect: (idx: number) => void) {
-    Column({ space: 10 }) {
-      Text(label)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('sys.color.font_primary'))
-        .width('100%')
-      CapsuleSeg({
-        options: options,
-        selectedIndex: selected,
-        reduceMotion: this.reduceMotion,
-        onSelect: onSelect
-      })
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+  SegmentRow(label: Resource, options: CapsuleSegOption[], field: string, onSelect: (idx: number) => void) {
+    ThemeSegRow({ label: label, options: options, field: field, reduceMotion: this.reduceMotion, onSelect: onSelect })
   }
 
   @Builder
   AppearanceRows() {
-    this.SegmentRow($r('app.string.theme_mode'), MODE_OPTIONS, this.modeIndex(), (index: number): void => {
+    this.SegmentRow($r('app.string.theme_mode'), MODE_OPTIONS, 'mode', (index: number): void => {
       const modes: AppearanceMode[] = ['system', 'light', 'dark'];
       this.change((config: AppearanceSettings): void => { config.mode = modes[index] ?? 'system'; });
     })
     this.Rule()
-    this.SegmentRow($r('app.string.theme_pure_black_mode'), DARK_BG_OPTIONS, this.appStyle.config.pureBlack ? 1 : 0,
+    this.SegmentRow($r('app.string.theme_pure_black_mode'), DARK_BG_OPTIONS, 'darkBg',
       (index: number): void => {
         this.change((config: AppearanceSettings): void => { config.pureBlack = index === 1; });
       })
@@ -214,7 +249,7 @@ export struct ThemePage {
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
 
     this.Rule()
-    this.SegmentRow($r('app.string.theme_color_style'), STYLE_OPTIONS, this.styleIndex(), (index: number): void => {
+    this.SegmentRow($r('app.string.theme_color_style'), STYLE_OPTIONS, 'style', (index: number): void => {
       const style = STYLE_KEYS[index] ?? 'vivid';
       this.change((config: AppearanceSettings): void => { config.style = style; });
     })
@@ -243,22 +278,75 @@ export struct ThemePage {
     .onClick((): void => { this.fontsOpen = true; })
 
     this.Rule()
-    this.SegmentRow($r('app.string.theme_text_scale'), SCALE_OPTIONS, this.scaleIndex(),
+    this.SegmentRow($r('app.string.theme_text_scale'), SCALE_OPTIONS, 'scale',
       (index: number): void => { this.selectScale(index); })
+  }
+
+  private iconSetLabel(): Resource {
+    const found = ICON_SETS.find((option: IconSetOption): boolean => option.key === this.appStyle.config.iconSet);
+    return (found ?? ICON_SETS[0]).label;
   }
 
   @Builder
   InterfaceRows() {
-    this.SegmentRow($r('app.string.theme_navigation'), NAV_OPTIONS, this.appStyle.floating ? 0 : 1,
+    Row({ space: 12 }) {
+      Text($r('app.string.theme_icon_set'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Text(this.iconSetLabel())
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(14)
+        .fontColor($r('sys.color.font_secondary'))
+      AppIcon({ name: 'forward', iconSize: 18, iconColor: $r('sys.color.icon_secondary') })
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: 16, right: 16 })
+    .id('theme-icon-set-open')
+    .onClick((): void => { this.iconsOpen = true; })
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_navigation'), NAV_OPTIONS, 'nav',
       (index: number): void => {
         this.change((config: AppearanceSettings): void => { config.floating = index === 0; });
       })
     this.Rule()
-    this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, this.appStyle.glass === 'none' ? 0 : 1,
+    this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, 'glass',
       (index: number): void => {
         const glass: AppearanceGlass = index === 0 ? 'none' : (this.appStyle.glass === 'ultra' ? 'ultra' : 'standard');
         this.change((config: AppearanceSettings): void => { config.glass = glass; });
       })
+  }
+
+  // 图标风格抽屉：每行一套，右边是这套的四个页签图标和搜索图标。
+  @Builder
+  IconSetSheet() {
+    Column() {
+      ForEach(ICON_SETS, (option: IconSetOption, index: number) => {
+        if (index > 0) { this.Rule() }
+        Row({ space: 12 }) {
+          Text(option.label)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontColor(this.appStyle.config.iconSet === option.key ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+            .layoutWeight(1)
+          ForEach(ICON_SAMPLES, (name: string) => {
+            AppIcon({ name: name, iconSize: 24, iconSet: option.key, iconColor: $r('sys.color.icon_primary') })
+          }, (name: string): string => `${option.key}:${name}`)
+        }
+        .width('100%')
+        .height(60)
+        .padding({ left: 16, right: 16 })
+        .backgroundColor(this.appStyle.config.iconSet === option.key ? this.appStyle.palette.selectionTonal : Color.Transparent)
+        .onClick((): void => {
+          this.change((config: AppearanceSettings): void => { config.iconSet = option.key; });
+          this.iconsOpen = false;
+        })
+      }, (option: IconSetOption): string => option.key)
+    }
+    .width('100%')
+    .padding({ bottom: 24 })
   }
 
   @Builder
@@ -297,6 +385,15 @@ export struct ThemePage {
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 32 })
         .width('100%')
         .constraintSize({ maxWidth: 640 })
+        .bindSheet($$this.iconsOpen, this.IconSetSheet, {
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
+          showClose: false,
+          title: { title: $r('app.string.theme_icon_set') },
+          systemMaterial: this.appStyle.sheetMaterial(),
+          backgroundColor: this.appStyle.palette.pageBackground
+        })
+
       }
       .width('100%')
       .height('100%')

@@ -7791,6 +7791,30 @@
     {
       "name": "records_duration_hour",
       "value": "%dh %sm"
+    },
+    {
+      "name": "theme_icon_set",
+      "value": "Icon style"
+    },
+    {
+      "name": "icon_set_line",
+      "value": "Thin line"
+    },
+    {
+      "name": "icon_set_solid",
+      "value": "Rounded solid"
+    },
+    {
+      "name": "icon_set_glass",
+      "value": "Glass"
+    },
+    {
+      "name": "icon_set_bold",
+      "value": "Bold rounded"
+    },
+    {
+      "name": "icon_set_flow",
+      "value": "Flow outline"
     }
   ]
 }

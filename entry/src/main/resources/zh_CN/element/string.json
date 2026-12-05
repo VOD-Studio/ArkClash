@@ -7771,6 +7771,30 @@
     {
       "name": "records_duration_hour",
       "value": "%d 时 %s 分"
+    },
+    {
+      "name": "theme_icon_set",
+      "value": "图标风格"
+    },
+    {
+      "name": "icon_set_line",
+      "value": "细线"
+    },
+    {
+      "name": "icon_set_solid",
+      "value": "圆润实心"
+    },
+    {
+      "name": "icon_set_glass",
+      "value": "通透玻璃"
+    },
+    {
+      "name": "icon_set_bold",
+      "value": "粗线圆润"
+    },
+    {
+      "name": "icon_set_flow",
+      "value": "流光描边"
     }
   ]
 }
