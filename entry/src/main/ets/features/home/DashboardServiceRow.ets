@@ -1,7 +1,10 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { connection, Connection } from '../../client/Connection';
 import { ServiceResult } from '../../client/ServiceCheck';
 import { ServiceAvailability } from '../../client/ServiceRuleTypes';
 import { uiResourceText } from '../../components/ResourceText';
+import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
+import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { ServiceSlot, serviceInfo } from './Services';
 import { AppGlyph } from '../../components/AppGlyph';
 
@@ -101,43 +104,80 @@ export function serviceFailed(result: ServiceResult): boolean {
 @ComponentV2
 export struct DashboardServiceRow {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param slot: ServiceSlot = { id: '', visible: false, legacy: false, raw: {} };
-  @Param result: ServiceResult | undefined = undefined;
-  @Param checking: boolean = false;
+  // 直接订阅共享的 @ObservedV2 状态：列表行按 slotId 稳定复用，开关与检测结果到达后原地刷新。
+  @Local private conn: Connection = connection;
+  @Local private settings: DashboardSettings = dashboardSettings;
+  @Local private state: DashboardServiceState = dashboardServiceState;
+  @Param slotId: string = '';
   @Param managing: boolean = false;
-  @Param saving: boolean = false;
-  @Param canDisable: boolean = true;
-  @Param shownOnDashboard: boolean = false;
-  @Param failed: boolean = false;
-  @Param canRun: boolean = true;
-  // 未连接：不展示结果，点按只提示连接后可检测。
-  @Param off: boolean = false;
   @Event onToggle: (visible: boolean) => void = () => {};
   @Event onRun: () => void = () => {};
 
+  private slot(): ServiceSlot | undefined {
+    return this.settings.services.find((item: ServiceSlot): boolean => item.id === this.slotId);
+  }
+
+  private result(): ServiceResult | undefined {
+    return this.state.results[this.slotId];
+  }
+
+  private checking(): boolean {
+    return this.state.busy && (this.state.busyIds.includes(this.slotId) || this.result() === undefined);
+  }
+
+  private off(): boolean {
+    return !this.conn.connected;
+  }
+
+  private canRun(): boolean {
+    return !this.state.busy && !this.conn.busy && !this.conn.modePending;
+  }
+
+  private saving(): boolean {
+    return this.settings.saving || this.settings.hasDraft;
+  }
+
+  private enabledIds(): string[] {
+    return this.settings.services
+      .filter((item: ServiceSlot): boolean => item.visible)
+      .map((item: ServiceSlot): string => item.id);
+  }
+
+  private canDisable(): boolean {
+    return this.enabledIds().length > 1;
+  }
+
+  private shownOnDashboard(): boolean {
+    return this.enabledIds().slice(0, 4).includes(this.slotId);
+  }
+
   private accessibleName(): string {
     try {
-      return uiResourceText(this.getUIContext(), serviceInfo(this.slot.id)?.name ?? this.slot.id);
+      return uiResourceText(this.getUIContext(), serviceInfo(this.slotId)?.name ?? this.slotId);
     } catch (error) {
-      return this.slot.id;
+      return this.slotId;
     }
   }
 
   private statusLabel(): ResourceStr {
-    if (this.off) { return $r('app.string.dash_service_untested'); }
-    return this.failed && this.result === undefined && !this.checking ?
-      $r('app.string.dash_probe_failed') : serviceConnectivityLabel(this.result, this.checking);
+    if (this.off()) { return $r('app.string.dash_service_untested'); }
+    const result = this.result();
+    // 已有结果时刷新保留旧读数，只用低透明度示意进行中，不先清空再填。
+    const initialChecking = this.checking() && result === undefined;
+    return this.state.failed && result === undefined && !initialChecking ?
+      $r('app.string.dash_probe_failed') : serviceConnectivityLabel(result, initialChecking);
   }
 
   private statusColor(): ResourceColor {
-    if (this.off) { return $r('sys.color.font_tertiary'); }
-    if (this.result === undefined) {
-      return this.failed ? $r('app.color.status_error') : $r('sys.color.font_tertiary');
+    if (this.off()) { return $r('sys.color.font_tertiary'); }
+    const result = this.result();
+    if (result === undefined) {
+      return this.state.failed ? $r('app.color.status_error') : $r('sys.color.font_tertiary');
     }
-    if (this.result.reachability === 'reachable') {
+    if (result.reachability === 'reachable') {
       return $r('app.color.success_foreground');
     }
-    return this.result.reachability === 'restricted' || this.result.failure === 'capacity' ?
+    return result.reachability === 'restricted' || result.failure === 'capacity' ?
       $r('app.color.warning') : $r('app.color.status_error');
   }
 
@@ -145,13 +185,13 @@ export struct DashboardServiceRow {
   Content() {
     Row({ space: 12 }) {
       Stack() {
-        if (serviceInfo(this.slot.id) !== undefined) {
-          Image(serviceInfo(this.slot.id)?.icon)
+        if (serviceInfo(this.slotId) !== undefined) {
+          Image(serviceInfo(this.slotId)?.icon)
             .width(24)
             .height(24)
             .objectFit(ImageFit.Contain)
         } else {
-          Text(this.slot.id.slice(0, 1).toUpperCase()).fontFamily(this.appStyle.fontFamily).fontSize(18)
+          Text(this.slotId.slice(0, 1).toUpperCase()).fontFamily(this.appStyle.fontFamily).fontSize(18)
         }
       }
       .width(40)
@@ -159,7 +199,7 @@ export struct DashboardServiceRow {
       .borderRadius(12)
       .backgroundColor($r('app.color.service_icon_background'))
       Column({ space: 2 }) {
-        Text(serviceInfo(this.slot.id)?.name ?? this.slot.id)
+        Text(serviceInfo(this.slotId)?.name ?? this.slotId)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
           .lineHeight(22)
@@ -169,15 +209,15 @@ export struct DashboardServiceRow {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if (this.managing) {
-          Text(this.shownOnDashboard ? $r('app.string.dash_service_shown') : '')
+          Text(this.shownOnDashboard() ? $r('app.string.dash_service_shown') : '')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(11)
             .lineHeight(16)
             .height(16)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
-        } else if (!this.off && this.result !== undefined && this.result.region !== '') {
-          Text(this.result.region)
+        } else if (!this.off() && this.result() !== undefined && (this.result()?.region ?? '') !== '') {
+          Text(this.result()?.region ?? '')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
             .lineHeight(16)
@@ -190,14 +230,14 @@ export struct DashboardServiceRow {
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
       if (this.managing) {
-        Toggle({ type: ToggleType.Switch, isOn: this.slot.visible })
-          .enabled(!this.saving && (!this.slot.visible || this.canDisable))
+        Toggle({ type: ToggleType.Switch, isOn: this.slot()?.visible ?? false })
+          .enabled(!this.saving() && (!(this.slot()?.visible ?? false) || this.canDisable()))
           .accessibilityText(this.accessibleName())
           .onChange((visible: boolean): void => { this.onToggle(visible); })
         AppGlyph({ name: 'sort', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
       } else {
         Stack({ alignContent: Alignment.End }) {
-          if (this.checking) {
+          if (this.checking() && this.result() === undefined) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
             Text(this.statusLabel())
@@ -207,6 +247,7 @@ export struct DashboardServiceRow {
               .fontWeight(500)
               .fontFeature('"tnum" on')
               .fontColor(this.statusColor())
+              .opacity(!this.off() && this.checking() && this.result() !== undefined ? 0.55 : 1)
               .textAlign(TextAlign.End)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -232,11 +273,16 @@ export struct DashboardServiceRow {
       .width('100%')
       .padding(0)
       .borderRadius(16)
-      .stateStyles({ disabled: { .opacity(1) } })
-      .enabled(this.canRun && serviceInfo(this.slot.id) !== undefined)
+      // 检测期间不用 enabled(false)：系统会把整行内容调淡，改为禁点按保持清晰显示。
+      .stateEffect(this.canRun() && serviceInfo(this.slotId) !== undefined)
+      .hitTestBehavior(this.canRun() && serviceInfo(this.slotId) !== undefined ? HitTestMode.Default : HitTestMode.None)
       .accessibilityText(this.accessibleName())
       .accessibilityDescription(uiResourceText(this.getUIContext(), this.statusLabel()))
-      .onClick((): void => { this.onRun(); })
+      .onClick((): void => {
+        if (this.canRun() && serviceInfo(this.slotId) !== undefined) {
+          this.onRun();
+        }
+      })
     }
   }
 }

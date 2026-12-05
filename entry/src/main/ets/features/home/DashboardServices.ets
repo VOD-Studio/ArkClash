@@ -19,6 +19,7 @@ export struct DashboardServices {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Param profileId: string = '';
   @Local conn: Connection = connection;
   @Local settings: DashboardSettings = dashboardSettings;
@@ -106,24 +107,6 @@ export struct DashboardServices {
 
 
   @Builder
-  ServiceItem(slot: ServiceSlot) {
-    DashboardServiceRow({
-      slot: slot,
-      result: this.state.results[slot.id],
-      checking: this.state.busy && (this.state.busyIds.includes(slot.id) || this.state.results[slot.id] === undefined),
-      off: !this.conn.connected,
-      failed: this.state.failed,
-      canRun: !this.state.busy && !this.conn.busy && !this.conn.modePending,
-      managing: this.managing,
-      saving: this.settings.saving || this.settings.hasDraft,
-      canDisable: this.enabledSlots().length > 1,
-      shownOnDashboard: this.enabledIds().slice(0, 4).includes(slot.id),
-      onToggle: (visible: boolean): void => { this.setVisible(slot.id, visible); },
-      onRun: (): void => { this.run([slot.id]); }
-    })
-  }
-
-  @Builder
   SheetHeader() {
     Row({ space: HEADER_GAP }) {
       Column({ space: 1 }) {
@@ -145,28 +128,28 @@ export struct DashboardServices {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      if (!this.managing) {
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
-          if (this.state.busy) {
-            LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE).color(this.appStyle.palette.brand)
-              .hitTestBehavior(HitTestMode.None)
-          } else {
-            AppGlyph({ name: 'sync', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+        if (this.state.busy) {
+          LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE).color(this.appStyle.palette.brand)
+            .hitTestBehavior(HitTestMode.None)
+        } else {
+          AppGlyph({ name: 'sync', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .enabled(!this.conn.busy && !this.conn.modePending)
-        .accessibilityText(this.state.busy ? $r('app.string.action_cancel') : $r('app.string.dash_check_all'))
-        .onClick((): void => {
-          if (this.state.busy) {
-            this.manualGeneration++;
-            this.state.cancel();
-          } else {
-            this.run(this.enabledIds());
-          }
-        })
       }
+      .attributeModifier(HEADER_ACTION)
+      .systemMaterial(this.appStyle.headerMaterial())
+      .enabled(!this.managing && !this.conn.busy && !this.conn.modePending)
+      .visibility(this.managing ? Visibility.Hidden : Visibility.Visible)
+      .accessibilityText(this.state.busy ? $r('app.string.action_cancel') : $r('app.string.dash_check_all'))
+      .onClick((): void => {
+        if (this.managing) { return; }
+        if (this.state.busy) {
+          this.manualGeneration++;
+          this.state.cancel();
+        } else {
+          this.run(this.enabledIds());
+        }
+      })
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
         AppGlyph({ name: this.managing ? 'check' : 'edit', iconSize: HEADER_ICON_SIZE,
           iconColor: this.managing ? this.appStyle.palette.brand : $r('sys.color.font_primary') })
@@ -188,12 +171,26 @@ export struct DashboardServices {
       List({ space: 0 }) {
         if (this.managing) {
           ForEach(this.settings.services, (slot: ServiceSlot): void => {
-            ListItem() { this.ServiceItem(slot) }
-          }, (slot: ServiceSlot): string => `${slot.id}:${slot.visible}`)
+            ListItem() {
+              DashboardServiceRow({
+                slotId: slot.id,
+                managing: true,
+                onToggle: (visible: boolean): void => { this.setVisible(slot.id, visible); },
+                onRun: (): void => { this.run([slot.id]); }
+              })
+            }
+          }, (slot: ServiceSlot): string => slot.id)
             .onMove((from: number, to: number): void => { this.move(from, to); })
         } else {
           ForEach(this.enabledSlots(), (slot: ServiceSlot): void => {
-            ListItem() { this.ServiceItem(slot) }
+            ListItem() {
+              DashboardServiceRow({
+                slotId: slot.id,
+                managing: false,
+                onToggle: (visible: boolean): void => { this.setVisible(slot.id, visible); },
+                onRun: (): void => { this.run([slot.id]); }
+              })
+            }
           }, (slot: ServiceSlot): string => slot.id)
         }
       }
@@ -210,12 +207,13 @@ export struct DashboardServices {
     .padding({ top: 8, bottom: 24 })
   }
 
-  private checking(slot: ServiceSlot): boolean {
-    return this.conn.connected && this.state.busyIds.includes(slot.id);
+  // 仅首次尚无结果时显示转圈；已有结果后再次刷新保留旧读数，新结果到位原地替换。
+  private initialChecking(slot: ServiceSlot): boolean {
+    return this.conn.connected && this.state.busyIds.includes(slot.id) && this.state.results[slot.id] === undefined;
   }
 
   private latencyOf(slot: ServiceSlot): number {
-    return this.conn.connected && !this.checking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
+    return this.conn.connected && !this.initialChecking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
   }
 
   private statusWord(slot: ServiceSlot): ResourceStr {
@@ -225,7 +223,7 @@ export struct DashboardServices {
   }
 
   private dotColor(slot: ServiceSlot): ResourceColor {
-    if (!this.conn.connected || this.checking(slot)) { return $r('sys.color.font_tertiary'); }
+    if (!this.conn.connected || this.initialChecking(slot)) { return $r('sys.color.font_tertiary'); }
     const result = this.state.results[slot.id];
     if (result?.reachability === 'reachable') { return $r('app.color.status_connected'); }
     return result === undefined && !this.state.failed ? $r('sys.color.font_tertiary') : $r('app.color.warning');
@@ -260,10 +258,14 @@ export struct DashboardServices {
         .height(40)
         .borderRadius(13)
         .backgroundColor($r('app.color.service_icon_background'))
-        Circle({ width: 11, height: 11 })
-          .fill(this.dotColor(slot))
-          .stroke(this.appStyle.palette.cardBackground)
-          .strokeWidth(2.5)
+        // 用带边框的圆角 Row 代替 Circle.fill，状态切换时颜色可平滑过渡。
+        Row()
+          .width(13)
+          .height(13)
+          .borderRadius(6.5)
+          .backgroundColor(this.dotColor(slot))
+          .border({ width: 2.5, color: this.appStyle.palette.cardBackground })
+          .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
           .offset({ x: 3, y: 3 })
       }
       .width(40)
@@ -271,13 +273,14 @@ export struct DashboardServices {
       .grayscale(this.conn.connected ? 0 : 1)
       .opacity(this.conn.connected ? 1 : 0.55)
       Row({ space: 1 }) {
-        if (this.checking(slot)) {
+        if (this.initialChecking(slot)) {
           LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
         } else if (this.latencyOf(slot) > 0) {
           Text(this.latencyOf(slot).toString())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(this.latencyOf(slot) < SLOW_LATENCY_MS ? 17 : 14)
             .lineHeight(20)
+            .height(20)
             .fontWeight(600)
             .fontFeature('"tnum" on')
             .fontColor(this.valueColor(slot, this.latencyOf(slot)))
@@ -286,12 +289,14 @@ export struct DashboardServices {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(11)
             .lineHeight(20)
+            .height(20)
             .fontColor($r('sys.color.font_tertiary'))
         } else {
           Text(this.statusWord(slot))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .lineHeight(20)
+            .height(20)
             .fontWeight(500)
             .fontColor(this.valueColor(slot, 0))
             .maxLines(1)
@@ -308,13 +313,15 @@ export struct DashboardServices {
 
   build() {
     Column({ space: 14 }) {
-      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: this.interactive })
+      DashboardCardHeader({ title: $r('app.string.card_services'), glyph: 'verified', chevron: true,
+        chevronVisible: this.interactive })
       Row() {
         ForEach(this.enabledSlots().slice(0, 4), (slot: ServiceSlot): void => {
           this.ServiceCell(slot)
         }, (slot: ServiceSlot): string => slot.id)
       }
       .width('100%')
+      .height(68)
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
