@@ -2080,3 +2080,22 @@ test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排�
   assert.equal(month.domains[0].name, 'openai.com');
   } finally { await h.cleanup(); }
 });
+
+test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': { preferences: { getPreferencesSync: () => ({ getSync: () => '', putSync: () => {}, flush: async () => {} }) } },
+    '@kit.ConnectivityKit': { wifiManager: { getLinkedInfo: async () => ({ ssid: '' }), getScanInfoList: () => [], on: () => {}, off: () => {} } }
+  });
+  try {
+    const { normalizeWifiSsid, parseTrustedWifiList } = h.load('client/TrustedWifi.ets');
+    assert.equal(normalizeWifiSsid('"Home-5G"'), 'Home-5G');
+    assert.equal(normalizeWifiSsid('<unknown ssid>'), '');
+    assert.equal(normalizeWifiSsid('   '), '');
+    assert.deepEqual(
+      parseTrustedWifiList(JSON.stringify(['"Home-5G"', 'Office', 'Home-5G', '<unknown ssid>', ''])),
+      ['Home-5G', 'Office']
+    );
+    assert.deepEqual(parseTrustedWifiList('broken-json'), []);
+  } finally { await h.cleanup(); }
+});

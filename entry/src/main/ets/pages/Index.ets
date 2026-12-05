@@ -26,6 +26,7 @@ import { AboutPage } from '../features/tools/AboutPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
 import { AdvancedConfigPage } from '../features/tools/AdvancedConfigPage';
 import { ExtensionsPage } from '../features/tools/ExtensionsPage';
+import { LanSharingPage } from '../features/tools/LanSharingPage';
 import { NetworkPage } from '../features/tools/NetworkPage';
 import { RunPage } from '../features/tools/RunPage';
 import { ThemePage } from '../features/tools/ThemePage';
@@ -340,8 +341,8 @@ struct Index {
       this.openDiagnostic('recent');
       return;
     }
-    // 局域网共享、测速与订阅、内核与资源在各自子 issue 独立拆分前先衔接现有设置/资源页。
-    if (route === ToolRoute.LanSharing || route === ToolRoute.SpeedSubscription) {
+    // 测速与订阅、内核与资源在后续子 issue 独立拆分前先衔接现有设置/资源页。
+    if (route === ToolRoute.SpeedSubscription) {
       this.stack.pushPath({ name: ToolRoute.General });
       return;
     }
@@ -355,7 +356,13 @@ struct Index {
   @Builder
   Routes(name: string, param: Object) {
     if (name === ToolRoute.Run) {
-      RunPage({ foreground: this.foreground })
+      RunPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
+    } else if (name === ToolRoute.LanSharing) {
+      LanSharingPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        onOpenDevice: (ip: string): void => this.openDiagnostic('live', ip)
+      })
     } else if (name === ToolRoute.Theme) {
       ThemePage({ reduceMotion: this.reduceMotion })
     } else if (name === ToolRoute.AccessControl) {

@@ -5,7 +5,7 @@ import { getAllowLan, getProxyPort } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { copyText } from './DashboardCopy';
-import { lanNetwork } from './LanAddress';
+import { lanNetwork } from '../../client/LanAddress';
 
 /** 局域网代理卡：开关局域网内其他设备访问本机代理端口；生效后点卡片复制代理地址。 */
 @ComponentV2

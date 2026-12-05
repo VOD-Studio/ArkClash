@@ -7055,6 +7055,186 @@
     {
       "name": "traffic_breakdown_empty",
       "value": "该时段暂无流量分布记录"
+    },
+    {
+      "name": "run_section_connection",
+      "value": "连接"
+    },
+    {
+      "name": "run_section_on_demand",
+      "value": "按需运行"
+    },
+    {
+      "name": "run_trusted_wifi_toggle",
+      "value": "连上信任的 Wi‑Fi 时断开"
+    },
+    {
+      "name": "run_trusted_wifi_keep_enabled",
+      "value": "已同时开启后台保活"
+    },
+    {
+      "name": "run_trusted_wifi_current",
+      "value": "当前网络"
+    },
+    {
+      "name": "run_trusted_wifi_add",
+      "value": "添加 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_add_title",
+      "value": "添加信任的 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_placeholder",
+      "value": "Wi‑Fi 名称（SSID）"
+    },
+    {
+      "name": "run_trusted_wifi_nearby",
+      "value": "附近 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_confirm_add",
+      "value": "添加"
+    },
+    {
+      "name": "run_trusted_wifi_added",
+      "value": "已添加 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_duplicate",
+      "value": "该 Wi‑Fi 已存在"
+    },
+    {
+      "name": "run_trusted_wifi_remove_title",
+      "value": "移除「%s」？"
+    },
+    {
+      "name": "run_trusted_wifi_remove_action",
+      "value": "移除"
+    },
+    {
+      "name": "run_trusted_wifi_removed",
+      "value": "已移除 Wi‑Fi"
+    },
+    {
+      "name": "run_permission_allowed",
+      "value": "已允许"
+    },
+    {
+      "name": "run_permission_pending",
+      "value": "待授权"
+    },
+    {
+      "name": "lan_sharing_off",
+      "value": "未开启"
+    },
+    {
+      "name": "lan_sharing_off_hint",
+      "value": "其他设备无法使用"
+    },
+    {
+      "name": "lan_sharing_no_address",
+      "value": "等待局域网地址"
+    },
+    {
+      "name": "lan_sharing_proto_hint",
+      "value": "HTTP 与 SOCKS5 共用"
+    },
+    {
+      "name": "lan_sharing_copy",
+      "value": "复制地址"
+    },
+    {
+      "name": "lan_sharing_copied",
+      "value": "已复制地址"
+    },
+    {
+      "name": "lan_sharing_allow",
+      "value": "允许局域网连接"
+    },
+    {
+      "name": "lan_sharing_port",
+      "value": "端口"
+    },
+    {
+      "name": "lan_sharing_port_hint",
+      "value": "可用范围 1024–49151"
+    },
+    {
+      "name": "lan_sharing_port_invalid",
+      "value": "请输入 1024–49151 之间的可用端口"
+    },
+    {
+      "name": "lan_sharing_port_conflict",
+      "value": "与其他代理端口冲突"
+    },
+    {
+      "name": "lan_sharing_auth",
+      "value": "需要认证"
+    },
+    {
+      "name": "lan_sharing_username",
+      "value": "用户名"
+    },
+    {
+      "name": "lan_sharing_password",
+      "value": "密码"
+    },
+    {
+      "name": "lan_sharing_unset",
+      "value": "未设置"
+    },
+    {
+      "name": "lan_sharing_auth_invalid",
+      "value": "用户名（不能含冒号）和密码不能为空"
+    },
+    {
+      "name": "lan_sharing_saved",
+      "value": "已保存"
+    },
+    {
+      "name": "lan_sharing_devices_heading",
+      "value": "正在使用的设备"
+    },
+    {
+      "name": "lan_sharing_devices_heading_count",
+      "value": "正在使用的设备 · %d 台"
+    },
+    {
+      "name": "lan_sharing_devices_empty",
+      "value": "暂无其他设备连接"
+    },
+    {
+      "name": "lan_sharing_devices_offline",
+      "value": "连接代理后显示局域网设备"
+    },
+    {
+      "name": "lan_sharing_device_conns",
+      "value": "%d 个连接"
+    },
+    {
+      "name": "theme_section_appearance",
+      "value": "外观"
+    },
+    {
+      "name": "theme_section_color",
+      "value": "颜色"
+    },
+    {
+      "name": "theme_section_text",
+      "value": "文字"
+    },
+    {
+      "name": "theme_section_interface",
+      "value": "界面"
+    },
+    {
+      "name": "theme_scale_small",
+      "value": "小"
+    },
+    {
+      "name": "theme_scale_large",
+      "value": "大"
     }
   ]
 }

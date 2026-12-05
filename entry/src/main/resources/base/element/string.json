@@ -7075,6 +7075,186 @@
     {
       "name": "traffic_breakdown_empty",
       "value": "No traffic recorded in this range yet"
+    },
+    {
+      "name": "run_section_connection",
+      "value": "Connection"
+    },
+    {
+      "name": "run_section_on_demand",
+      "value": "On demand"
+    },
+    {
+      "name": "run_trusted_wifi_toggle",
+      "value": "Disconnect on trusted Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_keep_enabled",
+      "value": "Background keep-alive enabled"
+    },
+    {
+      "name": "run_trusted_wifi_current",
+      "value": "Current network"
+    },
+    {
+      "name": "run_trusted_wifi_add",
+      "value": "Add Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_add_title",
+      "value": "Add trusted Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_placeholder",
+      "value": "Wi-Fi name (SSID)"
+    },
+    {
+      "name": "run_trusted_wifi_nearby",
+      "value": "Nearby Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_confirm_add",
+      "value": "Add"
+    },
+    {
+      "name": "run_trusted_wifi_added",
+      "value": "Wi-Fi added"
+    },
+    {
+      "name": "run_trusted_wifi_duplicate",
+      "value": "Wi-Fi already added"
+    },
+    {
+      "name": "run_trusted_wifi_remove_title",
+      "value": "Remove \"%s\"?"
+    },
+    {
+      "name": "run_trusted_wifi_remove_action",
+      "value": "Remove"
+    },
+    {
+      "name": "run_trusted_wifi_removed",
+      "value": "Wi-Fi removed"
+    },
+    {
+      "name": "run_permission_allowed",
+      "value": "Allowed"
+    },
+    {
+      "name": "run_permission_pending",
+      "value": "Not allowed"
+    },
+    {
+      "name": "lan_sharing_off",
+      "value": "Off"
+    },
+    {
+      "name": "lan_sharing_off_hint",
+      "value": "Other devices cannot connect"
+    },
+    {
+      "name": "lan_sharing_no_address",
+      "value": "Waiting for LAN address"
+    },
+    {
+      "name": "lan_sharing_proto_hint",
+      "value": "Shared by HTTP and SOCKS5"
+    },
+    {
+      "name": "lan_sharing_copy",
+      "value": "Copy address"
+    },
+    {
+      "name": "lan_sharing_copied",
+      "value": "Address copied"
+    },
+    {
+      "name": "lan_sharing_allow",
+      "value": "Allow LAN connections"
+    },
+    {
+      "name": "lan_sharing_port",
+      "value": "Port"
+    },
+    {
+      "name": "lan_sharing_port_hint",
+      "value": "Valid range: 1024–49151"
+    },
+    {
+      "name": "lan_sharing_port_invalid",
+      "value": "Enter an available port between 1024 and 49151"
+    },
+    {
+      "name": "lan_sharing_port_conflict",
+      "value": "Conflicts with another configured port"
+    },
+    {
+      "name": "lan_sharing_auth",
+      "value": "Require authentication"
+    },
+    {
+      "name": "lan_sharing_username",
+      "value": "Username"
+    },
+    {
+      "name": "lan_sharing_password",
+      "value": "Password"
+    },
+    {
+      "name": "lan_sharing_unset",
+      "value": "Not set"
+    },
+    {
+      "name": "lan_sharing_auth_invalid",
+      "value": "Username (without colon) and password are required"
+    },
+    {
+      "name": "lan_sharing_saved",
+      "value": "Saved"
+    },
+    {
+      "name": "lan_sharing_devices_heading",
+      "value": "Active devices"
+    },
+    {
+      "name": "lan_sharing_devices_heading_count",
+      "value": "Active devices (%d)"
+    },
+    {
+      "name": "lan_sharing_devices_empty",
+      "value": "No other devices connected"
+    },
+    {
+      "name": "lan_sharing_devices_offline",
+      "value": "Connect proxy to view active LAN devices"
+    },
+    {
+      "name": "lan_sharing_device_conns",
+      "value": "%d connections"
+    },
+    {
+      "name": "theme_section_appearance",
+      "value": "Appearance"
+    },
+    {
+      "name": "theme_section_color",
+      "value": "Color"
+    },
+    {
+      "name": "theme_section_text",
+      "value": "Typography"
+    },
+    {
+      "name": "theme_section_interface",
+      "value": "Interface"
+    },
+    {
+      "name": "theme_scale_small",
+      "value": "Small"
+    },
+    {
+      "name": "theme_scale_large",
+      "value": "Large"
     }
   ]
 }

@@ -5,7 +5,7 @@ import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { copyText } from './DashboardCopy';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
-import { LanNetwork, lanNetwork } from './LanAddress';
+import { LanNetwork, lanNetwork } from '../../client/LanAddress';
 
 @ComponentV2
 export struct DashboardLan {

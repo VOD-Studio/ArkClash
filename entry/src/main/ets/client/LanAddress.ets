@@ -31,7 +31,7 @@ async function wifiName(): Promise<string> {
   try {
     const ssid = (await wifiManager.getLinkedInfo()).ssid;
     return ssid.includes(UNKNOWN_SSID) ? '' : ssid;
-  } catch (e) {
+  } catch (_e) {
     // 没有 Wi-Fi 能力的设备或系统拒绝读取时只显示网络类型。
     return '';
   }
