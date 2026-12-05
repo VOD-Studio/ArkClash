@@ -5,6 +5,7 @@ import { AddedRule, AddedRulesSettings, ProfileAddedRules, profileAddedRules, ad
 import { readRuleSets, RuleSetItem } from '../../client/RuleSets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
@@ -370,6 +371,28 @@ export struct AddedRulesPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.added_rules_search_hint'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.loadFailed,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { if (this.searchShown) { this.toggleSearch(); } },
+      onQuery: (text: string): void => { this.query = text; this.refreshRows(); }
+    })
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.selecting) {
@@ -380,8 +403,6 @@ export struct AddedRulesPage {
         AddedRuleHeaderButton({ icon: $r('sys.symbol.trash'), label: $r('app.string.action_delete'),
           available: !this.saving && this.selectedVisible().length > 0, onPress: (): void => this.openDelete() })
       } else {
-        AddedRuleHeaderButton({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
-          available: !this.loading && !this.loadFailed, onPress: (): void => this.toggleSearch() })
         if (this.rules().length > 0) {
           AddedRuleHeaderButton({ icon: $r('sys.symbol.checkmark'), label: $r('app.string.added_rules_select'),
             available: !this.saving, onPress: (): void => { this.selecting = true; } })
@@ -462,12 +483,6 @@ export struct AddedRulesPage {
         onChange: (next: ProfileAddedRules): void => { this.commit(next.rules, false, next); } })
         .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
     }
-    if (this.searchShown) {
-      TextInput({ text: this.query, placeholder: $r('app.string.added_rules_search_hint') })
-        .height(40)
-        .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((value: string): void => this.updateSearch(value))
-    }
   }
 
   @Builder
@@ -494,7 +509,7 @@ export struct AddedRulesPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; if (!this.saving) { this.load(); } },
       pageHidden: (): void => { this.shown = false; },

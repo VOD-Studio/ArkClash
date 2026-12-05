@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { checkProxyFilter } from '../../client/ProxyFilterValidation';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
@@ -258,6 +259,28 @@ export struct ProxyFiltersPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.proxy_filter_search'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleIds.length : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loadFailed && !this.loading,
+      motionEnabled: true,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { if (this.searchShown) { this.toggleSearch(); } },
+      onQuery: (text: string): void => { this.query = text; this.refreshRows(); }
+    })
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.managing) {
@@ -271,8 +294,6 @@ export struct ProxyFiltersPage {
             this.sheetShown = true;
           } })
       } else {
-        ProxyFilterHeaderButton({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
-          available: !this.loadFailed && !this.loading, onPress: (): void => this.toggleSearch() })
         if (this.count > 0) {
           ProxyFilterHeaderButton({ icon: $r('sys.symbol.square_and_pencil'), label: $r('app.string.action_edit'),
             available: !this.saving, onPress: (): void => { this.managing = true; } })
@@ -303,11 +324,6 @@ export struct ProxyFiltersPage {
 
   @Builder
   FilterControls() {
-    if (this.searchShown) {
-      TextInput({ text: this.query, placeholder: $r('app.string.proxy_filter_search') })
-        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((text: string): void => { this.query = text; this.refreshRows(); })
-    }
   }
 
   @Builder
@@ -385,7 +401,7 @@ export struct ProxyFiltersPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; if (!this.saving) { this.load(); } },
       pageHidden: (): void => { this.shown = false; },

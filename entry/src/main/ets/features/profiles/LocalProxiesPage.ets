@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { decodeProxyLinks, encodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
@@ -349,15 +350,6 @@ export struct LocalProxiesPage {
   @Builder
   Header() {
     Row({ space: HEADER_GAP }) {
-      LocalProxyHeaderButton({
-        icon: this.search ? $r('sys.symbol.xmark') : $r('sys.symbol.magnifyingglass'),
-        label: this.search ? $r('app.string.proxy_search_close') : $r('app.string.proxy_search'),
-        available: !this.loading && !this.failed && !this.busy,
-        onPress: (): void => {
-          this.search = !this.search;
-          if (!this.search) { this.query = ''; this.showRows(); }
-        }
-      })
       if (this.selected.length > 0) {
         LocalProxyHeaderButton({ icon: $r('sys.symbol.checkmark'), label: $r('app.string.added_rules_select_all'),
           available: !this.busy && this.visible.length > 0, onPress: (): void => this.selectVisible() })
@@ -469,17 +461,29 @@ export struct LocalProxiesPage {
   }
 
   @Builder
-  SearchControl() {
-    if (this.search) {
-      TextInput({ text: this.query, placeholder: $r('app.string.local_proxy_search') })
-        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((text: string): void => { this.query = text; this.showRows(); })
-    }
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.Title(),
+      open: this.search,
+      query: this.query,
+      placeholder: $r('app.string.local_proxy_search'),
+      searchLabel: $r('app.string.proxy_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visible.length : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.failed && !this.busy,
+      onOpen: (): void => { this.search = true; },
+      onClose: (): void => { this.search = false; this.query = ''; this.showRows(); },
+      onQuery: (text: string): void => { this.query = text; this.showRows(); }
+    })
   }
 
   build() {
     ScrollDestination({
-      heading: (): void => this.Title(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.Header(),
       pageShown: (): void => { this.shown = true; this.refresh(); },
       pageHidden: (): void => { this.shown = false; this.generation++; },
@@ -490,7 +494,7 @@ export struct LocalProxiesPage {
       }
     }) {
       Stack() {
-        ScrollControls({ controls: (): void => this.SearchControl() }) {
+        ScrollControls({ controls: (): void => {} }) {
           if (this.loading) {
             Column() { LoadingProgress().width(28).height(28).color(this.appStyle.palette.brand) }
               .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)

@@ -7,6 +7,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { uiResourceText } from '../../components/ResourceText';
@@ -394,6 +395,43 @@ export struct ConnectionsPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度、筛选条件和列表都不动。
+    HeaderSearch({
+      title: (): void => this.FeedTitle(),
+      open: this.searchShown || this.store.query !== '',
+      query: this.store.query,
+      placeholder: $r('app.string.diagnostics_search'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.store.query.trim() !== '' ? this.store.visibleRecords : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.closeSearch(); },
+      onQuery: (query: string): void => { this.store.setQuery(query); }
+    })
+  }
+
+  private closeSearch(): void {
+    this.searchShown = false;
+    if (this.store.query !== '') {
+      this.store.setQuery('');
+    }
+  }
+
+  // 系统返回：搜索开着时先收起搜索。
+  private closeSearchOnBack(): boolean {
+    if (!this.searchShown && this.store.query === '') {
+      return false;
+    }
+    this.closeSearch();
+    return true;
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.store.feed === 'live') {
@@ -410,13 +448,6 @@ export struct ConnectionsPage {
         .accessibilityText($r('app.string.diagnostics_close_all'))
         .onClick((): void => { this.openCloseAll(); })
       }
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_search'))
-      .onClick((): void => { this.searchShown = !this.searchShown; })
       Button({ type: ButtonType.Circle }) {
         AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
       }
@@ -509,13 +540,6 @@ export struct ConnectionsPage {
   @Builder
   FilterControls() {
     Column() {
-      if (this.searchShown || this.store.query !== '') {
-        Search({ value: this.store.query, placeholder: $r('app.string.diagnostics_search_hint') })
-          .textFont({ size: 16, family: this.appStyle.fontFamily }).placeholderFont({ size: 16, family: this.appStyle.fontFamily })
-          .accessibilityText($r('app.string.diagnostics_search'))
-          .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 6 })
-          .onChange((query: string): void => { this.store.setQuery(query); })
-      }
       if (this.hasActiveFilters) {
         RecordFilterChips({ facets: this.store.facets,
           onRemove: (field: string, option: string): void => { this.store.toggleFacet(field, option); } })
@@ -527,7 +551,8 @@ export struct ConnectionsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.FeedTitle(),
+      heading: (): void => this.SearchHeading(),
+      handleBack: (): boolean => this.closeSearchOnBack(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.syncLifecycle(); },
       pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.syncLifecycle(); }

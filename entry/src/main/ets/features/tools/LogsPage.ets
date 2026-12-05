@@ -11,6 +11,7 @@ import {
 import { AppGlyph } from '../../components/AppGlyph';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
@@ -701,6 +702,52 @@ export struct LogsPage {
     DestinationTitle({ titleText: this.viewTitle, selectable: true, onSelect: (): void => { this.openViewMenu(); } })
   }
 
+  private searchAvailable(): boolean {
+    return this.logView === 'events' || this.settings.saved.captureLogs;
+  }
+
+  @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度、级别条件和列表都不动。
+    HeaderSearch({
+      title: (): void => this.Header(),
+      open: this.searchAvailable() && (this.searchShown || this.query !== ''),
+      query: this.query,
+      placeholder: $r('app.string.logs_search'),
+      searchLabel: $r('app.string.logs_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.shownCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: this.searchAvailable(),
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.closeSearch(); },
+      onQuery: (text: string): void => {
+        this.query = text;
+        this.refreshRows(false, true);
+      }
+    })
+  }
+
+  private closeSearch(): void {
+    this.searchShown = false;
+    if (this.query !== '') {
+      this.query = '';
+      this.refreshRows(false, true);
+    }
+  }
+
+  // 系统返回：搜索开着时先收起搜索。
+  private closeSearchOnBack(): boolean {
+    if (!this.searchShown && this.query === '') {
+      return false;
+    }
+    this.closeSearch();
+    return true;
+  }
+
   @Builder
   MorePopup() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -796,24 +843,6 @@ export struct LogsPage {
   @Builder
   Actions() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({
-          name: 'search',
-          iconSize: HEADER_ICON_SIZE,
-          iconColor: this.searchShown || this.query !== '' ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
-        })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.logs_search'))
-      .id('logs-search')
-      .onClick((): void => {
-        if (this.searchShown && this.query !== '') {
-          this.query = '';
-          this.refreshRows(false, true);
-        }
-        this.searchShown = !this.searchShown;
-      })
       Button({ type: ButtonType.Circle }) {
         SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
           .fontSize(HEADER_ICON_SIZE)
@@ -977,17 +1006,6 @@ export struct LogsPage {
   @Builder
   LogControls() {
     Column() {
-      if ((this.logView === 'events' || this.settings.saved.captureLogs) && (this.searchShown || this.query !== '')) {
-        Search({ value: this.query, placeholder: $r('app.string.logs_search') })
-          .textFont({ size: 16, family: this.appStyle.fontFamily })
-          .placeholderFont({ size: 16, family: this.appStyle.fontFamily })
-          .accessibilityText($r('app.string.logs_search'))
-          .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 6 })
-          .onChange((text: string): void => {
-            this.query = text;
-            this.refreshRows(false, true);
-          })
-      }
       if (this.hasFilters) {
         this.LevelFilterChips()
       }
@@ -1016,8 +1034,9 @@ export struct LogsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.Header(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.Actions(),
+      handleBack: (): boolean => this.closeSearchOnBack(),
       pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.sync(); },
       pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.sync(); }
     }) {
