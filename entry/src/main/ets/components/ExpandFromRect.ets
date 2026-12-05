@@ -80,7 +80,9 @@ export struct ExpandFromRect {
   @Monitor('closing')
   onClosingChanged(): void {
     if (this.closing && !this.collapsing) {
-      this.collapse();
+      this.collapsing = true;
+      // 监听回调里改的状态不进动画事务，会直接跳到终点；跳出回调再开始收回动画。
+      setTimeout((): void => this.collapse(), 0);
     }
   }
 
@@ -128,7 +130,6 @@ export struct ExpandFromRect {
   }
 
   private collapse(): void {
-    this.collapsing = true;
     ++this.generation;
     if (this.reduceMotion) {
       this.onClosed();

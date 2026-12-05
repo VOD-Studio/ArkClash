@@ -7673,16 +7673,68 @@
       "value": "Only 1 contributor"
     },
     {
-      "name": "contributors_solo_sub",
-      "value": "The next one could be you"
-    },
-    {
       "name": "contributors_card_play",
       "value": "Play replay"
     },
     {
       "name": "contributors_more_count",
       "value": "+%d"
+    },
+    {
+      "name": "contributors_replay_join",
+      "value": "%s joined"
+    },
+    {
+      "name": "contributors_replay_days",
+      "value": "ArkClash · %d days"
+    },
+    {
+      "name": "contributors_replay_pause",
+      "value": "Pause"
+    },
+    {
+      "name": "contributors_replay_close",
+      "value": "Close"
+    },
+    {
+      "name": "contributors_replay_sound_on",
+      "value": "Turn sound on"
+    },
+    {
+      "name": "contributors_replay_sound_off",
+      "value": "Turn sound off"
+    },
+    {
+      "name": "contributors_replay_timeline",
+      "value": "Timeline"
+    },
+    {
+      "name": "contributors_sheet_first",
+      "value": "First seen"
+    },
+    {
+      "name": "contributors_sheet_blocks",
+      "value": "%d tiles in the icon"
+    },
+    {
+      "name": "contributors_sheet_github",
+      "value": "Open GitHub profile"
+    },
+    {
+      "name": "contributors_sheet_prev",
+      "value": "Previous"
+    },
+    {
+      "name": "contributors_sheet_next",
+      "value": "Next"
+    },
+    {
+      "name": "contributors_sheet_commits",
+      "value": "Commits"
+    },
+    {
+      "name": "contributors_sheet_issues",
+      "value": "Issues"
     },
     {
       "name": "about_channel_stable",

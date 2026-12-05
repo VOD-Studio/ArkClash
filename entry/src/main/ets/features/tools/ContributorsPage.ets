@@ -23,7 +23,7 @@ const TAB_OPTIONS: CapsuleSegOption[] = [
 
 const CARD_ID = 'contributor_entry_card';
 const CARD_BIG_RADIUS = 28;
-const FAN_SIZES: number[] = [68, 54, 44, 36];
+const FAN_SIZES: number[] = [64, 50, 42, 34];
 const FAN_MAX = 7;
 
 interface FanItem {
@@ -120,10 +120,10 @@ export struct ContributorsPage {
             name: item.person.name,
             login: item.person.login,
             tint: item.person.color,
-            avatarSize: item.size
+            avatarSize: item.size,
+            ringWidth: 3,
+            ringColor: this.appStyle.palette.cardBackground
           })
-            .border({ width: 3, color: this.appStyle.palette.cardBackground })
-            .shadow({ radius: item.big ? 18 : 10, color: '#33141E3C', offsetY: item.big ? 8 : 4 })
             .margin({ left: index === 0 ? 0 : -10 })
             .zIndex(10 - Math.abs(item.order))
         }, (item: FanItem): string => item.person.key)
@@ -133,47 +133,33 @@ export struct ContributorsPage {
             .fontSize(13)
             .fontWeight(600)
             .fontColor($r('sys.color.font_secondary'))
-            .width(42)
-            .height(42)
+            .width(38)
+            .height(38)
             .textAlign(TextAlign.Center)
-            .borderRadius(21)
+            .borderRadius(19)
             .backgroundColor($r('sys.color.comp_background_tertiary'))
             .margin({ left: -10 })
         }
       }
+      .width('100%')
       .height(76)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
 
-      if (this.people.length === 1) {
-        Text($r('app.string.contributors_solo_title'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(20)
-          .lineHeight(26)
-          .fontWeight(700)
-          .fontColor($r('sys.color.font_primary'))
-          .margin({ top: 14 })
-        Text($r('app.string.contributors_solo_sub'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .lineHeight(18)
-          .fontColor($r('sys.color.font_secondary'))
-          .margin({ top: 2 })
-      } else {
-        Text($r('app.string.contributors_thank_title', this.people.length))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(20)
-          .lineHeight(26)
-          .fontWeight(700)
-          .fontColor($r('sys.color.font_primary'))
-          .margin({ top: 14 })
-        Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .lineHeight(18)
-          .fontColor($r('sys.color.font_secondary'))
-          .margin({ top: 2 })
-      }
+      Text(this.people.length === 1 ?
+        $r('app.string.contributors_solo_title') : $r('app.string.contributors_thank_title', this.people.length))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(20)
+        .lineHeight(26)
+        .fontWeight(700)
+        .fontColor($r('sys.color.font_primary'))
+        .margin({ top: 14 })
+      Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(13)
+        .lineHeight(18)
+        .fontColor($r('sys.color.font_secondary'))
+        .margin({ top: 2 })
 
       Row({ space: 6 }) {
         SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: 14, iconColor: this.appStyle.palette.onBrand })
@@ -307,28 +293,34 @@ export struct ContributorsPage {
   }
 
   @Builder
+  CoverGhost() {
+    if (this.coverGhost) {
+      this.EntryCardBody()
+    }
+  }
+
+  @Builder
+  CoverContent() {
+    ContributorReplay({
+      bundle: this.bundle,
+      reduceMotion: this.reduceMotion,
+      onClose: (): void => this.requestClose()
+    })
+  }
+
+  @Builder
   ReplayCover() {
     ExpandFromRect({
       rect: this.coverRect,
-      baseColor: this.coverGhost ? this.appStyle.palette.cardBackground : this.appStyle.palette.cardBackground,
+      baseColor: this.appStyle.palette.cardBackground,
       reduceMotion: this.reduceMotion,
       closing: this.coverClosing,
       onClosed: (): void => {
         this.coverOpen = false;
         this.coverClosing = false;
       },
-      ghost: (): void => {
-        if (this.coverGhost) {
-          this.EntryCardBody()
-        }
-      },
-      content: (): void => {
-        ContributorReplay({
-          bundle: this.bundle,
-          reduceMotion: this.reduceMotion,
-          onClose: (): void => this.requestClose()
-        })
-      }
+      ghost: (): void => this.CoverGhost(),
+      content: (): void => this.CoverContent()
     })
   }
 

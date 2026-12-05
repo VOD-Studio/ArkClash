@@ -7653,16 +7653,68 @@
       "value": "只有 1 位贡献者"
     },
     {
-      "name": "contributors_solo_sub",
-      "value": "下一位会是你"
-    },
-    {
       "name": "contributors_card_play",
       "value": "播放回顾"
     },
     {
       "name": "contributors_more_count",
       "value": "+%d"
+    },
+    {
+      "name": "contributors_replay_join",
+      "value": "%s 加入"
+    },
+    {
+      "name": "contributors_replay_days",
+      "value": "ArkClash · %d 天"
+    },
+    {
+      "name": "contributors_replay_pause",
+      "value": "暂停"
+    },
+    {
+      "name": "contributors_replay_close",
+      "value": "关闭"
+    },
+    {
+      "name": "contributors_replay_sound_on",
+      "value": "打开声音"
+    },
+    {
+      "name": "contributors_replay_sound_off",
+      "value": "关闭声音"
+    },
+    {
+      "name": "contributors_replay_timeline",
+      "value": "时间轴"
+    },
+    {
+      "name": "contributors_sheet_first",
+      "value": "首次出现"
+    },
+    {
+      "name": "contributors_sheet_blocks",
+      "value": "在图标里占 %d 块"
+    },
+    {
+      "name": "contributors_sheet_github",
+      "value": "打开 GitHub 主页"
+    },
+    {
+      "name": "contributors_sheet_prev",
+      "value": "上一位"
+    },
+    {
+      "name": "contributors_sheet_next",
+      "value": "下一位"
+    },
+    {
+      "name": "contributors_sheet_commits",
+      "value": "提交"
+    },
+    {
+      "name": "contributors_sheet_issues",
+      "value": "反馈"
     },
     {
       "name": "about_channel_stable",

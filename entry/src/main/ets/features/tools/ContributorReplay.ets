@@ -1,490 +1,978 @@
+import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ContributorsBundle, contributorInitial, contributorsTotal } from './ContributorsData';
 import { SymbolIcon } from '../../components/SymbolIcon';
+import { WindowInsets, windowInsets } from '../../components/WindowInsets';
+import { ContributorAvatar } from './ContributorAvatar';
+import { ContributorAvatarStore, contributorAvatars } from './ContributorAvatars';
+import {
+  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorInitial
+} from './ContributorsData';
+import { ReplayModel, ReplayPerson } from './ContributorReplayModel';
+import { ReplayCue, ReplayCueEvent, ReplayScene } from './ContributorReplayScene';
+import { ReplaySound } from './ContributorReplaySound';
 
-interface RaccoonPoint {
-  x: number;
-  y: number;
-  region: string;
+const FRAME_MS = 33;
+const BITMAP_PX = 64;
+const SHEET_HIDDEN_OFFSET = 420;
+
+/** 回顾进度（毫秒）。只有时间轴读它，主体不跟着每帧重建。 */
+@ObservedV2
+class ReplayClock {
+  @Trace value: number = 0;
 }
 
-interface ReplayParticle {
-  code: boolean;
-  appearAt: number;
-  label: string;
-  personalColor: string;
-  ox: number;
-  oy: number;
-  baseSize: number;
-  tx: number;
-  ty: number;
-  region: string;
-  assembleDelay: number;
-}
+@ComponentV2
+struct ReplayTimeline {
+  @Param @Require clock: ReplayClock;
+  @Param endAt: number = 1;
+  @Param isPlaying: boolean = true;
+  @Param showSlider: boolean = true;
+  @Event onToggle: () => void = (): void => {};
+  @Event onSeek: (value: number, mode: SliderChangeMode) => void = (): void => {};
 
-// 288 个小浣熊图标采样点（与工具 v3 设计原型 comp_T3Replay.html 保持逐点一致）：w 白 / o 耳朵橙 / m 眼罩蓝 / n 鼻子。
-const RAW_POINTS: number[][] = [
-  [108,109,0],[128,109,0],[148,109,0],[348,109,0],[368,109,0],[388,109,0],
-  [98,127,0],[118,127,0],[138,127,0],[158,127,0],[178,127,0],[258,127,0],[278,127,0],[338,127,0],[358,127,0],[378,127,0],[398,127,0],[418,127,0],
-  [88,144,0],[108,144,0],[128,144,1],[148,144,1],[168,144,0],[188,144,0],[208,144,0],[228,144,0],[248,144,0],[268,144,0],[308,144,0],[328,144,0],[348,144,0],[368,144,1],[388,144,1],[408,144,0],[428,144,0],
-  [78,161,0],[98,161,0],[118,161,1],[138,161,1],[158,161,1],[178,161,0],[198,161,0],[218,161,0],[238,161,0],[258,161,0],[278,161,0],[298,161,0],[318,161,0],[338,161,1],[358,161,1],[378,161,1],[398,161,1],[418,161,0],
-  [88,179,0],[108,179,1],[128,179,1],[148,179,1],[168,179,0],[188,179,0],[208,179,0],[228,179,0],[248,179,0],[268,179,0],[288,179,0],[308,179,0],[328,179,0],[348,179,0],[368,179,1],[388,179,1],[408,179,0],[428,179,0],
-  [78,196,0],[98,196,0],[118,196,1],[138,196,0],[158,196,0],[178,196,0],[198,196,0],[218,196,0],[238,196,0],[258,196,0],[278,196,0],[298,196,0],[318,196,0],[338,196,0],[358,196,0],[378,196,1],[398,196,1],[418,196,0],
-  [88,213,0],[108,213,0],[128,213,0],[148,213,0],[168,213,0],[188,213,0],[208,213,0],[228,213,0],[248,213,0],[268,213,0],[288,213,0],[308,213,0],[328,213,0],[348,213,0],[368,213,0],[388,213,0],[408,213,0],[428,213,0],
-  [98,231,0],[118,231,0],[138,231,0],[158,231,0],[178,231,2],[198,231,2],[218,231,0],[238,231,0],[258,231,0],[278,231,0],[298,231,0],[318,231,2],[338,231,0],[358,231,0],[378,231,0],[398,231,0],[418,231,0],
-  [108,248,0],[128,248,0],[148,248,2],[168,248,2],[188,248,2],[208,248,2],[228,248,2],[248,248,0],[268,248,0],[288,248,2],[308,248,2],[328,248,2],[348,248,2],[368,248,2],[388,248,0],[408,248,0],
-  [98,265,0],[118,265,2],[138,265,2],[158,265,2],[178,265,2],[198,265,2],[218,265,2],[238,265,2],[258,265,0],[278,265,0],[298,265,0],[318,265,0],[338,265,0],[358,265,2],[378,265,2],[398,265,0],[418,265,0],
-  [88,282,0],[108,282,2],[128,282,2],[148,282,2],[168,282,2],[188,282,2],[208,282,2],[228,282,0],[248,282,0],[268,282,0],[288,282,2],[308,282,2],[328,282,2],[348,282,2],[368,282,2],[388,282,2],[408,282,0],[428,282,0],
-  [78,300,0],[98,300,2],[118,300,2],[138,300,2],[158,300,2],[178,300,2],[198,300,0],[218,300,0],[238,300,0],[258,300,2],[278,300,2],[298,300,2],[318,300,2],[338,300,2],[358,300,2],[378,300,2],[398,300,2],[418,300,0],[438,300,0],
-  [68,317,0],[88,317,0],[108,317,2],[128,317,2],[148,317,2],[168,317,2],[188,317,0],[208,317,0],[228,317,2],[248,317,0],[268,317,0],[288,317,2],[308,317,2],[328,317,2],[348,317,2],[368,317,2],[388,317,2],[408,317,2],[428,317,0],
-  [78,334,0],[98,334,0],[118,334,2],[138,334,2],[158,334,2],[178,334,2],[198,334,2],[218,334,0],[238,334,0],[258,334,3],[278,334,0],[298,334,0],[318,334,2],[338,334,2],[358,334,2],[378,334,2],[398,334,0],[418,334,0],
-  [88,352,0],[108,352,0],[128,352,0],[148,352,0],[168,352,0],[188,352,0],[208,352,0],[228,352,0],[248,352,0],[268,352,0],[288,352,0],[308,352,0],[328,352,0],[348,352,0],[368,352,0],[388,352,0],[408,352,0],
-  [98,369,0],[118,369,0],[138,369,0],[158,369,0],[178,369,0],[198,369,0],[218,369,0],[238,369,0],[258,369,0],[278,369,0],[298,369,0],[318,369,0],[338,369,0],[358,369,0],[378,369,0],[398,369,0],
-  [128,386,0],[148,386,0],[168,386,0],[188,386,0],[208,386,0],[228,386,0],[248,386,0],[268,386,0],[288,386,0],[308,386,0],[328,386,0],[348,386,0],[368,386,0],[388,386,0],
-  [158,404,0],[178,404,0],[198,404,0],[218,404,0],[238,404,0],[258,404,0],[278,404,0],[298,404,0],[318,404,0],[338,404,0]
-];
-
-const REGION_CODE: string[] = ['w', 'o', 'm', 'n'];
-const PERSONAL_COLORS: string[] = ['#DCE8FF', '#CFE0FF', '#E8EFFF', '#C2D6FF', '#D6E4FF', '#BFD3FF'];
-const GOLD_ANGLE = 2.39996;
-const T_REVEAL0 = 900;
-const T_REVEAL = 9000;
-const T_ASSEMBLE = 10800;
-const T_DONE = 14200;
-
-export function raccoonDotPoints(): RaccoonPoint[] {
-  return RAW_POINTS.map((item: number[]): RaccoonPoint => ({
-    x: item[0],
-    y: item[1],
-    region: REGION_CODE[item[2]] ?? 'w'
-  }));
-}
-
-export function regionFillColor(region: string): string {
-  switch (region) {
-    case 'o': return '#FF9E4A';
-    case 'm': return '#3454CC';
-    case 'n': return '#16245E';
-    default: return '#F4F7FF';
+  build() {
+    Row({ space: 4 }) {
+      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+        SymbolIcon({
+          symbol: this.clock.value > this.endAt ? $r('sys.symbol.arrow_clockwise') :
+            this.isPlaying ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'),
+          iconSize: 18,
+          iconColor: '#FFFFFF'
+        })
+      }
+      .width(44)
+      .height(44)
+      .backgroundColor('#2EFFFFFF')
+      .accessibilityText(this.isPlaying ? $r('app.string.contributors_replay_pause') :
+        $r('app.string.contributors_replay_play'))
+      .onClick((): void => this.onToggle())
+      if (this.showSlider) {
+        Slider({ value: this.clock.value, min: 0, max: this.endAt, step: 1, style: SliderStyle.OutSet })
+          .layoutWeight(1)
+          .trackColor('#3DFFFFFF')
+          .selectedColor('#FFFFFF')
+          .blockColor('#FFFFFF')
+          .trackThickness(4)
+          .accessibilityText($r('app.string.contributors_replay_timeline'))
+          .onChange((value: number, mode: SliderChangeMode): void => {
+            this.onSeek(value, mode);
+          })
+      } else {
+        Blank()
+      }
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12 })
+    .height(60)
+    .alignItems(VerticalAlign.Top)
   }
 }
 
-export function regionInkColor(region: string): string {
-  return region === 'w' ? '#0A59F7' : '#FFFFFF';
+function dayNumber(date: string): number {
+  const parts = date.split('-');
+  if (parts.length !== 3) {
+    return NaN;
+  }
+  return Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) / 86400000;
 }
 
-function easeOutCubic(t: number): number {
-  const k = 1 - Math.max(0, Math.min(1, t));
-  return 1 - k * k * k;
+function dotted(date: string): string {
+  return date.replace(new RegExp('-', 'g'), '.');
 }
 
-function buildParticles(bundle: ContributorsBundle): ReplayParticle[] {
-  let seed = 20261205;
-  const nextRand = (): number => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const points = raccoonDotPoints();
-  const indices: number[] = [];
-  for (let i = 0; i < points.length; i++) {
-    indices.push(i);
-  }
-  for (let i = indices.length - 1; i > 0; i--) {
-    const j = Math.floor(nextRand() * (i + 1));
-    const tmp = indices[i];
-    indices[i] = indices[j];
-    indices[j] = tmp;
-  }
-  const names: string[] = [];
-  for (const item of bundle.code) {
-    names.push(contributorInitial(item.name));
-  }
-  for (const item of bundle.issues) {
-    names.push(contributorInitial(item.name));
-  }
-  const fallbackChars = 'ABCDEFGHJKLMNPRSTUWXYZ';
-  const codeCount = Math.max(12, bundle.code.length * 4);
-  const particles: ReplayParticle[] = [];
-  for (let i = 0; i < indices.length; i++) {
-    const pt = points[indices[i]];
-    const isCode = i < codeCount;
-    const appearAt = T_REVEAL0 + T_REVEAL * Math.sqrt((i + 0.5) / indices.length);
-    const label = names.length > 0 ?
-      names[i % names.length] :
-      fallbackChars.charAt(Math.floor(nextRand() * fallbackChars.length));
-    particles.push({
-      code: isCode,
-      appearAt: appearAt,
-      label: label,
-      personalColor: PERSONAL_COLORS[Math.floor(nextRand() * PERSONAL_COLORS.length)],
-      ox: Math.cos(i * GOLD_ANGLE) * 10.4 * Math.sqrt(i + 0.6),
-      oy: Math.sin(i * GOLD_ANGLE) * 10.4 * Math.sqrt(i + 0.6),
-      baseSize: isCode ? 20 : 14,
-      tx: (pt.x - 253) * 0.72,
-      ty: (pt.y - 256) * 0.72,
-      region: pt.region,
-      assembleDelay: (i / indices.length) * 1100
-    });
-  }
-  return particles;
-}
-
-// 全屏贡献回顾动效：288 个贡献者节点按黄金角螺旋涌现并汇聚成 ArkClash 图标；减弱动效时直接展示终帧。
+/**
+ * 贡献回顾：按首次出现的日期，贡献者头像依次登场，再拆成方块拼成软件图标；
+ * 手指划过方块会被推开，点一块看是谁，底部时间轴可以回到任意一刻。
+ * 背景由外层的展开容器提供，这里是透明的。
+ */
 @ComponentV2
 export struct ContributorReplay {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private avatars: ContributorAvatarStore = contributorAvatars;
+  @Local private insets: WindowInsets = windowInsets();
   @Param @Require bundle: ContributorsBundle;
   @Param reduceMotion: boolean = false;
-  @Event onClose: () => void = () => {};
-  @Local private elapsed: number = 0;
-  @Local private canvasW: number = 360;
-  @Local private canvasH: number = 720;
+  // 从名单进来时直接选中的人（ContributorPerson.key），空串表示从头播放
+  @Param focusKey: string = '';
+  @Event onClose: () => void = (): void => {};
+  @Local private arrived: number = 0;
+  @Local private commits: number = 0;
+  @Local private issues: number = 0;
+  @Local private latestIndex: number = -1;
+  @Local private phase: number = 0;
+  @Local private selectedIndex: number = -1;
+  @Local private isPlaying: boolean = true;
+  private clock: ReplayClock = new ReplayClock();
+  private lastClockAt: number = 0;
+  private haloAnimating: boolean = false;
+  @Local private soundOn: boolean = false;
+  private sound: ReplaySound = new ReplaySound();
+  private bedSlot: number = -1;
+  private lastScrubTickAt: number = 0;
+  @Local private haloScale: number = 0.5;
+  @Local private haloOpacity: number = 0.15;
+  @Local private canvasWidth: number = 0;
+  @Local private canvasHeight: number = 0;
+  @Local private touched: boolean = false;
+  @Local private sheetOffset: number = SHEET_HIDDEN_OFFSET;
+  @Local private shownIndex: number = -1;
+  private people: ContributorPerson[] = [];
+  private model: ReplayModel | undefined = undefined;
+  private scene: ReplayScene | undefined = undefined;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private particles: ReplayParticle[] = [];
+  private bitmaps: ImageBitmap[] = [];
   private timer: number = -1;
-  private startedAt: number = 0;
+  private lastTick: number = 0;
+  private frame: number = 0;
 
   aboutToAppear(): void {
-    this.particles = buildParticles(this.bundle);
-    if (this.reduceMotion) {
-      this.elapsed = T_DONE + 200;
-    } else {
-      this.startReplay();
+    this.people = buildContributorPeople(this.bundle);
+    if (this.people.length === 0) {
+      return;
     }
+    const model = new ReplayModel(this.people);
+    this.model = model;
+    let focus = -1;
+    for (const entry of model.people) {
+      if (entry.person.key === this.focusKey) {
+        focus = entry.index;
+      }
+    }
+    const startAt = this.reduceMotion || focus >= 0 ? model.endAt + 200 : 0;
+    const scene = new ReplayScene(model, startAt, this.reduceMotion);
+    scene.selected = focus;
+    this.scene = scene;
+    this.isPlaying = scene.playing;
+    this.touched = focus >= 0;
+    if (startAt >= model.assembleAt) {
+      this.haloOpacity = 1;
+      this.haloScale = 1;
+      this.haloAnimating = true;
+    }
+    this.clock.value = startAt;
+    this.rebuildBitmaps();
+    if (focus >= 0) {
+      this.showSheet(focus);
+    }
+    this.syncState();
+    this.lastTick = Date.now();
+    this.timer = setInterval((): void => this.tick(), FRAME_MS);
   }
 
   aboutToDisappear(): void {
-    this.stopTimer();
-  }
-
-  private stopTimer(): void {
     if (this.timer !== -1) {
       clearInterval(this.timer);
       this.timer = -1;
     }
+    this.sound.release();
+    this.scene?.release();
+    this.releaseBitmaps();
   }
 
-  private startReplay(): void {
-    this.stopTimer();
-    this.startedAt = Date.now();
-    this.elapsed = 0;
-    this.drawFrame();
-    this.timer = setInterval((): void => {
-      this.elapsed = Date.now() - this.startedAt;
-      this.drawFrame();
-      if (this.elapsed > T_DONE + 600) {
-        this.stopTimer();
-      }
-    }, 33);
+  @Monitor('avatars.version')
+  onAvatarsChanged(): void {
+    this.rebuildBitmaps();
   }
 
-  private skipToAssemble(): void {
-    if (this.reduceMotion) {
-      this.elapsed = T_DONE + 200;
-      this.drawFrame();
+  // ---------- 头像位图 ----------
+  private releaseBitmaps(): void {
+    for (const bitmap of this.bitmaps) {
+      bitmap.close();
+    }
+    this.bitmaps = [];
+  }
+
+  private monogram(person: ContributorPerson): ImageBitmap {
+    const off = new OffscreenCanvas(BITMAP_PX, BITMAP_PX);
+    const c = off.getContext('2d', this.settings);
+    c.fillStyle = person.color;
+    c.fillRect(0, 0, BITMAP_PX, BITMAP_PX);
+    c.fillStyle = '#FFFFFF';
+    c.font = `600 ${Math.round(BITMAP_PX * 0.42)}px sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(contributorInitial(person.name), BITMAP_PX / 2, BITMAP_PX / 2 + 2);
+    return off.transferToImageBitmap();
+  }
+
+  private rebuildBitmaps(): void {
+    const scene = this.scene;
+    const model = this.model;
+    if (scene === undefined || model === undefined) {
       return;
     }
-    this.startedAt = Date.now() - T_ASSEMBLE;
-    this.elapsed = T_ASSEMBLE;
-    this.drawFrame();
-  }
-
-  private progressRatio(): number {
-    return Math.min(1, Math.max(0, (this.elapsed - T_REVEAL0) / T_REVEAL));
-  }
-
-  private isAssembling(): boolean {
-    return this.elapsed >= T_ASSEMBLE;
-  }
-
-  private isDone(): boolean {
-    return this.elapsed >= T_DONE;
-  }
-
-  private visibleCount(): number {
-    if (this.isAssembling()) {
-      return this.particles.length;
+    this.releaseBitmaps();
+    for (const entry of model.people) {
+      const pixels = this.avatars.get(entry.person.login);
+      this.bitmaps.push(pixels !== undefined ? new ImageBitmap(pixels) : this.monogram(entry.person));
     }
-    let count = 0;
-    for (const p of this.particles) {
-      if (p.appearAt <= this.elapsed) {
-        count++;
-      } else {
-        break;
+    scene.setBitmaps(this.bitmaps, this.settings);
+  }
+
+  // ---------- 逐帧 ----------
+  private tick(): void {
+    const scene = this.scene;
+    if (scene === undefined) {
+      return;
+    }
+    const now = Date.now();
+    const delta = now - this.lastTick;
+    this.lastTick = now;
+    const cues = scene.step(delta);
+    if (this.soundOn) {
+      this.playCues(cues, scene);
+    }
+    this.frame++;
+    // 拼完且没人碰时只需偶尔重画（扫光、微闪），降到每 3 帧一次
+    if (scene.needsFastFrames() || this.frame % 3 === 0) {
+      scene.draw(this.ctx);
+    }
+    this.syncState();
+  }
+
+  // ---------- 声音 ----------
+  private panOf(entry: ReplayPerson): number {
+    return Math.max(-1, Math.min(1, Math.cos(entry.angle) * entry.radiusX / 200));
+  }
+
+  private isMajor(person: ContributorPerson): boolean {
+    return person.codeCount + person.issueCount >= 100;
+  }
+
+  private playCues(cues: ReplayCueEvent[], scene: ReplayScene): void {
+    const model = this.model;
+    if (model === undefined) {
+      return;
+    }
+    for (const cue of cues) {
+      if (cue.kind === ReplayCue.Arrive) {
+        const entry = model.people[cue.personIndex];
+        this.sound.arrive(entry.index, this.panOf(entry), this.isMajor(entry.person));
+      } else if (cue.kind === ReplayCue.Assemble) {
+        this.sound.assemble();
+      } else if (cue.kind === ReplayCue.Land) {
+        this.sound.land(cue.count);
+      } else if (cue.kind === ReplayCue.Finish) {
+        this.sound.finish();
       }
     }
-    return count;
+    // 铺底和弦每 3.2 秒换一次，拼完后再延 3 秒；之后不再响（省电）
+    if (scene.playing && !scene.scrubbing && scene.elapsed < model.endAt + 3000) {
+      const slot = Math.floor(scene.elapsed / 3200);
+      if (slot !== this.bedSlot) {
+        this.bedSlot = slot;
+        this.sound.bed(slot);
+      }
+    }
+    this.sound.setRustle(scene.rustleLevel());
   }
 
-  private currentMilestone(): string {
-    if (this.elapsed < T_REVEAL0 || this.isDone() || this.bundle.milestones.length === 0) {
+  private async toggleSound(): Promise<void> {
+    if (this.soundOn) {
+      this.soundOn = false;
+      this.sound.hush();
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (await this.sound.prepare(context)) {
+      this.bedSlot = -1;
+      this.soundOn = true;
+      this.sound.blip();
+    }
+  }
+
+  // 只在值变了才写状态，避免每帧触发界面重建
+  private syncState(): void {
+    const scene = this.scene;
+    const model = this.model;
+    if (scene === undefined || model === undefined) {
+      return;
+    }
+    let arrived = 0;
+    let commits = 0;
+    let issues = 0;
+    let latest = -1;
+    for (const entry of model.people) {
+      if (scene.elapsed >= entry.arriveAt + 800) {
+        arrived++;
+        commits += entry.person.codeCount;
+        issues += entry.person.issueCount;
+        latest = entry.index;
+      }
+    }
+    const phase = scene.elapsed >= model.landedAt ? 2 : scene.elapsed >= model.assembleAt ? 1 : 0;
+    if (this.arrived !== arrived) {
+      this.arrived = arrived;
+    }
+    if (this.commits !== commits) {
+      this.commits = commits;
+    }
+    if (this.issues !== issues) {
+      this.issues = issues;
+    }
+    if (this.latestIndex !== latest) {
+      this.latestIndex = latest;
+    }
+    if (this.phase !== phase) {
+      this.phase = phase;
+    }
+    if (this.isPlaying !== scene.playing) {
+      this.isPlaying = scene.playing;
+    }
+    const now = Date.now();
+    if (scene.scrubbing || now - this.lastClockAt >= 60) {
+      this.lastClockAt = now;
+      const value = Math.round(scene.elapsed);
+      if (this.clock.value !== value && !scene.scrubbing) {
+        this.clock.value = value;
+      }
+    }
+    this.syncHalo(phase);
+  }
+
+  // 光晕交给系统动画：拼合开始后 2.2 秒渐亮长大；回到拼合前就立即收回
+  private syncHalo(phase: number): void {
+    const target = phase >= 1;
+    if (target && this.haloOpacity < 1 && !this.haloAnimating) {
+      this.haloAnimating = true;
+      if (this.reduceMotion) {
+        this.haloOpacity = 1;
+        this.haloScale = 1;
+      } else {
+        this.getUIContext().animateTo({ duration: 2200, curve: Curve.EaseOut }, (): void => {
+          this.haloOpacity = 1;
+          this.haloScale = 1;
+        });
+      }
+    } else if (!target && this.haloOpacity > 0.15) {
+      this.haloAnimating = false;
+      this.getUIContext().animateTo({ duration: 0 }, (): void => {
+        this.haloOpacity = 0.15;
+        this.haloScale = 0.5;
+      });
+    }
+  }
+
+  // ---------- 选中与详情卡 ----------
+  private select(index: number): void {
+    const scene = this.scene;
+    if (scene === undefined) {
+      return;
+    }
+    const next = scene.selected === index ? -1 : index;
+    scene.selected = next;
+    this.selectedIndex = next;
+    this.touched = true;
+    if (next >= 0) {
+      this.pingPerson(next);
+      this.showSheet(next);
+    } else {
+      this.hideSheet();
+    }
+  }
+
+  private pingPerson(index: number): void {
+    const model = this.model;
+    if (!this.soundOn || model === undefined) {
+      return;
+    }
+    const entry = model.people[index];
+    this.sound.ping(index, this.panOf(entry), this.isMajor(entry.person));
+  }
+
+  private showSheet(index: number): void {
+    this.shownIndex = index;
+    this.selectedIndex = index;
+    if (this.reduceMotion) {
+      this.sheetOffset = 0;
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 500, curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1) }, (): void => {
+      this.sheetOffset = 0;
+    });
+  }
+
+  private hideSheet(): void {
+    this.selectedIndex = -1;
+    if (this.reduceMotion) {
+      this.sheetOffset = SHEET_HIDDEN_OFFSET;
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 320, curve: Curve.EaseIn }, (): void => {
+      this.sheetOffset = SHEET_HIDDEN_OFFSET;
+    });
+  }
+
+  private step(direction: number): void {
+    const model = this.model;
+    const scene = this.scene;
+    if (model === undefined || scene === undefined) {
+      return;
+    }
+    const order = model.clockOrder;
+    const at = Math.max(0, order.indexOf(scene.selected));
+    const next = order[(at + direction + order.length) % order.length];
+    scene.selected = next;
+    this.shownIndex = next;
+    this.selectedIndex = next;
+    this.pingPerson(next);
+  }
+
+  // 滑块的值被程序更新（跟着播放走）时也会回调 End：没有先 Begin 的 End 和 Moving 一律忽略，只响应真正的拖动。
+  private seekFromSlider(value: number, mode: SliderChangeMode): void {
+    const scene = this.scene;
+    if (scene === undefined) {
+      return;
+    }
+    if (mode === SliderChangeMode.Begin) {
+      scene.scrubbing = true;
+    } else if (!scene.scrubbing && mode !== SliderChangeMode.Click) {
+      return;
+    }
+    if (mode === SliderChangeMode.End) {
+      scene.scrubbing = false;
+      this.syncState();
+      return;
+    }
+    // 拖动事件很密：这里只更新时间，画面交给 33 毫秒的定时重画，不在事件里同步重画整屏
+    const before = scene.elapsed;
+    scene.playing = false;
+    scene.seek(value);
+    this.scrubSound(before, value);
+    this.clock.value = value;
+    if (!this.touched) {
+      this.touched = true;
+    }
+    if (this.selectedIndex >= 0) {
+      this.hideSheet();
+    }
+  }
+
+  // 拖时间轴经过每位加入的点，轻「嗒」一声
+  private scrubSound(from: number, to: number): void {
+    const model = this.model;
+    const now = Date.now();
+    if (!this.soundOn || model === undefined || now - this.lastScrubTickAt < 80) {
+      return;
+    }
+    for (const entry of model.people) {
+      const at = entry.arriveAt + 800;
+      if ((from < at) !== (to < at)) {
+        this.lastScrubTickAt = now;
+        this.sound.scrubTick(entry.index, this.panOf(entry));
+        return;
+      }
+    }
+  }
+
+  private togglePlay(): void {
+    const scene = this.scene;
+    const model = this.model;
+    if (scene === undefined || model === undefined) {
+      return;
+    }
+    if (scene.elapsed >= model.endAt) {
+      scene.restart();
+      this.bedSlot = -1;
+      this.touched = false;
+      this.hideSheet();
+    } else {
+      scene.playing = !scene.playing;
+    }
+    this.isPlaying = scene.playing;
+  }
+
+  private shownPerson(): ContributorPerson | undefined {
+    const model = this.model;
+    if (model === undefined || this.shownIndex < 0 || this.shownIndex >= model.people.length) {
+      return undefined;
+    }
+    return model.people[this.shownIndex].person;
+  }
+
+  private openGithub(): void {
+    const person = this.shownPerson();
+    if (person === undefined || person.login === '') {
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    context.openLink(`https://github.com/${person.login}`).catch((): void => {});
+  }
+
+  // ---------- 文案 ----------
+  private spanDays(): number {
+    let first = '';
+    for (const person of this.people) {
+      if (person.firstAt !== '' && (first === '' || person.firstAt < first)) {
+        first = person.firstAt;
+      }
+    }
+    const last = this.bundle.generatedAt !== '' ? this.bundle.generatedAt : first;
+    const days = dayNumber(last) - dayNumber(first);
+    return Number.isFinite(days) ? Math.max(1, Math.round(days)) : 0;
+  }
+
+  private latestDate(): string {
+    const model = this.model;
+    if (model === undefined) {
       return '';
     }
-    const ratio = this.progressRatio();
-    let label = this.bundle.milestones[0].label;
-    for (const m of this.bundle.milestones) {
-      if (ratio >= m.progress) {
-        label = m.label;
-      }
-    }
-    return label;
+    const at = this.latestIndex >= 0 ? this.latestIndex : 0;
+    return dotted(model.people[at].person.firstAt);
   }
 
-  private drawFrame(): void {
-    const w = this.canvasW;
-    const h = this.canvasH;
-    if (w <= 0 || h <= 0) {
-      return;
-    }
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, w, h);
-
-    const cx = w / 2;
-    const cy = h * 0.47;
-    const scale = Math.min(w / 390, h / 780);
-    const p0 = this.progressRatio();
-    const assembling = this.isAssembling();
-    const done = this.isDone();
-
-    // 中心柔光背景
-    const glowRadius = (130 + 90 * p0) * scale;
-    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, glowRadius);
-    grad.addColorStop(0, done ? 'rgba(56, 130, 255, 0.36)' : 'rgba(10, 89, 247, 0.28)');
-    grad.addColorStop(1, 'rgba(7, 20, 58, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    if (done) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 146 * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(160, 198, 255, 0.28)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    const zoom = 1 + 1.45 * Math.pow(1 - p0, 1.6);
-    const visible = this.visibleCount();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    for (let i = 0; i < visible; i++) {
-      const p = this.particles[i];
-      const startX = cx + p.ox * zoom * scale;
-      const startY = cy + p.oy * zoom * scale;
-      const targetX = cx + p.tx * scale;
-      const targetY = cy + p.ty * scale;
-
-      let x = startX;
-      let y = startY;
-      let diameter = p.baseSize * Math.min(1.65, 0.75 + zoom * 0.35) * scale;
-      let fill = p.code ? '#FFFFFF' : p.personalColor;
-      let ink = '#0A3FB0';
-
-      if (assembling) {
-        const localT = (this.elapsed - T_ASSEMBLE - p.assembleDelay) / 1400;
-        const k = easeOutCubic(localT);
-        x = startX + (targetX - startX) * k;
-        y = startY + (targetY - startY) * k;
-        const targetDiam = 13.5 * scale;
-        diameter = diameter + (targetDiam - diameter) * k;
-        if (k > 0.35) {
-          fill = regionFillColor(p.region);
-          ink = regionInkColor(p.region);
+  @Builder
+  HeaderBlock() {
+    Column({ space: 2 }) {
+      if (this.phase === 2) {
+        Text(this.spanDays() > 0 ?
+          $r('app.string.contributors_replay_days', this.spanDays()) : $r('app.string.contributors_replay_subtitle'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor('#BDD6FF')
+        Text(this.people.length === 1 ?
+          $r('app.string.contributors_solo_title') : $r('app.string.contributors_thank_title', this.people.length))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(30)
+          .lineHeight(38)
+          .fontWeight(700)
+          .fontColor('#FFFFFF')
+          .maxLines(1)
+        Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(20)
+          .fontColor('#E4EEFF')
+      } else {
+        Text($r('app.string.contributors_replay_subtitle'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor('#BDD6FF')
+        Text(this.latestDate() !== '' ? this.latestDate() : 'ArkClash')
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(30)
+          .lineHeight(38)
+          .fontWeight(700)
+          .fontFeature('"tnum" on')
+          .fontColor('#FFFFFF')
+        if (this.phase === 0) {
+          Row({ space: 14 }) {
+            this.StatItem(0, $r('app.string.contributors_stat_people'))
+            this.StatItem(1, $r('app.string.contributors_stat_commits'))
+            this.StatItem(2, $r('app.string.contributors_stat_issues'))
+          }
+          .margin({ top: 6 })
         }
       }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .opacity(this.selectedIndex >= 0 ? 0 : 1)
+    .animation({ duration: 250, curve: Curve.EaseOut })
+  }
 
-      const radius = Math.max(2.5, diameter / 2);
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
+  @Builder
+  StatItem(kind: number, label: ResourceStr) {
+    Row({ space: 4 }) {
+      Text(`${kind === 0 ? this.arrived : kind === 1 ? this.commits : this.issues}`)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontWeight(600)
+        .fontFeature('"tnum" on')
+        .fontColor('#FFFFFF')
+      Text(label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(13)
+        .fontColor('#D6E6FF')
+    }
+  }
 
-      if (radius >= 5.2) {
-        ctx.fillStyle = ink;
-        ctx.font = `600 ${Math.max(8, Math.round(radius * 1.05))}px sans-serif`;
-        ctx.fillText(p.label, x, y + 0.5);
+  @Builder
+  CircleAction(symbol: Resource, label: Resource, accent: boolean, action: () => void) {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+      SymbolIcon({ symbol: symbol, iconSize: 20, iconColor: accent ? '#0A3FB0' : '#FFFFFF' })
+    }
+    .width(44)
+    .height(44)
+    .backgroundColor(accent ? '#FFFFFF' : '#2EFFFFFF')
+    .accessibilityText(label)
+    .onClick(action)
+  }
+
+  @Builder
+  SoundButton() {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+      SymbolIcon({
+        symbol: this.soundOn ? $r('sys.symbol.speaker_wave_2_fill') : $r('sys.symbol.speaker_slash_fill'),
+        iconSize: 20,
+        iconColor: this.soundOn ? '#0A3FB0' : '#FFFFFF'
+      })
+    }
+    .width(44)
+    .height(44)
+    .backgroundColor(this.soundOn ? '#FFFFFF' : '#2EFFFFFF')
+    .accessibilityText(this.soundOn ? $r('app.string.contributors_replay_sound_off') :
+      $r('app.string.contributors_replay_sound_on'))
+    .onClick((): void => {
+      this.toggleSound();
+    })
+  }
+
+  @Builder
+  AvatarStrip() {
+    List({ space: 10 }) {
+      ForEach(this.people, (person: ContributorPerson) => {
+        ListItem() {
+          Column({ space: 4 }) {
+            ContributorAvatar({
+              name: person.name,
+              login: person.login,
+              tint: person.color,
+              avatarSize: 44,
+              ringWidth: 2,
+              ringColor: '#F2FFFFFF',
+              ringDashed: person.codeCount === 0
+            })
+            Text(person.name)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(10.5)
+              .fontColor('#F0F6FF')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width(56)
+              .textAlign(TextAlign.Center)
+          }
+          .onClick((): void => {
+            const model = this.model;
+            if (model !== undefined) {
+              this.select(model.people.findIndex((entry: ReplayPerson): boolean => entry.person.key === person.key));
+            }
+          })
+        }
+      }, (person: ContributorPerson): string => person.key)
+    }
+    .listDirection(Axis.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .height(76)
+    .contentStartOffset(20)
+    .contentEndOffset(20)
+    .alignListItem(ListItemAlign.Center)
+    .opacity(this.phase === 2 && this.selectedIndex < 0 ? 1 : 0)
+    .hitTestBehavior(this.phase === 2 && this.selectedIndex < 0 ? HitTestMode.Default : HitTestMode.None)
+    .animation({ duration: 300, curve: Curve.EaseOut })
+  }
+
+  @Builder
+  DetailSheet() {
+    Column() {
+      if (this.shownPerson() !== undefined) {
+        Row({ space: 12 }) {
+          ContributorAvatar({
+            name: this.shownPerson()!.name,
+            login: this.shownPerson()!.login,
+            tint: this.shownPerson()!.color,
+            avatarSize: 52
+          })
+          Column({ space: 2 }) {
+            Text(this.shownPerson()!.name)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(20)
+              .lineHeight(26)
+              .fontWeight(700)
+              .fontColor($r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Row({ space: 6 }) {
+              if (this.shownPerson()!.codeCount > 0) {
+                this.RoleChip($r('app.string.contributors_tab_code'))
+              }
+              if (this.shownPerson()!.issueCount > 0) {
+                this.RoleChip($r('app.string.contributors_tab_issues'))
+              }
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          this.CircleSheetButton($r('sys.symbol.xmark'), $r('app.string.contributors_replay_close'), (): void => {
+            this.select(this.selectedIndex);
+          })
+        }
+        .width('100%')
+
+        Row({ space: 10 }) {
+          this.StatCell(0, $r('app.string.contributors_sheet_commits'))
+          this.StatCell(1, $r('app.string.contributors_sheet_issues'))
+          this.StatCell(2, $r('app.string.contributors_sheet_first'))
+        }
+        .width('100%')
+        .margin({ top: 14 })
+
+        this.ShareBar()
+
+        Row({ space: 10 }) {
+          this.CircleSheetButton($r('sys.symbol.chevron_left'), $r('app.string.contributors_sheet_prev'),
+            (): void => this.step(-1))
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED }) {
+            Text($r('app.string.contributors_sheet_github'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(15)
+              .fontWeight(600)
+              .fontColor(this.appStyle.palette.onBrand)
+          }
+          .layoutWeight(1)
+          .height(48)
+          .backgroundColor(this.appStyle.palette.brand)
+          .enabled(this.shownPerson()!.login !== '')
+          .opacity(this.shownPerson()!.login !== '' ? 1 : 0.4)
+          .onClick((): void => this.openGithub())
+          this.CircleSheetButton($r('sys.symbol.chevron_right'), $r('app.string.contributors_sheet_next'),
+            (): void => this.step(1))
+        }
+        .width('100%')
+        .margin({ top: 16 })
       }
     }
+    .width('100%')
+    .padding(16)
+    .borderRadius(28)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .shadow({ radius: 40, color: '#80000A3C', offsetY: 18 })
+    .translate({ y: this.sheetOffset })
+  }
+
+  @Builder
+  RoleChip(label: ResourceStr) {
+    Text(label)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(12)
+      .fontWeight(600)
+      .fontColor(this.appStyle.palette.brand)
+      .padding({ left: 8, right: 8 })
+      .height(20)
+      .borderRadius(10)
+      .backgroundColor(this.appStyle.palette.brandSoft)
+  }
+
+  @Builder
+  StatCell(kind: number, label: ResourceStr) {
+    Column({ space: 2 }) {
+      Text(label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12)
+        .fontColor($r('sys.color.font_secondary'))
+      Text(this.statValue(kind))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .minFontSize(10)
+        .maxFontSize(16)
+        .fontWeight(700)
+        .fontFeature('"tnum" on')
+        .fontColor($r('sys.color.font_primary'))
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .borderRadius(16)
+    .backgroundColor($r('sys.color.comp_background_tertiary'))
+  }
+
+  @Builder
+  ShareBar() {
+    Column({ space: 6 }) {
+      Row() {
+        Text($r('app.string.contributors_sheet_blocks', this.shownTiles()))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontColor($r('sys.color.font_secondary'))
+          .layoutWeight(1)
+        Text(`${this.shownShare()}%`)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .fontWeight(600)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_primary'))
+      }
+      .width('100%')
+      Stack({ alignContent: Alignment.Start }) {
+        Row()
+          .width('100%')
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor($r('sys.color.comp_background_tertiary'))
+        Row()
+          .width(`${Math.max(2, this.shownShare())}%`)
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor(this.appStyle.palette.brand)
+      }
+      .width('100%')
+    }
+    .margin({ top: 14 })
+  }
+
+  private statValue(kind: number): string {
+    const person = this.shownPerson();
+    if (person === undefined) {
+      return '';
+    }
+    if (kind === 0) {
+      return `${person.codeCount}`;
+    }
+    return kind === 1 ? `${person.issueCount}` : (person.firstAt !== '' ? dotted(person.firstAt) : '—');
+  }
+
+  private shownTiles(): number {
+    const model = this.model;
+    return model !== undefined && this.shownIndex >= 0 ? model.people[this.shownIndex].tileCount : 0;
+  }
+
+  private shownShare(): number {
+    const model = this.model;
+    if (model === undefined || model.tiles.length === 0) {
+      return 0;
+    }
+    return Math.round(this.shownTiles() / model.tiles.length * 100);
+  }
+
+  @Builder
+  CircleSheetButton(symbol: Resource, label: Resource, action: () => void) {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+      SymbolIcon({ symbol: symbol, iconSize: 18, iconColor: $r('sys.color.icon_primary') })
+    }
+    .width(48)
+    .height(48)
+    .backgroundColor($r('sys.color.comp_background_tertiary'))
+    .accessibilityText(label)
+    .onClick(action)
   }
 
   build() {
-    Stack() {
-      // 深靛蓝星空底色
+    Stack({ alignContent: Alignment.TopStart }) {
       Column()
-        .width('100%')
-        .height('100%')
-        .linearGradient({
-          angle: 180,
-          colors: [['#081844', 0], ['#050E2A', 1]]
+        .width(520)
+        .height(520)
+        .borderRadius(260)
+        .radialGradient({
+          center: ['50%', '50%'],
+          radius: '50%',
+          colors: [['#57FFFFFF', 0], ['#24A0C8FF', 0.55], ['#00A0C8FF', 1]]
         })
+        .position({ x: this.canvasWidth / 2 - 260, y: this.canvasHeight * 0.46 - 260 })
+        .scale({ x: this.haloScale, y: this.haloScale })
+        .opacity(this.haloOpacity)
+        .hitTestBehavior(HitTestMode.None)
 
       Canvas(this.ctx)
         .width('100%')
         .height('100%')
         .onReady((): void => {
-          this.drawFrame();
+          this.scene?.draw(this.ctx);
         })
-        .onAreaChange((_oldArea: Area, newArea: Area): void => {
-          const w = Number(newArea.width);
-          const h = Number(newArea.height);
-          if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
-            this.canvasW = w;
-            this.canvasH = h;
-            this.drawFrame();
+        .onAreaChange((_old: Area, area: Area): void => {
+          const w = Number(area.width);
+          const h = Number(area.height);
+          if (w > 0 && h > 0 && this.scene !== undefined) {
+            this.canvasWidth = w;
+            this.canvasHeight = h;
+            this.scene.resize(w, h);
+            this.scene.draw(this.ctx);
+          }
+        })
+        .onTouch((event: TouchEvent): void => {
+          const scene = this.scene;
+          if (scene === undefined || event.touches.length === 0) {
+            return;
+          }
+          const touch = event.touches[0];
+          if (event.type === TouchType.Down) {
+            scene.pointerDown(touch.x, touch.y);
+            this.lastTick = Date.now();
+          } else if (event.type === TouchType.Move) {
+            scene.pointerMove(touch.x, touch.y, FRAME_MS);
+            if (!this.touched) {
+              this.touched = true;
+            }
+          } else if (event.type === TouchType.Up) {
+            const hit = scene.pointerUp();
+            if (hit >= 0) {
+              this.select(hit);
+            } else if (hit === -1 && scene.selected >= 0) {
+              this.select(scene.selected);
+            }
+          } else if (event.type === TouchType.Cancel) {
+            scene.pointerUp();
           }
         })
 
-      // 顶部标题与关闭按钮
-      Row() {
-        Column({ space: 2 }) {
-          Text($r('app.string.contributors_replay_subtitle'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor('#99C2FF')
-          Text(this.bundle.generatedAt !== '' ? this.bundle.generatedAt : 'ArkClash')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(20)
-            .fontWeight(700)
-            .fontColor('#FFFFFF')
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .opacity(this.isAssembling() ? 0 : 1)
-
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 18, iconColor: '#FFFFFF' })
-        }
-        .width(38)
-        .height(38)
-        .backgroundColor('#24FFFFFF')
-        .onClick((): void => {
-          this.stopTimer();
-          this.onClose();
-        })
+      Column() {
+        this.HeaderBlock()
       }
       .width('100%')
-      .padding({ left: 20, right: 20, top: 52 })
-      .position({ x: 0, y: 0 })
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 24, right: 84, top: this.getUIContext().px2vp(this.insets.top) + 12 })
+      .hitTestBehavior(HitTestMode.None)
 
-      // 底部里程碑、计数与操作栏
-      Column({ space: 14 }) {
-        if (!this.isDone()) {
-          if (this.currentMilestone() !== '') {
-            Text(this.currentMilestone())
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#E8F0FF')
-              .textAlign(TextAlign.Center)
-          }
-          if (!this.isAssembling()) {
-            Row({ space: 22 }) {
-              Column({ space: 2 }) {
-                Text(`${Math.max(1, Math.round(contributorsTotal(this.bundle) * this.progressRatio()))}`)
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(22)
-                  .fontWeight(700)
-                  .fontFeature('"tnum" on')
-                  .fontColor('#FFFFFF')
-                Text($r('app.string.contributors_stat_people'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(12)
-                  .fontColor('#99B8E6')
-              }
-              Column({ space: 2 }) {
-                Text(`${Math.round(this.bundle.totalCommits * Math.pow(this.progressRatio(), 1.2))}`)
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(22)
-                  .fontWeight(700)
-                  .fontFeature('"tnum" on')
-                  .fontColor('#FFFFFF')
-                Text($r('app.string.contributors_stat_commits'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(12)
-                  .fontColor('#99B8E6')
-              }
-              Column({ space: 2 }) {
-                Text(`${Math.round(this.bundle.totalIssues * this.progressRatio())}`)
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(22)
-                  .fontWeight(700)
-                  .fontFeature('"tnum" on')
-                  .fontColor('#FFFFFF')
-                Text($r('app.string.contributors_stat_issues'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(12)
-                  .fontColor('#99B8E6')
-              }
-            }
-            .justifyContent(FlexAlign.Center)
-
-            Stack({ alignContent: Alignment.Start }) {
-              Row()
-                .width('100%')
-                .height(3)
-                .borderRadius(2)
-                .backgroundColor('#28FFFFFF')
-              Row()
-                .width(`${Math.round(this.progressRatio() * 100)}%`)
-                .height(3)
-                .borderRadius(2)
-                .backgroundColor('#6CA4FF')
-            }
-            .width('72%')
-
-            Button($r('app.string.contributors_replay_skip'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .height(34)
-              .padding({ left: 18, right: 18 })
-              .backgroundColor('#24FFFFFF')
-              .fontColor('#E8F0FF')
-              .onClick((): void => this.skipToAssemble())
-          }
-        } else {
-          Column({ space: 6 }) {
-            Text($r('app.string.contributors_thank_title', contributorsTotal(this.bundle)))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(22)
-              .fontWeight(700)
-              .fontColor('#FFFFFF')
-            Text($r('app.string.contributors_thank_sub', this.bundle.code.length, this.bundle.issues.length))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(14)
-              .fontColor('#B3CEFF')
-          }
-          .alignItems(HorizontalAlign.Center)
-
-          Row({ space: 12 }) {
-            Button($r('app.string.contributors_replay_again'))
-              .fontFamily(this.appStyle.fontFamily)
-              .height(42)
-              .padding({ left: 22, right: 22 })
-              .backgroundColor('#28FFFFFF')
-              .fontColor('#FFFFFF')
-              .onClick((): void => this.startReplay())
-            Button($r('app.string.action_done'))
-              .fontFamily(this.appStyle.fontFamily)
-              .height(42)
-              .padding({ left: 28, right: 28 })
-              .backgroundColor('#FFFFFF')
-              .fontColor('#0A3FB0')
-              .onClick((): void => {
-                this.stopTimer();
-                this.onClose();
-              })
-          }
-          .justifyContent(FlexAlign.Center)
-        }
+      Row({ space: 8 }) {
+        this.SoundButton()
+        this.CircleAction($r('sys.symbol.xmark'), $r('app.string.contributors_replay_close'), false,
+          (): void => this.onClose())
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .padding({ left: 24, right: 24, bottom: 48 })
-      .position({ x: 0, y: '72%' })
+      .justifyContent(FlexAlign.End)
+      .padding({ right: 16, top: this.getUIContext().px2vp(this.insets.top) + 4 })
+
+      Column() {
+        this.AvatarStrip()
+        Text(this.phase === 0 && this.latestIndex >= 0 && this.model !== undefined ?
+          $r('app.string.contributors_replay_join', this.model.people[this.latestIndex].person.name) : '')
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(600)
+          .fontColor('#F0F6FF')
+          .height(24)
+          .width('100%')
+          .padding({ left: 24, right: 24 })
+          .maxLines(1)
+          .opacity(this.selectedIndex >= 0 ? 0 : 1)
+        Column() {
+          if (this.model !== undefined) {
+            ReplayTimeline({
+              clock: this.clock,
+              endAt: this.model.endAt,
+              isPlaying: this.isPlaying,
+              showSlider: this.people.length >= 3,
+              onToggle: (): void => this.togglePlay(),
+              onSeek: (value: number, mode: SliderChangeMode): void => this.seekFromSlider(value, mode)
+            })
+          }
+        }
+        .opacity(this.selectedIndex >= 0 ? 0 : 1)
+        .hitTestBehavior(this.selectedIndex >= 0 ? HitTestMode.None : HitTestMode.Default)
+      }
+      .width('100%')
+      .alignSelf(ItemAlign.Start)
+      .position({ x: 0, y: '100%' })
+      .translate({ y: -(this.getUIContext().px2vp(this.insets.bottom) + 168) })
+
+      Column() {
+        this.DetailSheet()
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, bottom: this.getUIContext().px2vp(this.insets.bottom) + 16 })
+      .position({ x: 0, y: '100%' })
+      .translate({ y: this.selectedIndex >= 0 ? -this.sheetBottomHeight() : 0 })
+      .hitTestBehavior(this.selectedIndex >= 0 ? HitTestMode.Default : HitTestMode.None)
     }
     .width('100%')
     .height('100%')
+  }
+
+  // 详情卡的占位高度：内容 + 内边距，用来把它从屏幕底边外推进来
+  private sheetBottomHeight(): number {
+    return 288 + this.getUIContext().px2vp(this.insets.bottom) + 16;
   }
 }

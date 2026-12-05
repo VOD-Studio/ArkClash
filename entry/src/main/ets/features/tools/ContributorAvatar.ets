@@ -11,6 +11,10 @@ export struct ContributorAvatar {
   @Param login: string = '';
   @Param tint: string = '#0A59F7';
   @Param avatarSize: number = 38;
+  // 外圈：画在圆形头像自己的边上；直接给组件加 border 会画成方框
+  @Param ringWidth: number = 0;
+  @Param ringColor: ResourceColor = Color.White;
+  @Param ringDashed: boolean = false;
 
   build() {
     Stack() {
@@ -31,6 +35,13 @@ export struct ContributorAvatar {
     .height(this.avatarSize)
     .borderRadius(this.avatarSize / 2)
     .backgroundColor(this.tint)
+    .border({
+      width: this.ringWidth,
+      color: this.ringColor,
+      radius: this.avatarSize / 2,
+      style: this.ringDashed ? BorderStyle.Dashed : BorderStyle.Solid
+    })
+    .clip(true)
     .flexShrink(0)
   }
 }
