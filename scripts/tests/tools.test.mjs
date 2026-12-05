@@ -2019,3 +2019,64 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   store.clearRecent();
   assert.equal(store.visibleRecords, 0);
 }));
+
+test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排行汇总', async () => {
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => false, readText: async () => '' } } });
+  try {
+  const { parseTrafficUsageSnapshot, trafficRangeReport } = h.load('client/TrafficUsage.ets');
+  const now = new Date(2026, 3, 20, 15, 30, 0).getTime();
+  const hourOf = (daysAgo, hour) => {
+    const d = new Date(2026, 3, 20 - daysAgo, hour, 0, 0);
+    return Math.floor(d.getTime() / 3600000);
+  };
+  const dayOf = (daysAgo) => {
+    const d = new Date(2026, 3, 20 - daysAgo, 12, 0, 0);
+    return Math.floor(d.getTime() / 86400000);
+  };
+  const snapshot = parseTrafficUsageSnapshot(JSON.stringify({
+    version: 1,
+    hours: [
+      { hour: hourOf(0, 9), upload: 100, download: 900 },
+      { hour: hourOf(2, 12), upload: 50, download: 450 },
+      { hour: hourOf(20, 12), upload: 200, download: 1800 }
+    ],
+    days: [
+      {
+        day: dayOf(0),
+        outbounds: [{ name: '东京 02', upload: 100, download: 900 }],
+        domains: [{ name: 'youtube.com', upload: 100, download: 900 }]
+      },
+      {
+        day: dayOf(2),
+        outbounds: [{ name: '东京 02', upload: 50, download: 450 }, { name: 'DIRECT', upload: 10, download: 40 }],
+        domains: [{ name: 'github.com', upload: 50, download: 450 }]
+      },
+      {
+        day: dayOf(20),
+        outbounds: [{ name: '香港 01', upload: 200, download: 1800 }],
+        domains: [{ name: 'openai.com', upload: 200, download: 1800 }]
+      }
+    ]
+  }));
+
+  const today = trafficRangeReport(snapshot.hours, snapshot.days, 'today', now);
+  assert.equal(today.bars.length, 6);
+  assert.equal(today.download, 900);
+  assert.equal(today.upload, 100);
+  assert.equal(today.outbounds[0].name, '东京 02');
+  assert.equal(today.domains[0].name, 'youtube.com');
+
+  const week = trafficRangeReport(snapshot.hours, snapshot.days, 'week', now);
+  assert.equal(week.bars.length, 7);
+  assert.equal(week.download, 1350);
+  assert.equal(week.upload, 150);
+  assert.equal(week.outbounds[0].download, 1350);
+
+  const month = trafficRangeReport(snapshot.hours, snapshot.days, 'month', now);
+  assert.equal(month.bars.length, 4);
+  assert.equal(month.download, 3150);
+  assert.equal(month.outbounds[0].name, '香港 01');
+  assert.equal(month.domains[0].name, 'openai.com');
+  } finally { await h.cleanup(); }
+});

@@ -6983,6 +6983,98 @@
     {
       "name": "records_log_same_source",
       "value": "Filter same source"
+    },
+    {
+      "name": "rule_test_placeholder",
+      "value": "Domain, URL, or IP"
+    },
+    {
+      "name": "rule_test_run",
+      "value": "Test"
+    },
+    {
+      "name": "rule_test_core_offline",
+      "value": "Start the core to run rule tests."
+    },
+    {
+      "name": "rule_test_failed",
+      "value": "Rule test failed. Check the address and try again."
+    },
+    {
+      "name": "rule_test_verdict_blocked",
+      "value": "Will be blocked"
+    },
+    {
+      "name": "rule_test_verdict_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "rule_test_verdict_proxy",
+      "value": "Via proxy"
+    },
+    {
+      "name": "rule_test_step_dns",
+      "value": "DNS"
+    },
+    {
+      "name": "rule_test_step_rule",
+      "value": "Matched rule"
+    },
+    {
+      "name": "rule_test_step_exit",
+      "value": "Outbound"
+    },
+    {
+      "name": "rule_test_dns_skipped",
+      "value": "Skipped"
+    },
+    {
+      "name": "rule_test_dns_skipped_hint",
+      "value": "Blocked before resolution"
+    },
+    {
+      "name": "rule_test_dns_none",
+      "value": "Not resolved"
+    },
+    {
+      "name": "rule_test_rule_position",
+      "value": "Rule #%d of %d"
+    },
+    {
+      "name": "rule_test_copy_result",
+      "value": "Copy result"
+    },
+    {
+      "name": "rule_test_recent",
+      "value": "Recent"
+    },
+    {
+      "name": "traffic_range_today",
+      "value": "Today"
+    },
+    {
+      "name": "traffic_range_week",
+      "value": "7 days"
+    },
+    {
+      "name": "traffic_range_month",
+      "value": "30 days"
+    },
+    {
+      "name": "traffic_by_outbound",
+      "value": "By outbound"
+    },
+    {
+      "name": "traffic_by_domain",
+      "value": "By domain"
+    },
+    {
+      "name": "traffic_total_note",
+      "value": "Total %s"
+    },
+    {
+      "name": "traffic_breakdown_empty",
+      "value": "No traffic recorded in this range yet"
     }
   ]
 }

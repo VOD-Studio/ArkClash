@@ -6963,6 +6963,98 @@
     {
       "name": "records_log_same_source",
       "value": "只看相同来源"
+    },
+    {
+      "name": "rule_test_placeholder",
+      "value": "输入域名、URL 或 IP"
+    },
+    {
+      "name": "rule_test_run",
+      "value": "测试"
+    },
+    {
+      "name": "rule_test_core_offline",
+      "value": "内核未启动，启动后可执行规则测试。"
+    },
+    {
+      "name": "rule_test_failed",
+      "value": "规则测试失败，请检查地址后重试。"
+    },
+    {
+      "name": "rule_test_verdict_blocked",
+      "value": "会被拒绝"
+    },
+    {
+      "name": "rule_test_verdict_direct",
+      "value": "直连"
+    },
+    {
+      "name": "rule_test_verdict_proxy",
+      "value": "走代理"
+    },
+    {
+      "name": "rule_test_step_dns",
+      "value": "DNS"
+    },
+    {
+      "name": "rule_test_step_rule",
+      "value": "命中规则"
+    },
+    {
+      "name": "rule_test_step_exit",
+      "value": "出口"
+    },
+    {
+      "name": "rule_test_dns_skipped",
+      "value": "不解析"
+    },
+    {
+      "name": "rule_test_dns_skipped_hint",
+      "value": "命中前已拒绝"
+    },
+    {
+      "name": "rule_test_dns_none",
+      "value": "未解析"
+    },
+    {
+      "name": "rule_test_rule_position",
+      "value": "配置第 %d 条（共 %d 条）"
+    },
+    {
+      "name": "rule_test_copy_result",
+      "value": "复制结果"
+    },
+    {
+      "name": "rule_test_recent",
+      "value": "最近"
+    },
+    {
+      "name": "traffic_range_today",
+      "value": "今天"
+    },
+    {
+      "name": "traffic_range_week",
+      "value": "7 天"
+    },
+    {
+      "name": "traffic_range_month",
+      "value": "30 天"
+    },
+    {
+      "name": "traffic_by_outbound",
+      "value": "按出口"
+    },
+    {
+      "name": "traffic_by_domain",
+      "value": "按域名"
+    },
+    {
+      "name": "traffic_total_note",
+      "value": "共 %s"
+    },
+    {
+      "name": "traffic_breakdown_empty",
+      "value": "该时段暂无流量分布记录"
     }
   ]
 }

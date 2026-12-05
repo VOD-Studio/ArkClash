@@ -43,6 +43,8 @@ import { LocalProxiesPage } from '../features/profiles/LocalProxiesPage';
 import { ScriptsPage } from '../features/profiles/ScriptsPage';
 import { AddedRulesPage } from '../features/tools/AddedRulesPage';
 import { RuleSetsPage } from '../features/tools/RuleSetsPage';
+import { RuleTestPage } from '../features/tools/RuleTestPage';
+import { TrafficStatsPage } from '../features/tools/TrafficStatsPage';
 import { ProxyFiltersPage } from '../features/tools/ProxyFiltersPage';
 import { IconSetPreviewPage, IconSetsPage } from '../features/tools/IconSetsPage';
 import { WindowInsets, windowInsets } from '../components/WindowInsets';
@@ -85,6 +87,10 @@ interface ConnectionsRouteArgument {
 
 interface LogsRouteArgument {
   initialView?: string;
+}
+
+interface RuleTestRouteArgument {
+  target?: string;
 }
 
 @Entry
@@ -320,8 +326,9 @@ struct Index {
     this.stack.pushPath({ name: ToolRoute.AddedRules });
   }
 
-  private openRuleTestForTarget(_target: string): void {
-    this.openToolRoute(ToolRoute.RuleTest);
+  private openRuleTestForTarget(target: string): void {
+    const argument: RuleTestRouteArgument = { target: target };
+    this.stack.pushPath({ name: ToolRoute.RuleTest, param: argument });
   }
 
   private openToolRoute(route: ToolRoute): void {
@@ -340,10 +347,6 @@ struct Index {
     }
     if (route === ToolRoute.KernelResources) {
       this.stack.pushPath({ name: ToolRoute.Resources });
-      return;
-    }
-    if (route === ToolRoute.TrafficStats || route === ToolRoute.RuleTest) {
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.tools_coming_soon') });
       return;
     }
     this.stack.pushPath({ name: route });
@@ -425,6 +428,19 @@ struct Index {
     } else if (name === ToolRoute.Dns) {
       DnsPage({
         foreground: this.foreground,
+        onAddRule: (target: string): void => this.openAddRuleForTarget(target),
+        onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
+      })
+    } else if (name === ToolRoute.RuleTest) {
+      RuleTestPage({
+        foreground: this.foreground,
+        initialTarget: param !== undefined ? ((param as RuleTestRouteArgument).target ?? '') : '',
+        onAddRule: (target: string): void => this.openAddRuleForTarget(target)
+      })
+    } else if (name === ToolRoute.TrafficStats) {
+      TrafficStatsPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
         onAddRule: (target: string): void => this.openAddRuleForTarget(target),
         onRuleTest: (target: string): void => this.openRuleTestForTarget(target)
       })
