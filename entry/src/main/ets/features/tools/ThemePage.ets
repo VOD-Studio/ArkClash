@@ -1,26 +1,17 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { AppearanceColorStyle, appearanceHex } from '../../components/AppearancePalette';
 import {
-  AppearanceColorStyle, appearanceHex, appearanceInk, DEFAULT_APPEARANCE_SEED
-} from '../../components/AppearancePalette';
-import {
-  APPEARANCE_SWATCHES, AppearanceGlass, AppearanceMode, AppearanceMotion, AppearanceSettings,
-  AppearanceState, appAppearance, TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP
+  AppearanceGlass, AppearanceMode, AppearanceSettings, AppearanceState, appAppearance
 } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
-import { ThemeColorEditor } from './ThemeColorEditor';
 import { ThemeFonts } from './ThemeFonts';
-import { ThemePreview } from './ThemePreview';
 
-interface ThemeSwatchOptions {
-  seed: number;
-  fill: number;
-}
+// 设计稿的 6 个主题色：系统蓝、青、紫、橙、玫红、石板。
+const THEME_SEEDS: number[] = [0xFF0A59F7, 0xFF0F8A6B, 0xFF7A4CD9, 0xFFE0620F, 0xFFC2185B, 0xFF5F6B7A];
 
 const MODE_OPTIONS: CapsuleSegOption[] = [
   { key: 'system', label: $r('app.string.theme_system') },
@@ -42,64 +33,33 @@ const STYLE_OPTIONS: CapsuleSegOption[] = [
 
 const STYLE_KEYS: AppearanceColorStyle[] = ['vivid', 'tinted', 'soft', 'monochrome'];
 
-const SCALE_PRESET_OPTIONS: CapsuleSegOption[] = [
-  { key: 'system', label: $r('app.string.theme_system') },
-  { key: 'small', label: $r('app.string.theme_scale_small') },
-  { key: 'standard', label: $r('app.string.theme_standard') },
-  { key: 'large', label: $r('app.string.theme_scale_large') }
-];
-
 const NAV_OPTIONS: CapsuleSegOption[] = [
   { key: 'floating', label: $r('app.string.theme_floating') },
   { key: 'docked', label: $r('app.string.theme_docked') }
 ];
 
-const MOTION_OPTIONS: CapsuleSegOption[] = [
-  { key: 'slide', label: $r('app.string.theme_slide') },
-  { key: 'fade', label: $r('app.string.theme_fade') }
+const SCALE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'small', label: $r('app.string.theme_scale_small') },
+  { key: 'standard', label: $r('app.string.theme_standard') },
+  { key: 'large', label: $r('app.string.theme_scale_large') }
 ];
 
 const GLASS_OPTIONS: CapsuleSegOption[] = [
   { key: 'none', label: $r('app.string.theme_none') },
-  { key: 'standard', label: $r('app.string.theme_standard') },
-  { key: 'ultra', label: $r('app.string.theme_ultra') }
+  { key: 'on', label: $r('app.string.theme_ultra') }
 ];
-
-const GLASS_KEYS: AppearanceGlass[] = ['none', 'standard', 'ultra'];
-
-type ThemeSheet = 'color' | 'delete' | 'reset' | 'fonts';
 
 @ComponentV2
 export struct ThemePage {
   @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
-  @Local private previewTab: number = 0;
-  @Local private previewX: number = 0;
-  @Local private previewOpacity: number = 1;
-  @Local private sheetOpen: boolean = false;
-  @Local private sheet: ThemeSheet = 'color';
-  @Local private colorTarget: number = 0;
-  @Local private colorInitial: number = DEFAULT_APPEARANCE_SEED;
-  @Local private scaleDraft: number = 0;
-  private scaleRevision: number = 0;
-  private pending?: (config: AppearanceSettings) => void;
+  @Local private fontsOpen: boolean = false;
   private shown: boolean = false;
 
   @Computed
   get displayedScale(): number {
-    if (this.appStyle.config.customScale && this.scaleDraft > 0) {
-      return this.scaleDraft;
-    }
     const scale = this.appStyle.config.customScale ? this.appStyle.config.scale : this.appStyle.systemScale;
     return Math.min(1.75, scale);
-  }
-
-  @Computed
-  get defaultColors(): boolean {
-    const config = this.appStyle.config;
-    return config.seed === DEFAULT_APPEARANCE_SEED && config.style === 'vivid' &&
-      config.swatches.length === APPEARANCE_SWATCHES.length &&
-      config.swatches.every((seed: number, index: number): boolean => seed === APPEARANCE_SWATCHES[index]);
   }
 
   private modeIndex(): number {
@@ -112,23 +72,10 @@ export struct ThemePage {
     return idx >= 0 ? idx : 0;
   }
 
-  private glassIndex(): number {
-    const idx = GLASS_KEYS.indexOf(this.appStyle.glass);
-    return idx >= 0 ? idx : 1;
-  }
-
-  private scalePresetIndex(): number {
-    if (!this.appStyle.config.customScale) {
-      return 0;
-    }
+  // 文字大小三档：按当前生效的缩放归到小 / 标准 / 大。
+  private scaleIndex(): number {
     const scale = this.displayedScale;
-    if (scale <= 0.92) {
-      return 1;
-    }
-    if (scale >= 1.1) {
-      return 3;
-    }
-    return 2;
+    return scale <= 0.92 ? 0 : (scale >= 1.1 ? 2 : 1);
   }
 
   private async change(update: (config: AppearanceSettings) => void): Promise<void> {
@@ -141,98 +88,12 @@ export struct ThemePage {
     }
   }
 
-  private openSheet(sheet: ThemeSheet, seed: number = 0): void {
-    this.pending = undefined;
-    this.sheet = sheet;
-    this.colorTarget = seed;
-    this.colorInitial = seed || this.appStyle.seed;
-    this.sheetOpen = true;
-  }
-
-  private saveColor(seed: number): void {
-    const previous = this.colorTarget;
-    this.pending = (config: AppearanceSettings): void => {
-      const index = config.swatches.indexOf(previous);
-      if (previous === 0) {
-        if (!config.swatches.includes(seed)) { config.swatches.push(seed); }
-        config.seed = seed;
-      } else if (index >= 0 && seed !== previous) {
-        if (config.swatches.includes(seed)) { config.swatches.splice(index, 1); }
-        else { config.swatches[index] = seed; }
-        if (config.seed === previous) { config.seed = seed; }
-      }
-    };
-    this.sheetOpen = false;
-  }
-
-  private confirmColors(): void {
-    const target = this.colorTarget;
-    if (this.sheet === 'reset') {
-      this.pending = (config: AppearanceSettings): void => {
-        config.seed = DEFAULT_APPEARANCE_SEED;
-        config.swatches = APPEARANCE_SWATCHES.slice();
-        config.style = 'vivid';
-      };
-    } else {
-      this.pending = (config: AppearanceSettings): void => {
-        config.swatches = config.swatches.filter((seed: number): boolean => seed !== target);
-        if (config.seed === target) {
-          config.seed = config.swatches.includes(DEFAULT_APPEARANCE_SEED) ? DEFAULT_APPEARANCE_SEED : 0;
-        }
-      };
-    }
-    this.sheetOpen = false;
-  }
-
-  private finishSheet(): void {
-    const pending = this.pending;
-    this.pending = undefined;
-    if (pending !== undefined) { this.change(pending); }
-  }
-
-  private preview(index: number, motion: AppearanceMotion = this.appStyle.motion): void {
-    if (this.previewTab === index || this.reduceMotion) {
-      this.previewTab = index;
-      return;
-    }
-    const offset = index > this.previewTab ? 20 : -20;
-    const ui = this.getUIContext();
-    ui.animateTo({ duration: 0 }, () => {
-      this.previewTab = index;
-      this.previewOpacity = motion === 'fade' ? 0 : 1;
-      this.previewX = motion === 'slide' ? offset : 0;
-    });
-    ui.animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
-      this.previewOpacity = 1;
-      this.previewX = 0;
-    });
-  }
-
-  private selectScalePreset(index: number): void {
-    this.scaleDraft = 0;
-    if (index === 0) {
-      this.change((config: AppearanceSettings): void => { config.customScale = false; });
-      return;
-    }
-    const presetScale = index === 1 ? 0.85 : (index === 3 ? 1.15 : 1.0);
+  private selectScale(index: number): void {
+    const preset = index === 0 ? 0.85 : (index === 2 ? 1.15 : 1.0);
     this.change((config: AppearanceSettings): void => {
       config.customScale = true;
-      config.scale = presetScale;
+      config.scale = preset;
     });
-  }
-
-  private changeScale(value: number, mode: SliderChangeMode): void {
-    const revision = ++this.scaleRevision;
-    const scale = value / 100;
-    this.scaleDraft = scale;
-    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-      this.change((config: AppearanceSettings): void => {
-        config.customScale = true;
-        config.scale = scale;
-      }).then((): void => {
-        if (revision === this.scaleRevision) { this.scaleDraft = 0; }
-      });
-    }
   }
 
   @Builder
@@ -243,6 +104,37 @@ export struct ThemePage {
   @Builder
   Rule() {
     Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+  }
+
+  // 预览卡：主题色方块、一句示例文字和两根进度条，字号跟着文字大小走。
+  @Builder
+  PreviewCard() {
+    Row({ space: 12 }) {
+      Column()
+        .width(44)
+        .height(44)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.brand)
+      Column({ space: 6 }) {
+        Text($r('app.string.theme_text_sample'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(`${16 * this.displayedScale}vp`)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row({ space: 6 }) {
+          Column().width(64).height(4).borderRadius(2).backgroundColor(this.appStyle.palette.brand)
+          Column().width(40).height(4).borderRadius(2).backgroundColor(this.appStyle.palette.track)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
   }
 
   @Builder
@@ -278,85 +170,42 @@ export struct ThemePage {
       })
   }
 
-  @Builder
-  SwatchMenu(seed: number) {
-    Menu() {
-      MenuItem({ content: $r('app.string.theme_edit') }).onClick(() => this.openSheet('color', seed))
-      MenuItem({ content: $r('app.string.theme_delete') }).onClick(() => this.openSheet('delete', seed))
-    }
+  // 跟随系统（seed 为 0）时，系统蓝那一格视为选中。
+  private swatchOn(seed: number): boolean {
+    const current = this.appStyle.config.seed;
+    return current === seed || (current === 0 && seed === THEME_SEEDS[0]);
   }
 
   @Builder
-  Swatch($$: ThemeSwatchOptions) {
-    if ($$.seed === 0) {
-      this.SwatchButton({ seed: $$.seed, fill: $$.fill })
-    } else {
-      Row() {
-        this.SwatchButton({ seed: $$.seed, fill: $$.fill })
+  Swatch(seed: number) {
+    Stack() {
+      if (this.swatchOn(seed)) {
+        Circle().width(44).height(44).fill(Color.Transparent).stroke(seed).strokeWidth(2)
       }
-      .bindContextMenu(this.SwatchMenu($$.seed), ResponseType.LongPress)
+      Circle().width(36).height(36).fill(seed)
     }
-  }
-
-  @Builder
-  SwatchButton($$: ThemeSwatchOptions) {
-    Button({ type: ButtonType.Circle }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Circle().width(32).height(32).fill($$.fill)
-          .stroke(this.appStyle.palette.divider).strokeWidth(1)
-        if (this.appStyle.config.seed === $$.seed) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([appearanceInk($$.fill)])
-        } else if ($$.seed === 0) {
-          Text('A').fontSize(15).fontWeight(600).fontColor(appearanceInk($$.fill))
-        }
-      }
-      .width(36).height(36)
-    }
-    .width(44).height(44).padding(0).buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(Color.Transparent)
-    .border({ width: 2, color: this.appStyle.config.seed === $$.seed ? $$.fill : Color.Transparent })
-    .id($$.seed === 0 ? 'theme-swatch-system' : `theme-swatch-${appearanceHex($$.seed).slice(1)}`)
-    .accessibilityText($$.seed === 0 ? uiResourceText(this.getUIContext(), $r('app.string.theme_system')) :
-      appearanceHex($$.seed))
-    .accessibilitySelected(this.appStyle.config.seed === $$.seed)
-    .onClick(() => this.change((config: AppearanceSettings) => { config.seed = $$.seed; }))
+    .width(44)
+    .height(44)
+    .id(`theme-swatch-${appearanceHex(seed).slice(1)}`)
+    .accessibilityText(appearanceHex(seed))
+    .accessibilitySelected(this.swatchOn(seed))
+    .animation(this.reduceMotion ? { duration: 0 } : { duration: 200, curve: Curve.EaseOut })
+    .onClick((): void => { this.change((config: AppearanceSettings): void => { config.seed = seed; }); })
   }
 
   @Builder
   ColorRows() {
     Column({ space: 10 }) {
-      Row() {
-        Text($r('app.string.theme_color'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-        if (!this.defaultColors) {
-          Button($r('app.string.theme_reset'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .height(28)
-            .padding({ left: 8, right: 8 })
-            .buttonStyle(ButtonStyleMode.TEXTUAL)
-            .fontColor(this.appStyle.palette.brand)
-            .onClick((): void => this.openSheet('reset'))
-        }
-      }
-      .width('100%')
-
-      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
-        this.Swatch({ seed: 0, fill: this.appStyle.systemSeed })
-        ForEach(this.appStyle.config.swatches, (seed: number) => {
-          this.Swatch({ seed: seed, fill: seed })
+      Text($r('app.string.theme_color'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      Row({ space: 4 }) {
+        ForEach(THEME_SEEDS, (seed: number) => {
+          this.Swatch(seed)
         }, (seed: number): string => `${seed}`)
-        Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(18).fontColor([this.appStyle.palette.brand])
-        }
-        .width(44).height(44).padding(0).buttonStyle(ButtonStyleMode.NORMAL)
-        .backgroundColor(this.appStyle.palette.tileBackground)
-        .id('theme-color-add')
-        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.theme_add_color')))
-        .onClick(() => this.openSheet('color'))
       }
       .width('100%')
     }
@@ -371,77 +220,32 @@ export struct ThemePage {
   }
 
   @Builder
-  CustomScaleSlider() {
-    Column({ space: 8 }) {
-      Row({ space: 12 }) {
-        Text($r('app.string.theme_text_sample'))
-          .fontSize(`${17 * this.displayedScale}vp`)
-          .fontFamily(this.appStyle.fontFamily)
-          .layoutWeight(1)
-          .fontColor($r('sys.color.font_primary'))
-        Text(`${Math.round(this.displayedScale * 100)}%`)
-          .fontSize('14vp')
-          .fontFamily(this.appStyle.fontFamily)
-          .fontFeature('"tnum" on')
-          .fontColor(this.appStyle.palette.brand)
-      }
-      .width('100%')
-      Slider({
-        value: Math.round(Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, this.displayedScale)) * 100),
-        min: TEXT_SCALE_MIN * 100,
-        max: TEXT_SCALE_MAX * 100,
-        step: TEXT_SCALE_STEP * 100
-      })
-        .width('100%')
-        .selectedColor(this.appStyle.palette.brand)
-        .blockColor(this.appStyle.palette.brand)
-        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.theme_text_scale')))
-        .id('theme-text-scale')
-        .onChange((value: number, mode: SliderChangeMode): void => this.changeScale(value, mode))
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 4, bottom: 14 })
-  }
-
-  @Builder
   TypographyRows() {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      Row({ space: 12 }) {
-        Text($r('app.string.theme_font'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-        Text(this.appStyle.fontFamily || $r('app.string.theme_default'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 56 })
-      .padding({ left: 16, right: 16 })
-      .alignItems(VerticalAlign.Center)
+    Row({ space: 12 }) {
+      Text($r('app.string.theme_font'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Text(this.appStyle.fontFamily || $r('app.string.theme_default'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(14)
+        .fontColor($r('sys.color.font_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(14)
+        .fontColor([$r('sys.color.icon_secondary')])
     }
     .width('100%')
-    .padding(0)
-    .borderRadius(0)
-    .backgroundColor(Color.Transparent)
+    .height(56)
+    .padding({ left: 16, right: 16 })
     .id('theme-font-open')
-    .onClick((): void => this.openSheet('fonts'))
+    .onClick((): void => { this.fontsOpen = true; })
 
     this.Rule()
-    this.SegmentRow($r('app.string.theme_text_scale'), SCALE_PRESET_OPTIONS, this.scalePresetIndex(),
-      (index: number): void => { this.selectScalePreset(index); })
-    InlineExpand({
-      expanded: this.appStyle.config.customScale,
-      reduceMotion: this.reduceMotion,
-      content: (): void => this.CustomScaleSlider()
-    })
+    this.SegmentRow($r('app.string.theme_text_scale'), SCALE_OPTIONS, this.scaleIndex(),
+      (index: number): void => { this.selectScale(index); })
   }
 
   @Builder
@@ -451,52 +255,18 @@ export struct ThemePage {
         this.change((config: AppearanceSettings): void => { config.floating = index === 0; });
       })
     this.Rule()
-    this.SegmentRow($r('app.string.theme_tab_motion'), MOTION_OPTIONS, this.appStyle.motion === 'slide' ? 0 : 1,
+    this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, this.appStyle.glass === 'none' ? 0 : 1,
       (index: number): void => {
-        const motion: AppearanceMotion = index === 0 ? 'slide' : 'fade';
-        this.change((config: AppearanceSettings): void => { config.motion = motion; });
-        this.preview((this.previewTab + 1) % 4, motion);
+        const glass: AppearanceGlass = index === 0 ? 'none' : (this.appStyle.glass === 'ultra' ? 'ultra' : 'standard');
+        this.change((config: AppearanceSettings): void => { config.glass = glass; });
       })
-    this.Rule()
-    this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, this.glassIndex(), (index: number): void => {
-      const glass = GLASS_KEYS[index] ?? 'standard';
-      this.change((config: AppearanceSettings): void => { config.glass = glass; });
-    })
   }
 
   @Builder
-  SheetBody() {
-    if (this.sheet === 'color') {
-      ThemeColorEditor({
-        seed: this.colorInitial,
-        pureBlack: this.appStyle.config.pureBlack,
-        colorStyle: this.appStyle.config.style,
-        onCancel: (): void => { this.sheetOpen = false; },
-        onConfirm: (seed: number): void => this.saveColor(seed)
-      })
-    } else if (this.sheet === 'fonts') {
-      ThemeFonts({ onChoose: (family: string): void => {
-        this.change((config: AppearanceSettings): void => { config.font = family; });
-      } })
-    } else {
-      Column({ space: 16 }) {
-        Text(this.sheet === 'reset' ? $r('app.string.theme_reset_colors') : $r('app.string.theme_delete_color'))
-          .fontSize(20).fontWeight(600).fontFamily(this.appStyle.fontFamily)
-        if (this.sheet === 'delete') {
-          Text(appearanceHex(this.colorTarget)).fontFamily(this.appStyle.fontFamily).fontSize(16)
-        }
-        Row({ space: 8 }) {
-          Button($r('app.string.theme_cancel')).fontFamily(this.appStyle.fontFamily).layoutWeight(1)
-            .constraintSize({ minHeight: 48 }).buttonStyle(ButtonStyleMode.NORMAL)
-            .onClick((): void => { this.sheetOpen = false; })
-          Button(this.sheet === 'reset' ? $r('app.string.theme_reset') : $r('app.string.theme_delete'))
-            .fontFamily(this.appStyle.fontFamily).layoutWeight(1).constraintSize({ minHeight: 48 })
-            .role(ButtonRole.ERROR).onClick((): void => this.confirmColors())
-        }
-        .width('100%')
-      }
-      .padding(24).width('100%')
-    }
+  FontSheet() {
+    ThemeFonts({ onChoose: (family: string): void => {
+      this.change((config: AppearanceSettings): void => { config.font = family; });
+    } })
   }
 
   build() {
@@ -507,17 +277,7 @@ export struct ThemePage {
     }) {
       Scroll() {
         Column({ space: 16 }) {
-          ThemePreview({
-            colors: this.appStyle.palette,
-            floating: this.appStyle.floating,
-            glass: this.appStyle.glass,
-            compact: false,
-            pageIndex: this.previewTab,
-            onPreviewTab: (index: number): void => this.preview(index)
-          })
-            .translate({ x: this.previewX })
-            .opacity(this.previewOpacity)
-
+          this.PreviewCard()
           SettingsSection({
             heading: $r('app.string.theme_section_appearance'),
             rows: (): void => this.AppearanceRows()
@@ -544,15 +304,13 @@ export struct ThemePage {
       .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)
-      .bindSheet($$this.sheetOpen, this.SheetBody, {
-        height: this.sheet === 'color' || this.sheet === 'fonts' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+      .bindSheet($$this.fontsOpen, this.FontSheet, {
+        height: SheetSize.LARGE,
         preferType: SheetType.BOTTOM,
-        showClose: this.sheet === 'fonts',
-        title: this.sheet === 'fonts' ? { title: $r('app.string.theme_font') } : undefined,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        showClose: true,
+        title: { title: $r('app.string.theme_font') },
         systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.sheet === 'fonts' ? this.appStyle.palette.pageBackground : this.appStyle.palette.cardBackground,
-        onDisappear: (): void => this.finishSheet()
+        backgroundColor: this.appStyle.palette.pageBackground
       })
     }
   }

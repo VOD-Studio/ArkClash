@@ -55,7 +55,8 @@ export struct CapsuleSeg {
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(14)
               .fontWeight(this.activeIndex() === index ? FontWeight.Medium : FontWeight.Normal)
-              .fontColor(this.activeIndex() === index ? $r('sys.color.font_primary') : $r('sys.color.font_secondary'))
+              // 设计稿：选中项用主题色，其余用次要色。
+              .fontColor(this.activeIndex() === index ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }

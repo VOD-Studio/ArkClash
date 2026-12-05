@@ -927,8 +927,8 @@ struct DnsRecordLine {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      // 第二行：首条应答与余项数 + 右侧拦截/失败或记录类型标签。
-      Row({ space: 10 }) {
+      // 第二行：首条应答与余项数，拦截或失败时跟一枚红色胶囊。
+      Row({ space: 8 }) {
         Text(this.extraAnswers > 0 ? `${this.primaryAnswer}  +${this.extraAnswers}` : this.primaryAnswer)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
@@ -936,29 +936,19 @@ struct DnsRecordLine {
           .fontFeature('"tnum" on')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        if (this.blocked) {
-          Text($r('app.string.records_dns_blocked'))
+          .flexShrink(1)
+        if (this.blocked || this.failed) {
+          Text(this.blocked ? $r('app.string.records_dns_blocked') :
+            (this.row.record.rcode !== '' && this.row.record.rcode !== 'NOERROR' ?
+              this.row.record.rcode : $r('app.string.records_dns_failed')))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
+            .fontSize(11.5)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.status_error'))
-        } else if (this.failed) {
-          Text(this.row.record.rcode !== '' && this.row.record.rcode !== 'NOERROR' ?
-            this.row.record.rcode : $r('app.string.records_dns_failed'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.status_error'))
-        } else if (this.row.record.type !== '') {
-          Text(this.row.record.type)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_secondary'))
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-            .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .borderRadius(6)
+            .height(20)
+            .padding({ left: 8, right: 8 })
+            .borderRadius(10)
+            .backgroundColor($r('app.color.error_soft'))
         }
       }
       .width('100%')
