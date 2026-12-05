@@ -179,10 +179,6 @@ export struct HeaderSearch {
       .clip(true)
       .backgroundColor(this.appStyle.glass === 'none' ? $r('sys.color.comp_background_tertiary') : Color.Transparent)
       .systemMaterial(this.appStyle.headerMaterial())
-      .border({
-        width: 1.5,
-        color: this.open && this.focused ? this.appStyle.palette.brand : Color.Transparent
-      })
       .margin({ right: this.trailingGap })
       .animation(this.motionEnabled ? { curve: FIELD_SPRING } : { duration: 0 })
     }
