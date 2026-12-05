@@ -4,7 +4,7 @@ import { preferences } from '@kit.ArkData';
 import { getAllowLan, getProxyPort, RuntimeStatus } from '../client/Controller';
 import { probeCore } from '../client/CoreClient';
 import { ControllerSocket } from '../client/ControllerSocket';
-import { formatBytes, formatDateTime, formatSpeed } from '../components/Format';
+import { formatBytes, formatDateTime } from '../components/Format';
 import { homeRuntimeAppearsStarted } from '../features/home/HomeRunControls';
 import { lanAddress } from '../features/home/LanAddress';
 import { findProfile, readListAsync } from '../shared/profiles/Store';
@@ -17,8 +17,8 @@ export class WidgetSnapshot {
   lan: string = 'unknown';
   endpoint: string = '';
   profile: string = '';
-  up: string = '';
-  down: string = '';
+  uploaded: string = '';
+  downloaded: string = '';
   total: string = '';
   stamp: string = '';
   problem: string = '';
@@ -45,10 +45,8 @@ export function describeRuntime(snapshot: WidgetSnapshot, status: RuntimeStatus 
 }
 
 interface WidgetTraffic {
-  up: number;
-  down: number;
-  upTotal?: number;
-  downTotal?: number;
+  upTotal: number;
+  downTotal: number;
 }
 
 // 仅在用户请求或系统刷新流量卡时取一帧；桌面无需维持 WebSocket。
@@ -59,8 +57,8 @@ function sampleOnce(filesDir: string): Promise<WidgetTraffic | undefined> {
       stream.stop();
       try {
         const sample = JSON.parse(text) as WidgetTraffic;
-        resolve(Number.isFinite(sample.up) && Number.isFinite(sample.down) &&
-          sample.up >= 0 && sample.down >= 0 ? sample : undefined);
+        resolve(Number.isFinite(sample.upTotal) && Number.isFinite(sample.downTotal) &&
+          sample.upTotal >= 0 && sample.downTotal >= 0 && Number.isFinite(sample.upTotal + sample.downTotal) ? sample : undefined);
       } catch (_error) { resolve(undefined); }
     });
     const timeout = setTimeout((): void => {
@@ -105,12 +103,9 @@ export async function widgetSnapshot(context: common.Context, withLan: boolean, 
   if (withTraffic && (data.state === 'on' || data.state === 'proxy')) {
     const sample = await sampleOnce(filesDir);
     if (sample) {
-      data.up = formatSpeed(sample.up);
-      data.down = formatSpeed(sample.down);
-      if (typeof sample.upTotal === 'number' && typeof sample.downTotal === 'number' &&
-        Number.isFinite(sample.upTotal) && Number.isFinite(sample.downTotal) && sample.upTotal >= 0 && sample.downTotal >= 0) {
-        data.total = formatBytes(sample.upTotal + sample.downTotal);
-      }
+      data.uploaded = formatBytes(sample.upTotal);
+      data.downloaded = formatBytes(sample.downTotal);
+      data.total = formatBytes(sample.upTotal + sample.downTotal);
       data.stamp = formatDateTime(Date.now());
     }
   }
@@ -130,8 +125,8 @@ class WidgetBinding extends WidgetSnapshot {
 export function publishWidget(formId: string, data: WidgetSnapshot): Promise<void> {
   const fields: WidgetBinding = {
     formId: formId, state: data.state, vpnAction: data.vpnAction, canShare: data.canShare,
-    lan: data.lan, endpoint: data.endpoint, profile: data.profile, up: data.up,
-    down: data.down, total: data.total, stamp: data.stamp, problem: data.problem
+    lan: data.lan, endpoint: data.endpoint, profile: data.profile, uploaded: data.uploaded,
+    downloaded: data.downloaded, total: data.total, stamp: data.stamp, problem: data.problem
   };
   return formProvider.updateForm(formId, formBindingData.createFormBindingData(fields));
 }

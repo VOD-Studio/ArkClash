@@ -13,6 +13,7 @@
       "isDynamic": true,
       "isDefault": true,
       "colorMode": "auto",
+      "enableBlurBackground": true,
       "updateEnabled": false,
       "defaultDimension": "2*2",
       "supportDimensions": ["2*2"]
@@ -30,6 +31,7 @@
       "isDynamic": true,
       "isDefault": false,
       "colorMode": "auto",
+      "enableBlurBackground": true,
       "updateEnabled": false,
       "defaultDimension": "2*4",
       "supportDimensions": ["2*4"]
@@ -47,6 +49,7 @@
       "isDynamic": true,
       "isDefault": false,
       "colorMode": "auto",
+      "enableBlurBackground": true,
       "updateEnabled": false,
       "defaultDimension": "2*4",
       "supportDimensions": ["2*4"]

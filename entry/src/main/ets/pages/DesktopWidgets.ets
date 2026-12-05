@@ -115,7 +115,7 @@ async function runWidgetAction(context: common.UIAbilityContext, request: Widget
   } catch (_error) {
     await formProvider.updateForm(request.formId, formBindingData.createFormBindingData({
       state: 'unknown', vpnAction: 'refresh', canShare: 'no', lan: 'unknown', endpoint: '',
-      up: '', down: '', total: '', stamp: '', problem: 'retry'
+      uploaded: '', downloaded: '', total: '', stamp: '', problem: 'retry'
     }));
   } finally { actionPending = false; }
 }

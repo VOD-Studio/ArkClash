@@ -170,8 +170,11 @@ test('局域网端点要求实时共享、开放的入站、有效端口和本�
 test('流量只采一帧，零值、损坏帧和超时都释放订阅', async () => {
   const { state, snapshot } = dataFixture();
   for (const [frame, values] of [
-    ['{"up":0,"down":1024,"upTotal":1024,"downTotal":2048}', ['0 B/s', '1.00 KB/s', '3.00 KB']],
-    ['{"up":-1,"down":8}', ['', '', '']], [undefined, ['', '', '']]
+    ['{"up":0,"down":1024,"upTotal":1024,"downTotal":2048}', ['1.00 KB', '2.00 KB', '3.00 KB']],
+    ['{"upTotal":0,"downTotal":0}', ['0 B', '0 B', '0 B']],
+    ['{"upTotal":-1,"downTotal":0}', ['', '', '']],
+    ['{"upTotal":"1024","downTotal":0}', ['', '', '']],
+    ['{"up":1,"down":8}', ['', '', '']], [undefined, ['', '', '']]
   ]) {
     const pending = snapshot(false, true);
     await tick();
@@ -186,11 +189,12 @@ test('流量只采一帧，零值、损坏帧和超时都释放订阅', async ()
       expire();
     }
     const data = await pending;
-    assert.deepEqual([data.up, data.down, data.total], values);
+    assert.deepEqual([data.uploaded, data.downloaded, data.total], values);
+    assert.equal(Boolean(data.stamp), Boolean(data.total));
     assert.equal(socket.stops, 1);
     assert.equal(state.timers.size, 0);
   }
-  assert.equal(state.sockets.length, 3);
+  assert.equal(state.sockets.length, 6);
   assert.equal(state.lanReads, 0);
 });
 
@@ -342,7 +346,7 @@ test('新卡片首次绑定身份后，即使进程查询失败也能读出初�
 
 test('已校验的操作只锁定来源卡片，忙碌期间仍保留最近一次读数', async t => {
   const { displayed, send, connection, commands } = formFixture(t);
-  const previous = { state: 'on', vpnAction: 'stop', canShare: 'yes', problem: '', profile: 'Active', up: '2 B/s' };
+  const previous = { state: 'on', vpnAction: 'stop', canShare: 'yes', problem: '', profile: 'Active', uploaded: '2 KB' };
   displayed.set('1', { ...previous });
   displayed.set('2', { ...previous });
   let release;

@@ -1,4 +1,4 @@
-import { lanControl, vpnControl, WidgetControlCard, WidgetVpnStatus } from './WidgetControls';
+import { lanControl, vpnControl, WidgetControlCard } from './WidgetControls';
 
 const lanStorage = new LocalStorage();
 
@@ -24,37 +24,30 @@ struct LanWidget {
 
   build() {
     Stack() {
-      WidgetControlCard({ title: $r('app.string.lan_proxy'), formId: this.formId,
+      WidgetControlCard({ title: $r('app.string.lan_proxy'), formId: this.formId, state: this.state,
         vpn: vpnControl(this.formId, this.state, this.vpnAction), showSharing: true,
         sharing: lanControl(this.formId, this.state, this.lan),
         allowSharing: this.canShare === 'yes' && this.vpnAction !== 'busy',
         refresh: (this.state === 'unknown' || this.lan === 'unknown' || this.problem === 'retry') &&
           this.vpnAction !== 'refresh' }) {
         Column({ space: 2 }) {
-          Row({ space: 6 }) {
-            WidgetVpnStatus({ state: this.state })
-              .layoutWeight(1)
-            if (this.problem !== '') {
-              Text(this.problem === 'open' ? $r('app.string.widget_review') : $r('app.string.widget_retry_hint'))
-                .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-                .textAlign(TextAlign.End)
-            }
-          }
-          .width('100%')
           Text(this.sharingDetail())
-            .fontSize(20)
-            .minFontSize(12)
-            .maxFontSize(20)
+            .fontSize(23)
+            .minFontSize(13)
+            .maxFontSize(23)
             .fontWeight(FontWeight.Bold)
-            .fontColor(this.lan === 'on' && this.endpoint !== '' ? $r('app.color.success_foreground') :
-              $r('sys.color.font_primary'))
+            .fontColor($r('sys.color.font_primary'))
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
+          if (this.problem !== '') {
+            Text(this.problem === 'open' ? $r('app.string.widget_review') : $r('app.string.widget_retry_hint'))
+              .fontSize(12)
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
         }
         .width('100%')
         .layoutWeight(1)

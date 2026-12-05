@@ -18,15 +18,11 @@
     },
     {
       "name": "widget_traffic_description",
-      "value": "查看 VPN 状态和流量，刷新数据或打开应用。"
+      "value": "查看累计上传、下载和合计用量，点按刷新。"
     },
     {
       "name": "widget_open",
       "value": "打开 ArkClash"
-    },
-    {
-      "name": "widget_open_app",
-      "value": "打开应用"
     },
     {
       "name": "widget_refresh",
@@ -82,7 +78,7 @@
     },
     {
       "name": "widget_total",
-      "value": "总流量"
+      "value": "累计用量"
     },
     {
       "name": "widget_unavailable",
@@ -91,10 +87,6 @@
     {
       "name": "widget_updated",
       "value": "更新于 %s"
-    },
-    {
-      "name": "widget_no_sample",
-      "value": "暂无采样"
     },
     {
       "name": "widget_review",

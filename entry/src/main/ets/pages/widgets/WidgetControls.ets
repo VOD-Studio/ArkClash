@@ -96,12 +96,7 @@ export struct WidgetButton {
 
   build() {
     Button({ type: this.iconOnly ? ButtonType.Circle : ButtonType.Capsule }) {
-      if (this.iconOnly && this.action === 'open') {
-        Image($r('app.media.startIcon'))
-          .width(24)
-          .height(24)
-          .objectFit(ImageFit.Contain)
-      } else if (this.iconOnly) {
+      if (this.iconOnly) {
         SymbolGlyph($r('sys.symbol.arrow_2_circlepath'))
           .fontSize(20)
           .fontColor([$r('app.color.widget_brand')])
@@ -116,10 +111,11 @@ export struct WidgetButton {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
-    .width(this.iconOnly ? 40 : '100%')
-    .height(40)
+    .width(this.iconOnly ? 36 : '100%')
+    .height(36)
     .padding(this.iconOnly ? 0 : 6)
-    .backgroundColor(this.primary ? $r('app.color.widget_brand') : $r('app.color.widget_tile'))
+    .backgroundColor(this.iconOnly ? Color.Transparent :
+      (this.primary ? $r('app.color.widget_brand') : $r('app.color.widget_tile')))
     .enabled(this.active())
     .accessibilityText(actionLabel(this.action, this.openLabel))
     .onClick((): void => { this.activate(); })
@@ -132,35 +128,41 @@ export struct WidgetHeader {
   @Prop state: string = '';
   @Prop formId: string = '';
   @Prop refresh: boolean = false;
-  @Prop appShortcut: boolean = true;
 
   build() {
-    Row({ space: 4 }) {
-      Text(this.title)
-        .fontSize(16)
-        .minFontSize(13)
-        .maxFontSize(16)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+    Row({ space: 6 }) {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 3 }) {
+          Text(this.title)
+            .fontSize(16)
+            .minFontSize(12)
+            .maxFontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(12)
+            .fontColor([$r('sys.color.icon_secondary')])
+        }
+      }
+      .height(36)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText($r('app.string.widget_open'))
+      .onClick((): void => { postCardAction(this, { action: 'router', abilityName: 'EntryAbility' }); })
+      Blank().layoutWeight(1)
       if (this.state !== '') {
         Text(stateLabel(this.state))
-          .fontSize(13)
-          .minFontSize(11)
-          .maxFontSize(13)
+          .fontSize(12)
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textAlign(TextAlign.End)
-          .layoutWeight(1)
+          .flexShrink(1)
       }
       if (this.refresh) {
         WidgetButton({ formId: this.formId, action: 'refresh', iconOnly: true })
-      }
-      if (this.appShortcut) {
-        WidgetButton({ action: 'open', iconOnly: true })
       }
     }
     .width('100%')
@@ -173,6 +175,7 @@ export struct WidgetControlCard {
   @Prop formId: string = '';
   @Prop vpn: WidgetAction = 'open';
   @Prop sharing: WidgetAction = 'open';
+  @Prop state: string = '';
   @Prop showSharing: boolean = false;
   @Prop allowSharing: boolean = false;
   @Prop refresh: boolean = false;
@@ -180,24 +183,23 @@ export struct WidgetControlCard {
 
   build() {
     Column() {
-      WidgetHeader({ title: this.title, formId: this.formId, refresh: this.refresh })
+      WidgetHeader({ title: this.title, state: this.state, formId: this.formId, refresh: this.refresh })
       this.content()
       Row({ space: 8 }) {
-        WidgetButton({ action: this.vpn, formId: this.formId, primary: true })
-          .layoutWeight(1)
         if (this.showSharing) {
-          WidgetButton({ action: this.sharing, formId: this.formId, available: this.allowSharing,
+          WidgetButton({ action: this.sharing, formId: this.formId, available: this.allowSharing, primary: true,
             openLabel: $r('app.string.widget_manage_sharing') })
             .layoutWeight(1)
         }
+        WidgetButton({ action: this.vpn, formId: this.formId, primary: !this.showSharing })
+          .layoutWeight(1)
       }
       .width('100%')
     }
     .width('100%')
     .height('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: this.showSharing ? 16 : 12, right: this.showSharing ? 16 : 12, top: 8, bottom: 10 })
-    .borderRadius(34)
+    .padding({ left: this.showSharing ? 16 : 12, right: this.showSharing ? 16 : 12, top: 8, bottom: 12 })
     .backgroundColor($r('app.color.widget_surface'))
   }
 }
@@ -208,13 +210,13 @@ export struct WidgetVpnStatus {
 
   build() {
     Row({ space: 6 }) {
-      Circle({ width: 8, height: 8 }).fill(stateColor(this.state))
+      Circle({ width: 7, height: 7 }).fill(stateColor(this.state))
       Text(stateLabel(this.state))
         .fontColor($r('sys.color.font_primary'))
-        .fontSize(16)
-        .minFontSize(12)
-        .maxFontSize(16)
-        .fontWeight(FontWeight.Medium)
+        .fontSize(21)
+        .minFontSize(14)
+        .maxFontSize(21)
+        .fontWeight(FontWeight.Bold)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)

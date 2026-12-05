@@ -18,15 +18,11 @@
     },
     {
       "name": "widget_traffic_description",
-      "value": "Check VPN status and traffic, refresh the reading or open the app."
+      "value": "View cumulative uploads, downloads and total usage. Tap to refresh."
     },
     {
       "name": "widget_open",
       "value": "Open ArkClash"
-    },
-    {
-      "name": "widget_open_app",
-      "value": "Open app"
     },
     {
       "name": "widget_refresh",
@@ -82,7 +78,7 @@
     },
     {
       "name": "widget_total",
-      "value": "Total"
+      "value": "Total usage"
     },
     {
       "name": "widget_unavailable",
@@ -91,10 +87,6 @@
     {
       "name": "widget_updated",
       "value": "Updated %s"
-    },
-    {
-      "name": "widget_no_sample",
-      "value": "No reading yet"
     },
     {
       "name": "widget_review",
