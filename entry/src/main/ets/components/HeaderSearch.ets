@@ -28,6 +28,10 @@ export struct HeaderSearch {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private areaWidth: number = 0;
   @Local private focused: boolean = false;
+  // 收起时搜索框向左缩回（视频里的做法）：宽度回到 40 的同时整体左移，左缘不动，缩成一枚圆后渐隐，再在右端渐显。
+  @Local private shrinkOffset: number = 0;
+  @Local private pillAlpha: number = 1;
+  private closingTimer: number = -1;
   @BuilderParam title: () => void = emptyHeaderTitle;
   @Param open: boolean = false;
   @Param query: string = '';
@@ -47,6 +51,30 @@ export struct HeaderSearch {
   @Event onClose: () => void = (): void => {};
   @Event onQuery: (query: string) => void = (_query: string): void => {};
   private readonly inputId: string = `header_search_${++headerSearchSequence}`;
+
+  aboutToDisappear(): void {
+    if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); }
+  }
+
+  @Monitor('open')
+  onOpenChanged(monitor: IMonitor): void {
+    if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); this.closingTimer = -1; }
+    if (this.open) {
+      this.shrinkOffset = 0;
+      this.pillAlpha = 1;
+      return;
+    }
+    if (monitor.value()?.before !== true || !this.motionEnabled) { return; }
+    const ui = this.getUIContext();
+    const distance = Math.max(0, this.areaWidth - this.leadingGap - this.trailingGap - HEADER_ACTION_SIZE);
+    ui.animateTo({ curve: FIELD_SPRING }, (): void => { this.shrinkOffset = -distance; });
+    ui.animateTo({ duration: 130, delay: 110, curve: Curve.Friction }, (): void => { this.pillAlpha = 0; });
+    this.closingTimer = setTimeout((): void => {
+      this.closingTimer = -1;
+      ui.animateTo({ duration: 0 }, (): void => { this.shrinkOffset = 0; });
+      ui.animateTo({ duration: 180, curve: Curve.Friction }, (): void => { this.pillAlpha = 1; });
+    }, 320);
+  }
 
   private fieldWidth(): number {
     if (!this.open) {
@@ -95,7 +123,7 @@ export struct HeaderSearch {
         .height('100%')
         .padding({ right: HEADER_ACTION_SIZE + this.trailingGap })
         .opacity(this.open ? 0 : 1)
-        .animation({ duration: this.motionEnabled ? (this.open ? 120 : 220) : 0, curve: Curve.Friction })
+        .animation({ duration: this.motionEnabled ? (this.open ? 120 : 220) : 0, delay: this.open ? 0 : 90, curve: Curve.Friction })
         .hitTestBehavior(this.open ? HitTestMode.None : HitTestMode.Default)
 
       Row() {
@@ -181,6 +209,9 @@ export struct HeaderSearch {
       .systemMaterial(this.appStyle.headerMaterial())
       .margin({ right: this.trailingGap })
       .animation(this.motionEnabled ? { curve: FIELD_SPRING } : { duration: 0 })
+      // 下面两项由 onOpenChanged 里的 animateTo 驱动，不走上面的弹簧。
+      .translate({ x: this.shrinkOffset })
+      .opacity(this.pillAlpha)
     }
     .width('100%')
     .height('100%')
