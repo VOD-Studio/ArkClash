@@ -1,6 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { ENTER_OFFSET, enterMotion, pressEffect } from './SheetParts';
+import { SymbolIcon } from './SymbolIcon';
 
 export type EmptyKind = 'empty' | 'noMatch' | 'failed';
 
@@ -114,9 +115,7 @@ export struct IllustratedEmpty {
     Stack() {
       this.Glow(200, 0)
       Stack() {
-        SymbolGlyph(icon)
-          .fontSize(30)
-          .fontColor([error ? $r('app.color.status_error') : this.appStyle.palette.brand])
+        SymbolIcon({ symbol: icon, iconSize: 30, iconColor: error ? $r('app.color.status_error') : this.appStyle.palette.brand })
       }
       .width(72)
       .height(72)
@@ -200,9 +199,7 @@ export struct EmptyAction {
   build() {
     Button({ type: ButtonType.Capsule, stateEffect: true }) {
       Row({ space: 6 }) {
-        SymbolGlyph(this.icon)
-          .fontSize(18)
-          .fontColor([this.primary ? this.appStyle.palette.onBrand : this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.icon, iconSize: 18, iconColor: this.primary ? this.appStyle.palette.onBrand : this.appStyle.palette.brand })
         Text(this.label)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)

@@ -7,6 +7,7 @@ import {
   connectionExitKind, connectionIsRejected, connectionRuleLine, ConnectionRecordView, diagnosticEndpoint, recordHostOrIp
 } from './RecordLogic';
 import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface RecordDetailField {
   key: string;
@@ -257,9 +258,7 @@ struct DetailActionCard {
           Divider().color(this.appStyle.palette.divider).strokeWidth(0.5).margin({ left: 54 })
         }
         Row({ space: 14 }) {
-          SymbolGlyph(item.icon)
-            .fontSize(24)
-            .fontColor([item.danger === true ? $r('app.color.status_error') : $r('sys.color.icon_secondary')])
+          SymbolIcon({ symbol: item.icon, iconSize: 24, iconColor: item.danger === true ? $r('app.color.status_error') : $r('sys.color.icon_secondary') })
           Text(item.label)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(16)

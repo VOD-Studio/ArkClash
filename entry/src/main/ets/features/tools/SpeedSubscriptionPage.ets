@@ -12,6 +12,7 @@ import {
   generalTestUrl, validGeneralTestUrl, validGeneralUserAgent
 } from '../../shared/GeneralSettings';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const PREF_VERIFY_SUB_TLS = 'verifySubTls';
 const PREF_SUB_AUTO_UPDATE = 'subAutoUpdateMinutes';
@@ -271,9 +272,7 @@ export struct SpeedSubscriptionPage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 62 })
@@ -332,9 +331,7 @@ export struct SpeedSubscriptionPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ maxWidth: '52%' })
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 56 })

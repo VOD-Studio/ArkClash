@@ -21,6 +21,7 @@ import {
   AccessActiveMode, accessVisibleBundles, AccessControlChanges, AccessControlDraft, AccessListEntry, AccessPickedApp
 } from './AccessControlLogic';
 import { AccessLeaveSheet } from './AccessLeaveSheet';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const PICKER_MAX_SELECT = 50; // selectFraudApp 的 maxSelectNumber 只接受 1~50
 const PICKER_UNSUPPORTED = 1017600002; // 设备类型不支持（PC/2in1 等）
@@ -479,7 +480,7 @@ export struct AccessControlPage {
   HeaderButton($$: AccessHeaderActionOption) {
     if ($$.highlight === true) {
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($$.icon).fontSize(HEADER_ICON_SIZE).fontColor([this.appStyle.palette.onBrand])
+        SymbolIcon({ symbol: $$.icon, iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.onBrand })
       }
       .attributeModifier(HEADER_ACTION)
       .backgroundColor(this.appStyle.palette.brand)
@@ -488,7 +489,7 @@ export struct AccessControlPage {
       .onClick((): void => $$.invoke())
     } else {
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($$.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: $$.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
       }
       .attributeModifier(HEADER_ACTION)
       .systemMaterial(this.appStyle.headerMaterial())
@@ -550,9 +551,7 @@ export struct AccessControlPage {
     Row({ space: HEADER_GAP }) {
       if (this.accessOn) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_circle'))
-            .fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
@@ -615,7 +614,7 @@ export struct AccessControlPage {
     Row({ space: 6 }) {
       if (this.searchShown) {
         Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.magnifyingglass'), iconSize: 18, iconColor: this.appStyle.palette.brand })
           TextInput({ text: this.query, placeholder: $r('app.string.access_control_search_hint') })
             .id(SEARCH_INPUT_ID)
             .layoutWeight(1)
@@ -648,7 +647,7 @@ export struct AccessControlPage {
           .transition(this.reduceMotion ? TransitionEffect.IDENTITY : TransitionEffect.OPACITY)
       } else {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.magnifyingglass'), iconSize: 18, iconColor: $r('sys.color.font_secondary') })
         }
         .width(FILTER_CONTROL_SIZE)
         .height(FILTER_CONTROL_SIZE)
@@ -691,7 +690,7 @@ export struct AccessControlPage {
   AddRow(item: AccessListEntry) {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 22, iconColor: this.appStyle.palette.brand })
       }
       .width(APP_ICON_SIZE)
       .height(APP_ICON_SIZE)
@@ -740,7 +739,7 @@ export struct AccessControlPage {
   EmptyFront() {
     Row({ space: 10 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(17).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.magnifyingglass'), iconSize: 17, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)
@@ -1081,17 +1080,13 @@ struct AccessAppRow {
 
         Stack() {
           if (this.selected) {
-            SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
-              .fontSize(22)
-              .fontColor([this.appStyle.palette.brand])
+            SymbolIcon({ symbol: $r('sys.symbol.checkmark_circle_fill'), iconSize: 22, iconColor: this.appStyle.palette.brand })
               .transition(this.motion && this.pop ?
                 TransitionEffect.asymmetric(
                   TransitionEffect.scale({ x: 0.6, y: 0.6 }).combine(TransitionEffect.OPACITY),
                   TransitionEffect.OPACITY) : TransitionEffect.IDENTITY)
           } else {
-            SymbolGlyph($r('sys.symbol.circle'))
-              .fontSize(22)
-              .fontColor([$r('sys.color.font_tertiary')])
+            SymbolIcon({ symbol: $r('sys.symbol.circle'), iconSize: 22, iconColor: $r('sys.color.font_tertiary') })
               .transition(this.motion ? TransitionEffect.OPACITY : TransitionEffect.IDENTITY)
           }
         }

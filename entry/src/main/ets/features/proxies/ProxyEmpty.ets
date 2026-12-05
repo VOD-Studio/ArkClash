@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { EmptyAction, IllustratedEmpty } from '../../components/IllustratedEmpty';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 export type ProxyEmptyKind = 'noProfile' | 'coreIdle' | 'noMatch' | 'failed' | 'noGroups';
 
@@ -44,7 +45,7 @@ export struct ProxyEmpty {
   private FrontContent() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.paperplane')).fontSize(18).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.paperplane'), iconSize: 18, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)

@@ -19,6 +19,7 @@ import { AddedRuleDeleteSheet, RULE_DELETE_PREVIEW_LIMIT, RuleDeletePreview } fr
 import { AddedRulePresets } from './AddedRulePresets';
 import { AddedRulesEmpty } from './AddedRulesEmpty';
 import { ProfileRuleOptions } from './ProfileRuleOptions';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 function ruleBadgeText(kind: string): string {
   switch (kind) {
@@ -562,9 +563,7 @@ export struct AddedRulesPage {
         AddedRuleHeaderButton({ icon: $r('sys.symbol.plus'), label: $r('app.string.action_add'),
           available: !this.loading && !this.loadFailed && !this.saving, onPress: (): void => this.openEdit() })
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_circle'))
-            .fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
@@ -745,7 +744,7 @@ struct AddedRuleHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION)
     .systemMaterial(this.appStyle.headerMaterial())
@@ -792,9 +791,7 @@ struct AddedRuleRow {
     Column() {
       Row({ space: 12 }) {
         if (this.selecting) {
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark') : $r('sys.symbol.circle'))
-            .fontSize(18)
-            .fontColor([this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary')])
+          SymbolIcon({ symbol: this.selected ? $r('sys.symbol.checkmark') : $r('sys.symbol.circle'), iconSize: 18, iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary') })
             .width(24)
         } else {
           Stack() {

@@ -26,6 +26,7 @@ import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
 import { geoErrorText } from './GeoResourceEditor';
 import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
 import { runtimeProvidersStore, RuntimeProvidersStore } from './RuntimeProvidersStore';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const LOG_LEVEL_KEYS: string[] = ['error', 'warning', 'info', 'debug'];
 const LOG_LEVEL_OPTIONS: CapsuleSegOption[] = [
@@ -370,9 +371,7 @@ export struct KernelResourcesPage {
           .fontFamily('monospace')
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
-        SymbolGlyph($r('sys.symbol.rectangle_on_rectangle'))
-          .fontSize(16)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconSize: 16, iconColor: this.appStyle.palette.brand })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -397,9 +396,7 @@ export struct KernelResourcesPage {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .fontColor($r('sys.color.font_secondary'))
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -458,9 +455,7 @@ export struct KernelResourcesPage {
         if (this.geoBusy) {
           LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
         } else {
-          SymbolGlyph($r('sys.symbol.arrow_2_circlepath'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 18, iconColor: this.appStyle.palette.brand })
         }
         Text($r('app.string.kernel_geo_update_now'))
           .fontFamily(this.appStyle.fontFamily)
@@ -667,9 +662,7 @@ export struct KernelResourcesPage {
             Column() {
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolGlyph($r('sys.symbol.cloud'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.cloud'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.geo_section_title'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -683,9 +676,7 @@ export struct KernelResourcesPage {
                       .fontSize(13)
                       .fontColor($r('sys.color.font_secondary'))
                   }
-                  SymbolGlyph(this.geoOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-                    .fontSize(14)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: this.geoOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })
@@ -707,9 +698,7 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolGlyph($r('sys.symbol.connection'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.connection'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.provider_proxy_section'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -719,9 +708,7 @@ export struct KernelResourcesPage {
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(13)
                     .fontColor($r('sys.color.font_secondary'))
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(14)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })
@@ -737,9 +724,7 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolGlyph($r('sys.symbol.list_bullet'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.list_bullet'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.provider_rule_section'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -749,9 +734,7 @@ export struct KernelResourcesPage {
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(13)
                     .fontColor($r('sys.color.font_secondary'))
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(14)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })
@@ -778,9 +761,7 @@ export struct KernelResourcesPage {
             Column() {
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolGlyph($r('sys.symbol.doc_plaintext'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.doc_plaintext'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.logs_export_diagnostics'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
@@ -789,9 +770,7 @@ export struct KernelResourcesPage {
                   if (this.exporting) {
                     LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
                   } else {
-                    SymbolGlyph($r('sys.symbol.chevron_right'))
-                      .fontSize(14)
-                      .fontColor([$r('sys.color.icon_secondary')])
+                    SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
                   }
                 }
                 .width('100%')
@@ -809,17 +788,13 @@ export struct KernelResourcesPage {
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                 Row({ space: 12 }) {
-                  SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
                   Text($r('app.string.kernel_runtime_events'))
                     .fontFamily(this.appStyle.fontFamily)
                     .fontSize(16)
                     .fontColor($r('sys.color.font_primary'))
                     .layoutWeight(1)
-                  SymbolGlyph($r('sys.symbol.chevron_right'))
-                    .fontSize(14)
-                    .fontColor([$r('sys.color.icon_secondary')])
+                  SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })

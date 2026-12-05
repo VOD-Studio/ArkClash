@@ -2,6 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition,
   SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TILE_SIZE, SheetHeader } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const URL_INPUT_ID = 'script-url-input';
 
@@ -64,7 +65,7 @@ export struct ScriptUrlSheet {
   InputCard() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.link')).fontSize(20).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.link'), iconSize: 20, iconColor: this.appStyle.palette.brand })
       }
       .width(SHEET_TILE_SIZE)
       .height(SHEET_TILE_SIZE)

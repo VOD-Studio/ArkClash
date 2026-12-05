@@ -18,6 +18,7 @@ import { ScriptDeleteSheet } from './ScriptDeleteSheet';
 import { ScriptRow } from './ScriptRow';
 import { ScriptsEmpty } from './ScriptsEmpty';
 import { ScriptUrlDraft, ScriptUrlSheet } from './ScriptUrlSheet';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 /**
  * 列表里的一项。重新读取后按 id 复用同一个对象、只替换 script：
@@ -328,10 +329,7 @@ export struct ScriptsPage {
     Row({ space: HEADER_GAP }) {
       if (this.sorting) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.font_primary')])
-            .symbolEffect(this.sortSwap, this.reduceMotion ? 0 : 1)
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
@@ -343,7 +341,7 @@ export struct ScriptsPage {
           if (this.busy && this.activeScript === '') {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
-            SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
         }
         .attributeModifier(HEADER_ACTION)
@@ -353,9 +351,7 @@ export struct ScriptsPage {
         .bindMenu(this.AddMenu)
         if (this.count > 0) {
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.ellipsis_circle'))
-              .fontSize(HEADER_ICON_SIZE)
-              .fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
           .attributeModifier(HEADER_ACTION)
           .systemMaterial(this.appStyle.headerMaterial())

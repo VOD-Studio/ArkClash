@@ -17,6 +17,7 @@ import { buildProxyLinkEdit, commitLocalProxies, readLocalProxies, readProxyLink
   from '../../shared/profiles/LocalProxyStore';
 import { LocalProxyEditor } from './LocalProxyEditor';
 import { proxyIssue } from './LocalProxyLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 @ReusableV2
@@ -55,9 +56,8 @@ struct LocalProxyRow {
         .accessibilityLevel('yes').accessibilityText(localProxyName(this.proxy)).onClick((): void => this.onOpen())
       if (this.issue !== '') {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.exclamationmark_circle')).fontSize(20)
-            .fontColor([this.issue === 'local_proxy_core_unavailable' ? $r('sys.color.font_secondary') :
-              $r('app.color.status_error')])
+          SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_circle'), iconSize: 20, iconColor: this.issue === 'local_proxy_core_unavailable' ? $r('sys.color.font_secondary') :
+              $r('app.color.status_error') })
         }.width(36).height(36).backgroundColor(Color.Transparent).accessibilityText(proxyIssue(this.issue))
           .onClick((): void => this.onIssue())
       }
@@ -81,7 +81,7 @@ struct LocalProxyHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
       .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
   }
@@ -376,7 +376,7 @@ export struct LocalProxiesPage {
           if (this.busy) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
-            SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
         }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
           .enabled(!this.loading && !this.failed && !this.busy)

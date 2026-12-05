@@ -12,6 +12,7 @@ import {
   MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_CONGESTION_CONTROLLERS, TUN_STACKS, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 enum NetworkEditor {
   Mtu,
@@ -340,9 +341,7 @@ export struct NetworkPage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        SymbolGlyph(this.advancedOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-          .fontSize(15)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: this.advancedOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 15, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 56 })

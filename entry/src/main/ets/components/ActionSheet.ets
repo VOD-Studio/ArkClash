@@ -1,6 +1,7 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { uiResourceText } from './ResourceText';
 import { PAGE_GUTTER } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 export interface SheetActionItem {
   key: string;
@@ -63,9 +64,7 @@ export struct ObjectActionSheet {
         }
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           Row({ space: 14 }) {
-            SymbolGlyph(item.icon)
-              .fontSize(22)
-              .fontColor([item.danger === true ? $r('app.color.status_error') : $r('sys.color.icon_primary')])
+            SymbolIcon({ symbol: item.icon, iconSize: 22, iconColor: item.danger === true ? $r('app.color.status_error') : $r('sys.color.icon_primary') })
             Text(item.label)
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(16)
@@ -101,9 +100,7 @@ export struct ObjectActionSheet {
         Row({ space: 12 }) {
           Stack() {
             if (this.header.badgeIcon !== undefined) {
-              SymbolGlyph(this.header.badgeIcon)
-                .fontSize(20)
-                .fontColor([this.badgeFg(this.header.badgeTint)])
+              SymbolIcon({ symbol: this.header.badgeIcon, iconSize: 20, iconColor: this.badgeFg(this.header.badgeTint) })
             } else {
               Text(this.header.badgeText ?? '')
                 .fontFamily(this.appStyle.fontFamily)

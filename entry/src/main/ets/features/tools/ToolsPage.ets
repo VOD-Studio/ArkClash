@@ -21,13 +21,14 @@ import {
   buildToolSearchIndex, filterToolSearchItems, splitToolHighlight, ToolHighlightSegment, ToolSearchItem
 } from './ToolSearchIndex';
 import { toolsSummary, ToolsSummaryState } from './ToolsSummary';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 class ToolsEntry {
   route: ToolRoute;
-  icon: Resource;
+  icon: string;
   title: Resource;
 
-  constructor(route: ToolRoute, icon: Resource, title: Resource) {
+  constructor(route: ToolRoute, icon: string, title: Resource) {
     this.route = route;
     this.icon = icon;
     this.title = title;
@@ -58,26 +59,26 @@ export struct ToolsPage {
   @Event onOpen: (route: ToolRoute) => void = (_route: ToolRoute): void => {};
   private readonly searchIndex: ToolSearchItem[] = buildToolSearchIndex();
   private readonly dailyEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Run, $r('sys.symbol.play_circle'), $r('app.string.tools_run')),
-    new ToolsEntry(ToolRoute.AccessControl, $r('sys.symbol.checkmark_shield'), $r('app.string.access_control_title')),
-    new ToolsEntry(ToolRoute.LanSharing, $r('sys.symbol.nearby_devices'), $r('app.string.tools_lan_sharing')),
-    new ToolsEntry(ToolRoute.Theme, $r('sys.symbol.paintpalette'), $r('app.string.tools_theme'))
+    new ToolsEntry(ToolRoute.Run, 'run', $r('app.string.tools_run')),
+    new ToolsEntry(ToolRoute.AccessControl, 'verified', $r('app.string.access_control_title')),
+    new ToolsEntry(ToolRoute.LanSharing, 'lan', $r('app.string.tools_lan_sharing')),
+    new ToolsEntry(ToolRoute.Theme, 'theme', $r('app.string.tools_theme'))
   ];
   private readonly ruleEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.AddedRules, $r('sys.symbol.route'), $r('app.string.added_rules_title')),
-    new ToolsEntry(ToolRoute.RuleTest, $r('sys.symbol.scope'), $r('app.string.tools_rule_test')),
-    new ToolsEntry(ToolRoute.Extensions, $r('sys.symbol.square_stack_3d'), $r('app.string.tools_extensions'))
+    new ToolsEntry(ToolRoute.AddedRules, 'addedRules', $r('app.string.added_rules_title')),
+    new ToolsEntry(ToolRoute.RuleTest, 'locate', $r('app.string.tools_rule_test')),
+    new ToolsEntry(ToolRoute.Extensions, 'ruleSets', $r('app.string.tools_extensions'))
   ];
   private readonly networkKernelEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Network, $r('sys.symbol.wifi'), $r('app.string.network_title')),
-    new ToolsEntry(ToolRoute.DnsOverrides, $r('sys.symbol.wifi_router'), $r('app.string.tools_dns_settings')),
-    new ToolsEntry(ToolRoute.SpeedSubscription, $r('sys.symbol.gauge_with_dots_needle_33percent'),
+    new ToolsEntry(ToolRoute.Network, 'intranet', $r('app.string.network_title')),
+    new ToolsEntry(ToolRoute.DnsOverrides, 'advanced', $r('app.string.tools_dns_settings')),
+    new ToolsEntry(ToolRoute.SpeedSubscription, 'speedtest',
       $r('app.string.tools_speed_sub')),
-    new ToolsEntry(ToolRoute.KernelResources, $r('sys.symbol.memory_module'), $r('app.string.tools_kernel_resources'))
+    new ToolsEntry(ToolRoute.KernelResources, 'memory', $r('app.string.tools_kernel_resources'))
   ];
   private readonly otherEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Backup, $r('sys.symbol.cloud'), $r('app.string.backup_title')),
-    new ToolsEntry(ToolRoute.About, $r('sys.symbol.info_circle'), $r('app.string.tools_about'))
+    new ToolsEntry(ToolRoute.Backup, 'backup', $r('app.string.backup_title')),
+    new ToolsEntry(ToolRoute.About, 'about', $r('app.string.tools_about'))
   ];
 
   aboutToAppear(): void {
@@ -129,13 +130,13 @@ export struct ToolsPage {
 
   private recordEntries(): ToolsEntry[] {
     const list: ToolsEntry[] = [
-      new ToolsEntry(ToolRoute.Connections, $r('sys.symbol.waveform_path_ecg_square'), $r('app.string.tools_connections')),
-      new ToolsEntry(ToolRoute.Requests, $r('sys.symbol.list_bullet'), $r('app.string.tools_requests')),
-      new ToolsEntry(ToolRoute.Dns, $r('sys.symbol.worldclock'), $r('app.string.tools_dns')),
-      new ToolsEntry(ToolRoute.TrafficStats, $r('sys.symbol.histogram'), $r('app.string.tools_traffic_stats'))
+      new ToolsEntry(ToolRoute.Connections, 'connections', $r('app.string.tools_connections')),
+      new ToolsEntry(ToolRoute.Requests, 'record', $r('app.string.tools_requests')),
+      new ToolsEntry(ToolRoute.Dns, 'network', $r('app.string.tools_dns')),
+      new ToolsEntry(ToolRoute.TrafficStats, 'traffic', $r('app.string.tools_traffic_stats'))
     ];
     if (this.general.saved.captureLogs) {
-      list.push(new ToolsEntry(ToolRoute.Logs, $r('sys.symbol.doc_plaintext'), $r('app.string.tools_logs')));
+      list.push(new ToolsEntry(ToolRoute.Logs, 'logs', $r('app.string.tools_logs')));
     }
     return list;
   }
@@ -282,9 +283,7 @@ export struct ToolsPage {
   SearchHitRow(item: ToolSearchItem) {
     Row({ space: 12 }) {
       Column() {
-        SymbolGlyph(item.icon)
-          .fontSize(22)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: item.icon, iconSize: 22, iconColor: $r('sys.color.icon_secondary') })
       }
       .width(40)
       .height(40)
@@ -319,9 +318,7 @@ export struct ToolsPage {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(18)
-        .fontColor([$r('sys.color.font_tertiary')])
+      SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
     }
     .width('100%')
     .constraintSize({ minHeight: 64 })
@@ -419,7 +416,7 @@ export struct ToolsPage {
           .margin({ left: 54, right: 0 })
       }
       ListRow({
-        icon: entry.icon,
+        iconName: entry.icon,
         title: entry.title,
         value: this.entryValue(entry.route),
         valueDot: this.entryValueDot(entry.route),

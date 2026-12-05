@@ -1,10 +1,14 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
+import { AppIcon } from './AppIcon';
+import { SymbolIcon } from './SymbolIcon';
 
 /** 分组列表里的一行，单行 56vp、双行 64vp，点按时显示按压背景。 */
 @ComponentV2
 export struct ListRow {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param icon: Resource | undefined = undefined;
+  // 设计稿图标集里的键；设了就优先用它。
+  @Param iconName: string = '';
   @Param iconColor: ResourceColor = $r('sys.color.icon_secondary');
   @Param title: ResourceStr = '';
   @Param subtitle: ResourceStr = '';
@@ -17,10 +21,10 @@ export struct ListRow {
 
   build() {
     Row({ space: 14 }) {
-      if (this.icon !== undefined) {
-        SymbolGlyph(this.icon)
-          .fontSize(24)
-          .fontColor([this.iconColor])
+      if (this.iconName !== '') {
+        AppIcon({ name: this.iconName, iconSize: 24, iconColor: this.iconColor })
+      } else if (this.icon !== undefined) {
+        SymbolIcon({ symbol: this.icon, iconSize: 24, iconColor: this.iconColor })
       }
       Column({ space: 2 }) {
         Text(this.title)
@@ -70,14 +74,10 @@ export struct ListRow {
           .color(this.appStyle.palette.brand)
       } else {
         if (this.trailingIcon !== undefined) {
-          SymbolGlyph(this.trailingIcon)
-            .fontSize(22)
-            .fontColor([$r('sys.color.icon_secondary')])
+          SymbolIcon({ symbol: this.trailingIcon, iconSize: 22, iconColor: $r('sys.color.icon_secondary') })
         }
         if (this.chevron) {
-          SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(18)
-            .fontColor([$r('sys.color.font_tertiary')])
+          SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
         }
       }
     }

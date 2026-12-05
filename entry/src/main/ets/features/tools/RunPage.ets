@@ -10,6 +10,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 type RunSheetKind = 'none' | 'addWifi' | 'removeWifi';
 
@@ -365,9 +366,7 @@ export struct RunPage {
       this.Rule()
       Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
         Row({ space: 12 }) {
-          SymbolGlyph($r('sys.symbol.wifi'))
-            .fontSize(20)
-            .fontColor([$r('sys.color.icon_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.wifi'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
           Column({ space: 2 }) {
             Text(ssid)
               .fontFamily(this.appStyle.fontFamily)
@@ -402,9 +401,7 @@ export struct RunPage {
     this.Rule()
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.plus'))
-          .fontSize(20)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 20, iconColor: this.appStyle.palette.brand })
         Text($r('app.string.run_trusted_wifi_add'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
@@ -444,9 +441,7 @@ export struct RunPage {
   PermissionRows() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.checkmark_shield'))
-          .fontSize(20)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.checkmark_shield'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
         Column({ space: 2 }) {
           Text($r('app.string.run_permission_notification'))
             .fontFamily(this.appStyle.fontFamily)
@@ -477,9 +472,7 @@ export struct RunPage {
               .fontSize(14)
               .fontColor($r('sys.color.font_secondary'))
             if (!this.keep.notificationAllowed) {
-              SymbolGlyph($r('sys.symbol.chevron_right'))
-                .fontSize(14)
-                .fontColor([$r('sys.color.icon_secondary')])
+              SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
             }
           }
           .alignItems(VerticalAlign.Center)
@@ -530,9 +523,7 @@ export struct RunPage {
               ForEach(this.suggestedSsids(), (ssid: string) => {
                 Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
                   Row({ space: 6 }) {
-                    SymbolGlyph($r('sys.symbol.wifi'))
-                      .fontSize(13)
-                      .fontColor([this.appStyle.palette.brand])
+                    SymbolIcon({ symbol: $r('sys.symbol.wifi'), iconSize: 13, iconColor: this.appStyle.palette.brand })
                     Text(ssid)
                       .fontFamily(this.appStyle.fontFamily)
                       .fontSize(13)

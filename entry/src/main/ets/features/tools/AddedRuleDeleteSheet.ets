@@ -3,6 +3,7 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import { ENTER_OFFSET, enterMotion, PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS,
   Tone } from '../../components/SheetParts';
 import { ruleTargetTone } from './AddedRuleTone';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 /** 删除确认里预览的一条规则：类型、内容（规则集显示名称）和策略。 */
 export interface RuleDeletePreview {
@@ -56,7 +57,7 @@ export struct AddedRuleDeleteSheet {
   Hero() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.trash')).fontSize(24).fontColor([$r('app.color.status_error')])
+        SymbolIcon({ symbol: $r('sys.symbol.trash'), iconSize: 24, iconColor: $r('app.color.status_error') })
       }
       .width(48)
       .height(48)

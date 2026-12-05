@@ -14,6 +14,7 @@ import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
   ProxyFilterPreset, ProxyFilterSnapshot, readProxyFilters, searchProxyFilters
 } from '../../shared/profiles/ProxyFilters';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 class ProxyFilterRowItem {
   readonly key: string;
@@ -494,7 +495,7 @@ struct ProxyFilterHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
     .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
@@ -518,9 +519,7 @@ struct ProxyFilterRow {
     Column() {
       Row({ space: 12 }) {
         Stack() {
-          SymbolGlyph($r('sys.symbol.line_3_horizontal'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 18, iconColor: this.appStyle.palette.brand })
         }
         .width(40)
         .height(40)
@@ -535,10 +534,9 @@ struct ProxyFilterRow {
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.managing) {
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'))
-            .fontColor([this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary')]).fontSize(20)
+          SymbolIcon({ symbol: this.selected ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'), iconSize: 20, iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary') })
           if (this.sortable) {
-            SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(17).fontColor([$r('sys.color.font_tertiary')])
+            SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 17, iconColor: $r('sys.color.font_tertiary') })
           }
         }
       }.width('100%').constraintSize({ minHeight: 58 }).padding({ left: 16, right: 16, top: 9, bottom: 9 })

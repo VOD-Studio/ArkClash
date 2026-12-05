@@ -7,6 +7,7 @@ import { ChoiceChip, ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, Seconda
   SETTLE_SPRING, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET, SHEET_TILE_SIZE,
   SheetHeader } from '../../components/SheetParts';
 import { ruleTargetTone } from './AddedRuleTone';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ObservedV2
 export class AddedRuleDraft {
@@ -269,7 +270,7 @@ export struct AddedRuleEditor {
   @Builder
   Tile(icon: Resource) {
     Stack() {
-      SymbolGlyph(icon).fontSize(20).fontColor([this.appStyle.palette.brand])
+      SymbolIcon({ symbol: icon, iconSize: 20, iconColor: this.appStyle.palette.brand })
     }
     .width(SHEET_TILE_SIZE)
     .height(SHEET_TILE_SIZE)
@@ -279,7 +280,7 @@ export struct AddedRuleEditor {
 
   @Builder
   Chevron() {
-    SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(14).fontColor([$r('sys.color.icon_secondary')])
+    SymbolIcon({ symbol: $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
   }
 
   @Builder
@@ -316,10 +317,7 @@ export struct AddedRuleEditor {
       Row({ space: 12 }) {
         // 图标随类型分组切换。@Builder 按值传参不会随状态刷新，这里直接读 groupIndex。
         Stack() {
-          SymbolGlyph(KIND_GROUPS[this.groupIndex].icon)
-            .fontSize(20)
-            .fontColor([this.appStyle.palette.brand])
-            .symbolEffect(this.iconSwap, this.motion ? this.groupIndex : 0)
+          SymbolIcon({ symbol: KIND_GROUPS[this.groupIndex].icon, iconSize: 20, iconColor: this.appStyle.palette.brand })
         }
         .width(SHEET_TILE_SIZE)
         .height(SHEET_TILE_SIZE)
@@ -477,7 +475,7 @@ export struct AddedRuleEditor {
   TargetCard() {
     Column({ space: 12 }) {
       Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.arrow_triangle_divide')).fontSize(16).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.arrow_triangle_divide'), iconSize: 16, iconColor: this.appStyle.palette.brand })
         this.Caption($r('app.string.added_rules_target'))
       }
       .padding({ left: 16, right: 16 })

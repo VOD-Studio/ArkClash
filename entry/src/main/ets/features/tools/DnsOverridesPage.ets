@@ -17,6 +17,7 @@ import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/T
 import { GeneralSettings } from '../../shared/GeneralSettings';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const DNS_MODE_OPTIONS: CapsuleSegOption[] = [
   { key: 'fake-ip', label: 'Fake-IP' },
@@ -497,7 +498,7 @@ export struct DnsOverridesPage {
     if (!this.loading && !this.loadFailed && Object.keys(this.settings.entries).length > 0) {
       Row() {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
@@ -523,7 +524,7 @@ export struct DnsOverridesPage {
         if (this.savingKey === field.key) {
           LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
         } else {
-          SymbolGlyph($r('sys.symbol.minus')).fontSize(16).fontColor([$r('app.color.status_error')])
+          SymbolIcon({ symbol: $r('sys.symbol.minus'), iconSize: 16, iconColor: $r('app.color.status_error') })
         }
       }
       .width(40)
@@ -777,9 +778,7 @@ export struct DnsOverridesPage {
       }
       Row({ space: 12 }) {
         Stack() {
-          SymbolGlyph($r('sys.symbol.worldclock'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.worldclock'), iconSize: 18, iconColor: this.appStyle.palette.brand })
         }
         .width(38)
         .height(38)
@@ -796,9 +795,7 @@ export struct DnsOverridesPage {
           .layoutWeight(1)
 
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolGlyph($r('sys.symbol.minus'))
-            .fontSize(16)
-            .fontColor([$r('sys.color.icon_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.minus'), iconSize: 16, iconColor: $r('sys.color.icon_secondary') })
         }
         .width(34)
         .height(34)
@@ -817,9 +814,7 @@ export struct DnsOverridesPage {
     }
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.plus'))
-          .fontSize(20)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 20, iconColor: this.appStyle.palette.brand })
         Text($r('app.string.dns_add_server'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
@@ -880,9 +875,7 @@ export struct DnsOverridesPage {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
-        SymbolGlyph(this.moreOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-          .fontSize(15)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: this.moreOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 15, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -1178,16 +1171,14 @@ struct DnsOverridePickerRow {
         LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
       } else if (this.field.kind === 'toggle') {
         Stack() {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(14).fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 14, iconColor: this.appStyle.palette.brand })
         }
         .width(26)
         .height(26)
         .borderRadius(13)
         .backgroundColor(this.appStyle.palette.brandSoft)
       } else {
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(16)
-          .fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
       }
     }
     .width('100%')

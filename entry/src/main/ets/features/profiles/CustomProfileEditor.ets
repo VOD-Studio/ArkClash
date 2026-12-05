@@ -24,6 +24,7 @@ import { ProfileStore } from './Profiles';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
 import { uiResourceText } from '../../components/ResourceText';
 import { YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 type CustomPanel = 'overview' | 'groups' | 'group' | 'rules' | 'rule' | 'nodes' | 'rename' | 'network' | 'text' |
   'import' | 'issues';
@@ -96,7 +97,7 @@ struct CustomProfileRow {
   @Builder
   IconAction($$: CustomProfileIconAction) {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      SymbolGlyph($$.icon).fontSize(17).fontColor([$r('sys.color.font_secondary')])
+      SymbolIcon({ symbol: $$.icon, iconSize: 17, iconColor: $r('sys.color.font_secondary') })
     }.width(40).height(40).enabled($$.available)
       .accessibilityText(uiResourceText(this.getUIContext(), $$.label)).onClick((): void => $$.invoke())
   }

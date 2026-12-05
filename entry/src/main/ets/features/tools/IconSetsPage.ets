@@ -13,6 +13,7 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { IconSetSnapshot, ProfileIconSet } from '../../shared/profiles/IconSetModel';
 import { commitIconSets, emptyIconSets, importIconSetFile, readIconSets } from '../../shared/profiles/IconSets';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 class IconSetRowItem {
   readonly key: string;
@@ -307,7 +308,7 @@ export struct IconSetsPage {
     Row({ space: HEADER_GAP }) {
       if (this.sorting) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
         .enabled(!this.busy && !this.loading && !this.loadFailed)
@@ -317,7 +318,7 @@ export struct IconSetsPage {
           if (this.busy && !this.sheetShown) {
             LoadingProgress().width(22).height(22).color(this.appStyle.palette.brand)
           } else {
-            SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
         }
         .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
@@ -325,7 +326,7 @@ export struct IconSetsPage {
         .accessibilityText($r('app.string.action_add')).bindMenu(this.AddMenu)
         if (this.snapshot.sets.length > 0) {
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
           .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
           .enabled(!this.busy && !this.loading && !this.loadFailed)
@@ -515,14 +516,14 @@ struct IconSetRow {
     Row({ space: 4 }) {
       if (this.sorting) {
         Row() { this.Label() }.layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
       } else {
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           this.Label()
         }.height(62).layoutWeight(1).padding(0).backgroundColor(Color.Transparent)
           .onClick((): void => this.onPreview())
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
         }.width(40).height(40).accessibilityText($r('app.string.action_more')).bindMenu(this.RowMenu)
       }
     }.width('100%').height(64).padding({ left: 16, right: 8 })

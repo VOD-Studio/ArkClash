@@ -12,6 +12,7 @@ import { formatBytes } from '../../components/Format';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const TRAFFIC_RANGES: TrafficRange[] = ['today', 'week', 'month'];
 const BAR_MAX_HEIGHT = 96;
@@ -338,13 +339,9 @@ export struct TrafficStatsPage {
               Row({ space: 12 }) {
                 Stack() {
                   if (isDirectOutbound(item.name)) {
-                    SymbolGlyph($r('sys.symbol.arrow_left_arrow_right'))
-                      .fontSize(18)
-                      .fontColor([$r('sys.color.icon_secondary')])
+                    SymbolIcon({ symbol: $r('sys.symbol.arrow_left_arrow_right'), iconSize: 18, iconColor: $r('sys.color.icon_secondary') })
                   } else if (isRejectOutbound(item.name)) {
-                    SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
-                      .fontSize(18)
-                      .fontColor([$r('app.color.status_error')])
+                    SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_circle'), iconSize: 18, iconColor: $r('app.color.status_error') })
                   } else {
                     Text(outboundBadgeText(item.name))
                       .fontFamily(this.appStyle.fontFamily)

@@ -17,6 +17,7 @@ import {
 } from '../../shared/GeneralSettings';
 import { SettingsSection } from './SettingsSection';
 import { logLevelLabel } from './LogLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 type GeneralEditor =
   'ports' | 'authentication' | 'controller' | 'userAgent' | 'hosts' | 'level' | 'timeout' | 'testUrl' | 'geodataLoader';
@@ -587,7 +588,7 @@ export struct GeneralPage {
         if (this.savingKey === `remove:${key}`) {
           LoadingProgress().width(18).height(18).color($r('app.color.status_error'))
         } else {
-          SymbolGlyph($r('sys.symbol.minus')).fontSize(16).fontColor([$r('app.color.status_error')])
+          SymbolIcon({ symbol: $r('sys.symbol.minus'), iconSize: 16, iconColor: $r('app.color.status_error') })
         }
       }
       .width(40)
@@ -663,7 +664,7 @@ export struct GeneralPage {
       this.Rule()
       Row({ space: 12 }) {
         Stack() {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(16).fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 16, iconColor: this.appStyle.palette.brand })
         }
         .width(28)
         .height(28)
@@ -1002,14 +1003,10 @@ struct CoreOverridePickerRow {
           .height(20)
           .color(this.appStyle.palette.brand)
       } else if (this.opensEditor) {
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(16)
-          .fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
       } else {
         Stack() {
-          SymbolGlyph($r('sys.symbol.plus'))
-            .fontSize(14)
-            .fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 14, iconColor: this.appStyle.palette.brand })
         }
         .width(26)
         .height(26)

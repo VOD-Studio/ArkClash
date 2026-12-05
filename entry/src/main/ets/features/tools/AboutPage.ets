@@ -15,6 +15,7 @@ import {
   loadOssComponents, OssComponentEntry
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const SOURCE_URL = 'https://github.com/VOD-Studio/ArkClash';
 const ISSUES_URL = 'https://github.com/VOD-Studio/ArkClash/issues';
@@ -254,9 +255,7 @@ export struct AboutPage {
   UpdateRows() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph(this.hasUpdate() ? $r('sys.symbol.arrow_down') : $r('sys.symbol.checkmark_circle_fill'))
-          .fontSize(20)
-          .fontColor([this.hasUpdate() ? this.appStyle.palette.brand : $r('app.color.success_foreground')])
+        SymbolIcon({ symbol: this.hasUpdate() ? $r('sys.symbol.arrow_down') : $r('sys.symbol.checkmark_circle_fill'), iconSize: 20, iconColor: this.hasUpdate() ? this.appStyle.palette.brand : $r('app.color.success_foreground') })
       }
       .width(40)
       .height(40)
@@ -349,7 +348,7 @@ export struct AboutPage {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Column({ space: 6 }) {
         Stack() {
-          SymbolGlyph(icon).fontSize(20).fontColor([fg])
+          SymbolIcon({ symbol: icon, iconSize: 20, iconColor: fg })
         }
         .width(42)
         .height(42)
@@ -436,9 +435,7 @@ export struct AboutPage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 66 })

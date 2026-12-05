@@ -13,6 +13,7 @@ import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../
 import { ConfigScript, readConfigScripts, saveConfigScript, SCRIPT_TEMPLATE } from '../../shared/profiles/Scripts';
 import { EditorViewport } from './EditorViewport';
 import { configScriptError } from './ScriptMessages';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const EDITOR_TEXT_PREFIX = 'arkclash-editor:';
 
@@ -256,7 +257,7 @@ export struct ScriptEditorPage {
   @Builder
   Action($$: ScriptEditorAction) {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph($$.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: $$.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
       .accessibilityText($$.label).enabled($$.available).onClick((): void => $$.invoke())
   }
@@ -299,7 +300,7 @@ export struct ScriptEditorPage {
       this.Action({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
         available: this.ready && !this.saving, invoke: (): void => this.command('search') })
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
       }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
         .accessibilityText($r('app.string.action_more')).enabled(this.ready && !this.saving).bindMenu(this.EditorMenu)
     }.width('100%').height(56).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })

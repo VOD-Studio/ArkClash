@@ -19,6 +19,7 @@ import {
 } from './ProxySaveToLibrary';
 import { ProxyToolbar } from './ProxyToolbar';
 import { ProxyGroupView, ProxyNodeView } from './ProxyView';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct ProxiesPage {
@@ -176,7 +177,7 @@ export struct ProxiesPage {
   private SaveConflictOption(label: ResourceStr, icon: Resource, mode: 'overwrite' | 'rename') {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        SymbolGlyph(icon).fontSize(22).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: icon, iconSize: 22, iconColor: $r('sys.color.font_primary') })
         Text(label)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17)

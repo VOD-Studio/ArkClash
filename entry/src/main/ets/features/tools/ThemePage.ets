@@ -9,6 +9,7 @@ import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
 import { ThemeFonts } from './ThemeFonts';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 // 设计稿的 6 个主题色：系统蓝、青、紫、橙、玫红、石板。
 const THEME_SEEDS: number[] = [0xFF0A59F7, 0xFF0F8A6B, 0xFF7A4CD9, 0xFFE0620F, 0xFFC2185B, 0xFF5F6B7A];
@@ -233,9 +234,7 @@ export struct ThemePage {
         .fontColor($r('sys.color.font_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(14)
-        .fontColor([$r('sys.color.icon_secondary')])
+      SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
     }
     .width('100%')
     .height(56)

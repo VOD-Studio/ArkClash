@@ -10,6 +10,7 @@ import {
 import { readIconSets } from '../../shared/profiles/IconSets';
 import { ProfileGroupIcon, profileGroupIcons, setProfileGroupIcon } from '../../shared/profiles/ProfileGroupIcons';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @Concurrent
 function iconPickerGroups(text: string): ProfileGroupIcon[] { return profileGroupIcons(text); }
@@ -162,8 +163,7 @@ export struct ProfileIconPicker {
   HeaderActions() {
     if (this.groups.length > 0) {
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-        SymbolGlyph($r('sys.symbol.link')).fontSize(HEADER_ICON_SIZE)
-          .fontColor([this.urlEditing ? this.appStyle.palette.brand : $r('sys.color.font_primary')])
+        SymbolIcon({ symbol: $r('sys.symbol.link'), iconSize: HEADER_ICON_SIZE, iconColor: this.urlEditing ? this.appStyle.palette.brand : $r('sys.color.font_primary') })
       }
       .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
       .enabled(!this.saving).accessibilityText($r('app.string.icon_set_icon_url'))

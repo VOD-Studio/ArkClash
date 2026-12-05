@@ -1,4 +1,5 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
+import { SymbolIcon } from './SymbolIcon';
 @ComponentV2
 export struct Delay {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -43,13 +44,9 @@ export struct Delay {
           .color(this.appStyle.palette.brand)
           .enableLoading(this.active)
       } else if (this.stage === 'queued') {
-        SymbolGlyph($r('sys.symbol.clock'))
-          .fontSize(18)
-          .fontColor([$r('sys.color.font_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.clock'), iconSize: 18, iconColor: $r('sys.color.font_secondary') })
       } else if (this.delayValue === 0) {
-        SymbolGlyph($r('sys.symbol.bolt'))
-          .fontSize(18)
-          .fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.bolt'), iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
       } else {
         Text(this.delayLabel())
           .fontFamily(this.appStyle.fontFamily)

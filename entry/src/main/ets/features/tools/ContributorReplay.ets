@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ContributorsBundle, contributorInitial, contributorsTotal } from './ContributorsData';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface RaccoonPoint {
   x: number;
@@ -353,9 +354,7 @@ export struct ContributorReplay {
         .opacity(this.isAssembling() ? 0 : 1)
 
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(18)
-            .fontColor(['#FFFFFF'])
+          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 18, iconColor: '#FFFFFF' })
         }
         .width(38)
         .height(38)

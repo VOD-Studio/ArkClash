@@ -17,6 +17,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 import { defaultGeneralPorts, GeneralAuthentication, GeneralPorts, GeneralSettings } from '../../shared/GeneralSettings';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface LanClientDevice {
   ip: string;
@@ -482,9 +483,7 @@ export struct LanSharingPage {
   AddressHeroCard() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.nearby_devices'))
-          .fontSize(22)
-          .fontColor([this.allowEnabled() ? this.appStyle.palette.brand : $r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 22, iconColor: this.allowEnabled() ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
       }
       .width(44)
       .height(44)
@@ -515,9 +514,7 @@ export struct LanSharingPage {
 
       if (this.allowEnabled() && this.lanAddress !== '') {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolGlyph($r('sys.symbol.rectangle_on_rectangle'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconSize: 18, iconColor: this.appStyle.palette.brand })
         }
         .width(40)
         .height(40)
@@ -548,9 +545,7 @@ export struct LanSharingPage {
           .fontSize(14)
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -576,9 +571,7 @@ export struct LanSharingPage {
           .fontSize(14)
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -623,9 +616,7 @@ export struct LanSharingPage {
           .fontSize(14)
           .fontFeature('"tnum" on')
           .fontColor($r('sys.color.font_secondary'))
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 56 })
@@ -683,9 +674,7 @@ export struct LanSharingPage {
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           Row({ space: 12 }) {
             Stack() {
-              SymbolGlyph($r('sys.symbol.nearby_devices'))
-                .fontSize(18)
-                .fontColor([index === 0 ? this.appStyle.palette.brand : $r('sys.color.icon_secondary')])
+              SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 18, iconColor: index === 0 ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
             }
             .width(38)
             .height(38)
@@ -711,9 +700,7 @@ export struct LanSharingPage {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(14)
-              .fontColor([$r('sys.color.icon_secondary')])
+            SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
           }
           .width('100%')
           .constraintSize({ minHeight: 60 })

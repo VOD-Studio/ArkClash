@@ -4,6 +4,7 @@ import { formatUpdatedAgo } from '../../components/Format';
 import { sectionTransition, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET,
   SHEET_TILE_SIZE } from '../../components/SheetParts';
 import { ConfigScript } from '../../shared/profiles/Scripts';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 /**
  * 脚本列表的一行：来源图标块、名称、「来源 · 更新时间」，右侧是更多按钮。
@@ -54,9 +55,7 @@ export struct ScriptRow {
   Label() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph(this.remote() ? $r('sys.symbol.link') : $r('sys.symbol.doc_text'))
-          .fontSize(20)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.remote() ? $r('sys.symbol.link') : $r('sys.symbol.doc_text'), iconSize: 20, iconColor: this.appStyle.palette.brand })
       }
       .width(SHEET_TILE_SIZE)
       .height(SHEET_TILE_SIZE)
@@ -101,14 +100,12 @@ export struct ScriptRow {
           .color(this.appStyle.palette.brand)
           .transition(sectionTransition(this.motion))
       } else if (this.sorting) {
-        SymbolGlyph($r('sys.symbol.line_3_horizontal'))
-          .fontSize(20)
-          .fontColor([$r('sys.color.font_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
           .accessibilityText($r('app.string.profile_sort'))
           .transition(sectionTransition(this.motion))
       } else {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
         }
         .width(40)
         .height(40)

@@ -8,6 +8,7 @@ import {
   FLOATING_BAR_INSET, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SECTION_GAP, immersiveTitleStyle,
   TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 // 单帧滚动超过这个距离（vp）才算换了方向，过滤手指的细微抖动。
 const DIRECTION_THRESHOLD = 2;
@@ -102,9 +103,7 @@ export struct TabPage {
         Repeat($$.menus).each((menu: RepeatItem<HdsNavigationMenuItemOptions>): void => {
           Button({ type: ButtonType.Circle }) {
             if (menu.item.content?.icon !== undefined) {
-              SymbolGlyph(menu.item.content.icon as Resource)
-                .fontSize(HEADER_ICON_SIZE)
-                .fontColor([$r('sys.color.icon_primary')])
+              SymbolIcon({ symbol: menu.item.content.icon as Resource, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
             }
           }
           .attributeModifier(HEADER_ACTION)

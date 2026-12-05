@@ -4,6 +4,7 @@ import { formatBytes, formatDate } from '../../components/Format';
 import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem } from './ProfileModels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 @ReusableV2
@@ -174,9 +175,7 @@ export struct ProfileCard {
       }
       if (this.selected) {
         Row() {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.onBrand])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: 18, iconColor: this.appStyle.palette.onBrand })
         }
         .width(24)
         .height(24)

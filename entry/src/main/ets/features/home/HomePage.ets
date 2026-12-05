@@ -32,6 +32,7 @@ import {
   DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 // 首屏视差在滚动 200vp 内完成，再往下只需记住已越过的位置，不再逐帧刷新首屏和天色。
 const HERO_SCROLL_LIMIT = 320;
@@ -766,18 +767,14 @@ export struct HomePage {
           DashboardLiveStatus({ visible: this.visible && !this.editing,
             onOpenResources: (): void => { if (!this.editing) { this.onOpenResources(); } } })
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
-              .fontSize(HEADER_ICON_SIZE)
-              .fontColor([$r('sys.color.icon_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
           }
           .attributeModifier(HEADER_ACTION)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText($r('app.string.dash_records'))
           .onClick((): void => { if (!this.editing) { this.onOpenDiagnostic('live'); } })
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.pencil_line'))
-              .fontSize(HEADER_ICON_SIZE)
-              .fontColor([$r('sys.color.icon_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.pencil_line'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
           }
           .attributeModifier(HEADER_ACTION)
           .systemMaterial(this.appStyle.headerMaterial())

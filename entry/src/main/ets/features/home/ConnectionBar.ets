@@ -7,6 +7,7 @@ import { formatSpeed } from '../../components/Format';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const BUTTON_SIZE = 40;
 const PLAY_SIZE = 22;
@@ -66,9 +67,7 @@ export struct ConnectionBar {
           if (this.conn.busy) {
             // 切换中：淡色播放图标外面套一圈原生进度环。
             Stack() {
-              SymbolGlyph($r('sys.symbol.play_fill'))
-                .fontSize(PLAY_SIZE)
-                .fontColor([this.appStyle.palette.brand])
+              SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: PLAY_SIZE, iconColor: this.appStyle.palette.brand })
                 .opacity(0.35)
               LoadingProgress()
                 .width('100%')
@@ -85,9 +84,7 @@ export struct ConnectionBar {
               .borderRadius(STOP_RADIUS)
               .backgroundColor(this.appStyle.palette.onBrand)
           } else {
-            SymbolGlyph($r('sys.symbol.play_fill'))
-              .fontSize(PLAY_SIZE)
-              .fontColor([this.appStyle.palette.brand])
+            SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: PLAY_SIZE, iconColor: this.appStyle.palette.brand })
           }
         }
         // 单独露出时整个圆钮就是按钮，连接后整圆填主题色；展开成迷你栏时缩成左端的小圆。

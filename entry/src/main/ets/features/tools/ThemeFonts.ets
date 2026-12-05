@@ -3,6 +3,7 @@ import { ListSource } from '../../components/ListSource';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { uiResourceText } from '../../components/ResourceText';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 @ReusableV2
@@ -24,7 +25,7 @@ struct ThemeFontRow {
             .textOverflow({ overflow: TextOverflow.Ellipsis }).accessibilityLevel('no')
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.checkmark')).fontColor([this.tint]).fontSize(18)
+        SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: 18, iconColor: this.tint })
           .visibility(this.chosen ? Visibility.Visible : Visibility.Hidden)
       }
       .width('100%')

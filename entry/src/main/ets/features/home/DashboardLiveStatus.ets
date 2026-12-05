@@ -8,6 +8,7 @@ import { formatBytes } from '../../components/Format';
 import { ListRow } from '../../components/ListRow';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { GeoResourceStatus } from '../../shared/GeoResources';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct DashboardLiveStatus {
@@ -261,11 +262,9 @@ export struct DashboardLiveStatus {
   build() {
     Button({ type: ButtonType.Circle }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        SymbolGlyph(this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
+        SymbolIcon({ symbol: this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
           !this.conn.coreReady ? $r('sys.symbol.exclamationmark_circle') :
-          this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'))
-          .fontSize(HEADER_ICON_SIZE)
-          .fontColor([this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary')])
+          this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'), iconSize: HEADER_ICON_SIZE, iconColor: this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary') })
         if (this.statusCount > 0) {
           Text(this.statusCount.toString()).fontSize(9).fontWeight(600)
             .fontColor(this.appStyle.palette.onBrand).backgroundColor(this.appStyle.palette.brand)

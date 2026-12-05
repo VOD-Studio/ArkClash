@@ -1,6 +1,7 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { EmptyAction, IllustratedEmpty } from '../../components/IllustratedEmpty';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 export type ScriptsEmptyKind = 'empty' | 'failed';
 
@@ -29,7 +30,7 @@ export struct ScriptsEmpty {
   FrontContent() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.doc_text')).fontSize(18).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.doc_text'), iconSize: 18, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)

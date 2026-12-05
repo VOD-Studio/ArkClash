@@ -1,4 +1,5 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
+import { SymbolIcon } from './SymbolIcon';
 /** 没有内容时的占位：图标、标题、说明，以及可选的一个主操作。 */
 @ComponentV2
 export struct EmptyState {
@@ -11,9 +12,7 @@ export struct EmptyState {
 
   build() {
     Column({ space: 8 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(48)
-        .fontColor([$r('sys.color.font_tertiary')])
+      SymbolIcon({ symbol: this.icon, iconSize: 48, iconColor: $r('sys.color.font_tertiary') })
         .margin({ bottom: 8 })
       Text(this.title)
         .fontFamily(this.appStyle.fontFamily)

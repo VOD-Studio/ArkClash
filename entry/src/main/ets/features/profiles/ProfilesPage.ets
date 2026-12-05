@@ -20,6 +20,7 @@ import { ProfileQrShare } from './ProfileQrShare';
 import { ProfileBatchResult, ProfileItem, ProfileStore } from './Profiles';
 import { ProfileResults } from './ProfileResults';
 import { ProfileSortSheet } from './ProfileSortSheet';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 type ProfileAddChoice = 'file' | 'link' | 'custom' | 'camera' | 'photo';
 
@@ -372,7 +373,7 @@ export struct ProfilesPage {
   AddOption(label: Resource, icon: Resource, choice: ProfileAddChoice) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        SymbolGlyph(icon).fontSize(24).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: icon, iconSize: 24, iconColor: $r('sys.color.font_primary') })
         Text(label).fontFamily(this.appStyle.fontFamily).fontSize(17).fontColor($r('sys.color.font_primary')).layoutWeight(1)
       }
       .width('100%')

@@ -7,6 +7,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface RuleTestHistoryEntry {
   target: string;
@@ -241,9 +242,7 @@ export struct RuleTestPage {
       // 顶部结论行：状态图标 + 结论 + 耗时。
       Row({ space: 12 }) {
         Stack() {
-          SymbolGlyph(res.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'))
-            .fontSize(20)
-            .fontColor([res.blocked ? $r('app.color.status_error') : $r('app.color.status_connected')])
+          SymbolIcon({ symbol: res.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'), iconSize: 20, iconColor: res.blocked ? $r('app.color.status_error') : $r('app.color.status_connected') })
         }
         .width(38)
         .height(38)
@@ -420,9 +419,7 @@ export struct RuleTestPage {
                 Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                   Row({ space: 12 }) {
                     Stack() {
-                      SymbolGlyph($r('sys.symbol.scope'))
-                        .fontSize(18)
-                        .fontColor([this.appStyle.palette.brand])
+                      SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 18, iconColor: this.appStyle.palette.brand })
                     }
                     .width(38)
                     .height(38)

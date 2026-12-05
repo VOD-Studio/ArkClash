@@ -18,6 +18,7 @@ import {
   applySavedBackup, BackupControl, chooseBackupFile, chooseBackupTarget, exportBackup, probeBackupDav,
   readBackupSettings, restoreBackup, validBackupDav, writeBackupSettings
 } from '../../client/BackupService';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const POLICY_OPTIONS: CapsuleSegOption[] = [
   { key: 'merge', label: $r('app.string.backup_merge') },
@@ -304,9 +305,7 @@ export struct BackupPage {
     Column() {
       Row({ space: 12 }) {
         Stack() {
-          SymbolGlyph(this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'))
-            .fontSize(22)
-            .fontColor([this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand])
+          SymbolIcon({ symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'), iconSize: 22, iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand })
         }
         .width(42)
         .height(42)
@@ -460,9 +459,7 @@ export struct BackupPage {
         this.Rule()
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           Row({ space: 12 }) {
-            SymbolGlyph($r('sys.symbol.connection'))
-              .fontSize(20)
-              .fontColor([$r('sys.color.icon_secondary')])
+            SymbolIcon({ symbol: $r('sys.symbol.connection'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
             Text('WebDAV')
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(16)
@@ -474,9 +471,7 @@ export struct BackupPage {
                 .fontSize(13)
                 .fontColor($r('sys.color.font_secondary'))
             }
-            SymbolGlyph(this.davExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-              .fontSize(14)
-              .fontColor([$r('sys.color.icon_secondary')])
+            SymbolIcon({ symbol: this.davExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
           }
           .width('100%')
           .constraintSize({ minHeight: 56 })

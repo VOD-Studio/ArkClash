@@ -9,6 +9,7 @@ import {
   ContributorEntry, ContributorsBundle, contributorInitial, contributorsTotal, loadContributors
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const CONTRIBUTE_URL = 'https://github.com/VOD-Studio/ArkClash';
 
@@ -87,9 +88,7 @@ export struct ContributorsPage {
           .maxLines(2)
         Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
           Row({ space: 6 }) {
-            SymbolGlyph($r('sys.symbol.play'))
-              .fontSize(13)
-              .fontColor(['#0A3FB0'])
+            SymbolIcon({ symbol: $r('sys.symbol.play'), iconSize: 13, iconColor: '#0A3FB0' })
             Text($r('app.string.contributors_replay_play'))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(13)
@@ -178,9 +177,7 @@ export struct ContributorsPage {
   JoinRow() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.plus'))
-          .fontSize(20)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 20, iconColor: this.appStyle.palette.brand })
         Text($r('app.string.contributors_join'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
@@ -188,9 +185,7 @@ export struct ContributorsPage {
           .fontColor(this.appStyle.palette.brand)
           .layoutWeight(1)
           .textAlign(TextAlign.Start)
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
-          .fontColor([$r('sys.color.icon_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
