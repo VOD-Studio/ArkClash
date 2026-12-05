@@ -2,8 +2,9 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { Connection, connection } from '../../client/Connection';
 import { AppGlyph } from '../../components/AppGlyph';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import {
-  HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
+  HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
@@ -190,37 +191,45 @@ export struct ProxyToolbar {
     .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
   }
 
+  @Builder
+  private titleText() {
+    Text($r('app.string.tab_proxies'))
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(TAB_TITLE_SIZE)
+      .lineHeight(TAB_TITLE_LINE_HEIGHT)
+      .fontWeight(600)
+      .fontColor($r('sys.color.font_primary'))
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+  }
+
+  private matchCount(): number {
+    if (this.browser.query.trim() === '') {
+      return -1;
+    }
+    let count = 0;
+    this.browser.groups.forEach((group: ProxyGroupView): void => { count += group.nodes.length; });
+    return count;
+  }
+
   build() {
     Row({ space: HEADER_GAP }) {
-      Text($r('app.string.tab_proxies'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(TAB_TITLE_SIZE)
-        .lineHeight(TAB_TITLE_LINE_HEIGHT)
-        .fontWeight(600)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      // 搜索圆键原地向左伸展成搜索框，盖住标题；标题栏高度和下面的列表都不动。
+      HeaderSearch({
+        title: (): void => this.titleText(),
+        open: this.searching,
+        query: this.browser.query,
+        placeholder: $r('app.string.proxy_search'),
+        searchLabel: $r('app.string.proxy_search'),
+        clearLabel: $r('app.string.header_search_clear'),
+        closeLabel: $r('app.string.header_search_close'),
+        matchCount: this.matchCount(),
+        motionEnabled: this.motionEnabled,
+        onOpen: (): void => this.onSearch(true),
+        onClose: (): void => this.onSearch(false),
+        onQuery: (query: string): void => this.browser.setQuery(query)
+      })
         .layoutWeight(1)
-      if (this.searching) {
-        // 搜索打开时按钮换成品牌底，不叠系统材质。
-        Button({ type: ButtonType.Circle }) {
-          AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.onBrand })
-        }
-        .width(HEADER_ACTION_SIZE)
-        .height(HEADER_ACTION_SIZE)
-        .padding(0)
-        .backgroundColor(this.appStyle.palette.brand)
-        .accessibilityText($r('app.string.proxy_search_close'))
-        .onClick(() => this.onSearch(false))
-      } else {
-        Button({ type: ButtonType.Circle }) {
-          AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.proxy_search'))
-        .onClick(() => this.onSearch(true))
-      }
       Button({ type: ButtonType.Circle }) {
         AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
       }

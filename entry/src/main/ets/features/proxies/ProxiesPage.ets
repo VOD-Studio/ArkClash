@@ -12,7 +12,6 @@ import { ProxyBrowser } from './Proxies';
 import { ProxyEmpty, ProxyEmptyKind } from './ProxyEmpty';
 import { ProxyGroupList } from './ProxyGroupList';
 import { ProxyNodeActions } from './ProxyNodeActions';
-import { PROXY_SEARCH_EXTENT, ProxySearchField } from './ProxySearchField';
 import { ProxySkeleton } from './ProxySkeleton';
 import { ProxyNoticeState } from './ProxyStateCard';
 import {
@@ -34,6 +33,9 @@ export struct ProxiesPage {
   @Param offlineWritable: boolean = false;
   @Event onScrollDirection: (down: boolean) => void = () => {};
   @Event onOpenProfiles: () => void = () => {};
+  /** 系统返回时由宿主递增，搜索开着就先收起搜索。 */
+  @Param closeSearchSignal: number = 0;
+  @Event onSearchingChanged: (searching: boolean) => void = (_searching: boolean): void => {};
   @Local browser: ProxyBrowser = new ProxyBrowser();
   @Local link: Connection = connection;
   @Local general: GeneralSettingsState = generalSettingsState;
@@ -83,7 +85,7 @@ export struct ProxiesPage {
     if (this.savedProfile !== this.profileId) {
       this.savedProfile = this.profileId;
       this.restoreListPending = true;
-      this.searchShown = false;
+      this.setSearchShown(false);
       if (this.browser.query !== '') {
         this.browser.setQuery('');
       }
@@ -445,16 +447,29 @@ export struct ProxiesPage {
     }
   }
 
+  @Monitor('closeSearchSignal')
+  closeSearchOnBack(): void {
+    if (this.searchShown) {
+      this.showSearch(false);
+    }
+  }
+
+  private setSearchShown(shown: boolean): void {
+    if (this.searchShown !== shown) {
+      this.searchShown = shown;
+      this.onSearchingChanged(shown);
+    }
+  }
+
   private showSearch(shown: boolean): void {
-    this.searchShown = shown;
+    this.setSearchShown(shown);
     if (!shown && this.browser.query !== '') {
       this.browser.setQuery('');
     }
-    this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
   }
 
   private contentInset(): number {
-    return this.topInset + TAB_HEADER_HEIGHT + (this.searchShown ? PROXY_SEARCH_EXTENT : 0);
+    return this.topInset + TAB_HEADER_HEIGHT;
   }
 
   @Builder
@@ -512,14 +527,6 @@ export struct ProxiesPage {
     }
     .width('100%')
     .height('100%')
-      if (this.searchShown) {
-        ProxySearchField({
-          query: this.browser.query,
-          onQuery: (query: string): void => this.browser.setQuery(query),
-          onClose: (): void => this.showSearch(false)
-        })
-          .margin({ top: this.topInset + TAB_HEADER_HEIGHT })
-      }
     }
     .width('100%')
     .height('100%')

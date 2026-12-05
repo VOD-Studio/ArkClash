@@ -98,6 +98,8 @@ struct Index {
   @Local private installingProfile: boolean = false;
   @Local homeEditing: boolean = false;
   @Local closeEditSignal: number = 0;
+  @Local proxySearching: boolean = false;
+  @Local closeProxySearchSignal: number = 0;
   @Local conn: Connection = connection;
   @Local insets: WindowInsets = windowInsets();
   @Local miniBarExpanded: boolean = false;
@@ -208,6 +210,10 @@ struct Index {
   onBackPress(): boolean {
     if (this.tab === Tab.Home && this.homeEditing) {
       ++this.closeEditSignal;
+      return true;
+    }
+    if (this.tab === Tab.Proxies && this.proxySearching) {
+      ++this.closeProxySearchSignal;
       return true;
     }
     return false;
@@ -404,7 +410,9 @@ struct Index {
               online: this.conn.coreReady,
               offlineWritable: this.conn.offlineWritable,
               onOpenProfiles: () => this.tabs.changeIndex(Tab.Profiles),
-              onScrollDirection: (down: boolean) => this.onScrollDirection(down)
+              onScrollDirection: (down: boolean) => this.onScrollDirection(down),
+              closeSearchSignal: this.closeProxySearchSignal,
+              onSearchingChanged: (searching: boolean): void => { this.proxySearching = searching; }
             })
           }
           .tabBar(tabBar($r('sys.symbol.paperplane'), $r('sys.symbol.paperplane_fill'), $r('app.string.tab_proxies'),
