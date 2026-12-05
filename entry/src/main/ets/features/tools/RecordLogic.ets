@@ -86,6 +86,11 @@ export function diagnosticEndpoint(address: string, port: string): string {
   return port === '' ? host : `${host}:${port}`;
 }
 
+// 列表里的目标：默认的 80 / 443 端口不写，其余端口保留（设计稿里只有 stun.l.google.com:19302 这类带端口）。
+export function recordTargetText(address: string, port: string): string {
+  return port === '80' || port === '443' ? diagnosticEndpoint(address, '') : diagnosticEndpoint(address, port);
+}
+
 export function connectionRule(record: DiagnosticConnection): string {
   return record.rulePayload === '' ? record.rule :
     (record.rule === '' ? record.rulePayload : `${record.rule}(${record.rulePayload})`);

@@ -8,7 +8,7 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import {
   ConnectionExitKind, ConnectionRecordView, RecordColumn, RecordSort, RecordView, connectionExitKind,
-  connectionRule, connectionRuleLine, diagnosticEndpoint, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
+  connectionRule, connectionRuleLine, diagnosticEndpoint, recordTargetText, nextRecordSort, recordColumns, resizedTableColumns, tableColumnWidths
 } from './RecordLogic';
 import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
 import { ConnectionListRow, ConnectionRecordsStore, DnsListRow, DnsRecordsStore } from './RecordStores';
@@ -490,7 +490,7 @@ struct ConnectionRecordLine {
     const changed = view !== this.presentedView;
     if (changed) {
       const metadata = record.metadata;
-      this.targetText = diagnosticEndpoint(metadata.host || metadata.destinationIP, metadata.destinationPort) ||
+      this.targetText = recordTargetText(metadata.host || metadata.destinationIP, metadata.destinationPort) ||
         $r('app.string.diagnostics_unknown');
       this.destinationText = metadata.host !== '' && metadata.destinationIP !== '' && metadata.host !== metadata.destinationIP ?
         diagnosticEndpoint(metadata.destinationIP, metadata.destinationPort) : '';
@@ -647,8 +647,9 @@ struct ConnectionRecordLine {
       Row({ space: 8 }) {
         Text(this.targetText)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
+          .fontSize(16)
+          .lineHeight(22)
+          .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -912,8 +913,9 @@ struct DnsRecordLine {
       Row({ space: 8 }) {
         Text(this.row.record.domain)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
+          .fontSize(16)
+          .lineHeight(22)
+          .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
