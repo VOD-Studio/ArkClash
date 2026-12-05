@@ -6583,6 +6583,14 @@
     {
       "name": "event_field_build",
       "value": "Core build-id"
+    },
+    {
+      "name": "header_search_clear",
+      "value": "Clear search"
+    },
+    {
+      "name": "header_search_close",
+      "value": "Close search"
     }
   ]
 }

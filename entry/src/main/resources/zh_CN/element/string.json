@@ -6563,6 +6563,14 @@
     {
       "name": "event_field_build",
       "value": "内核构建号"
+    },
+    {
+      "name": "header_search_clear",
+      "value": "清除搜索词"
+    },
+    {
+      "name": "header_search_close",
+      "value": "收起搜索"
     }
   ]
 }
