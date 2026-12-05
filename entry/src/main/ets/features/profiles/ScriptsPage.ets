@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { SETTLE_SPRING } from '../../components/SheetParts';
@@ -49,6 +50,9 @@ export struct ScriptsPage {
   @Local private loadFailed: boolean = false;
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
+  @Local private searchShown: boolean = false;
+  @Local private query: string = '';
+  @Local private visibleCount: number = 0;
   // 正在同步的脚本；从链接或文件导入新脚本时为空。
   @Local private activeScript: string = '';
   @Local private now: number = Date.now();
@@ -105,12 +109,37 @@ export struct ScriptsPage {
       return row;
     });
     this.count = rows.length;
-    this.firstId = rows[0]?.key ?? '';
-    this.lastId = rows[rows.length - 1]?.key ?? '';
-    if (rows.length < 2) { this.sorting = false; }
-    this.rows.replace(rows, animate && this.animated() ?
-      (apply: () => void): void => this.getUIContext().animateTo({ curve: SETTLE_SPRING }, apply) : undefined);
+    this.filterRows(rows, animate);
     this.now = Date.now();
+  }
+
+  private filterRows(sourceRows?: ScriptListItem[], animate: boolean = false): void {
+    const all = sourceRows ?? this.snapshot.scripts.map((script: ConfigScript): ScriptListItem =>
+      new ScriptListItem(script));
+    const keyword = this.query.trim().toLowerCase();
+    const filtered = keyword === '' ? all : all.filter((item: ScriptListItem): boolean =>
+      item.script.name.toLowerCase().includes(keyword) || item.script.url.toLowerCase().includes(keyword));
+    this.visibleCount = filtered.length;
+    this.firstId = filtered[0]?.key ?? '';
+    this.lastId = filtered[filtered.length - 1]?.key ?? '';
+    if (this.snapshot.scripts.length < 2) { this.sorting = false; }
+    this.rows.replace(filtered, animate && this.animated() ?
+      (apply: () => void): void => this.getUIContext().animateTo({ curve: SETTLE_SPRING }, apply) : undefined);
+  }
+
+  private async syncAllRemote(): Promise<void> {
+    if (this.busy) { return; }
+    const remotes = this.snapshot.scripts.filter((item: ConfigScript): boolean => item.url !== '');
+    if (remotes.length === 0) {
+      this.toast($r('app.string.ext_no_remote_to_sync'));
+      return;
+    }
+    for (const item of remotes) {
+      const latest = this.snapshot.scripts.find((entry: ConfigScript): boolean => entry.id === item.id);
+      if (latest !== undefined && latest.url !== '') {
+        await this.sync(latest.url, latest);
+      }
+    }
   }
 
   private async refresh(): Promise<void> {
@@ -245,6 +274,41 @@ export struct ScriptsPage {
   HeaderTitle() { DestinationTitle({ titleText: $r('app.string.script_title') }) }
 
   @Builder
+  SearchHeading() {
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.ext_search_hint'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.loadFailed && !this.sorting,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.searchShown = false; this.query = ''; this.filterRows(); },
+      onQuery: (text: string): void => { this.query = text; this.filterRows(); }
+    })
+  }
+
+  @Builder
+  MoreMenu() {
+    Menu() {
+      if (this.snapshot.scripts.some((item: ConfigScript): boolean => item.url !== '')) {
+        MenuItem({ content: $r('app.string.ext_sync_all') })
+          .onClick((): void => { this.syncAllRemote(); })
+      }
+      if (this.count > 1 && this.query.trim() === '') {
+        MenuItem({ content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort') })
+          .onClick((): void => this.settle((): void => { this.sorting = !this.sorting; }))
+      }
+    }
+  }
+
+  @Builder
   AddMenu() {
     Menu() {
       MenuItem({ content: $r('app.string.script_new'),
@@ -262,31 +326,44 @@ export struct ScriptsPage {
   @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      if (this.count > 1) {
+      if (this.sorting) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
+          SymbolGlyph($r('sys.symbol.checkmark'))
             .fontSize(HEADER_ICON_SIZE)
             .fontColor([$r('sys.color.font_primary')])
-            .symbolEffect(this.sortSwap, this.reduceMotion ? 0 : (this.sorting ? 1 : 2))
+            .symbolEffect(this.sortSwap, this.reduceMotion ? 0 : 1)
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.profile_sort'))
+        .accessibilityText($r('app.string.action_done'))
         .enabled(!this.busy)
-        .onClick((): void => this.settle((): void => { this.sorting = !this.sorting; }))
-      }
-      Button({ type: ButtonType.Circle }) {
-        if (this.busy && this.activeScript === '') {
-          LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-        } else {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        .onClick((): void => this.settle((): void => { this.sorting = false; }))
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          if (this.busy && this.activeScript === '') {
+            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
+          } else {
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+          }
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.action_add'))
+        .enabled(!this.busy && !this.loading && !this.loadFailed)
+        .bindMenu(this.AddMenu)
+        if (this.count > 0) {
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.ellipsis_circle'))
+              .fontSize(HEADER_ICON_SIZE)
+              .fontColor([$r('sys.color.font_primary')])
+          }
+          .attributeModifier(HEADER_ACTION)
+          .systemMaterial(this.appStyle.headerMaterial())
+          .accessibilityText($r('app.string.action_more'))
+          .enabled(!this.busy && !this.loading && !this.loadFailed)
+          .bindMenu(this.MoreMenu)
         }
       }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.action_add'))
-      .enabled(!this.busy && !this.loading && !this.loadFailed && !this.sorting)
-      .bindMenu(this.AddMenu)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -386,11 +463,19 @@ export struct ScriptsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; this.refresh(); },
       pageHidden: (): void => { this.shown = false; },
-      handleBack: (): boolean => this.handleBack()
+      handleBack: (): boolean => {
+        if (this.searchShown) {
+          this.searchShown = false;
+          this.query = '';
+          this.filterRows();
+          return true;
+        }
+        return this.handleBack();
+      }
     }) {
       Stack() {
         this.Content()

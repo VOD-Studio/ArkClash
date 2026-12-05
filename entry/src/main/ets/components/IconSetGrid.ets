@@ -108,7 +108,8 @@ export struct IconSetGrid {
 
   private measure(width: number): void {
     if (Number.isFinite(width) && width > 0) {
-      const count = Math.max(2, Math.floor((width - PAGE_GUTTER * 2) / 76));
+      // 390vp 窄屏下显示 5 列，宽屏自动增加列数。
+      const count = Math.max(3, Math.floor((width - PAGE_GUTTER * 2) / 68));
       this.columns = '1fr '.repeat(count).trim();
     }
   }

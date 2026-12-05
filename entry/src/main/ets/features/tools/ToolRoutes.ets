@@ -6,7 +6,6 @@ export enum ToolRoute {
   LanSharing = 'lanSharing',
   General = 'general',
   Logs = 'logs',
-  AdvancedConfig = 'advancedConfig',
   Extensions = 'extensions',
   Network = 'network',
   DnsOverrides = 'dnsOverrides',

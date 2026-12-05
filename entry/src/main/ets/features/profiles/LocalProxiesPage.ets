@@ -33,12 +33,25 @@ struct LocalProxyRow {
   @Event onIssue: () => void = () => {};
 
   build() {
-    Row({ space: 8 }) {
+    Row({ space: 12 }) {
+      Stack() {
+        Text(localProxyType(this.proxy).slice(0, 3).toUpperCase() || 'PX')
+          .fontFamily('monospace')
+          .fontSize(11)
+          .fontWeight(600)
+          .fontColor(this.appStyle.palette.brand)
+          .maxLines(1)
+      }
+      .width(40)
+      .height(40)
+      .borderRadius(12)
+      .backgroundColor(this.appStyle.palette.brandSoft)
+      .flexShrink(0)
       Column({ space: 3 }) {
         Text(localProxyName(this.proxy) || '–').fontSize(16).fontColor($r('sys.color.font_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(localProxyType(this.proxy)).fontSize(13).fontColor($r('sys.color.font_secondary')).maxLines(1)
-      }.width('100%').height(60).layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
+      }.width('100%').height(62).layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
         .accessibilityLevel('yes').accessibilityText(localProxyName(this.proxy)).onClick((): void => this.onOpen())
       if (this.issue !== '') {
         Button({ type: ButtonType.Circle }) {

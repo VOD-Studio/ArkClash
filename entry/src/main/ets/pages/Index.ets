@@ -24,7 +24,6 @@ import { ProfileInstallInbox } from './ProfileInstallInbox';
 import { ProxiesPage } from '../features/proxies/ProxiesPage';
 import { AboutPage } from '../features/tools/AboutPage';
 import { AccessControlPage } from '../features/tools/AccessControlPage';
-import { AdvancedConfigPage } from '../features/tools/AdvancedConfigPage';
 import { ExtensionsPage } from '../features/tools/ExtensionsPage';
 import { LanSharingPage } from '../features/tools/LanSharingPage';
 import { NetworkPage } from '../features/tools/NetworkPage';
@@ -323,8 +322,9 @@ struct Index {
     this.stack.pushPath({ name: target === 'recent' ? ToolRoute.Requests : ToolRoute.Connections, param: argument });
   }
 
-  private openAddRuleForTarget(_target: string): void {
-    this.stack.pushPath({ name: ToolRoute.AddedRules });
+  private openAddRuleForTarget(target: string): void {
+    const argument: RuleTestRouteArgument = { target: target };
+    this.stack.pushPath({ name: ToolRoute.AddedRules, param: argument });
   }
 
   private openRuleTestForTarget(target: string): void {
@@ -376,8 +376,6 @@ struct Index {
         reduceMotion: this.reduceMotion,
         initialView: param !== undefined ? ((param as LogsRouteArgument).initialView ?? '') : ''
       })
-    } else if (name === ToolRoute.AdvancedConfig) {
-      AdvancedConfigPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
     } else if (name === ToolRoute.Extensions) {
       ExtensionsPage({ onOpen: (route: ToolRoute): void => { this.stack.pushPath({ name: route }); } })
     } else if (name === ToolRoute.Network) {
@@ -386,7 +384,11 @@ struct Index {
     } else if (name === ToolRoute.DnsOverrides) {
       DnsOverridesPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
     } else if (name === ToolRoute.AddedRules) {
-      AddedRulesPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
+      AddedRulesPage({
+        foreground: this.foreground,
+        reduceMotion: this.reduceMotion,
+        initialTarget: param !== undefined ? ((param as RuleTestRouteArgument).target ?? '') : ''
+      })
     } else if (name === ToolRoute.LocalProxies) {
       LocalProxiesPage({ foreground: this.foreground })
     } else if (name === ToolRoute.RuleSets) {

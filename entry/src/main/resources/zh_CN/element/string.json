@@ -7235,6 +7235,82 @@
     {
       "name": "theme_scale_large",
       "value": "大"
+    },
+    {
+      "name": "rule_kind_suffix",
+      "value": "域名后缀"
+    },
+    {
+      "name": "rule_kind_domain",
+      "value": "完整域名"
+    },
+    {
+      "name": "rule_kind_keyword",
+      "value": "关键词"
+    },
+    {
+      "name": "rule_kind_ip",
+      "value": "IP 段"
+    },
+    {
+      "name": "rule_kind_ruleset",
+      "value": "规则集"
+    },
+    {
+      "name": "added_rules_write_preview",
+      "value": "写入：%s"
+    },
+    {
+      "name": "added_rules_from_source",
+      "value": "来自 %s"
+    },
+    {
+      "name": "added_rules_import_clipboard",
+      "value": "从剪贴板导入"
+    },
+    {
+      "name": "added_rules_import_empty",
+      "value": "剪贴板中没有有效规则"
+    },
+    {
+      "name": "added_rules_import_duplicate",
+      "value": "剪贴板里的规则已全部存在"
+    },
+    {
+      "name": "added_rules_copy_all",
+      "value": "复制全部"
+    },
+    {
+      "name": "added_rules_copy_one",
+      "value": "复制规则"
+    },
+    {
+      "name": "added_rules_copied",
+      "value": "已复制"
+    },
+    {
+      "name": "added_rules_move_top",
+      "value": "移到最前"
+    },
+    {
+      "name": "ext_sync_all",
+      "value": "全部同步"
+    },
+    {
+      "name": "ext_no_remote_to_sync",
+      "value": "没有可同步的远程项"
+    },
+    {
+      "name": "ext_search_hint",
+      "value": "搜索"
+    },
+    {
+      "name": "ext_copy_expression",
+      "value": "复制表达式"
+    },
+    {
+      "name": "action_done",
+      "value": "完成"
     }
   ]
 }

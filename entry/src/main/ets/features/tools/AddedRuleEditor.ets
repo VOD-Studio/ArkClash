@@ -118,6 +118,20 @@ const BUILTIN_TARGET_CHOICES: TargetChoice[] = ADDED_RULE_TARGETS.map((target: s
   new TargetChoice('builtin', target, target === 'MATCH' ? 'MATCH-TARGET' : target));
 const NEW_EXIT_CHOICE: TargetChoice = new TargetChoice('new', '', $r('app.string.added_rules_exit_new'));
 
+interface QuickRuleKind {
+  kind: string;
+  label: Resource;
+}
+
+// 常用类型快捷切换（依 ADR-0019 不提供 PROCESS-NAME，以 RULE-SET 替代）；完整 28 种类型仍在下方菜单可选。
+const QUICK_RULE_KINDS: QuickRuleKind[] = [
+  { kind: 'DOMAIN-SUFFIX', label: $r('app.string.rule_kind_suffix') },
+  { kind: 'DOMAIN', label: $r('app.string.rule_kind_domain') },
+  { kind: 'DOMAIN-KEYWORD', label: $r('app.string.rule_kind_keyword') },
+  { kind: 'IP-CIDR', label: $r('app.string.rule_kind_ip') },
+  { kind: 'RULE-SET', label: $r('app.string.rule_kind_ruleset') }
+];
+
 @ComponentV2
 export struct AddedRuleEditor {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -128,6 +142,7 @@ export struct AddedRuleEditor {
   @Param issue: ResourceStr = '';
   @Param ruleSets: RuleSetItem[] = [];
   @Param knownExits: string[] = [];
+  @Param fromSource: string = '';
   @Param motion: boolean = true;
   @Event onSave: () => void = () => {};
   @Event onCancel: () => void = () => {};
@@ -407,9 +422,47 @@ export struct AddedRuleEditor {
     }
   }
 
+  private previewLine(): string {
+    const payload = this.draft.kind === 'RULE-SET' ?
+      (this.ruleSetName !== '' ? this.ruleSetName : '…') :
+      (this.draft.payloadText.trim() !== '' ? this.draft.payloadText.trim() : '…');
+    const target = this.draft.customExit ? `[${this.draft.target.trim() || '…'}]` :
+      (this.draft.target === 'MATCH' ? 'MATCH-TARGET' : this.draft.target);
+    const params = addedRuleHasParams(this.draft.kind);
+    return `${this.draft.kind},${payload},${target}` +
+      (params && this.draft.noResolve ? ',no-resolve' : '') +
+      (params && this.draft.source ? ',src' : '');
+  }
+
+  @Builder
+  QuickKindStrip() {
+    List({ space: 8 }) {
+      ForEach(QUICK_RULE_KINDS, (item: QuickRuleKind) => {
+        ListItem() {
+          ChoiceChip({
+            label: item.label,
+            selected: this.draft.kind === item.kind,
+            tone: 'brand',
+            motion: this.motion,
+            onTap: (): void => this.pickKind(item.kind)
+          })
+        }
+      }, (item: QuickRuleKind): string => item.kind)
+    }
+    .listDirection(Axis.Horizontal)
+    .width('100%')
+    .height(36)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .contentStartOffset(16)
+    .contentEndOffset(16)
+    .margin({ top: 12, bottom: 4 })
+  }
+
   @Builder
   MatchCard() {
     Column() {
+      this.QuickKindStrip()
       this.KindRow()
       Divider().color(this.appStyle.palette.divider).margin({ left: SHEET_TEXT_INSET, right: 16 })
       this.PayloadRow()
@@ -583,6 +636,23 @@ export struct AddedRuleEditor {
           .width('100%')
           .transition(sectionTransition(this.motion))
         }
+        Column({ space: 4 }) {
+          Text($r('app.string.added_rules_write_preview', this.previewLine()))
+            .fontFamily('monospace')
+            .fontSize(12)
+            .lineHeight(18)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+          if (this.fromSource !== '') {
+            Text($r('app.string.added_rules_from_source', this.fromSource))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({ left: 8, right: 8 })
         Column() { this.Actions() }
           .width('100%')
           .margin({ top: 4 })

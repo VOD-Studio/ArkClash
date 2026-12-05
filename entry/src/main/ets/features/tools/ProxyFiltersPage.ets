@@ -1,6 +1,8 @@
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { checkProxyFilter } from '../../client/ProxyFilterValidation';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
@@ -47,6 +49,8 @@ export struct ProxyFiltersPage {
   @Local private labelDraft: string = '';
   @Local private expressionDraft: string = '';
   @Local private issue: ResourceStr = '';
+  @Local private actionPreset?: ProxyFilterPreset;
+  @Local private actionSheetShown: boolean = false;
 
   private snapshot: ProxyFilterSnapshot = cachedProxyFilters ?? { revision: '', presets: [] };
   private shown: boolean = false;
@@ -311,7 +315,13 @@ export struct ProxyFiltersPage {
         ListItem() {
           ProxyFilterRow({ preset: item.preset, first: item.key === this.firstId, last: item.key === this.lastId,
             managing: this.managing, selected: this.selectedIds.includes(item.key),
-            sortable: this.query.trim() === '', onTap: (): void => this.onRow(item.preset) })
+            sortable: this.query.trim() === '', onTap: (): void => this.onRow(item.preset),
+            onLongPress: (): void => {
+              if (!this.managing && !this.saving) {
+                this.actionPreset = item.preset;
+                this.actionSheetShown = true;
+              }
+            } })
         }
       }, (item: ProxyFilterRowItem): string => item.key)
         .onMove(this.managing && !this.saving && this.query.trim() === '' ?
@@ -399,6 +409,54 @@ export struct ProxyFiltersPage {
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
   }
 
+  private async copyExpression(expression: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, expression);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast($r('app.string.added_rules_copied'));
+    } catch (_error) {
+      this.toast($r('app.string.dash_copy_failed'));
+    }
+  }
+
+  private handlePresetAction(key: string): void {
+    const preset = this.actionPreset;
+    this.actionSheetShown = false;
+    if (preset === undefined) { return; }
+    if (key === 'edit') {
+      this.openEditor(preset);
+    } else if (key === 'copy') {
+      this.copyExpression(preset.expression);
+    } else if (key === 'delete') {
+      this.selectedIds = [preset.id];
+      this.deleting = true;
+      this.issue = '';
+      this.sheetShown = true;
+    }
+  }
+
+  @Builder
+  RowActionSheet() {
+    if (this.actionPreset !== undefined) {
+      ObjectActionSheet({
+        header: {
+          badgeIcon: $r('sys.symbol.line_3_horizontal'),
+          badgeTint: 'brand',
+          title: this.actionPreset.label,
+          subtitle: this.actionPreset.expression
+        } as SheetObjectHeader,
+        actions: [
+          { key: 'edit', label: $r('app.string.action_edit'), icon: $r('sys.symbol.square_and_pencil') },
+          { key: 'copy', label: $r('app.string.ext_copy_expression'), icon: $r('sys.symbol.rectangle_on_rectangle') }
+        ] as SheetActionItem[],
+        dangerActions: [
+          { key: 'delete', label: $r('app.string.action_delete'), icon: $r('sys.symbol.trash'), danger: true }
+        ] as SheetActionItem[],
+        onAction: (key: string): void => this.handlePresetAction(key)
+      })
+    }
+  }
+
   build() {
     ScrollDestination({
       heading: (): void => this.SearchHeading(),
@@ -407,7 +465,14 @@ export struct ProxyFiltersPage {
       pageHidden: (): void => { this.shown = false; },
       handleBack: (): boolean => this.back()
     }) {
-      Stack() { this.Content() }
+      Stack() {
+        this.Content()
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          backgroundColor: this.appStyle.palette.pageBackground
+        })
+      }
         .width('100%').height('100%')
         .bindSheet($$this.sheetShown, this.SheetBody, {
           title: { title: this.deleting ? $r('app.string.action_delete') :
@@ -447,10 +512,22 @@ struct ProxyFilterRow {
   @Param selected: boolean = false;
   @Param sortable: boolean = false;
   @Event onTap: () => void = () => {};
+  @Event onLongPress: () => void = () => {};
 
   build() {
     Column() {
       Row({ space: 12 }) {
+        Stack() {
+          SymbolGlyph($r('sys.symbol.line_3_horizontal'))
+            .fontSize(18)
+            .fontColor([this.appStyle.palette.brand])
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.brandSoft)
+        .flexShrink(0)
+
         Column({ space: 3 }) {
           Text(this.preset.label).fontSize(16).fontFamily(this.appStyle.fontFamily)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
@@ -474,5 +551,6 @@ struct ProxyFilterRow {
     .borderRadius({ topLeft: this.first ? 22 : 0, topRight: this.first ? 22 : 0,
       bottomLeft: this.last ? 22 : 0, bottomRight: this.last ? 22 : 0 })
     .accessibilitySelected(this.selected).onClick((): void => this.onTap())
+    .gesture(LongPressGesture().onAction((): void => { this.onLongPress(); }))
   }
 }

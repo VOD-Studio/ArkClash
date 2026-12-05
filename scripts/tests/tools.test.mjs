@@ -2099,3 +2099,39 @@ test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async ()
     assert.deepEqual(parseTrustedWifiList('broken-json'), []);
   } finally { await h.cleanup(); }
 });
+
+test('AddedRules 从目标推导规则草稿并解析剪贴板多行规则', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': {},
+    '@kit.ArkTS': { url: { URL: { parseURL: raw => new URL(raw) } } },
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, readText: async () => '' } },
+    '@kit.CryptoArchitectureKit': {},
+    '@kit.PerformanceAnalysisKit': { hilog: { info: () => {}, warn: () => {}, error: () => {} } },
+    '@kit.NetworkKit': { http: { RequestMethod: { GET: 'GET', PUT: 'PUT', POST: 'POST' }, createHttp: () => ({ request: async () => ({ responseCode: 200, result: '{}' }), destroy: () => {} }) } }
+  });
+  try {
+    const { addedRuleFromTarget, parseAddedRuleLines } = h.load('client/AddedRules.ets');
+    const domainRule = addedRuleFromTarget('https://www.youtube.com/watch?v=1');
+    assert.equal(domainRule.kind, 'DOMAIN-SUFFIX');
+    assert.equal(domainRule.payload, 'youtube.com');
+
+    const ipRule = addedRuleFromTarget('1.1.1.1:443');
+    assert.equal(ipRule.kind, 'IP-CIDR');
+    assert.equal(ipRule.payload, '1.1.1.1/32');
+    assert.equal(ipRule.noResolve, true);
+
+    const parsed = parseAddedRuleLines([
+      '# comment',
+      '- DOMAIN-SUFFIX,openai.com,DIRECT',
+      'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+      'DOMAIN,ads.example.net,REJECT',
+      'INVALID-KIND,foo,DIRECT'
+    ].join('\n'));
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0].kind, 'DOMAIN-SUFFIX');
+    assert.equal(parsed[0].payload, 'openai.com');
+    assert.equal(parsed[1].noResolve, true);
+    assert.equal(parsed[2].target, 'REJECT');
+  } finally { await h.cleanup(); }
+});

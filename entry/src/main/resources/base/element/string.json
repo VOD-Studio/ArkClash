@@ -7255,6 +7255,82 @@
     {
       "name": "theme_scale_large",
       "value": "Large"
+    },
+    {
+      "name": "rule_kind_suffix",
+      "value": "Domain suffix"
+    },
+    {
+      "name": "rule_kind_domain",
+      "value": "Domain"
+    },
+    {
+      "name": "rule_kind_keyword",
+      "value": "Keyword"
+    },
+    {
+      "name": "rule_kind_ip",
+      "value": "IP CIDR"
+    },
+    {
+      "name": "rule_kind_ruleset",
+      "value": "Rule set"
+    },
+    {
+      "name": "added_rules_write_preview",
+      "value": "Rule: %s"
+    },
+    {
+      "name": "added_rules_from_source",
+      "value": "From %s"
+    },
+    {
+      "name": "added_rules_import_clipboard",
+      "value": "Import from clipboard"
+    },
+    {
+      "name": "added_rules_import_empty",
+      "value": "No valid rules found in clipboard"
+    },
+    {
+      "name": "added_rules_import_duplicate",
+      "value": "All rules from clipboard already exist"
+    },
+    {
+      "name": "added_rules_copy_all",
+      "value": "Copy all rules"
+    },
+    {
+      "name": "added_rules_copy_one",
+      "value": "Copy rule"
+    },
+    {
+      "name": "added_rules_copied",
+      "value": "Copied"
+    },
+    {
+      "name": "added_rules_move_top",
+      "value": "Move to top"
+    },
+    {
+      "name": "ext_sync_all",
+      "value": "Sync all"
+    },
+    {
+      "name": "ext_no_remote_to_sync",
+      "value": "No remote items to sync"
+    },
+    {
+      "name": "ext_search_hint",
+      "value": "Search"
+    },
+    {
+      "name": "ext_copy_expression",
+      "value": "Copy expression"
+    },
+    {
+      "name": "action_done",
+      "value": "Done"
     }
   ]
 }
