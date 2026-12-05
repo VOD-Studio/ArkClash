@@ -95,6 +95,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/selection", s.portableMutation(s.postSelection))
 		r.Get("/delay", s.getDelay)
 		r.Post("/probe", s.probe.ServeHTTP)
+		r.Post("/rule-test", s.probe.ServeRuleTest)
 		r.Post("/backup/dav", s.postBackupDAV)
 		r.Post("/backup/apply", s.withPortableMutation(s.postBackupApply, true))
 		r.Patch("/configs", s.patchRuntimeOptions)

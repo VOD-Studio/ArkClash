@@ -15,3 +15,4 @@ tailscale-mapped-address.patch
 provider-reuse.patch
 provider-async-init.patch
 dial-failure.patch
+rule-test-and-usage.patch
