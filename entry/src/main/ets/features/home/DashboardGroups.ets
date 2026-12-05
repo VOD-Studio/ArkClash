@@ -5,16 +5,25 @@ import { getGroupRows, GroupRow } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { AppGlyph } from '../../components/AppGlyph';
-import { DashboardGroupRow } from './DashboardGroupRow';
+import {
+  DASHBOARD_GROUP_DELAY_MIN_WIDTH, DashboardGroupItem, DashboardGroupRow, DashboardGroupRowContext
+} from './DashboardGroupRow';
 
 // 卡片里最多列出的代理组行数，多出的用一行提示。
 const MAX_ROWS = 4;
+const GROUP_ROW_HEIGHT = 56;
+// 骨架与空态/错误态共用两行真实代理组的高度（112vp），互切不抖动。
+const GROUP_PLACEHOLDER_HEIGHT = GROUP_ROW_HEIGHT * 2;
+// 直连模式保留已显示代理组并变淡，与首屏节点行一致，不折叠高度。
+const DIRECT_OPACITY = 0.36;
 
 @ComponentV2
 export struct DashboardGroups {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param summaryGroups: string[] = [];
@@ -23,13 +32,20 @@ export struct DashboardGroups {
   @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
   @Local rows: GroupRow[] | undefined = undefined;
+  // 按组名复用的可观测行列表：节点与延迟变化时原地刷新，不重建行组件。
+  @Local private visibleItems: DashboardGroupItem[] = [];
+  @Local private totalCount: number = 0;
+  @Local private rowContext: DashboardGroupRowContext = new DashboardGroupRowContext();
   @Local loading: boolean = false;
   @Local failed: boolean = false;
   private generation: number = 0;
   private target: string = '';
+  private itemPool: Map<string, DashboardGroupItem> = new Map<string, DashboardGroupItem>();
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
   aboutToAppear(): void {
+    this.syncRowContext();
+    this.syncItems();
     this.sync();
   }
 
@@ -37,16 +53,56 @@ export struct DashboardGroups {
     this.generation++;
   }
 
+  @Monitor('interactive', 'motionEnabled', 'conn.state', 'conn.mode')
+  syncRowContext(): void {
+    this.rowContext.active = this.conn.connected && !this.isDirect();
+    this.rowContext.interactive = this.interactive && !this.isDirect();
+    this.rowContext.motionEnabled = this.motionEnabled;
+  }
+
+  @Monitor('summaryGroups')
+  summaryChanged(): void {
+    this.syncItems();
+  }
+
+  // 把最新组列表同步进复用的 @ObservedV2 行对象，只有组顺序或成员变化时才替换数组。
+  private syncItems(): void {
+    const source: GroupRow[] = this.rows !== undefined ? this.rows :
+      this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', delay: 0 }));
+    this.totalCount = source.length;
+    const shown = source.slice(0, MAX_ROWS);
+    const next: DashboardGroupItem[] = [];
+    for (const row of shown) {
+      let entry = this.itemPool.get(row.name);
+      if (entry === undefined) {
+        entry = new DashboardGroupItem(row.name, row.node, row.delay);
+        this.itemPool.set(row.name, entry);
+      } else {
+        if (entry.node !== row.node) { entry.node = row.node; }
+        if (entry.delay !== row.delay) { entry.delay = row.delay; }
+      }
+      next.push(entry);
+    }
+    const changed = next.length !== this.visibleItems.length ||
+      next.some((item: DashboardGroupItem, index: number): boolean => item !== this.visibleItems[index]);
+    if (changed) {
+      this.visibleItems = next;
+    }
+  }
+
   @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode', 'latencyRevision')
   sync(): void {
-    if (this.profileId !== this.target || !this.conn.coreReady) {
+    // 只有切换配置时才清空旧组数据；断开或重连保留上次读到的节点与延迟，新数据到达后原地替换。
+    if (this.profileId !== this.target) {
       this.rows = undefined;
       this.failed = false;
       this.target = this.profileId;
+      this.itemPool.clear();
+      this.syncItems();
     }
     this.generation++;
     this.loading = false;
-    if (this.visible && this.conn.coreReady) {
+    if (this.visible && this.conn.coreReady && this.conn.mode !== 'direct') {
       this.refresh();
     }
   }
@@ -60,8 +116,10 @@ export struct DashboardGroups {
     this.failed = false;
     try {
       const rows = await getGroupRows(this.context.filesDir);
-      if (generation === this.generation && this.visible && this.conn.coreReady) {
+      if (generation === this.generation && this.visible && this.conn.coreReady &&
+        !(rows === undefined && this.conn.mode === 'direct')) {
         this.rows = rows;
+        this.syncItems();
       }
     } catch (e) {
       if (generation === this.generation) {
@@ -74,25 +132,8 @@ export struct DashboardGroups {
     }
   }
 
-  private names(): string[] {
-    if (this.conn.mode === 'direct') {
-      return [];
-    }
-    if (this.conn.coreReady && this.rows !== undefined) {
-      return this.rows.map((row: GroupRow): string => row.name);
-    }
-    return this.summaryGroups;
-  }
-
-  // 内核就绪前先用缓存的组名占位，节点和延迟等内核数据到了再补。
-  private displayRows(): GroupRow[] {
-    if (this.conn.mode === 'direct') {
-      return [];
-    }
-    if (this.conn.coreReady && this.rows !== undefined) {
-      return this.rows;
-    }
-    return this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', delay: 0 }));
+  private isDirect(): boolean {
+    return this.conn.mode === 'direct';
   }
 
   private hint(): ResourceStr {
@@ -102,7 +143,7 @@ export struct DashboardGroups {
     if (!this.profileReady) {
       return $r('app.string.home_no_profile');
     }
-    if (this.names().length === 0) {
+    if (this.totalCount === 0) {
       return $r('app.string.dash_groups_empty');
     }
     return $r('app.string.node_after_connect');
@@ -111,73 +152,101 @@ export struct DashboardGroups {
   build() {
     Column({ space: 8 }) {
       DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers' })
-      if (this.names().length > 0) {
+      if (this.visibleItems.length > 0) {
         Column() {
-          ForEach(this.displayRows().slice(0, MAX_ROWS), (row: GroupRow): void => {
-            DashboardGroupRow({ groupName: row.name, nodeName: row.node, delay: row.delay,
-              active: this.conn.connected, interactive: this.interactive,
-              onPress: (): void => { this.onOpenGroup(row.name); } })
-          // 键带上节点和延迟：只用组名时，占位行和内核数据的键相同，行不会重新渲染。
-          }, (row: GroupRow): string => `${row.name}\n${row.node}\n${row.delay}`)
-          if (this.displayRows().length > MAX_ROWS) {
-            Text($r('app.string.dash_groups_more', this.displayRows().length - MAX_ROWS))
+          ForEach(this.visibleItems, (item: DashboardGroupItem): void => {
+            DashboardGroupRow({
+              item: item,
+              rowContext: this.rowContext,
+              onPress: (): void => { this.onOpenGroup(item.name); }
+            })
+          }, (item: DashboardGroupItem): string => item.name)
+          if (this.totalCount > MAX_ROWS) {
+            Text($r('app.string.dash_groups_more', this.totalCount - MAX_ROWS))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
               .lineHeight(16)
+              .height(16)
+              .fontFeature('"tnum" on')
               .fontColor($r('sys.color.font_tertiary'))
               .margin({ top: 4 })
           }
         }
         .width('100%')
-      } else if (this.loading) {
-        Column({ space: 8 }) {
+        .opacity(this.isDirect() ? DIRECT_OPACITY : 1)
+        .animation({ duration: this.motionEnabled ? 300 : 0, curve: Curve.EaseOut })
+      } else if (!this.profileLoaded || this.loading) {
+        Column() {
           ForEach([0, 1], (_index: number): void => {
             Row({ space: 12 }) {
-              Circle({ width: 36, height: 36 }).fill(this.appStyle.palette.track)
-              Column({ space: 6 }) {
+              Row().width(36).height(36).borderRadius(12).backgroundColor(this.appStyle.palette.track)
+              Column({ space: 4 }) {
                 Row().width('46%').height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
                 Row().width('70%').height(12).borderRadius(4).backgroundColor(this.appStyle.palette.track)
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Row().width(58).height(26).borderRadius(13).backgroundColor(this.appStyle.palette.track)
+              Row().width(DASHBOARD_GROUP_DELAY_MIN_WIDTH).height(26).borderRadius(13)
+                .backgroundColor(this.appStyle.palette.track)
             }
             .width('100%')
-            .height(48)
+            .height(GROUP_ROW_HEIGHT)
           }, (index: number): string => `${index}`)
         }
         .width('100%')
+        .height(GROUP_PLACEHOLDER_HEIGHT)
         .opacity(0.55)
       } else {
-        Column({ space: 6 }) {
+        Column({ space: 8 }) {
           Stack() {
-            AppGlyph({ name: 'layers', iconSize: 26, iconColor: $r('sys.color.font_secondary') })
+            AppGlyph({ name: 'layers', iconSize: 22, iconColor: $r('sys.color.font_secondary') })
           }
-          .width(64)
-          .height(64)
-          .borderRadius(22)
+          .width(48)
+          .height(48)
+          .borderRadius(16)
           .backgroundColor(this.appStyle.palette.tileBackground)
-          Text(this.hint())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_secondary'))
-            .textAlign(TextAlign.Center)
-          if (this.failed) {
-            Button($r('app.string.dash_retry'))
+          // 错误与重试放在同一行原位，不另增按钮行改变卡片高度。
+          Row({ space: 6 }) {
+            Text(this.hint())
               .fontFamily(this.appStyle.fontFamily)
-              .enabled(this.interactive && !this.loading)
-              .onClick((): void => { this.refresh(); })
+              .fontSize(14)
+              .lineHeight(20)
+              .height(20)
+              .fontWeight(600)
+              .fontColor(this.failed ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            if (this.failed) {
+              Text($r('app.string.dash_retry'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(14)
+                .lineHeight(20)
+                .height(20)
+                .fontWeight(600)
+                .fontColor(this.appStyle.palette.brand)
+                .maxLines(1)
+            }
           }
+          .height(20)
+          .justifyContent(FlexAlign.Center)
+          .constraintSize({ maxWidth: '100%' })
         }
         .width('100%')
-        .padding({ top: 12, bottom: 12 })
+        .height(GROUP_PLACEHOLDER_HEIGHT)
+        .justifyContent(FlexAlign.Center)
       }
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .onClick((): void => { if (this.interactive && this.names().length > 0) { this.onOpenGroup(''); } })
+    .onClick((): void => {
+      if (!this.interactive) { return; }
+      if (this.visibleItems.length > 0 && !this.isDirect()) {
+        this.onOpenGroup('');
+      } else if (this.failed && !this.loading) {
+        this.refresh();
+      }
+    })
   }
 }

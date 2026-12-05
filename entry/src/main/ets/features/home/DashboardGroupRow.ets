@@ -6,67 +6,97 @@ import { nodeRegionCode } from '../../components/NodeRegion';
 // 延迟分档，和设计稿一致：低于 100 为优，低于 200 为一般，其余为慢。
 const FAST_DELAY_MS = 100;
 const SLOW_DELAY_MS = 200;
+// 预留常见三位延迟（如 • 999 ms）的宽度，避免数值变化带着左侧文案横移。
+export const DASHBOARD_GROUP_DELAY_MIN_WIDTH = 78;
+
+/** 首页代理组卡的可观测行数据：按组名复用，节点与延迟更新时原地刷新，不重建行组件。 */
+@ObservedV2
+export class DashboardGroupItem {
+  @Trace name: string = '';
+  @Trace node: string = '';
+  @Trace delay: number = 0;
+
+  constructor(name: string, node: string = '', delay: number = 0) {
+    this.name = name;
+    this.node = node;
+    this.delay = delay;
+  }
+}
+
+/** 代理组行共享的交互与连接状态：行按组名稳定复用时，状态变更直接原地驱动刷新。 */
+@ObservedV2
+export class DashboardGroupRowContext {
+  @Trace active: boolean = false;
+  @Trace interactive: boolean = true;
+  @Trace motionEnabled: boolean = false;
+}
 
 /** 首页代理组卡的一行：选中节点的地区四叶、组名、节点名和延迟胶囊。 */
 @ComponentV2
 export struct DashboardGroupRow {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param groupName: string = '';
-  @Param nodeName: string = '';
-  @Param delay: number = 0;
-  @Param active: boolean = false;
-  @Param interactive: boolean = true;
+  @Param @Require item: DashboardGroupItem;
+  @Param @Require rowContext: DashboardGroupRowContext;
   @Event onPress: () => void = (): void => {};
 
   private leafCode(): string {
-    const region = nodeRegionCode(this.nodeName);
-    return region !== '' ? region : nameMonogram(this.groupName);
+    const region = nodeRegionCode(this.item.node);
+    return region !== '' ? region : nameMonogram(this.item.name);
   }
 
   private tested(): boolean {
-    return this.nodeName !== '' && this.delay > 0;
+    return this.item.node !== '' && this.item.delay > 0;
   }
 
   private tint(): ResourceColor {
     if (!this.tested()) { return $r('sys.color.font_tertiary'); }
-    if (this.delay < FAST_DELAY_MS) { return $r('app.color.success_foreground'); }
-    return this.delay < SLOW_DELAY_MS ? $r('app.color.warning') : $r('app.color.status_error');
+    if (this.item.delay < FAST_DELAY_MS) { return $r('app.color.success_foreground'); }
+    return this.item.delay < SLOW_DELAY_MS ? $r('app.color.warning') : $r('app.color.status_error');
   }
 
   private tintBackground(): ResourceColor {
     if (!this.tested()) { return this.appStyle.palette.tileBackground; }
-    if (this.delay < FAST_DELAY_MS) { return $r('app.color.success_soft'); }
-    return this.delay < SLOW_DELAY_MS ? $r('app.color.warning_soft') : $r('app.color.error_soft');
+    if (this.item.delay < FAST_DELAY_MS) { return $r('app.color.success_soft'); }
+    return this.item.delay < SLOW_DELAY_MS ? $r('app.color.warning_soft') : $r('app.color.error_soft');
   }
 
   build() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        LeafBadge({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.active })
+        LeafBadge({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.rowContext.active })
         Column() {
-          Text(this.groupName)
+          Text(this.item.name)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15)
             .lineHeight(20)
+            .height(20)
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.nodeName !== '' ? this.nodeName : '—')
+            .wordBreak(WordBreak.BREAK_ALL)
+          Text(this.item.node !== '' ? this.item.node : '—')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12.5)
             .lineHeight(16)
+            .height(16)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Row({ space: 5 }) {
           if (this.tested()) {
-            Circle({ width: 6, height: 6 }).fill(this.tint())
+            Row()
+              .width(6)
+              .height(6)
+              .borderRadius(3)
+              .backgroundColor(this.tint())
+              .animation({ duration: this.rowContext.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
           }
-          Text(this.tested() ? `${this.delay} ms` : '—')
+          Text(this.tested() ? `${this.item.delay} ms` : '—')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12.5)
             .lineHeight(16)
@@ -76,11 +106,12 @@ export struct DashboardGroupRow {
             .maxLines(1)
         }
         .justifyContent(FlexAlign.Center)
-        .constraintSize({ minWidth: 58 })
+        .constraintSize({ minWidth: DASHBOARD_GROUP_DELAY_MIN_WIDTH })
         .height(26)
         .padding({ left: 9, right: 9 })
         .borderRadius(13)
         .backgroundColor(this.tintBackground())
+        .animation({ duration: this.rowContext.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
       }
       .width('100%')
       .height(56)
@@ -89,9 +120,9 @@ export struct DashboardGroupRow {
     .padding(0)
     .borderRadius(16)
     // 编辑态不用 enabled(false)：系统会把按钮内容整体调淡。
-    .stateEffect(this.interactive)
-    .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
-    .accessibilityText(`${this.groupName} ${this.nodeName}`)
-    .onClick((): void => { if (this.interactive) { this.onPress(); } })
+    .stateEffect(this.rowContext.interactive)
+    .hitTestBehavior(this.rowContext.interactive ? HitTestMode.Default : HitTestMode.None)
+    .accessibilityText(`${this.item.name} ${this.item.node}`)
+    .onClick((): void => { if (this.rowContext.interactive) { this.onPress(); } })
   }
 }
