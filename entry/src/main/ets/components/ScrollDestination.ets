@@ -1,4 +1,4 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, curves } from '@kit.ArkUI';
 import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
@@ -7,6 +7,8 @@ import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle 
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 const DEFAULT_TITLE_HEIGHT = 56;
+// ✕ 分裂出来的起点：在搜索框右端往里 ✕ 圆键宽加间隔。
+export const SPLIT_OFFSET = 48;
 
 @Builder
 function emptyActions() {}
@@ -57,12 +59,17 @@ struct DestinationToolbar {
           .onClick((): void => this.search.closeAction())
         }
         .height('100%')
-        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
-          .animation({ duration: 240, delay: 120, curve: Curve.Friction }))
+        // 与原来的操作键一样，右边留出页面边距，✕ 才会落在 ⋯ 原来的位置。
+        .padding({ right: PAGE_GUTTER })
+        // ✕ 先藏在搜索框右端，再弹出来，像从框里分裂出去。
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ x: -SPLIT_OFFSET }))
+          .combine(TransitionEffect.scale({ x: 0.8, y: 0.8 }))
+          .animation({ curve: curves.springMotion(0.36, 0.78), delay: 40 }))
       } else {
+        // 其余操作键先快速淡掉，不和 ✕ 叠在一起。
         Row() { this.actions() }
           .height('100%')
-          .transition(TransitionEffect.OPACITY.animation({ duration: 200, delay: 90, curve: Curve.Friction }))
+          .transition(TransitionEffect.OPACITY.animation({ duration: 90, curve: Curve.Friction }))
       }
     }
     .width('100%').height('100%')

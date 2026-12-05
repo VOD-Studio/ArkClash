@@ -1,7 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
-import { DestinationSearchState, destinationSearch } from './ScrollDestination';
+import { DestinationSearchState, SPLIT_OFFSET, destinationSearch } from './ScrollDestination';
 import { uiResourceText } from './ResourceText';
 import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE } from './Theme';
 
@@ -32,6 +32,9 @@ export struct HeaderSearch {
   // 收起时搜索框向左缩回（视频里的做法）：宽度回到 40 的同时整体左移，左缘不动，缩成一枚圆后渐隐，再在右端渐显。
   @Local private shrinkOffset: number = 0;
   @Local private pillAlpha: number = 1;
+  // 刚展开的一瞬间，搜索框右缘盖住 ✕ 的位置，随后收回来，露出分裂出去的 ✕。
+  @Local private merged: boolean = false;
+  private mergeTimer: number = -1;
   private closingTimer: number = -1;
   private dest: DestinationSearchState = destinationSearch;
   @BuilderParam title: () => void = emptyHeaderTitle;
@@ -60,6 +63,7 @@ export struct HeaderSearch {
 
   aboutToDisappear(): void {
     if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); }
+    if (this.mergeTimer >= 0) { clearTimeout(this.mergeTimer); }
     if (this.dest.provided && this.open) { this.dest.active = false; }
   }
 
@@ -83,8 +87,14 @@ export struct HeaderSearch {
     if (this.open) {
       this.shrinkOffset = 0;
       this.pillAlpha = 1;
+      if (this.dest.provided && this.motionEnabled) {
+        this.merged = true;
+        if (this.mergeTimer >= 0) { clearTimeout(this.mergeTimer); }
+        this.mergeTimer = setTimeout((): void => { this.mergeTimer = -1; this.merged = false; }, 60);
+      }
       return;
     }
+    this.merged = false;
     if (monitor.value()?.before !== true || !this.motionEnabled) { return; }
     const ui = this.getUIContext();
     const distance = Math.max(0, this.areaWidth - this.leadingGap - this.trailingGap - HEADER_ACTION_SIZE);
@@ -229,7 +239,7 @@ export struct HeaderSearch {
       .clip(true)
       .backgroundColor(this.appStyle.glass === 'none' ? $r('sys.color.comp_background_tertiary') : Color.Transparent)
       .systemMaterial(this.appStyle.headerMaterial())
-      .margin({ right: this.trailingGap })
+      .margin({ right: this.merged ? this.trailingGap - SPLIT_OFFSET : this.trailingGap })
       .animation(this.motionEnabled ? { curve: FIELD_SPRING } : { duration: 0 })
       // 下面两项由 onOpenChanged 里的 animateTo 驱动，不走上面的弹簧。
       .translate({ x: this.shrinkOffset })
