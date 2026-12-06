@@ -1,14 +1,32 @@
-import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { AppearanceState, appAppearance } from './AppearanceState';
+import { accessibility } from '@kit.AccessibilityKit';
 import { UIContext, UIUtils } from '@kit.ArkUI';
 
+/** 系统没开「减弱动态效果」时才做触点扩散。 */
+export function rippleAllowed(): boolean {
+  try {
+    return !accessibility.isAnimationReduceEnabledSync();
+  } catch (e) {
+    return true;
+  }
+}
+
+/**
+ * 列表行和节点行的按压反馈（设计规范「按压 · 触点扩散」）：从手指按下的位置扩散到整行，松手淡出；
+ * 手指滑动超过 8vp 视为在滚动，立刻淡掉。放在行的最底层，行自己用 onTouch 把事件交给 PressRippleState。
+ */
+
 @ObservedV2
-export class ProxyPressState {
+export class PressRippleState {
   @Trace visible: boolean = false;
   @Trace originX: number = 0;
   @Trace originY: number = 0;
   @Trace diameter: number = 0;
   @Trace inkScale: number = 0;
   @Trace inkOpacity: number = 0;
+  // 反馈层按行的实测尺寸绝对定位，不参与父容器的尺寸计算，否则自适应高度的行会被它撑满整个列表。
+  @Trace boxWidth: number = 0;
+  @Trace boxHeight: number = 0;
   private width: number = 0;
   private height: number = 0;
   private pressed: boolean = false;
@@ -16,6 +34,8 @@ export class ProxyPressState {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
+    this.boxWidth = width;
+    this.boxHeight = height;
   }
 
   recycle(): void {
@@ -75,9 +95,9 @@ export class ProxyPressState {
 }
 
 @ComponentV2
-export struct ProxyPressFeedback {
+export struct PressRipple {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param @Require feedback: ProxyPressState;
+  @Param @Require feedback: PressRippleState;
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -94,8 +114,9 @@ export struct ProxyPressFeedback {
           .opacity(this.feedback.inkOpacity)
       }
     }
-    .width('100%')
-    .height('100%')
+    .width(this.feedback.boxWidth)
+    .height(this.feedback.boxHeight)
+    .position({ x: 0, y: 0 })
     .hitTestBehavior(HitTestMode.None)
     .accessibilityLevel('no')
   }

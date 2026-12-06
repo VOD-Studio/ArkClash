@@ -9,7 +9,7 @@ import { ProxyIconStyle } from './ProxyLogic';
 import { proxyEntryHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
 import { ProxyNodeName } from './ProxyNodeName';
-import { ProxyPressFeedback, ProxyPressState } from './ProxyPressFeedback';
+import { PressRipple, PressRippleState } from '../../components/PressRipple';
 import { ProxyListEnv, ProxyNodeView } from './ProxyView';
 
 const ENTRY_RADIUS = 18;
@@ -21,7 +21,7 @@ export struct ProxyNodeEntry {
   @Param @Require node: ProxyNodeView;
   @Param @Require env: ProxyListEnv;
   @Param iconStyle: ProxyIconStyle = 'filled';
-  private press: ProxyPressState = new ProxyPressState();
+  private press: PressRippleState = new PressRippleState();
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onActions: () => void = () => {};
@@ -56,7 +56,7 @@ export struct ProxyNodeEntry {
   build() {
     Stack() {
       Button({ type: ButtonType.Normal }) {
-        ProxyPressFeedback({ feedback: this.press })
+        PressRipple({ feedback: this.press })
       }
         .width('100%')
         .height('100%')

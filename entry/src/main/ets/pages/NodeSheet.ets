@@ -9,6 +9,7 @@ import { LeafBadge } from '../components/LeafBadge';
 import { nameMonogram } from '../components/NameMonogram';
 import { nodeRegionCode, nodeRegionName, NodeNameParts, splitNodeTag } from '../components/NodeRegion';
 import { NodeTagChip } from '../components/NodeTagChip';
+import { PressRipple, PressRippleState, rippleAllowed } from '../components/PressRipple';
 import { PulseDots } from '../components/PulseDots';
 import { uiResourceText } from '../components/ResourceText';
 import { ProxyBrowser } from '../features/proxies/Proxies';
@@ -378,6 +379,11 @@ struct NodeSheetRow {
   @Param connected: boolean = false;
   @Param motionEnabled: boolean = true;
   @Event onPress: () => void = (): void => {};
+  private press: PressRippleState = new PressRippleState();
+
+  aboutToDisappear(): void {
+    this.press.reset();
+  }
 
   private chosen(): boolean {
     return this.node.selected || this.node.pinned;
@@ -404,7 +410,9 @@ struct NodeSheetRow {
   // 布局对齐设计稿「首页 · 选择节点」：名称独占第一行；第二行左边是地区 · 协议 · 倍率，右边是延迟；
   // 选中的对勾挪到左边徽章的右下角，不占名称那一行。
   build() {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: false }) {
+     Stack({ alignContent: Alignment.TopStart }) {
+      PressRipple({ feedback: this.press })
       Row({ space: 12 }) {
         Stack({ alignContent: Alignment.BottomEnd }) {
           LeafBadge({ code: this.code, leafSize: 40, codeSize: 12, active: this.chosen() })
@@ -487,10 +495,18 @@ struct NodeSheetRow {
       .width('100%')
       .height(NODE_ROW_HEIGHT)
       .padding({ left: 12, right: 12 })
+     }
+     .width('100%')
+     .height(NODE_ROW_HEIGHT)
     }
     .width('100%')
     .padding(0)
     .borderRadius(20)
+    .clip(true)
+    .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
+      this.press.resize(Number(after.width), Number(after.height));
+    })
+    .onTouch((event: TouchEvent): void => { this.press.touch(event, this.getUIContext(), rippleAllowed()); })
     .backgroundColor(this.chosen() ? this.appStyle.palette.brandSoft : Color.Transparent)
     .accessibilityText(`${this.node.name} ${this.subtitle}`)
     .accessibilitySelected(this.chosen())

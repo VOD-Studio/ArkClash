@@ -8,7 +8,7 @@ import { ProxyDensity } from './ProxyLogic';
 import { proxyCardHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
 import { ProxyNodeName } from './ProxyNodeName';
-import { ProxyPressFeedback, ProxyPressState } from './ProxyPressFeedback';
+import { PressRipple, PressRippleState } from '../../components/PressRipple';
 import { ProxyListEnv, ProxyNodeView } from './ProxyView';
 
 const CARD_RADIUS = 16;
@@ -23,7 +23,7 @@ export struct ProxyNodeCard {
   // 紧凑布局列多卡窄：不显示协议，标记移到右下角。
   @Param tight: boolean = false;
   @Param nestedSurface: boolean = false;
-  private press: ProxyPressState = new ProxyPressState();
+  private press: PressRippleState = new PressRippleState();
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onActions: () => void = () => {};
@@ -77,7 +77,7 @@ export struct ProxyNodeCard {
   build() {
     Stack({ alignContent: this.tight ? Alignment.BottomEnd : Alignment.TopEnd }) {
       Button({ type: ButtonType.Normal }) {
-        ProxyPressFeedback({ feedback: this.press })
+        PressRipple({ feedback: this.press })
       }
         .width('100%')
         .height('100%')

@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { LeafBadge } from '../../components/LeafBadge';
+import { PressRipple, PressRippleState, rippleAllowed } from '../../components/PressRipple';
 import { nameMonogram } from '../../components/NameMonogram';
 import { nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
@@ -39,6 +40,11 @@ export struct DashboardGroupRow {
   @Param @Require item: DashboardGroupItem;
   @Param @Require rowContext: DashboardGroupRowContext;
   @Event onPress: () => void = (): void => {};
+  private press: PressRippleState = new PressRippleState();
+
+  aboutToDisappear(): void {
+    this.press.reset();
+  }
 
   private leafCode(): string {
     const region = nodeRegionCode(this.item.node);
@@ -62,7 +68,9 @@ export struct DashboardGroupRow {
   }
 
   build() {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: false }) {
+     Stack({ alignContent: Alignment.TopStart }) {
+      PressRipple({ feedback: this.press })
       Row({ space: 12 }) {
         LeafBadge({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.rowContext.active })
         Column() {
@@ -125,12 +133,21 @@ export struct DashboardGroupRow {
       }
       .width('100%')
       .height(56)
+     }
+     .width('100%')
+     .height(56)
     }
     .width('100%')
     .padding(0)
     .borderRadius(16)
-    // 编辑态不用 enabled(false)：系统会把按钮内容整体调淡。
-    .stateEffect(this.rowContext.interactive)
+    .clip(true)
+    .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
+      this.press.resize(Number(after.width), Number(after.height));
+    })
+    .onTouch((event: TouchEvent): void => {
+      this.press.touch(event, this.getUIContext(), this.rowContext.interactive && rippleAllowed());
+    })
+    // 编辑态不拦截系统的点击命中，只是不给反馈。
     .hitTestBehavior(this.rowContext.interactive ? HitTestMode.Default : HitTestMode.None)
     .accessibilityText(`${this.item.name} ${this.item.node}`)
     .onClick((): void => { if (this.rowContext.interactive) { this.onPress(); } })

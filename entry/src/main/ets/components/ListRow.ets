@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppIcon } from './AppIcon';
+import { PressRipple, PressRippleState, rippleAllowed } from './PressRipple';
 import { SymbolIcon } from './SymbolIcon';
 
 /** 分组列表里的一行，单行 56vp、双行 64vp，点按时显示按压背景。 */
@@ -23,8 +24,15 @@ export struct ListRow {
   @Param titleScale: number = 1;
   @Param titleShiftX: number = 0;
   @Event onTap: () => void = () => {};
+  private press: PressRippleState = new PressRippleState();
+
+  aboutToDisappear(): void {
+    this.press.reset();
+  }
 
   build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      PressRipple({ feedback: this.press })
     Row({ space: 14 }) {
       if (this.iconName !== '') {
         AppIcon({ name: this.iconName, iconSize: 24, iconColor: this.iconColor })
@@ -99,14 +107,13 @@ export struct ListRow {
     .width('100%')
     .constraintSize({ minHeight: this.subtitle !== '' ? 64 : 56 })
     .padding({ left: 16, right: 14, top: 8, bottom: 8 })
-    .stateStyles({
-      pressed: {
-        .backgroundColor($r('sys.color.interactive_pressed'))
-      },
-      normal: {
-        .backgroundColor(Color.Transparent)
-      }
+    .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
+      this.press.resize(Number(after.width), Number(after.height));
     })
+    }
+    .width('100%')
+    .clip(true)
+    .onTouch((event: TouchEvent): void => { this.press.touch(event, this.getUIContext(), rippleAllowed()); })
     .onClick(() => this.onTap())
   }
 }
