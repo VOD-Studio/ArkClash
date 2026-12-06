@@ -3,6 +3,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { FrameCallback, LengthMetrics, UIContext, curves } from '@kit.ArkUI';
 import { DiagnosticDnsRecord } from '../../client/Diagnostics';
 import { AppGlyph } from '../../components/AppGlyph';
+import { PressLight } from '../../components/PressLight';
 import { formatBytes, formatDateTime, formatSpeed } from '../../components/Format';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
@@ -21,7 +22,9 @@ const TABLE_CACHE_ROWS = 6;
 export function recordListTransition(offsetY: number = 0): TransitionEffect {
   const fade = TransitionEffect.opacity(0);
   const effect = offsetY === 0 ? fade : fade.combine(TransitionEffect.translate({ y: offsetY }));
-  return effect.animation({ duration: 180, curve: Curve.EaseOut });
+  // 新行从顶部长出：先淡入并从上方落下，同时从 0.96 弹到 1，其余行随之让位。
+  return (offsetY === 0 ? effect : effect.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 })))
+    .animation({ duration: 180, curve: Curve.EaseOut });
 }
 
 @ObservedV2
@@ -459,6 +462,10 @@ struct ConnectionRecordLine {
   @Local exitKind: ConnectionExitKind = 'proxy';
   @Local isUdp: boolean = false;
   @Local pressed: boolean = false;
+  // 长按触发的一瞬间弹起到 1.015，松手回到 1。
+  @Local popped: boolean = false;
+  @Local lightX: number = 0;
+  @Local lightY: number = 0;
   @Local chainChips: RecordProxyChip[] = [];
   @Local groupText: ResourceStr = '';
   private consumed: boolean = false;
@@ -762,10 +769,28 @@ struct ConnectionRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
-    .scale(this.pressed && !this.reduceMotion ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 })
+    .overlay(this.pressLight())
+    .scale(this.cardScale())
     .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
     .onClick((): void => this.open())
-    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
+    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.pop()))
+  }
+
+  @Builder
+  pressLight() {
+    PressLight({ on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion })
+  }
+
+  // 按下压到 0.97；长按触发时弹起到 1.015，松手回到 1。
+  private cardScale(): ScaleOptions {
+    if (this.reduceMotion) { return { x: 1, y: 1 }; }
+    if (this.popped) { return { x: 1.015, y: 1.015 }; }
+    return this.pressed ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 };
+  }
+
+  private pop(): void {
+    this.popped = true;
+    this.actions();
   }
 
   build() {
@@ -784,8 +809,12 @@ struct ConnectionRecordLine {
       if (event.type === TouchType.Down) {
         this.consumed = false;
         this.pressed = true;
+        this.popped = false;
+        this.lightX = event.touches[0].x;
+        this.lightY = event.touches[0].y;
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
+        this.popped = false;
       }
     })
   }
@@ -828,6 +857,10 @@ struct DnsRecordLine {
   @Local elapsedText: string = '';
   @Local resultColor: ResourceColor = $r('sys.color.font_primary');
   @Local pressed: boolean = false;
+  // 长按触发的一瞬间弹起到 1.015，松手回到 1。
+  @Local popped: boolean = false;
+  @Local lightX: number = 0;
+  @Local lightY: number = 0;
   private consumed: boolean = false;
   private presentedRecord?: DiagnosticDnsRecord;
 
@@ -979,10 +1012,28 @@ struct DnsRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
-    .scale(this.pressed && !this.reduceMotion ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 })
+    .overlay(this.pressLight())
+    .scale(this.cardScale())
     .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
     .onClick((): void => this.open())
-    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.actions()))
+    .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.pop()))
+  }
+
+  @Builder
+  pressLight() {
+    PressLight({ on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion })
+  }
+
+  // 按下压到 0.97；长按触发时弹起到 1.015，松手回到 1。
+  private cardScale(): ScaleOptions {
+    if (this.reduceMotion) { return { x: 1, y: 1 }; }
+    if (this.popped) { return { x: 1.015, y: 1.015 }; }
+    return this.pressed ? { x: 0.97, y: 0.97 } : { x: 1, y: 1 };
+  }
+
+  private pop(): void {
+    this.popped = true;
+    this.actions();
   }
 
   build() {
@@ -999,8 +1050,12 @@ struct DnsRecordLine {
       if (event.type === TouchType.Down) {
         this.consumed = false;
         this.pressed = true;
+        this.popped = false;
+        this.lightX = event.touches[0].x;
+        this.lightY = event.touches[0].y;
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
+        this.popped = false;
       }
     })
   }
