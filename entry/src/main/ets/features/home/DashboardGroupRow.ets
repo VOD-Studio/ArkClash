@@ -1,7 +1,8 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { LeafBadge } from '../../components/LeafBadge';
 import { nameMonogram } from '../../components/NameMonogram';
-import { nodeRegionCode } from '../../components/NodeRegion';
+import { nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
+import { NodeTagChip } from '../../components/NodeTagChip';
 
 // 延迟分档，和设计稿一致：低于 100 为优，低于 200 为一般，其余为慢。
 const FAST_DELAY_MS = 100;
@@ -75,15 +76,24 @@ export struct DashboardGroupRow {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .wordBreak(WordBreak.BREAK_ALL)
-          Text(this.item.node !== '' ? this.item.node : '—')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12.5)
-            .lineHeight(16)
-            .height(16)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .wordBreak(WordBreak.BREAK_ALL)
+          // 节点名前缀的倍率提成小标签，名字只留线路和地区。
+          Row({ space: 6 }) {
+            Text(this.item.node !== '' ? splitNodeTag(this.item.node).name : '—')
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .lineHeight(16)
+              .height(16)
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .wordBreak(WordBreak.BREAK_ALL)
+              .flexShrink(1)
+            if (this.item.node !== '' && splitNodeTag(this.item.node).tag !== '') {
+              NodeTagChip({ tag: splitNodeTag(this.item.node).tag, multiplier: splitNodeTag(this.item.node).multiplier })
+            }
+          }
+          .width('100%')
+          .height(16)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)

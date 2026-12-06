@@ -8,6 +8,7 @@ import { HEADER_ACTION, HEADER_ICON_SIZE } from '../components/Theme';
 import { LeafBadge } from '../components/LeafBadge';
 import { nameMonogram } from '../components/NameMonogram';
 import { nodeRegionCode, nodeRegionName, NodeNameParts, splitNodeTag } from '../components/NodeRegion';
+import { NodeTagChip } from '../components/NodeTagChip';
 import { PulseDots } from '../components/PulseDots';
 import { uiResourceText } from '../components/ResourceText';
 import { ProxyBrowser } from '../features/proxies/Proxies';
@@ -400,18 +401,6 @@ struct NodeSheetRow {
     return this.node.nested ? { name: this.node.name, tag: '', multiplier: 0 } : splitNodeTag(this.node.name);
   }
 
-  private tagColor(multiplier: number): ResourceColor {
-    if (multiplier > 1) { return this.appStyle.dark ? '#FFB566' : '#B4630A'; }
-    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#5FD79A' : '#12804A'; }
-    return $r('sys.color.font_secondary');
-  }
-
-  private tagBackground(multiplier: number): ResourceColor {
-    if (multiplier > 1) { return this.appStyle.dark ? '#2EFFAA3C' : '#26FF9E28'; }
-    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#293CC882' : '#1F12A150'; }
-    return this.appStyle.palette.track;
-  }
-
   // 布局对齐设计稿「首页 · 选择节点」：名称独占第一行；第二行左边是地区 · 协议 · 倍率，右边是延迟；
   // 选中的对勾挪到左边徽章的右下角，不占名称那一行。
   build() {
@@ -467,18 +456,7 @@ struct NodeSheetRow {
                 .wordBreak(WordBreak.BREAK_ALL)
                 .flexShrink(1)
               if (this.nameParts().tag !== '') {
-                Text(this.nameParts().tag)
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(11)
-                  .lineHeight(14)
-                  .fontWeight(600)
-                  .fontFeature('"tnum" on')
-                  .fontColor(this.tagColor(this.nameParts().multiplier))
-                  .maxLines(1)
-                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-                  .borderRadius(8)
-                  .backgroundColor(this.tagBackground(this.nameParts().multiplier))
-                  .flexShrink(0)
+                NodeTagChip({ tag: this.nameParts().tag, multiplier: this.nameParts().multiplier })
               }
             }
             .layoutWeight(1)

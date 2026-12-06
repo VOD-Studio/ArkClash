@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { curves, display } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
+import { NodeTagChip } from '../../components/NodeTagChip';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
@@ -365,34 +366,6 @@ export struct DashboardHero {
   }
 
   // 倍率标签：大于 1 偏暖（更耗流量），小于 1 偏绿，其余是中性灰。
-  private tagColor(multiplier: number): ResourceColor {
-    if (multiplier > 1) { return this.appStyle.dark ? '#FFB566' : '#B4630A'; }
-    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#5FD79A' : '#12804A'; }
-    return $r('sys.color.font_secondary');
-  }
-
-  private tagBackground(multiplier: number): ResourceColor {
-    if (multiplier > 1) { return this.appStyle.dark ? '#2EFFAA3C' : '#26FF9E28'; }
-    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#293CC882' : '#1F12A150'; }
-    return this.appStyle.palette.track;
-  }
-
-  @Builder
-  NodeTagChip(parts: NodeNameParts) {
-    Text(parts.tag)
-      .fontFamily(this.appStyle.fontFamily)
-      .fontSize(11)
-      .lineHeight(14)
-      .fontWeight(600)
-      .fontFeature('"tnum" on')
-      .fontColor(this.tagColor(parts.multiplier))
-      .maxLines(1)
-      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-      .borderRadius(9)
-      .backgroundColor(this.tagBackground(parts.multiplier))
-      .flexShrink(0)
-  }
-
   // 延迟胶囊：状态点 + 数字 + ms；测速中换成三个点。固定最小宽度，数字变长不挤旁边。
   @Builder
   LatencyPill() {
@@ -527,7 +500,7 @@ export struct DashboardHero {
                 .flexShrink(1)
             }
             if (this.nodeParts().tag !== '') {
-              this.NodeTagChip(this.nodeParts())
+              NodeTagChip({ tag: this.nodeParts().tag, multiplier: this.nodeParts().multiplier, vertical: 2 })
             }
           }
           .layoutWeight(1)
