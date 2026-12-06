@@ -6,34 +6,26 @@ import { DiagnosticStats, diagnosticStats } from '../../client/Diagnostics';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { TrafficUsage, trafficUsage } from '../../client/TrafficUsage';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { formatBytes } from '../../components/Format';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { IllustratedEmpty } from '../../components/IllustratedEmpty';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
+import { measureRowRect, rowCornerRadii } from '../../components/RowExpandTransition';
 import { TabPage } from '../../components/TabPage';
 import {
   CARD_RADIUS, PAGE_GUTTER, TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
+import {
+  TOOLS_DAILY_ENTRIES, TOOLS_NETWORK_KERNEL_ENTRIES, TOOLS_OTHER_ENTRIES, TOOLS_RULE_ENTRIES,
+  ToolRowOrigin, ToolsEntry, toolEntryValue, toolEntryValueDot, toolRecordEntries, toolRowId
+} from './ToolRowMeta';
 import { ToolRoute } from './ToolRoutes';
 import {
   buildToolSearchIndex, filterToolSearchItems, splitToolHighlight, ToolHighlightSegment, ToolSearchItem
 } from './ToolSearchIndex';
 import { toolsSummary, ToolsSummaryState } from './ToolsSummary';
 import { SymbolIcon } from '../../components/SymbolIcon';
-
-class ToolsEntry {
-  route: ToolRoute;
-  icon: string;
-  title: Resource;
-
-  constructor(route: ToolRoute, icon: string, title: Resource) {
-    this.route = route;
-    this.icon = icon;
-    this.title = title;
-  }
-}
 
 /** 工具一级页：按工具 v3 设计稿分为 5 组，并支持标题栏原地展开搜索设置。 */
 @ComponentV2
@@ -52,34 +44,15 @@ export struct ToolsPage {
   @Param topInset: number = 0;
   @Param visible: boolean = false;
   @Param reduceMotion: boolean = true;
+  /** 顶层转场覆盖层宿主容器的 id，用于把被点行坐标换算到覆盖层坐标系。 */
+  @Param transitionHostId: string = '';
   /** 系统返回时由宿主递增，搜索开着就先收起搜索。 */
   @Param closeSearchSignal: number = 0;
   @Event onScrollDirection: (down: boolean) => void = (_down: boolean): void => {};
   @Event onSearchingChanged: (searching: boolean) => void = (_searching: boolean): void => {};
-  @Event onOpen: (route: ToolRoute) => void = (_route: ToolRoute): void => {};
+  @Event onOpen: (route: ToolRoute, origin?: ToolRowOrigin) => void =
+    (_route: ToolRoute, _origin?: ToolRowOrigin): void => {};
   private readonly searchIndex: ToolSearchItem[] = buildToolSearchIndex();
-  private readonly dailyEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Run, 'run', $r('app.string.tools_run')),
-    new ToolsEntry(ToolRoute.AccessControl, 'verified', $r('app.string.access_control_title')),
-    new ToolsEntry(ToolRoute.LanSharing, 'lan', $r('app.string.tools_lan_sharing')),
-    new ToolsEntry(ToolRoute.Theme, 'theme', $r('app.string.tools_theme'))
-  ];
-  private readonly ruleEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.AddedRules, 'addedRules', $r('app.string.added_rules_title')),
-    new ToolsEntry(ToolRoute.RuleTest, 'locate', $r('app.string.tools_rule_test')),
-    new ToolsEntry(ToolRoute.Extensions, 'ruleSets', $r('app.string.tools_extensions'))
-  ];
-  private readonly networkKernelEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Network, 'intranet', $r('app.string.network_title')),
-    new ToolsEntry(ToolRoute.DnsOverrides, 'advanced', $r('app.string.tools_dns_settings')),
-    new ToolsEntry(ToolRoute.SpeedSubscription, 'speedtest',
-      $r('app.string.tools_speed_sub')),
-    new ToolsEntry(ToolRoute.KernelResources, 'memory', $r('app.string.tools_kernel_resources'))
-  ];
-  private readonly otherEntries: ToolsEntry[] = [
-    new ToolsEntry(ToolRoute.Backup, 'backup', $r('app.string.backup_title')),
-    new ToolsEntry(ToolRoute.About, 'about', $r('app.string.tools_about'))
-  ];
 
   aboutToAppear(): void {
     this.summary.seedFromCache();
@@ -128,109 +101,33 @@ export struct ToolsPage {
     this.onOpen(route);
   }
 
-  private recordEntries(): ToolsEntry[] {
-    const list: ToolsEntry[] = [
-      new ToolsEntry(ToolRoute.Connections, 'connections', $r('app.string.tools_connections')),
-      new ToolsEntry(ToolRoute.Requests, 'record', $r('app.string.tools_requests')),
-      new ToolsEntry(ToolRoute.Dns, 'network', $r('app.string.tools_dns')),
-      new ToolsEntry(ToolRoute.TrafficStats, 'traffic', $r('app.string.tools_traffic_stats'))
-    ];
-    if (this.general.saved.captureLogs) {
-      list.push(new ToolsEntry(ToolRoute.Logs, 'logs', $r('app.string.tools_logs')));
+  private openFromRow(entry: ToolsEntry, index: number, count: number): void {
+    if (this.reduceMotion) {
+      this.onOpen(entry.route);
+      return;
     }
-    return list;
+    const rowId = toolRowId(entry.route);
+    const rect = measureRowRect(this.getUIContext(), rowId, this.transitionHostId,
+      rowCornerRadii(index, count, CARD_RADIUS));
+    if (rect === undefined) {
+      this.onOpen(entry.route);
+      return;
+    }
+    const origin: ToolRowOrigin = { entry: entry, rowId: rowId, rect: rect };
+    this.onOpen(entry.route, origin);
   }
 
-  private lanPort(): number {
-    const port = this.general.saved.ports?.mixed ?? 7890;
-    return port > 0 ? port : 7890;
-  }
-
-  private hasAppUpdate(): boolean {
-    const release = this.updates.release;
-    return release !== undefined && (release.available !== '' || release.galleryUpdate);
+  private recordEntries(): ToolsEntry[] {
+    return toolRecordEntries(this.general.saved.captureLogs);
   }
 
   private entryValue(route: ToolRoute): ResourceStr {
-    switch (route) {
-      case ToolRoute.Connections:
-        return this.conn.connected && this.stats.synced ? `${this.stats.live}` : '';
-      case ToolRoute.Requests:
-        return this.conn.connected && this.stats.synced && this.stats.failed > 0 ?
-          $r('app.string.tools_failed_count', this.stats.failed) : '';
-      case ToolRoute.TrafficStats:
-        return this.usage.days.length > 0 ?
-          $r('app.string.tools_today_usage', formatBytes(this.usage.days[this.usage.days.length - 1])) : '';
-      case ToolRoute.Run:
-        if (!this.keep.enabled) {
-          return $r('app.string.tools_run_foreground_only');
-        }
-        if (this.keep.permissionMissing) {
-          return $r('app.string.run_keep_state_pending_auth');
-        }
-        switch (this.keep.state) {
-          case 'active':
-          case 'idle': return $r('app.string.run_keep_alive');
-          case 'suspended': return $r('app.string.network_keep_alive_suspended');
-          default: return $r('app.string.run_keep_state_attention');
-        }
-      case ToolRoute.AccessControl:
-        if (this.summary.accessMode === 'trusted') {
-          return $r('app.string.tools_access_whitelist', this.summary.accessCount);
-        }
-        if (this.summary.accessMode === 'blocked') {
-          return $r('app.string.tools_access_blacklist', this.summary.accessCount);
-        }
-        return this.summary.loaded ? $r('app.string.tools_state_off') : '';
-      case ToolRoute.LanSharing:
-        return this.conn.allowLan ?
-          $r('app.string.tools_lan_enabled', this.lanPort()) : $r('app.string.tools_state_off');
-      case ToolRoute.AddedRules:
-        return this.summary.loaded ? $r('app.string.tools_count_rules', this.summary.addedRulesCount) : '';
-      case ToolRoute.Extensions:
-        return this.summary.loaded ? $r('app.string.tools_count_items', this.summary.extensionTotal) : '';
-      case ToolRoute.DnsOverrides:
-        if (!this.summary.loaded) {
-          return '';
-        }
-        return this.summary.dnsOverridden ? $r('app.string.tools_dns_overridden') : $r('app.string.tools_dns_follow');
-      case ToolRoute.Backup:
-        return this.summary.loaded && this.summary.backupDavBound ? $r('app.string.tools_backup_webdav_bound') : '';
-      case ToolRoute.About:
-        if (this.hasAppUpdate()) {
-          return $r('app.string.tools_about_update_available');
-        }
-        return this.summary.appVersion !== '' ? `v${this.summary.appVersion}` : '';
-      default:
-        return '';
-    }
+    return toolEntryValue(route, this.conn, this.keep, this.stats,
+      this.usage, this.general, this.updates, this.summary);
   }
 
   private entryValueDot(route: ToolRoute): ResourceColor | undefined {
-    switch (route) {
-      case ToolRoute.Connections:
-        return this.conn.connected && this.stats.synced ? $r('app.color.status_connected') : undefined;
-      case ToolRoute.Requests:
-        return this.conn.connected && this.stats.synced && this.stats.failed > 0 ?
-          $r('app.color.status_error') : undefined;
-      case ToolRoute.Run:
-        if (!this.keep.enabled) {
-          return $r('app.color.status_idle');
-        }
-        if (this.keep.permissionMissing) {
-          return $r('app.color.status_error');
-        }
-        switch (this.keep.state) {
-          case 'active':
-          case 'idle': return $r('app.color.status_connected');
-          case 'suspended': return $r('app.color.warning');
-          default: return $r('app.color.status_error');
-        }
-      case ToolRoute.About:
-        return this.hasAppUpdate() ? $r('app.color.status_error') : undefined;
-      default:
-        return undefined;
-    }
+    return toolEntryValueDot(route, this.conn, this.keep, this.stats, this.updates);
   }
 
   private filteredSearchItems(): ToolSearchItem[] {
@@ -377,19 +274,19 @@ export struct ToolsPage {
         })
         SettingsSection({
           heading: $r('app.string.tools_group_daily'),
-          rows: (): void => this.Rows(this.dailyEntries)
+          rows: (): void => this.Rows(TOOLS_DAILY_ENTRIES)
         })
         SettingsSection({
           heading: $r('app.string.tools_group_rules'),
-          rows: (): void => this.Rows(this.ruleEntries)
+          rows: (): void => this.Rows(TOOLS_RULE_ENTRIES)
         })
         SettingsSection({
           heading: $r('app.string.tools_group_network_kernel'),
-          rows: (): void => this.Rows(this.networkKernelEntries)
+          rows: (): void => this.Rows(TOOLS_NETWORK_KERNEL_ENTRIES)
         })
         SettingsSection({
           heading: $r('app.string.tools_other'),
-          rows: (): void => this.Rows(this.otherEntries)
+          rows: (): void => this.Rows(TOOLS_OTHER_ENTRIES)
         })
       }
       .width('100%')
@@ -415,13 +312,17 @@ export struct ToolsPage {
           .color(this.appStyle.palette.divider)
           .margin({ left: 54, right: 0 })
       }
-      ListRow({
-        iconName: entry.icon,
-        title: entry.title,
-        value: this.entryValue(entry.route),
-        valueDot: this.entryValueDot(entry.route),
-        onTap: (): void => this.onOpen(entry.route)
-      })
+      Column() {
+        ListRow({
+          iconName: entry.icon,
+          title: entry.title,
+          value: this.entryValue(entry.route),
+          valueDot: this.entryValueDot(entry.route),
+          onTap: (): void => this.openFromRow(entry, index, entries.length)
+        })
+      }
+      .width('100%')
+      .id(toolRowId(entry.route))
     }, (entry: ToolsEntry): string => entry.route)
   }
 }

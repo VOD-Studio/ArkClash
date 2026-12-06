@@ -17,14 +17,21 @@ export struct ListRow {
   @Param trailingIcon: Resource | undefined = undefined;
   @Param chevron: boolean = true;
   @Param busy: boolean = false;
+  // 行展开/收回转场影子专用：其余调用方保持默认，确保与真实行共用同一份排版。
+  @Param accessoryOpacity: number = 1;
+  @Param titleOpacity: number = 1;
+  @Param titleScale: number = 1;
+  @Param titleShiftX: number = 0;
   @Event onTap: () => void = () => {};
 
   build() {
     Row({ space: 14 }) {
       if (this.iconName !== '') {
         AppIcon({ name: this.iconName, iconSize: 24, iconColor: this.iconColor })
+          .opacity(this.accessoryOpacity)
       } else if (this.icon !== undefined) {
         SymbolIcon({ symbol: this.icon, iconSize: 24, iconColor: this.iconColor })
+          .opacity(this.accessoryOpacity)
       }
       Column({ space: 2 }) {
         Text(this.title)
@@ -35,6 +42,9 @@ export struct ListRow {
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .translate({ x: this.titleShiftX })
+          .scale({ x: this.titleScale, y: this.titleScale, centerX: 0, centerY: '50%' })
+          .opacity(this.titleOpacity)
         if (this.subtitle !== '') {
           Text(this.subtitle)
             .fontFamily(this.appStyle.fontFamily)
@@ -43,6 +53,7 @@ export struct ListRow {
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .opacity(this.accessoryOpacity)
         }
       }
       .alignItems(HorizontalAlign.Start)
@@ -66,18 +77,22 @@ export struct ListRow {
         }
         .alignItems(VerticalAlign.Center)
         .constraintSize({ maxWidth: '52%' })
+        .opacity(this.accessoryOpacity)
       }
       if (this.busy) {
         LoadingProgress()
           .width(20)
           .height(20)
           .color(this.appStyle.palette.brand)
+          .opacity(this.accessoryOpacity)
       } else {
         if (this.trailingIcon !== undefined) {
           SymbolIcon({ symbol: this.trailingIcon, iconSize: 22, iconColor: $r('sys.color.icon_secondary') })
+            .opacity(this.accessoryOpacity)
         }
         if (this.chevron) {
           SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
+            .opacity(this.accessoryOpacity)
         }
       }
     }

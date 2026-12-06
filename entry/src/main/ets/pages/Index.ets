@@ -11,8 +11,13 @@ import { HdsBarStyle, HdsTabs, HdsTabsBarChangeMode, HdsAnimationMode, HdsTabsCo
 import { appUpdateState } from '../client/AppUpdate';
 import { connection, Connection } from '../client/Connection';
 import { DiagnosticFeedTarget } from '../client/Diagnostics';
+import { generalSettingsState } from '../client/GeneralSettings';
 import { traffic } from '../client/Traffic';
 import { AppearanceState, appAppearance } from '../components/AppearanceState';
+import {
+  ROW_EXPAND_TIMEOUT_MS, RowExpandController, RowExpandLayer, RowExpandRect, destinationMask,
+  isRectVisibleInHost, measureRowRect
+} from '../components/RowExpandTransition';
 import {
   DOCKED_BAR_HEIGHT, FLOATING_BAR_HEIGHT, FLOATING_BAR_MARGIN, TAB_LABEL_SIZE, hdsGlass
 } from '../components/Theme';
@@ -31,6 +36,7 @@ import { NetworkPage } from '../features/tools/NetworkPage';
 import { RunPage } from '../features/tools/RunPage';
 import { SpeedSubscriptionPage } from '../features/tools/SpeedSubscriptionPage';
 import { ThemePage } from '../features/tools/ThemePage';
+import { ToolRowGhost, ToolRowOrigin, ToolsEntry, toolRowCorners } from '../features/tools/ToolRowMeta';
 import { ToolRoute } from '../features/tools/ToolRoutes';
 import { ToolsPage } from '../features/tools/ToolsPage';
 import { KernelResourcesPage } from '../features/resources/KernelResourcesPage';
@@ -85,6 +91,13 @@ interface RuleTestRouteArgument {
   target?: string;
 }
 
+interface ActiveToolOrigin {
+  destId: string;
+  origin: ToolRowOrigin;
+}
+
+const TRANSITION_HOST_ID = 'main_transition_host';
+
 @Entry
 @ComponentV2
 struct Index {
@@ -110,10 +123,19 @@ struct Index {
   @Local insets: WindowInsets = windowInsets();
   @Local miniBarExpanded: boolean = false;
   @Local reduceMotion: boolean = true;
+  @Local private rowTransition: RowExpandController = new RowExpandController();
+  @Local private ghostEntry: ToolsEntry | undefined = undefined;
+  private pendingToolOrigin: ToolRowOrigin | undefined = undefined;
+  private activeRootOrigin: ActiveToolOrigin | undefined = undefined;
   private reductionListener: (enabled: boolean) => void = (enabled: boolean): void => {
     this.reduceMotion = enabled;
-    if (enabled && this.tabAlpha !== 1) {
-      this.getUIContext().animateTo({ duration: 0 }, () => { this.tabAlpha = 1; });
+    if (enabled) {
+      if (this.tabAlpha !== 1) {
+        this.getUIContext().animateTo({ duration: 0 }, () => { this.tabAlpha = 1; });
+      }
+      this.pendingToolOrigin = undefined;
+      this.rowTransition.cancelImmediately();
+      this.ghostEntry = undefined;
     }
   };
   private tabs: HdsTabsController = new HdsTabsController();
@@ -136,6 +158,10 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.rowTransition.cancelImmediately();
+    this.pendingToolOrigin = undefined;
+    this.activeRootOrigin = undefined;
+    this.ghostEntry = undefined;
     this.conn.setDiagnosticsReceiverMounted(false);
     this.foreground = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
@@ -324,7 +350,17 @@ struct Index {
     this.stack.pushPath({ name: ToolRoute.RuleTest, param: argument });
   }
 
-  private openToolRoute(route: ToolRoute): void {
+  private openToolRoute(route: ToolRoute, origin?: ToolRowOrigin): void {
+    if (origin !== undefined && this.rowTransition.active) {
+      return;
+    }
+    if (origin !== undefined && !this.reduceMotion && this.tab === Tab.Tools && this.stack.size() === 0) {
+      this.pendingToolOrigin = origin;
+      destinationMask.pendingHiddenRoute = route;
+    } else {
+      this.pendingToolOrigin = undefined;
+      destinationMask.pendingHiddenRoute = '';
+    }
     if (route === ToolRoute.Connections) {
       this.openDiagnostic('live');
       return;
@@ -334,6 +370,114 @@ struct Index {
       return;
     }
     this.stack.pushPath({ name: route });
+  }
+
+  private resolveCurrentToolRect(origin: ToolRowOrigin): RowExpandRect | undefined {
+    const corners = toolRowCorners(origin.entry.route, generalSettingsState.saved.captureLogs);
+    if (corners === undefined) {
+      return undefined;
+    }
+    const ui = this.getUIContext();
+    const fresh = measureRowRect(ui, origin.rowId, TRANSITION_HOST_ID, corners);
+    if (fresh !== undefined) {
+      return isRectVisibleInHost(fresh) ? fresh : undefined;
+    }
+    // 返回首帧 NavBar 尚未完成布局时沿用进入时记录的位置；若窗口尺寸已变（如旋转或分屏）则退回系统默认转场。
+    try {
+      const host = ui.getComponentUtils().getRectangleById(TRANSITION_HOST_ID);
+      if (host !== undefined && origin.rect.hostWidth > 0 && origin.rect.hostHeight > 0) {
+        const curW = ui.px2vp(host.size.width);
+        const curH = ui.px2vp(host.size.height);
+        if (Math.abs(curW - origin.rect.hostWidth) > 1 || Math.abs(curH - origin.rect.hostHeight) > 1) {
+          return undefined;
+        }
+      }
+    } catch (e) {
+      return undefined;
+    }
+    const fallback: RowExpandRect = {
+      x: origin.rect.x,
+      y: origin.rect.y,
+      width: origin.rect.width,
+      height: origin.rect.height,
+      topRadius: corners.top,
+      bottomRadius: corners.bottom,
+      hostWidth: origin.rect.hostWidth,
+      hostHeight: origin.rect.hostHeight
+    };
+    return isRectVisibleInHost(fallback) ? fallback : undefined;
+  }
+
+  private customRouteTransition(from: NavContentInfo, to: NavContentInfo,
+    operation: NavigationOperation): NavigationAnimatedTransition | undefined {
+    if (operation === NavigationOperation.PUSH && from.index === -1) {
+      const pending = this.pendingToolOrigin;
+      this.pendingToolOrigin = undefined;
+      if (pending === undefined || this.reduceMotion || this.tab !== Tab.Tools ||
+        to.name !== pending.entry.route || to.navDestinationId === undefined || to.navDestinationId === '') {
+        destinationMask.pendingHiddenRoute = '';
+        this.activeRootOrigin = undefined;
+        return undefined;
+      }
+      const destId = to.navDestinationId;
+      this.activeRootOrigin = { destId: destId, origin: pending };
+      let token = 0;
+      const animation: NavigationAnimatedTransition = {
+        timeout: ROW_EXPAND_TIMEOUT_MS,
+        transition: (proxy: NavigationTransitionProxy): void => {
+          this.ghostEntry = pending.entry;
+          token = this.rowTransition.beginOpen(pending.rect, destId, proxy);
+        },
+        onTransitionEnd: (_success: boolean): void => {
+          this.rowTransition.onSystemEnd(token);
+        }
+      };
+      return animation;
+    }
+    if (operation === NavigationOperation.POP && to.index === -1) {
+      this.pendingToolOrigin = undefined;
+      const tracked = this.activeRootOrigin;
+      this.activeRootOrigin = undefined;
+      if (tracked === undefined || this.reduceMotion || this.tab !== Tab.Tools ||
+        from.navDestinationId !== tracked.destId) {
+        destinationMask.clear();
+        return undefined;
+      }
+      const initialRect = this.resolveCurrentToolRect(tracked.origin);
+      if (initialRect === undefined) {
+        destinationMask.clear();
+        return undefined;
+      }
+      const destId = tracked.destId;
+      const origin = tracked.origin;
+      let token = 0;
+      const animation: NavigationAnimatedTransition = {
+        timeout: ROW_EXPAND_TIMEOUT_MS,
+        transition: (proxy: NavigationTransitionProxy): void => {
+          this.ghostEntry = origin.entry;
+          const live = this.resolveCurrentToolRect(origin) ?? initialRect;
+          token = this.rowTransition.beginClose(live, destId, proxy,
+            (): RowExpandRect | undefined => this.resolveCurrentToolRect(origin));
+        },
+        onTransitionEnd: (_success: boolean): void => {
+          this.rowTransition.onSystemEnd(token);
+        }
+      };
+      return animation;
+    }
+    if (operation === NavigationOperation.REPLACE && (from.index <= 0 || to.index <= 0)) {
+      this.pendingToolOrigin = undefined;
+      this.activeRootOrigin = undefined;
+      destinationMask.clear();
+    }
+    return undefined;
+  }
+
+  @Builder
+  TransitionRowGhost() {
+    if (this.ghostEntry !== undefined) {
+      ToolRowGhost({ entry: this.ghostEntry, controller: this.rowTransition })
+    }
   }
 
   @Builder
@@ -552,11 +696,13 @@ struct Index {
               scroller: this.scrollers[Tab.Tools],
               onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
               topInset: this.topInset(),
-              visible: this.tab === Tab.Tools && this.foreground && this.mainVisible,
+              // 行展开/收回动画期间工具页仍露在屏幕外侧，延后退订避免「连接」等实时数值在首帧突然消失。
+              visible: this.tab === Tab.Tools && this.foreground && (this.mainVisible || this.rowTransition.active),
               reduceMotion: this.reduceMotion,
+              transitionHostId: TRANSITION_HOST_ID,
               closeSearchSignal: this.closeToolsSearchSignal,
               onSearchingChanged: (searching: boolean): void => { this.toolsSearching = searching; },
-              onOpen: (route: ToolRoute): void => this.openToolRoute(route)
+              onOpen: (route: ToolRoute, origin?: ToolRowOrigin): void => this.openToolRoute(route, origin)
             })
           }
           .tabBar(this.TabItem('tools', $r('app.string.tab_tools'), Tab.Tools))
@@ -577,6 +723,7 @@ struct Index {
         .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.appStyle.floating ?
           [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM] : [LayoutSafeAreaEdge.TOP])
       }
+      .id(TRANSITION_HOST_ID)
       .expandSafeArea([SafeAreaType.KEYBOARD])
       // 转场蒙层跟随整页铺到状态栏背后，标题和按钮在各个 NavDestination 内避让。
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
@@ -584,13 +731,34 @@ struct Index {
       .mode(NavigationMode.Stack)
       .hideTitleBar(true)
       .hideToolBar(true)
-      .onNavBarStateChange((visible: boolean): void => { this.mainVisible = visible; })
+      .onNavBarStateChange((visible: boolean): void => {
+        this.mainVisible = visible;
+        if (visible && !this.rowTransition.active && this.stack.size() === 0) {
+          this.activeRootOrigin = undefined;
+          this.pendingToolOrigin = undefined;
+          destinationMask.clear();
+        } else if (!visible && !this.rowTransition.active && this.pendingToolOrigin === undefined &&
+          destinationMask.pendingHiddenRoute !== '') {
+          destinationMask.pendingHiddenRoute = '';
+        }
+      })
+      .customNavContentTransition((from: NavContentInfo, to: NavContentInfo,
+        operation: NavigationOperation): NavigationAnimatedTransition | undefined => {
+        return this.customRouteTransition(from, to, operation);
+      })
       .navDestination(this.Routes)
       .bindSheet($$this.installShown, this.InstallSheet(), {
         height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         onWillDismiss: (action: DismissSheetAction): void => { if (!this.installingProfile) { action.dismiss(); } },
         onDisappear: (): void => this.finishInstall()
       })
+      if (this.rowTransition.active) {
+        RowExpandLayer({
+          controller: this.rowTransition,
+          topInset: this.topInset(),
+          ghost: (): void => this.TransitionRowGhost()
+        })
+      }
     }
     .width('100%')
     .height('100%')

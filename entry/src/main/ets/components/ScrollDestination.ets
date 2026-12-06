@@ -4,6 +4,7 @@ import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { DestinationMaskState, destinationMask } from './RowExpandTransition';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 const DEFAULT_TITLE_HEIGHT = 56;
@@ -99,7 +100,21 @@ export struct ScrollDestination {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private insets: WindowInsets = windowInsets();
   @Local private titleAreaHeight: number = 0;
+  @Local private destId: string = '';
+  @Local private routeName: string = '';
   private search: DestinationSearchState = destinationSearch;
+  private transitionMask: DestinationMaskState = destinationMask;
+
+  private hiddenByTransition(): boolean {
+    if (this.destId !== '') {
+      if (this.transitionMask.hiddenRouteId === this.destId) {
+        return true;
+      }
+      return this.transitionMask.pendingHiddenRoute !== '' && this.routeName === this.transitionMask.pendingHiddenRoute;
+    }
+    // 首帧 onReady 尚未回调时先按待展开标记隐藏，避免整页闪出一帧。
+    return this.transitionMask.pendingHiddenRoute !== '';
+  }
 
   aboutToAppear(): void {
     this.search.depth++;
@@ -139,6 +154,11 @@ export struct ScrollDestination {
     .hideBackButton(false)
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
     .backgroundColor(this.appStyle.palette.pageBackground)
+    .opacity(this.hiddenByTransition() ? 0 : 1)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.destId = ctx.navDestinationId ?? '';
+      this.routeName = ctx.pathInfo.name;
+    })
     .onShown((reason: VisibilityChangeReason): void => this.pageShown(reason))
     .onHidden((reason: VisibilityChangeReason): void => this.pageHidden(reason))
     .onBackPressed((): boolean => this.handleBack())
