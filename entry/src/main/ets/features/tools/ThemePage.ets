@@ -9,6 +9,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
+import { ThemeColorSheet } from './ThemeColorSheet';
 import { ThemeFonts } from './ThemeFonts';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -121,6 +122,7 @@ export struct ThemePage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private fontsOpen: boolean = false;
   @Local private iconsOpen: boolean = false;
+  @Local private customOpen: boolean = false;
   private shown: boolean = false;
 
   @Computed
@@ -213,6 +215,56 @@ export struct ThemePage {
     return current === seed || (current === 0 && seed === THEME_SEEDS[0]);
   }
 
+  // 当前主题色不是六个预设（也不是跟随系统）时，就是自定义色。
+  private customSeed(): number {
+    const current = this.appStyle.config.seed;
+    return current !== 0 && !THEME_SEEDS.includes(current) ? current : 0;
+  }
+
+  // 色板末尾一格：没选过是彩虹环加号，选过后是所选颜色；点开抽屉调色。
+  @Builder
+  CustomSwatch() {
+    Stack() {
+      if (this.customSeed() !== 0) {
+        Circle().width(44).height(44).fill(Color.Transparent).stroke(this.customSeed()).strokeWidth(2)
+        Circle().width(36).height(36).fill(this.customSeed())
+      } else {
+        // 彩虹环：圆形的扫描渐变，圆角裁出圆。
+        Column().width(36).height(36).borderRadius(18)
+          .sweepGradient({ center: [18, 18], start: 0, end: 360, colors: [['#FFFF5A5A', 0], ['#FFFFB84D', 0.16], ['#FFF5E24A', 0.32],
+            ['#FF5ED38A', 0.5], ['#FF4DB8F0', 0.66], ['#FF7B6BF0', 0.82], ['#FFE872D8', 0.92], ['#FFFF5A5A', 1]] })
+        Circle().width(18).height(18).fill(this.appStyle.palette.cardBackground)
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 11, iconColor: $r('sys.color.font_secondary') })
+      }
+    }
+    .width(44)
+    .height(44)
+    .id('theme-swatch-custom')
+    .accessibilityText($r('app.string.theme_custom_color'))
+    .accessibilitySelected(this.customSeed() !== 0)
+    .onClick((): void => { this.customOpen = true; })
+    .bindSheet($$this.customOpen, this.CustomColorSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+      height: SheetSize.FIT_CONTENT,
+      preferType: SheetType.BOTTOM,
+      showClose: false,
+      title: { title: $r('app.string.theme_custom_color') },
+      systemMaterial: this.appStyle.sheetMaterial(),
+      backgroundColor: this.appStyle.palette.pageBackground
+    })
+  }
+
+  @Builder
+  CustomColorSheet() {
+    ThemeColorSheet({
+      seed: this.customSeed() !== 0 ? this.customSeed() : (this.appStyle.config.seed || THEME_SEEDS[0]),
+      onApply: (seed: number): void => {
+        this.change((config: AppearanceSettings): void => { config.seed = seed; });
+        this.customOpen = false;
+      }
+    })
+  }
+
   @Builder
   Swatch(seed: number) {
     Stack() {
@@ -239,12 +291,14 @@ export struct ThemePage {
         .fontWeight(FontWeight.Medium)
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
-      Row({ space: 4 }) {
+      Row() {
         ForEach(THEME_SEEDS, (seed: number) => {
           this.Swatch(seed)
         }, (seed: number): string => `${seed}`)
+        this.CustomSwatch()
       }
       .width('100%')
+      .justifyContent(FlexAlign.SpaceBetween)
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })

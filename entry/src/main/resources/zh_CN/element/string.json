@@ -7899,6 +7899,34 @@
     {
       "name": "dash_exit_off_hint",
       "value": "连接后显示出口 IP 与归属"
+    },
+    {
+      "name": "theme_custom_hue",
+      "value": "色相"
+    },
+    {
+      "name": "theme_custom_saturation",
+      "value": "饱和度"
+    },
+    {
+      "name": "theme_custom_value",
+      "value": "明度"
+    },
+    {
+      "name": "theme_custom_hex",
+      "value": "十六进制"
+    },
+    {
+      "name": "theme_custom_apply",
+      "value": "应用"
+    },
+    {
+      "name": "theme_custom_contrast",
+      "value": "白字对比度"
+    },
+    {
+      "name": "theme_custom_too_light",
+      "value": "颜色太浅，按钮上的白字会看不清"
     }
   ]
 }

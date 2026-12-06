@@ -7919,6 +7919,34 @@
     {
       "name": "dash_exit_off_hint",
       "value": "Exit IP and origin appear after connecting"
+    },
+    {
+      "name": "theme_custom_hue",
+      "value": "Hue"
+    },
+    {
+      "name": "theme_custom_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "theme_custom_value",
+      "value": "Brightness"
+    },
+    {
+      "name": "theme_custom_hex",
+      "value": "Hex"
+    },
+    {
+      "name": "theme_custom_apply",
+      "value": "Apply"
+    },
+    {
+      "name": "theme_custom_contrast",
+      "value": "White text contrast"
+    },
+    {
+      "name": "theme_custom_too_light",
+      "value": "Too light, white text on buttons would be hard to read"
     }
   ]
 }
