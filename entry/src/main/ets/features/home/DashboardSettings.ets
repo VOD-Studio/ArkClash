@@ -39,6 +39,7 @@ export class DashboardSettings {
         const target = await profileDataPath(this.filesDir, 'dashboard.json');
         if (await fs.access(target)) {
           this.apply(this.decode(await fs.readText(target)));
+          await this.ensureModeCard(target);
         } else {
           const prefs = await preferences.getPreferences(context, { name: 'settings' });
           const legacy = await prefs.getAll() as Record<string, Object>;
@@ -135,6 +136,24 @@ export class DashboardSettings {
     this.failure = '';
   }
 
+  // 出站模式从首屏的固定控件改成了可添加 / 移除的卡片：老布局里没有这张卡，一次性补到最前面，
+  // 否则老用户的模式切换会凭空消失；补过之后用户删掉就不再补。
+  private async ensureModeCard(target: string): Promise<void> {
+    if (this.document['modeCard'] === true) {
+      return;
+    }
+    const next = JSON.parse(JSON.stringify(this.document)) as Record<string, Object>;
+    const cards = (next['cards'] as string[]).slice();
+    if (!cards.includes('mode')) {
+      cards.unshift('mode');
+    }
+    next['cards'] = cards;
+    next['modeCard'] = true;
+    next['revision'] = Number(next['revision']) + 1;
+    this.apply(next);
+    await writeTextAsync(target, JSON.stringify(next));
+  }
+
   private decode(text: string): Record<string, Object> {
     const document = JSON.parse(text) as Record<string, Object>;
     if (document === null || Array.isArray(document) || document['version'] !== 1 ||
@@ -185,7 +204,8 @@ export class DashboardSettings {
     return {
       'version': 1,
       'revision': 1,
-      'cards': cards,
+      'cards': cards.includes('mode') ? cards : ['mode'].concat(cards),
+      'modeCard': true,
       'hideIp': typeof hideIp === 'boolean' ? hideIp as boolean : false,
       'services': encodeServiceSlots(decodeServiceSlots(services)),
       // 原偏好完整保留，后续改变显隐也不会覆盖旧扩展、未知 ID 和抽屉字段。

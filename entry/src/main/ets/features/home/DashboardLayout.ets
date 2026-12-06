@@ -1,8 +1,8 @@
-// 节点、开关、速率和出站模式固定在首屏，不再作为卡片；旧布局里的 speed、mode 读取时丢弃，status 改为出口卡。
-export const DEFAULT_DASHBOARD_CARDS: string[] = ['services', 'exit', 'lan', 'groups', 'profile', 'vpn',
+// 节点、开关和速率固定在首屏；出站模式是可添加 / 移除的卡片，默认排第一张；旧布局里的 speed 读取时丢弃，status 改为出口卡。
+export const DEFAULT_DASHBOARD_CARDS: string[] = ['mode', 'services', 'exit', 'lan', 'groups', 'profile', 'vpn',
   'connections', 'memory'];
 export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
-export const DASHBOARD_CARDS: string[] = ['services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
+export const DASHBOARD_CARDS: string[] = ['mode', 'services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
   'memory', 'traffic', 'lanp'];
 
 // 占半宽的卡片：相邻两张并排成一行，出口与内网 IP 占整行以完整显示地址与归属信息。
@@ -127,6 +127,7 @@ export function movedDashboardCards(cards: string[], from: number, to: number): 
 
 export function dashboardCardTitle(id: string): ResourceStr {
   switch (id) {
+    case 'mode': return $r('app.string.card_mode');
     case 'exit': return $r('app.string.card_exit');
     case 'profile': return $r('app.string.card_profile');
     case 'groups': return $r('app.string.card_group');
@@ -143,6 +144,7 @@ export function dashboardCardTitle(id: string): ResourceStr {
 
 export function dashboardCardGlyph(id: string): string {
   switch (id) {
+    case 'mode': return 'split';
     case 'exit': return 'locate';
     case 'profile': return 'profiles';
     case 'groups': return 'layers';

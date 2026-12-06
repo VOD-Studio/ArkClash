@@ -5,10 +5,11 @@ import {
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { connection, Connection } from '../../client/Connection';
 import { OutboundMode } from '../../client/Controller';
+import { DASHBOARD_MODE_CARD } from '../../components/Theme';
 
 const MODES: OutboundMode[] = ['rule', 'global', 'direct'];
-const CARD_RADIUS = 28;
-const CARD_PADDING = 5;
+// 卡片圆角 28 减内边距 5，里面的轨道和选中项都按 23 画，选中项的圆角才和卡片对得上。
+const INNER_RADIUS = 23;
 
 /**
  * 出站模式卡：规则 / 全局 / 直连，放在首屏下面卡片列表的第一张，不再钉在首屏的渐变背景上（设计稿「首页」）。
@@ -70,6 +71,8 @@ export struct DashboardModeCard {
         enableStateAnimation: this.motionEnabled,
         buttonMinHeight: LengthMetrics.vp(46),
         buttonPadding: LengthMetrics.vp(0),
+        buttonBorderRadius: LengthMetrics.vp(INNER_RADIUS),
+        itemBorderRadius: LengthMetrics.vp(INNER_RADIUS),
         itemMinHeight: LengthMetrics.vp(46),
         itemFontSize: LengthMetrics.fp(14.5),
         itemSelectedFontSize: LengthMetrics.fp(14.5),
@@ -87,9 +90,7 @@ export struct DashboardModeCard {
         .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
         .accessibilityDescription(this.conn.modeError)
     }
-    .width('100%')
-    .padding(CARD_PADDING)
-    .borderRadius(CARD_RADIUS)
+    .attributeModifier(DASHBOARD_MODE_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
   }
 }

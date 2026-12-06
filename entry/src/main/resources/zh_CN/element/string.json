@@ -7887,6 +7887,10 @@
     {
       "name": "theme_run_button_hint",
       "value": "悬浮栏旁的开关键；关闭后在首页眼罩上操作"
+    },
+    {
+      "name": "card_mode",
+      "value": "出站模式"
     }
   ]
 }

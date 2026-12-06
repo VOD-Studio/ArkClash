@@ -7907,6 +7907,10 @@
     {
       "name": "theme_run_button_hint",
       "value": "Round switch next to the floating bar; when off, connect from the mask on Home"
+    },
+    {
+      "name": "card_mode",
+      "value": "Outbound mode"
     }
   ]
 }

@@ -523,6 +523,9 @@ export struct HomePage {
       DashboardMemory({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'traffic') {
       DashboardUsage({ visible: this.visible })
+    } else if (id === 'mode') {
+      DashboardModeCard({ visible: this.visible, interactive: !this.editing,
+        motionEnabled: this.visible && !this.editing && !this.reduceMotion })
     }
   }
 
@@ -575,11 +578,6 @@ export struct HomePage {
       .hitTestBehavior(this.heroCollapsed ? HitTestMode.None : HitTestMode.Default)
       .accessibilityLevel(this.heroCollapsed ? 'no-hide-descendants' : 'auto')
       Column() {
-        // 出站模式卡：卡片列表的第一张，编辑组件时随首屏收起。
-        if (!this.editing) {
-          DashboardModeCard({ visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion })
-            .margin({ bottom: CARD_GAP })
-        }
         this.Cards()
       }
       .width('100%')
@@ -643,6 +641,7 @@ export struct HomePage {
 
   private skeletonHeight(id: string): number {
     if (dashboardCardHalf(id)) { return 138; }
+    if (id === 'mode') { return 56; }
     if (id === 'exit') { return 138; }
     if (id === 'lan') { return 104; }
     if (id === 'groups') { return 170; }
