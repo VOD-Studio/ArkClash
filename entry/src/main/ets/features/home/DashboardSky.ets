@@ -1,47 +1,78 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { clearColor, MaskPower, skyColors, SkyColors } from './DashboardHeroColors';
+import { alphaColor, clearColor, mixColor, MaskPower, skyColors, SkyColors } from './DashboardHeroColors';
 import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 
 // 设计稿以 390 宽画板、首屏内容从 114 开始为基准，光晕位置都换算成相对首屏顶部的偏移。
 const SKY_HEIGHT = 446;
 const MASK_CENTER = 134;
-const EAR_X = 34;
-const EAR_Y = 14;
 // 首屏淡没时天色保留四成，标题栏背后还留一点主题色。
 const SCROLL_FADE = 0.6;
 // 入场：光晕从 1.08 倍收回并淡入，像眼罩的光亮起来。
 const ENTER_CURVE = curves.cubicBezierCurve(0.2, 0.7, 0.2, 1);
 
-/** 一团椭圆光晕。用子组件而不是 @Builder：按值传参的 @Builder 不随页面宽度和主题刷新。 */
+/**
+ * 一团会漂移的色晕：径向渐变（中心有色、向外透明），没有模糊滤镜。active 时在原位附近缓慢往返漂移，
+ * 周期各不相同，叠在一起会互相混色；不 active（页面不可见、减弱动态、未连接）时停在原位，不做持续动画。
+ */
 @ComponentV2
-struct SkyGlow {
+struct SkyBloom {
   @Param centerX: number = 0;
   @Param centerY: number = 0;
-  @Param radiusX: number = 1;
-  @Param radiusY: number = 1;
-  @Param inner: string = '#00000000';
-  @Param middle: string = '#00000000';
-  @Param middleStop: number = 0;
+  @Param radius: number = 100;
+  @Param color: string = '#00000000';
+  @Param driftX: number = 0;
+  @Param driftY: number = 0;
+  @Param period: number = 20000;
+  @Param active: boolean = false;
+  @Local private offsetX: number = 0;
+  @Local private offsetY: number = 0;
+  @Local private grow: number = 1;
+  private timer: number = -1;
+
+  aboutToAppear(): void {
+    this.sync();
+  }
+
+  aboutToDisappear(): void {
+    if (this.timer >= 0) { clearTimeout(this.timer); }
+  }
+
+  @Monitor('active')
+  sync(): void {
+    if (this.timer >= 0) { clearTimeout(this.timer); this.timer = -1; }
+    // 监听回调里改的状态不进动画事务，跳出回调再开始；停止时用零时长动画终止旧的无限动画。
+    this.timer = setTimeout((): void => {
+      this.timer = -1;
+      const ui = this.getUIContext();
+      if (this.active) {
+        ui.animateTo({ duration: this.period, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate },
+          (): void => { this.offsetX = this.driftX; this.offsetY = this.driftY; this.grow = 1.16; });
+      } else {
+        ui.animateTo({ duration: 0 }, (): void => { this.offsetX = 0; this.offsetY = 0; this.grow = 1; });
+      }
+    }, 0);
+  }
 
   build() {
     Column()
-      .width(this.radiusX * 2)
-      .height(this.radiusX * 2)
+      .width(this.radius * 2)
+      .height(this.radius * 2)
       .radialGradient({
-        center: [this.radiusX, this.radiusX],
-        radius: this.radiusX,
-        colors: [[this.inner, 0], [this.middle, this.middleStop], [clearColor(this.middle), 1]]
+        center: [this.radius, this.radius],
+        radius: this.radius,
+        colors: [[this.color, 0], [alphaColor(this.color, 0.5), 0.45], [clearColor(this.color), 1]]
       })
-      .scale({ y: this.radiusY / this.radiusX })
-      .position({ x: this.centerX - this.radiusX, y: this.centerY - this.radiusX })
+      .position({ x: this.centerX - this.radius, y: this.centerY - this.radius })
+      .translate({ x: this.offsetX, y: this.offsetY })
+      .scale({ x: this.grow, y: this.grow })
   }
 }
 
 /**
- * 首页背后的径向光晕，画面是一张抽象的浣熊脸：浅色底是脸，眼罩下透出主题色的光，
- * 左右上角两团暖光对应图标的橘色耳朵。整层跟着首屏的眼罩滚动。不用模糊滤镜也没有无限动画，
- * 只在连接状态切换时淡入淡出。
+ * 首页背后的背景：浅底上几团小而软的色晕（径向渐变，没有模糊滤镜），已连接时各按不同周期缓慢漂移、
+ * 偶尔交叠混色，连上时从眼罩位置向外晕开；未连接是珍珠白底上几乎看不见的几团淡色，静止不动。
+ * 整层跟着首屏的眼罩滚动。持续漂移只在首页可见且没开减弱动态时才跑。
  */
 @ComponentV2
 export struct DashboardSky {
@@ -62,6 +93,23 @@ export struct DashboardSky {
     return skyColors(this.appStyle.palette.brand, this.appStyle.isDark, this.appStyle.palette.pageBackground);
   }
 
+  // 已连接的五团色晕：主题色 + 紫 / 青 / 淡粉，都是浅色，叠在一起会互相混色。
+  private bloom(index: number): string {
+    const dark = this.appStyle.isDark;
+    const base = dark ? 0xFF0E1220 : 0xFFFFFFFF;
+    const hues: number[] = [this.appStyle.palette.brand, 0xFF7B61FF, 0xFF2FB8E8, 0xFF3FC8D8, 0xFFE58AD8];
+    const mixes: number[] = dark ? [0.45, 0.38, 0.4, 0.3, 0.3] : [0.34, 0.38, 0.32, 0.26, 0.22];
+    const alphas: number[] = dark ? [0.34, 0.3, 0.3, 0.28, 0.28] : [0.4, 0.38, 0.32, 0.3, 0.26];
+    return alphaColor(mixColor(base, hues[index], mixes[index]), alphas[index]);
+  }
+
+  private offBloom(index: number): string {
+    if (this.appStyle.isDark) {
+      return alphaColor([0xFF1C2A44, 0xFF241F3B, 0xFF2A2230][index], [0.5, 0.4, 0.28][index]);
+    }
+    return alphaColor([0xFFD6E4FA, 0xFFE5E0F6, 0xFFF6E5DE][index], [0.4, 0.38, 0.3][index]);
+  }
+
   private layerOpacity(on: boolean): number {
     if (on) {
       return this.power === 'on' ? 1 : this.power === 'busy' ? 0.45 : 0;
@@ -74,21 +122,22 @@ export struct DashboardSky {
   Layer(on: boolean) {
     Stack({ alignContent: Alignment.TopStart }) {
       if (on) {
-        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER - 10, radiusX: 340, radiusY: 230,
-          inner: this.colors().onOuter, middle: this.colors().onOuter, middleStop: 0 })
-        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER + 2, radiusX: 220, radiusY: 104,
-          inner: this.colors().onInner, middle: this.colors().onInnerEdge, middleStop: 0.55 })
-        SkyGlow({ centerX: EAR_X, centerY: this.contentTop + EAR_Y, radiusX: 150, radiusY: 125,
-          inner: this.colors().ear, middle: this.colors().earEdge, middleStop: 0.5 })
-        SkyGlow({ centerX: this.skyWidth - EAR_X, centerY: this.contentTop + EAR_Y, radiusX: 150, radiusY: 125,
-          inner: this.colors().ear, middle: this.colors().earEdge, middleStop: 0.5 })
-        SkyGlow({ centerX: this.skyWidth - 50, centerY: this.contentTop + 226, radiusX: 220, radiusY: 150,
-          inner: this.colors().accent, middle: this.colors().accent, middleStop: 0 })
+        // 几团小而软的色晕，散在左边缘 / 右上 / 右下，眼罩周围和大部分区域保持干净的底色（设计稿「流动晕染」）
+        SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 130, color: this.bloom(0), driftX: 70, driftY: 46,
+          period: 19000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 30, centerY: this.contentTop - 10, radius: 125, color: this.bloom(1), driftX: -64, driftY: 52,
+          period: 23000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 60, centerY: this.contentTop + 330, radius: 135, color: this.bloom(2), driftX: -70, driftY: -44,
+          period: 29000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: 40, centerY: this.contentTop + 340, radius: 110, color: this.bloom(3), driftX: 60, driftY: -30,
+          period: 31000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 10, centerY: this.contentTop + 180, radius: 100, color: this.bloom(4), driftX: -50, driftY: 36,
+          period: 37000, active: this.motionEnabled && this.power !== 'off' })
       } else {
-        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER - 12, radiusX: 330, radiusY: 220,
-          inner: this.colors().offOuter, middle: this.colors().offOuter, middleStop: 0 })
-        SkyGlow({ centerX: this.skyWidth / 2, centerY: this.contentTop + MASK_CENTER, radiusX: 240, radiusY: 118,
-          inner: this.colors().offInner, middle: this.colors().offInnerEdge, middleStop: 0.55 })
+        // 未连接：珍珠白底上几乎看不见的冷蓝 / 淡紫 / 暖桃，静止不动
+        SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 125, color: this.offBloom(0), active: false })
+        SkyBloom({ centerX: this.skyWidth - 20, centerY: this.contentTop, radius: 120, color: this.offBloom(1), active: false })
+        SkyBloom({ centerX: this.skyWidth - 50, centerY: this.contentTop + 330, radius: 125, color: this.offBloom(2), active: false })
       }
     }
     .width('100%')
@@ -100,6 +149,7 @@ export struct DashboardSky {
         [this.appStyle.palette.pageBackground, 1]]
     })
     .opacity(this.layerOpacity(on))
+    .scale(on ? { x: this.power === 'on' ? 1 : 0.72, y: this.power === 'on' ? 1 : 0.72, centerX: '50%', centerY: this.contentTop + MASK_CENTER } : { x: 1, y: 1 })
     .animation({ duration: this.motionEnabled ? 1200 : 0, curve: Curve.EaseInOut })
   }
 
