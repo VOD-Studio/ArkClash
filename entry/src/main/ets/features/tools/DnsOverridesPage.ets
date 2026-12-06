@@ -1058,6 +1058,7 @@ export struct DnsOverridesPage {
         this.Content()
         Column()
           .bindSheet($$this.pickerShown, this.Picker, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.dns_override_add') }, height: SheetSize.LARGE,
             preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } },
@@ -1065,6 +1066,7 @@ export struct DnsOverridesPage {
           })
         Column()
           .bindSheet($$this.editorShown, this.Editor, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: this.field?.label ?? 'DNS' },
             height: this.field?.kind === 'list' || this.field?.kind === 'policy' ? SheetSize.LARGE : SheetSize.MEDIUM,
             preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
@@ -1072,6 +1074,7 @@ export struct DnsOverridesPage {
           })
         Column()
           .bindSheet($$this.serverSheetOpen, this.AddServerSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
             systemMaterial: this.appStyle.sheetMaterial(),
@@ -1079,6 +1082,7 @@ export struct DnsOverridesPage {
           })
         Column()
           .bindSheet($$this.hostsSheetOpen, this.HostsSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE, preferType: SheetType.BOTTOM, showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
             systemMaterial: this.appStyle.sheetMaterial(),

@@ -1003,6 +1003,7 @@ export struct LogsPage {
 
         RecordActionMenu({ menuState: this.menuState })
         Column().bindSheet($$this.actionsShown, this.ActionSheetContent, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
           preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),

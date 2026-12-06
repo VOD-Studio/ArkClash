@@ -565,20 +565,24 @@ export struct LocalProxyEditor {
         Scroll() { this.Form() }.width('100%').layoutWeight(1).align(Alignment.Top)
       }.width('100%').height('100%')
       Column().bindSheet($$this.optionsShown, this.OptionPicker, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: $r('app.string.local_proxy_add_option') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial()
       })
       Column().bindSheet($$this.valuesShown, this.ValuesSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: proxyFieldTitle(this.valuesField?.id ?? '') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (_action: DismissSheetAction): void => this.closeValues()
       })
       Column().bindSheet($$this.linksShown, this.LinkSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: $r('app.string.local_proxy_quick_edit') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (_action: DismissSheetAction): void => this.closeLink()
       })
       Column().bindSheet(this.decision !== '', this.DecisionSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT, title: { title: this.decision === 'delete' ?
           $r('app.string.action_delete') : $r('app.string.added_rules_unsaved') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),

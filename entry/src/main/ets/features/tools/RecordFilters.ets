@@ -86,6 +86,7 @@ export struct RecordActionMenu {
   build() {
     Column()
       .bindSheet($$this.menuState.shown, this.MenuContent, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: this.menuState.optionCount * 56 + 180, preferType: SheetType.BOTTOM,
         systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         onDisappear: (): void => { this.menuState.finish(); }

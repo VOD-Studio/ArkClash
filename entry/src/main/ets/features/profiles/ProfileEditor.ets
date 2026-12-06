@@ -426,6 +426,7 @@ export struct ProfileEditor {
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 24, bottom: 16 })
         .width('100%')
         .bindSheet($$this.sourceShown, this.SourceEditor(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillDismiss: (action: DismissSheetAction): void => this.closeSource((): void => action.dismiss())
         })

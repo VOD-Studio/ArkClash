@@ -188,6 +188,7 @@ export struct DashboardTab {
     .width('100%')
     .height('100%')
     .bindSheet($$this.addShown, this.Import, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.adding) { action.dismiss(); } }
     })

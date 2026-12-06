@@ -538,6 +538,7 @@ export struct ProxiesPage {
     })
     // 一个节点只能挂一个 bindSheet，动作表挂在内容列上，和根节点的保存冲突抽屉分开。
     .bindSheet($$this.actionsShown, this.NodeActionSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
       systemMaterial: this.appStyle.sheetMaterial(),
       onDisappear: (): void => { this.handleActionsDisappear(); }
@@ -560,6 +561,7 @@ export struct ProxiesPage {
     .height('100%')
     .backgroundColor(this.appStyle.palette.pageBackground)
     .bindSheet($$this.saveConflictShown, this.SaveConflictSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       title: { title: $r('app.string.proxy_save_conflict_title') },
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true,

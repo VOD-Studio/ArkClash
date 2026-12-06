@@ -453,12 +453,14 @@ export struct IconSetsPage {
           this.SetList()
         }
         Column().bindSheet($$this.sheetShown, this.Sheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.deleting ? $r('app.string.action_delete') : this.current !== undefined ?
             $r('app.string.network_options') : $r('app.string.script_import_url') },
           height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onWillDismiss: (action: DismissSheetAction): void => this.close((): void => action.dismiss())
         })
         Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground

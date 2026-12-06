@@ -678,11 +678,13 @@ export struct RuleSetsPage {
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
         }
         Column().bindSheet($$this.sheetShown, this.SheetBody, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.sheetTitle() }, height: this.sheetMode === 'delete' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onWillDismiss: (action: DismissSheetAction): void => this.closeSheet((): void => action.dismiss())
         })
         Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground

@@ -469,6 +469,7 @@ export struct ProxyFiltersPage {
       Stack() {
         this.Content()
         Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground
@@ -476,6 +477,7 @@ export struct ProxyFiltersPage {
       }
         .width('100%').height('100%')
         .bindSheet($$this.sheetShown, this.SheetBody, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.deleting ? $r('app.string.action_delete') :
             this.editing === undefined ? $r('app.string.action_add') : $r('app.string.action_edit') },
           height: SheetSize.FIT_CONTENT, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),

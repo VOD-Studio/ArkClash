@@ -386,7 +386,7 @@ export struct ScriptEditorPage {
             })
           }
         }.width('100%').height('100%')
-        .bindSheet($$this.nameShown, this.NameSheet(), { height: SheetSize.FIT_CONTENT,
+        .bindSheet($$this.nameShown, this.NameSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
           title: { title: $r('app.string.script_name_hint') }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { this.saveAfterName = false; action.dismiss(); },
           onDisappear: (): void => {
@@ -394,7 +394,7 @@ export struct ScriptEditorPage {
             else { this.saveAfterName = false; }
           } })
       }.width('100%').height('100%')
-      .bindSheet($$this.closeShown, this.CloseSheet(), { height: SheetSize.FIT_CONTENT,
+      .bindSheet($$this.closeShown, this.CloseSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
         title: { title: $r('app.string.profile_unsaved_title') }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onDisappear: (): void => { if (this.saveAfterName) { this.saveAfterName = false; this.save(); } } })
     }

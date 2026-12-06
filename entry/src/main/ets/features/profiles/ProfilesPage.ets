@@ -447,6 +447,7 @@ export struct ProfilesPage {
           Column() { this.Content() }
             .width('100%').height('100%')
             .bindSheet($$this.editShown, this.EditSheet(), {
+              scrollSizeMode: ScrollSizeMode.CONTINUOUS,
               height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
               onWillDismiss: (action: DismissSheetAction): void => {
                 if (this.customDraft !== undefined) {
@@ -456,15 +457,16 @@ export struct ProfilesPage {
               onDisappear: (): void => { this.draft = undefined; this.customDraft = undefined; } })
           }
           .width('100%').height('100%')
-          .bindSheet($$this.detailShown, this.DetailSheet(), { title: { title: $r('app.string.profile_details_title') },
+          .bindSheet($$this.detailShown, this.DetailSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_details_title') },
             height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
         }
         .width('100%').height('100%')
         .bindSheet($$this.sortShown, this.SortSheet(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false })
       }
       .width('100%').height('100%')
-      .bindSheet($$this.resultShown, this.ResultSheet(), { title: { title: $r('app.string.action_update_all') },
+      .bindSheet($$this.resultShown, this.ResultSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.action_update_all') },
         height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
     }
     .width('100%').height('100%')
@@ -473,6 +475,7 @@ export struct ProfilesPage {
     })
     .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number): void => this.clockVisible(visible && ratio > 0))
     .bindSheet($$this.addShown, this.AddSheet(), {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.addSource = ''; },
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.adding) { action.dismiss(); } } })
@@ -484,6 +487,7 @@ export struct ProfilesPage {
         Column() { this.PageSheets() }
           .width('100%').height('100%')
           .bindSheet($$this.qrShareShown, this.ShareSheet(), {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.profile_qr_share') }, height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
             onDisappear: (): void => { this.qrShareSource = ''; }
@@ -491,6 +495,7 @@ export struct ProfilesPage {
       }
       .width('100%').height('100%')
       .bindSheet($$this.addMenuShown, this.AddMenu(), {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.action_add') },
         height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
         systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
@@ -499,6 +504,7 @@ export struct ProfilesPage {
     }
     .width('100%').height('100%')
     .bindSheet($$this.removeShown, this.RemoveSheet(), {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false, enableOutsideInteractive: false,
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.removing) { action.dismiss(); } },

@@ -521,17 +521,20 @@ export struct LocalProxiesPage {
           } else { this.Rows() }
         }
         Column().bindSheet($$this.editShown, this.EditorSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.editorProxy === undefined ? $r('app.string.local_proxy_add') :
             $r('app.string.local_proxy_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => { this.editorDismiss++; }
         })
         Column().bindSheet($$this.deleteShown, this.DeleteSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: $r('app.string.action_delete') }, height: SheetSize.FIT_CONTENT, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
         })
         Column().bindSheet($$this.linksShown, this.LinksSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: $r('app.string.local_proxy_quick_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => this.closeLinks()

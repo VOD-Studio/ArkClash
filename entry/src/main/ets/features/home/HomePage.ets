@@ -622,6 +622,7 @@ export struct HomePage {
       radius: 24 })
     .onClick((): void => { if (this.drag.activeId === '') { this.addShown = true; } })
     .bindSheet($$this.addShown, this.AddSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
       systemMaterial: this.appStyle.sheetMaterial()
     })

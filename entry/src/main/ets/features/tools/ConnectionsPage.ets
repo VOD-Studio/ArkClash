@@ -639,6 +639,7 @@ export struct ConnectionsPage {
         .layoutWeight(1)
         .width('100%')
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
           preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),
@@ -647,6 +648,7 @@ export struct ConnectionsPage {
           onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
         })
         Column().bindSheet($$this.actionsShown, this.ActionSheetContent, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
           preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),

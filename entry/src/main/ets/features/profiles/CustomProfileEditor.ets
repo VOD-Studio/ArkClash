@@ -848,7 +848,7 @@ export struct CustomProfileEditor {
         }
       }
     }.width('100%').height('100%')
-      .bindSheet($$this.choiceOpen, this.ChoicesSheet(), { title: { title: this.choiceTitle },
+      .bindSheet($$this.choiceOpen, this.ChoicesSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.choiceTitle },
         height: SheetSize.LARGE, systemMaterial: this.style.sheetMaterial(), showClose: true,
         onDisappear: (): void => this.choose() })
   }

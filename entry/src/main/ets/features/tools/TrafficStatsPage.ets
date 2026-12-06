@@ -498,6 +498,7 @@ export struct TrafficStatsPage {
           this.DomainSection(this.currentReport())
 
           Column().bindSheet($$this.actionShown, this.ActionSheetContent, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
             preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(),

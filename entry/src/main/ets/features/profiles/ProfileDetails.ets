@@ -542,7 +542,7 @@ export struct ProfileDetails {
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onAppear((): void => { this.entered = true; })
-    .bindSheet($$this.sourceShown, this.SourcePreview(), { title: { title: this.item.name },
+    .bindSheet($$this.sourceShown, this.SourcePreview(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.item.name },
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
   }
 }

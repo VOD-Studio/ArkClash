@@ -478,6 +478,7 @@ export struct ScriptsPage {
         Column()
           // 两个抽屉的标题区由内容自己绘制，不用系统标题和关闭按钮，高度跟随内容。
           .bindSheet($$this.urlShown, this.UrlSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             // 键盘弹起时整个抽屉抬到键盘上方并压缩高度，主按钮滚动可达，不被键盘挡住。
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
@@ -486,6 +487,7 @@ export struct ScriptsPage {
           })
         Column()
           .bindSheet($$this.deleteShown, this.DeleteSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }

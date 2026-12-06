@@ -383,6 +383,7 @@ export struct NetworkPage {
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
       .bindSheet($$this.editing, this.Editor, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: this.editorTitle() },
         height: this.editKind === NetworkEditor.Routes || this.editKind === NetworkEditor.Exclusions ?
           SheetSize.LARGE : SheetSize.MEDIUM,

@@ -928,6 +928,7 @@ export struct GeneralPage {
           .clipContent(ContentClipMode.SAFE_AREA)
         Column()
           .bindSheet($$this.corePickerOpen, this.CoreOverridePicker, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.general_core_override_add') }, height: SheetSize.MEDIUM,
             preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.isSaving) { action.dismiss(); } },

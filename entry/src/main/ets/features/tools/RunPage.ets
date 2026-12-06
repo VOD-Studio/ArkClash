@@ -625,6 +625,7 @@ export struct RunPage {
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
       .bindSheet($$this.sheetOpen, this.SheetBody, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,

@@ -837,22 +837,26 @@ export struct ResourcesPage {
         .align(Alignment.Top)
         .clipContent(ContentClipMode.SAFE_AREA)
         .bindSheet($$this.editing, this.EditorSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
           onWillDismiss: (action: DismissSheetAction): void => this.dismissEditor((): void => action.dismiss()),
           onDisappear: (): void => { this.draft = undefined; this.presentFailures(); }
         })
         Column().bindSheet($$this.failuresShown, this.FailureSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.MEDIUM, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.failures = []; }
         })
         Column().bindSheet($$this.providerMenuShown, this.ProviderActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.providerMenuTarget?.name ?? '' },
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.finishProviderMenu(); }
         })
         Column().bindSheet($$this.geoMenuShown, this.GeoActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.geoMenuTarget?.id.toUpperCase() ?? '' },
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,

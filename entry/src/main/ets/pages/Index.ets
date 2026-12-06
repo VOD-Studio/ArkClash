@@ -748,6 +748,7 @@ struct Index {
       })
       .navDestination(this.Routes)
       .bindSheet($$this.installShown, this.InstallSheet(), {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         onWillDismiss: (action: DismissSheetAction): void => { if (!this.installingProfile) { action.dismiss(); } },
         onDisappear: (): void => this.finishInstall()

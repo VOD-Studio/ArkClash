@@ -387,6 +387,7 @@ export struct ThemePage {
         .width('100%')
         .constraintSize({ maxWidth: 640 })
         .bindSheet($$this.iconsOpen, this.IconSetSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
           preferType: SheetType.BOTTOM,
           showClose: false,
@@ -402,6 +403,7 @@ export struct ThemePage {
       .scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)
       .bindSheet($$this.fontsOpen, this.FontSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE,
         preferType: SheetType.BOTTOM,
         showClose: true,

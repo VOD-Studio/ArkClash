@@ -821,6 +821,7 @@ export struct KernelResourcesPage {
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
       .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,
@@ -829,6 +830,7 @@ export struct KernelResourcesPage {
         backgroundColor: this.appStyle.palette.cardBackground
       })
       .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,

@@ -48,6 +48,7 @@ export struct ProfileDetailsSheet {
     .width('100%')
     .height('100%')
     .bindSheet($$this.editing, this.Editor, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onWillDismiss: (action: DismissSheetAction): void => {
         if (this.customDraft !== undefined) {

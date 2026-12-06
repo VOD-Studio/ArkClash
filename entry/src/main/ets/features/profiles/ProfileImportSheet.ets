@@ -165,7 +165,7 @@ export struct ProfileImportSheet {
     }
     .height('100%')
     .width('100%')
-    .bindSheet($$this.resultShown, this.BatchResults(), { title: { title: $r('app.string.profile_import_batch') },
+    .bindSheet($$this.resultShown, this.BatchResults(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_import_batch') },
       preferType: SheetType.BOTTOM, height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
   }
 }

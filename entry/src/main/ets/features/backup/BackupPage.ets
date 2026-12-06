@@ -632,7 +632,7 @@ export struct BackupPage {
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)
-      .bindSheet($$this.sheetVisible, this.Sheet, { height: this.prompt === 'account' ? SheetSize.LARGE : SheetSize.MEDIUM,
+      .bindSheet($$this.sheetVisible, this.Sheet, { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: this.prompt === 'account' ? SheetSize.LARGE : SheetSize.MEDIUM,
         title: { title: this.sheetTitle() }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onDisappear: (): void => this.sheetClosed() })
     }

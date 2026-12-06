@@ -703,6 +703,7 @@ export struct AddedRulesPage {
         Column()
           // 规则编辑采用底部全屏大抽屉，预设列表同样用大尺寸；删除与对象动作表随内容自适应。
           .bindSheet($$this.editShown, this.EditorSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
@@ -711,18 +712,21 @@ export struct AddedRulesPage {
           })
         Column()
           .bindSheet($$this.actionSheetShown, this.RuleActionSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             backgroundColor: this.appStyle.palette.pageBackground
           })
         Column()
           .bindSheet($$this.presetsShown, this.PresetsSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           })
         Column()
           .bindSheet($$this.deleteShown, this.DeleteSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }

@@ -280,6 +280,7 @@ export struct DashboardLiveStatus {
       $r('app.string.live_status_title'))
     .onClick((): void => { this.expanded = true; })
     .bindSheet($$this.expanded, this.StatusSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       title: { title: $r('app.string.live_status_title') }, height: SheetSize.LARGE, showClose: true,
       systemMaterial: this.appStyle.sheetMaterial(),
       onDisappear: (): void => {

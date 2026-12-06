@@ -274,6 +274,7 @@ export struct ProfileRuleOptions {
     Column() {
       SettingsSection({ rows: (): void => this.Options() })
       Column().bindSheet($$this.exitsShown, this.ExitSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.added_rules_exits') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onDisappear: (): void => {
@@ -283,10 +284,12 @@ export struct ProfileRuleOptions {
         }
       })
       Column().bindSheet($$this.targetShown, this.TargetSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: this.activeExit || $r('app.string.standard_match_target') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial()
       })
       Column().bindSheet($$this.globalsShown, this.GlobalSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.standard_global_rules') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } },
