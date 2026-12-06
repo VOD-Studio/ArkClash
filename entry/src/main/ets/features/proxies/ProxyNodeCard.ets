@@ -1,5 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { uiResourceText } from '../../components/ResourceText';
+import { splitNodeTag } from '../../components/NodeRegion';
+import { NodeTagChip } from '../../components/NodeTagChip';
 import { ProxyDelay } from './ProxyDelay';
 import { proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
 import { ProxyDensity } from './ProxyLogic';
@@ -101,7 +103,7 @@ export struct ProxyNodeCard {
       Column() {
         Row() {
           ProxyNodeName({ node: this.node, textSize: this.tight ? 13 : 14.5, leading: this.tight ? 17 : 19,
-            lines: this.cardType === 'compact' ? 1 : 2 })
+            lines: this.cardType === 'compact' ? 1 : 2, stripTag: !this.tight })
         }
         .width('100%')
         .height((this.cardType === 'compact' ? 19 : 38) * this.env.textScale)
@@ -110,21 +112,12 @@ export struct ProxyNodeCard {
         .hitTestBehavior(HitTestMode.None)
         Row({ space: 6 }) {
           if (!this.tight) {
-            if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
-              Text() {
-                Span(proxyNodeProtocol(this.node))
-                Span(` · ${this.node.leafName}`)
-              }
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(11.5)
-              .lineHeight(15)
-              .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-              .hitTestBehavior(HitTestMode.None)
-            } else {
-              Text(proxyNodeProtocol(this.node))
+            Row({ space: 4 }) {
+              if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+                Text() {
+                  Span(proxyNodeProtocol(this.node))
+                  Span(` · ${this.node.leafName}`)
+                }
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(11.5)
                 .lineHeight(15)
@@ -133,7 +126,24 @@ export struct ProxyNodeCard {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
                 .hitTestBehavior(HitTestMode.None)
+              } else {
+                Text(proxyNodeProtocol(this.node))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(11.5)
+                  .lineHeight(15)
+                  .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                  .hitTestBehavior(HitTestMode.None)
+              }
+              if (splitNodeTag(this.node.name).tag !== '') {
+                NodeTagChip({ tag: splitNodeTag(this.node.name).tag, multiplier: splitNodeTag(this.node.name).multiplier })
+              }
             }
+            .layoutWeight(1)
+            .clip(true)
+            .hitTestBehavior(HitTestMode.None)
           }
           Row() {
             ProxyDelay({ node: this.node, env: this.env,

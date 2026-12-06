@@ -1,4 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { splitNodeTag } from '../../components/NodeRegion';
+import { NodeTagChip } from '../../components/NodeTagChip';
 import { LeafBadge } from '../../components/LeafBadge';
 import { uiResourceText } from '../../components/ResourceText';
 import { ProxyDelay } from './ProxyDelay';
@@ -98,20 +100,12 @@ export struct ProxyNodeEntry {
         }
         Column() {
           ProxyNodeName({ node: this.node, textSize: 15.5, leading: 21, lines: 1 })
-          if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
-            Text() {
-              Span(proxyNodeProtocol(this.node))
-              Span(` · ${this.node.leafName}`)
-            }
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-            .maxLines(1)
-            .wordBreak(WordBreak.BREAK_ALL)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          } else {
-            Text(proxyNodeProtocol(this.node))
+          Row({ space: 6 }) {
+            if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
+              Text() {
+                Span(proxyNodeProtocol(this.node))
+                Span(` · ${this.node.leafName}`)
+              }
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
               .lineHeight(16)
@@ -119,7 +113,24 @@ export struct ProxyNodeEntry {
               .maxLines(1)
               .wordBreak(WordBreak.BREAK_ALL)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else {
+              Text(proxyNodeProtocol(this.node))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .lineHeight(16)
+                .fontColor(this.node.leafRetired ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .wordBreak(WordBreak.BREAK_ALL)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+
+            if (splitNodeTag(this.node.name).tag !== '') {
+              NodeTagChip({ tag: splitNodeTag(this.node.name).tag, multiplier: splitNodeTag(this.node.name).multiplier })
+            }
           }
+          .width('100%')
+          .height(16 * this.env.textScale)
+          .alignItems(VerticalAlign.Center)
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
