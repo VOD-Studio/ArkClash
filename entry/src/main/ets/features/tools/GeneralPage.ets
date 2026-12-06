@@ -935,7 +935,8 @@ export struct GeneralPage {
           })
         Column()
           .bindSheet($$this.editing, this.EditorSheet, {
-            title: { title: this.editorTitle() }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+            title: { title: this.editorTitle() },
+            detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
             onWillDismiss: (action: DismissSheetAction): void => {
               if (!this.isSaving) { action.dismiss(); this.closeEditor(); }

@@ -299,6 +299,7 @@ export struct NodeSheet {
     }
     .width('100%')
     .layoutWeight(1)
+    .cachedCount(6)
     .padding({ left: 8, right: 8 })
     .contentEndOffset(24)
     .scrollBar(BarState.Off)

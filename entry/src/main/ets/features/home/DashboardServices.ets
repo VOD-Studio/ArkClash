@@ -328,7 +328,7 @@ export struct DashboardServices {
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE], preferType: SheetType.BOTTOM,
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS, preferType: SheetType.BOTTOM,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.managing = false; }
     })

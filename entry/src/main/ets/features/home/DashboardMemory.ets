@@ -206,7 +206,8 @@ export struct DashboardMemory {
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.card_memory') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: $r('app.string.card_memory') },
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true
     })
   }

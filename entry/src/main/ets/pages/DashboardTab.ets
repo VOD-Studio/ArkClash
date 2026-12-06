@@ -171,14 +171,15 @@ export struct DashboardTab {
         .height('100%')
         .bindSheet($$this.detailShown, this.Details, {
           title: { title: $r('app.string.profile_details_title') },
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE], systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.detailItem = undefined; }
         })
       }
       .width('100%')
       .height('100%')
       .bindSheet($$this.nodeShown, this.Nodes, {
-        detents: ['76%', SheetSize.LARGE], preferType: SheetType.BOTTOM,
+        detents: ['76%', SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS, preferType: SheetType.BOTTOM,
         systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         // 抽屉里测过速或换过节点，收起后首屏和代理组卡重读。
         onDisappear: (): void => { this.latencyRevision++; }

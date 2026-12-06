@@ -112,7 +112,8 @@ export struct DashboardVpn {
     .accessibilityDescription($r('app.string.dash_vpn_capability'))
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.dash_vpn') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: $r('app.string.dash_vpn') },
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true
     })
   }

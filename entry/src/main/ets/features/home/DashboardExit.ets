@@ -194,7 +194,8 @@ export struct DashboardExit {
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .accessibilityDescription($r('app.string.dash_exit_hint'))
     .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.dash_exit_details') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: $r('app.string.dash_exit_details') },
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true
     })
   }

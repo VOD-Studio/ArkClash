@@ -1012,7 +1012,8 @@ export struct LogsPage {
         })
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
           title: { title: $r('app.string.logs_detail') },
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE], systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => this.closeDetails()
         })
