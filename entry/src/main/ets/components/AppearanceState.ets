@@ -23,6 +23,8 @@ export class AppearanceSettings {
   swatches: number[];
   style: AppearanceColorStyle = 'vivid';
   floating: boolean = true;
+  // 悬浮页签栏旁的连接按钮（迷你栏）。关闭后只在首页眼罩上连接和断开。
+  runButton: boolean = true;
   motion: AppearanceMotion = 'slide';
   glass: AppearanceGlass = 'standard';
   font: string = '';
@@ -42,6 +44,7 @@ export class AppearanceSettings {
     copy.seed = this.seed;
     copy.style = this.style;
     copy.floating = this.floating;
+    copy.runButton = this.runButton;
     copy.motion = this.motion;
     copy.glass = this.glass;
     copy.font = this.font;
@@ -76,6 +79,7 @@ function decodeAppearance(text: string): AppearanceSettings {
   }
   config.pureBlack = raw['pureBlack'] === true;
   config.floating = raw['floating'] !== false;
+  config.runButton = raw['runButton'] !== false;
   config.motion = raw['motion'] === 'fade' ? 'fade' : 'slide';
   const glass = raw['glass'];
   if (glass === 'none' || glass === 'ultra') { config.glass = glass as AppearanceGlass; }
@@ -125,6 +129,7 @@ export class AppearanceState {
   @Trace dark: boolean = false;
   @Trace fontFamily: string = '';
   @Trace floating: boolean = true;
+  @Trace runButton: boolean = true;
   @Trace motion: AppearanceMotion = 'slide';
   @Trace glass: AppearanceGlass = 'standard';
   @Trace systemSeed: number = DEFAULT_APPEARANCE_SEED;
@@ -257,6 +262,7 @@ export class AppearanceState {
     this.config = next;
     this.fontFamily = next.font;
     this.floating = next.floating;
+    this.runButton = next.runButton;
     this.motion = next.motion;
     this.glass = next.glass;
     if (previous.mode !== next.mode) {

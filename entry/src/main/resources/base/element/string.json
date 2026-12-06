@@ -7899,6 +7899,14 @@
     {
       "name": "records_confirm_close_all",
       "value": "Close all"
+    },
+    {
+      "name": "theme_run_button",
+      "value": "Connection button"
+    },
+    {
+      "name": "theme_run_button_hint",
+      "value": "Round switch next to the floating bar; when off, connect from the mask on Home"
     }
   ]
 }

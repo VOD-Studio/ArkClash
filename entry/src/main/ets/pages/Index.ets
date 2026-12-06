@@ -272,13 +272,14 @@ struct Index {
       barBottomMargin: FLOATING_BAR_MARGIN,
       adaptToHandedness: true,
       systemMaterialEffect: hdsGlass(this.appStyle.glass),
-      miniBar: {
+      // 设置里关掉连接按钮就不放迷你栏，只剩页签。
+      miniBar: this.appStyle.runButton ? {
         miniBarBuilder: () => this.MiniBar(),
         onBarStyleChange: (miniBarStyle: HdsBarStyle, _tabBarStyle: HdsBarStyle, _miniBarWidth: number,
           _tabBarWidth: number, _mode: HdsTabsBarChangeMode) => {
           this.miniBarExpanded = this.appStyle.floating && miniBarStyle === HdsBarStyle.EXPAND;
         }
-      }
+      } : undefined
     };
   }
 
@@ -772,6 +773,7 @@ struct Index {
       expanded: this.miniBarExpanded,
       visible: this.foreground && this.mainVisible,
       profileId: this.activeProfile()?.id ?? '',
+      motionEnabled: !this.reduceMotion,
       onOpen: () => this.tabs.changeIndex(Tab.Proxies)
     })
   }

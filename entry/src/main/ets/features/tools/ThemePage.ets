@@ -312,6 +312,26 @@ export struct ThemePage {
       (index: number): void => {
         this.change((config: AppearanceSettings): void => { config.floating = index === 0; });
       })
+    // 连接按钮是悬浮栏旁边的圆形开关键，只有悬浮导航栏才有。
+    if (this.appStyle.floating) {
+      this.Rule()
+      Row({ space: 12 }) {
+        Text($r('app.string.theme_run_button'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.appStyle.runButton })
+          .accessibilityText($r('app.string.theme_run_button'))
+          .selectedColor(this.appStyle.palette.brand)
+          .onChange((isOn: boolean): void => {
+            this.change((config: AppearanceSettings): void => { config.runButton = isOn; });
+          })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 56 })
+      .padding({ left: 16, right: 16 })
+    }
     this.Rule()
     this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, 'glass',
       (index: number): void => {
@@ -380,6 +400,7 @@ export struct ThemePage {
           })
           SettingsSection({
             heading: $r('app.string.theme_section_interface'),
+            footer: this.appStyle.floating ? $r('app.string.theme_run_button_hint') : '',
             rows: (): void => this.InterfaceRows()
           })
         }

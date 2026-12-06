@@ -7879,6 +7879,14 @@
     {
       "name": "records_confirm_close_all",
       "value": "全部关闭"
+    },
+    {
+      "name": "theme_run_button",
+      "value": "连接按钮"
+    },
+    {
+      "name": "theme_run_button_hint",
+      "value": "悬浮栏旁的开关键；关闭后在首页眼罩上操作"
     }
   ]
 }
