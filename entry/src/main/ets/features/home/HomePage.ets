@@ -444,7 +444,8 @@ export struct HomePage {
         .padding(0)
         .backgroundColor($r('app.color.dash_remove_background'))
         .border({ width: 2.5, color: this.appStyle.palette.pageBackground, radius: 16 })
-        .enabled(!this.settings.saving && !this.settings.hasDraft)
+        // 保存期间只拦截点击，不用 enabled：它会把移除键整体调淡，拖完一张卡所有 − 都会闪一下。
+        .hitTestBehavior(this.settings.saving || this.settings.hasDraft ? HitTestMode.None : HitTestMode.Default)
         .accessibilityText($r('app.string.dash_remove'))
         .position({ x: 0, y: 0 })
         .translate({ x: -9.5, y: -9.5 })
@@ -794,7 +795,8 @@ export struct HomePage {
         .scale({ x: this.editing ? 0.88 : 1, y: this.editing ? 0.88 : 1 })
         .hitTestBehavior(this.editing ? HitTestMode.None : HitTestMode.Default)
         .accessibilityLevel(this.editing ? 'no-hide-descendants' : 'auto')
-        Button(this.settings.saving ? $r('app.string.dash_saving') : $r('app.string.dash_done'))
+        // 文案固定为「完成」：拖动落定会触发保存，若随 saving 换成「保存中」，按钮宽度跟着变、会闪一下。
+        Button($r('app.string.dash_done'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)
           .fontWeight(600)
