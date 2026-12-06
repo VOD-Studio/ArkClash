@@ -1,6 +1,6 @@
 import { AppearanceColorStyle, appearanceHex } from '../../components/AppearancePalette';
 import {
-  AppearanceGlass, AppearanceMode, AppearanceSettings, AppearanceState, appAppearance
+  AppearanceGlass, AppearanceMode, AppearanceMotion, AppearanceSettings, AppearanceState, appAppearance
 } from '../../components/AppearanceState';
 import { AppIcon } from '../../components/AppIcon';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
@@ -41,6 +41,11 @@ const NAV_OPTIONS: CapsuleSegOption[] = [
   { key: 'docked', label: $r('app.string.theme_docked') }
 ];
 
+const MOTION_OPTIONS: CapsuleSegOption[] = [
+  { key: 'slide', label: $r('app.string.theme_slide') },
+  { key: 'fade', label: $r('app.string.theme_fade') }
+];
+
 interface IconSetOption {
   key: string;
   label: Resource;
@@ -76,7 +81,7 @@ struct ThemeSegRow {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param label: Resource = $r('app.string.theme_mode');
   @Param options: CapsuleSegOption[] = [];
-  // mode / darkBg / style / scale / nav / glass
+  // mode / darkBg / style / scale / nav / motion / glass
   @Param field: string = 'mode';
   @Param reduceMotion: boolean = true;
   @Event onSelect: (idx: number) => void = () => {};
@@ -92,6 +97,7 @@ struct ThemeSegRow {
         return scale <= 0.92 ? 0 : (scale >= 1.1 ? 2 : 1);
       }
       case 'nav': return this.appStyle.floating ? 0 : 1;
+      case 'motion': return this.appStyle.motion === 'fade' ? 1 : 0;
       default: return this.appStyle.glass === 'none' ? 0 : 1;
     }
   }
@@ -386,6 +392,12 @@ export struct ThemePage {
       .constraintSize({ minHeight: 56 })
       .padding({ left: 16, right: 16 })
     }
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_tab_motion'), MOTION_OPTIONS, 'motion',
+      (index: number): void => {
+        const motion: AppearanceMotion = index === 1 ? 'fade' : 'slide';
+        this.change((config: AppearanceSettings): void => { config.motion = motion; });
+      })
     this.Rule()
     this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, 'glass',
       (index: number): void => {
