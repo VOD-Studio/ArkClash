@@ -14,6 +14,8 @@ export struct LeafBadge {
   @Param glyph: string = '';
   // 纯图标样式：不画四叶底，内容用品牌色。
   @Param plain: boolean = false;
+  // 占位样式：虚线轮廓里一个小地球，表示这里连上之后才有内容。
+  @Param ghost: boolean = false;
 
   private ink(): ResourceColor {
     return this.active || this.plain ? this.appStyle.palette.brand : $r('sys.color.font_secondary');
@@ -21,7 +23,23 @@ export struct LeafBadge {
 
   build() {
     Stack() {
-      if (!this.plain) {
+      if (this.ghost) {
+        Shape() {
+          Path().commands(NODE_BADGE)
+            .fillOpacity(0)
+            .stroke($r('sys.color.font_tertiary'))
+            .strokeWidth(1.2)
+            .strokeDashArray([3, 3])
+            .strokeOpacity(0.7)
+        }
+        .viewPort({ x: '0px', y: '0px', width: `${NODE_BADGE_VIEW}px`, height: `${NODE_BADGE_VIEW}px` })
+        .width(this.leafSize)
+        .height(this.leafSize)
+        SymbolGlyph($r('sys.symbol.worldclock'))
+          .fontSize(this.leafSize * 0.42)
+          .fontColor([$r('sys.color.font_tertiary')])
+          .opacity(0.8)
+      } else if (!this.plain) {
         Shape() {
           Path().commands(NODE_BADGE)
             .fill(this.active ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
@@ -31,7 +49,9 @@ export struct LeafBadge {
         .width(this.leafSize)
         .height(this.leafSize)
       }
-      if (this.glyph !== '') {
+      if (this.ghost) {
+        // 占位只画轮廓和小地球。
+      } else if (this.glyph !== '') {
         AppGlyph({ name: this.glyph, iconSize: this.leafSize / 2, iconColor: this.ink() })
       } else {
         Text(this.code)

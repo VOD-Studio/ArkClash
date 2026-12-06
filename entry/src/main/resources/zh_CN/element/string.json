@@ -7891,6 +7891,14 @@
     {
       "name": "card_mode",
       "value": "出站模式"
+    },
+    {
+      "name": "dash_exit_off",
+      "value": "尚未连接"
+    },
+    {
+      "name": "dash_exit_off_hint",
+      "value": "连接后显示出口 IP 与归属"
     }
   ]
 }

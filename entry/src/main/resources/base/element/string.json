@@ -7911,6 +7911,14 @@
     {
       "name": "card_mode",
       "value": "Outbound mode"
+    },
+    {
+      "name": "dash_exit_off",
+      "value": "Not connected"
+    },
+    {
+      "name": "dash_exit_off_hint",
+      "value": "Exit IP and origin appear after connecting"
     }
   ]
 }

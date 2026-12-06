@@ -38,7 +38,7 @@ export struct DashboardExit {
 
   private address(): ResourceStr {
     if (!this.conn.connected) {
-      return '—';
+      return $r('app.string.dash_exit_off');
     }
     if (this.settings.hideIp) {
       return '*****';
@@ -50,7 +50,7 @@ export struct DashboardExit {
   }
 
   private origin(): ResourceStr {
-    if (!this.conn.connected) { return $r('app.string.dash_exit_after_connect'); }
+    if (!this.conn.connected) { return $r('app.string.dash_exit_off_hint'); }
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
     const parts: string[] = [];
@@ -99,6 +99,30 @@ export struct DashboardExit {
     return this.conn.connected && this.probe.result === undefined && !this.probe.failed;
   }
 
+  @Builder
+  GhostChip(label: ResourceStr) {
+    Text(label)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(11.5)
+      .fontWeight(600)
+      .fontColor($r('sys.color.font_tertiary'))
+      .padding({ left: 8, right: 8 })
+      .height(22)
+      .borderRadius(11)
+      .border({ width: 1, color: this.appStyle.palette.track, radius: 11 })
+      .maxLines(1)
+  }
+
+  @Builder
+  GhostChips() {
+    Row({ space: 6 }) {
+      this.GhostChip($r('app.string.dash_ip_type'))
+      this.GhostChip($r('app.string.dash_ip_quality'))
+    }
+    .width('100%')
+    .height(22)
+  }
+
   build() {
     Column() {
       DashboardCardHeader({
@@ -135,8 +159,9 @@ export struct DashboardExit {
               .fontWeight(600)
               .letterSpacing(-0.2)
               .fontFeature('"tnum" on')
-              .fontColor(this.conn.connected && this.probe.failed && this.probe.result === undefined &&
-                !this.settings.hideIp ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+              .fontColor(!this.conn.connected ? $r('sys.color.font_tertiary') :
+                this.probe.failed && this.probe.result === undefined && !this.settings.hideIp ?
+                $r('app.color.status_error') : $r('sys.color.font_primary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
@@ -160,7 +185,7 @@ export struct DashboardExit {
               .lineHeight(18)
               .height(18)
               .width('100%')
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor(this.conn.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ top: 3 })
@@ -170,8 +195,10 @@ export struct DashboardExit {
         .layoutWeight(1)
         // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
         Stack() {
-          if (this.countryCode() !== '') {
-            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: this.conn.connected })
+          if (!this.conn.connected) {
+            LeafBadge({ leafSize: 40, ghost: true })
+          } else if (this.countryCode() !== '') {
+            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: true })
           }
         }
         .width(40)
@@ -180,13 +207,18 @@ export struct DashboardExit {
       .width('100%')
       .alignItems(VerticalAlign.Center)
       .margin({ top: 12 })
-      // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动。
-      DashboardIpQuality({ quality: this.probe.quality,
-        busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
-        .margin({ top: 10 })
-        .visibility(this.conn.connected ? Visibility.Visible : Visibility.Hidden)
-        .opacity(this.conn.connected ? 1 : 0)
-        .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
+      // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动：未连接时画成空心标签，连上后原位变实。
+      Stack({ alignContent: Alignment.TopStart }) {
+        if (this.conn.connected) {
+          DashboardIpQuality({ quality: this.probe.quality,
+            busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
+        } else {
+          this.GhostChips()
+        }
+      }
+      .width('100%')
+      .height(22)
+      .margin({ top: 10 })
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
