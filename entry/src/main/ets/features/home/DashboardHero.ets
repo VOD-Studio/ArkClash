@@ -1,15 +1,12 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import {
-  CapsuleSegmentButtonV2, ColorMetrics, curves, display, LengthMetrics, SegmentButtonV2ItemOptions,
-  SegmentButtonV2Items, TextModifier
-} from '@kit.ArkUI';
+import { curves, display } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
-import { getMainGroup, GroupSummary, OutboundMode } from '../../client/Controller';
+import { getMainGroup, GroupSummary } from '../../client/Controller';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { traffic, Traffic } from '../../client/Traffic';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
@@ -24,7 +21,6 @@ import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
 
-const HERO_MODES: OutboundMode[] = ['rule', 'global', 'direct'];
 // 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
 const MASK_MAX_WIDTH = 304;
 const MASK_SIDE = 27;
@@ -84,7 +80,6 @@ export struct DashboardHero {
   @Local clock: number = Date.now();
   @Local heroWidth: number = 0;
   @Local private shown: boolean = true;
-  @Local private modeItems: SegmentButtonV2Items = new SegmentButtonV2Items([]);
   private timer: number = -1;
   private appeared: boolean = false;
   private groupGeneration: number = 0;
@@ -94,7 +89,6 @@ export struct DashboardHero {
     this.shown = !this.entering;
     this.appeared = true;
     this.heroWidth = this.initialHeroWidth();
-    this.buildModeItems();
     this.sync();
     this.refreshGroup();
   }
@@ -160,26 +154,6 @@ export struct DashboardHero {
         this.group = group;
       }
     }).catch((): void => {});
-  }
-
-  // 分段组件同时给图标和文字时固定上下排；设计稿是同一行，所以把系统图标的字符拼在文字前面。
-  // 拼出的字符串不随资源自动更新，页面重新可见时按当前语言重取。
-  @Monitor('visible', 'appStyle.fontFamily')
-  buildModeItems(): void {
-    this.modeItems = new SegmentButtonV2Items([
-      this.modeItem($r('sys.symbol.list_bullet'), $r('app.string.mode_rule')),
-      this.modeItem($r('sys.symbol.worldclock'), $r('app.string.mode_global')),
-      this.modeItem($r('sys.symbol.arrow_right'), $r('app.string.mode_direct'))
-    ]);
-  }
-
-  private modeItem(symbol: Resource, label: Resource): SegmentButtonV2ItemOptions {
-    const manager = this.context.resourceManager;
-    return {
-      text: `${String.fromCodePoint(manager.getSymbol(symbol.id))} ${manager.getStringSync(label.id)}`,
-      accessibilityText: label,
-      textModifier: new TextModifier().fontFamily(this.appStyle.fontFamily)
-    };
   }
 
   private stopTimer(): void {
@@ -347,19 +321,6 @@ export struct DashboardHero {
   private maskWidth(): number {
     if (this.heroWidth <= 0) { return MASK_MAX_WIDTH; }
     return Math.min(MASK_MAX_WIDTH, this.heroWidth - MASK_SIDE * 2);
-  }
-
-  private async chooseMode(index: number): Promise<void> {
-    const mode = HERO_MODES[index];
-    if (!this.appeared || !this.visible || !this.interactive || mode === undefined || mode === this.conn.mode ||
-      this.conn.modePending || this.conn.busy) {
-      return;
-    }
-    try {
-      await this.conn.changeMode(mode);
-    } catch (e) {
-      this.showError($r('app.string.dash_mode_failed'));
-    }
   }
 
   @Builder
@@ -706,41 +667,9 @@ export struct DashboardHero {
       .opacity(this.shown ? 1 : 0)
       .translate({ y: this.shown ? 0 : ENTER_RISE })
       .animation(this.enterMotion(500, 240))
-      Column() {
-        CapsuleSegmentButtonV2({
-          items: this.modeItems,
-          selectedIndex: Math.max(0, HERO_MODES.indexOf(this.conn.mode as OutboundMode)),
-          $selectedIndex: (index: number): void => { this.chooseMode(index); },
-          enableStateAnimation: this.motionEnabled,
-          buttonMinHeight: LengthMetrics.vp(48),
-          buttonPadding: LengthMetrics.vp(4),
-          itemMinHeight: LengthMetrics.vp(40),
-          itemFontSize: LengthMetrics.fp(14.5),
-          itemSelectedFontSize: LengthMetrics.fp(14.5),
-          itemFontWeight: FontWeight.Medium,
-          itemSelectedFontWeight: FontWeight.Medium,
-          itemFontColor: ColorMetrics.resourceColor($r('sys.color.font_secondary')),
-          itemSelectedBackgroundColor: ColorMetrics.numeric(this.appStyle.palette.cardBackground),
-          itemSelectedFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
-            ColorMetrics.resourceColor($r('sys.color.font_primary')),
-          itemSelectedSymbolFontColor: this.conn.connected ? ColorMetrics.numeric(this.appStyle.palette.brand) :
-            ColorMetrics.resourceColor($r('sys.color.font_primary')),
-          backgroundSystemMaterial: this.appStyle.regularMaterial()
-        })
-          .width('100%')
-          // 不把 visible 和 interactive 放进 enabled：离场和收起首屏期间 enabled(false) 会把分段条瞬时调淡。
-          .enabled(!this.conn.modePending && !this.conn.busy)
-          .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
-          .accessibilityDescription(this.conn.modeError)
-      }
-      .width('100%')
-      .margin({ top: 18 })
-      .opacity(this.shown ? 1 : 0)
-      .translate({ y: this.shown ? 0 : ENTER_RISE })
-      .animation(this.enterMotion(500, 300))
     }
     .width('100%')
-    .padding({ bottom: 22 })
+    .padding({ bottom: 14 })
     .onAppear((): void => { this.shown = true; })
     .translate({ y: parallaxShift(this.scrollOffset) })
     .scale({ x: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK,

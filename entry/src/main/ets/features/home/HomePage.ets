@@ -23,6 +23,7 @@ import { DashboardAddSheet } from './DashboardAddSheet';
 import { DashboardGrip } from './DashboardGrip';
 import { DashboardLiveStatus } from './DashboardLiveStatus';
 import { DashboardExit } from './DashboardExit';
+import { DashboardModeCard } from './DashboardModeCard';
 import { DashboardHero } from './DashboardHero';
 import { MaskPower } from './DashboardHeroColors';
 import { DashboardSky } from './DashboardSky';
@@ -574,6 +575,11 @@ export struct HomePage {
       .hitTestBehavior(this.heroCollapsed ? HitTestMode.None : HitTestMode.Default)
       .accessibilityLevel(this.heroCollapsed ? 'no-hide-descendants' : 'auto')
       Column() {
+        // 出站模式卡：卡片列表的第一张，编辑组件时随首屏收起。
+        if (!this.editing) {
+          DashboardModeCard({ visible: this.visible, interactive: !this.editing, motionEnabled: this.visible && !this.reduceMotion })
+            .margin({ bottom: CARD_GAP })
+        }
         this.Cards()
       }
       .width('100%')
