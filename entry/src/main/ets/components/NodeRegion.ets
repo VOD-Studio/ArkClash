@@ -28,3 +28,24 @@ export function nodeRegionName(name: string): string {
     return code;
   }
 }
+
+/** 节点名拆成名字和前缀标签：真实节点名多是「【1.5x】中转|台湾 HiNet」，倍率单独做成小标签，名字只留线路和地区。 */
+export interface NodeNameParts {
+  name: string;
+  /** 前缀标签原文，如 1.5x；没有就是空串。 */
+  tag: string;
+  /** 标签是倍率时的数值；不是倍率为 0。 */
+  multiplier: number;
+}
+
+const NODE_TAG: RegExp = new RegExp('^【([^】]+)】\\s*');
+
+export function splitNodeTag(raw: string): NodeNameParts {
+  const hit = NODE_TAG.exec(raw);
+  if (hit === null) {
+    return { name: raw, tag: '', multiplier: 0 };
+  }
+  const value = parseFloat(hit[1]);
+  const isRate = /^\d+(\.\d+)?\s*[xX×]$/.test(hit[1].trim());
+  return { name: raw.slice(hit[0].length), tag: hit[1].trim(), multiplier: isRate && Number.isFinite(value) ? value : 0 };
+}

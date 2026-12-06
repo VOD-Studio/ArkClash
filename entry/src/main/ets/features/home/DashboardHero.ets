@@ -16,7 +16,7 @@ import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './D
 import { MaskPower } from './DashboardHeroColors';
 import { PulseDots } from '../../components/PulseDots';
 import { DashboardMask } from './DashboardMask';
-import { nodeRegionCode, nodeRegionName } from '../../components/NodeRegion';
+import { NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
 import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
 import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
@@ -31,7 +31,11 @@ const MASK_SIDE = 27;
 // 与 HomePage 的内容区上限一致，首帧按屏宽预估眼罩宽度，避免 onAreaChange 后二次改高度。
 const HERO_CONTENT_MAX_WIDTH = 560;
 // 延迟列与累计流量预留常见最大位数宽度，避免数字或标签变化带着相邻元素横移。
-const LATENCY_COL_MIN_WIDTH = 66;
+const LATENCY_PILL_MIN_WIDTH = 64;
+// 时长（00:00:00）的固定宽度，秒数变化不推挤后面的标签。
+const UPTIME_MIN_WIDTH = 64;
+// 节点行固定高度：名称一行 + 状态一行，名称长短都不影响下面的眼罩位置。
+const NODE_ROW_HEIGHT = 56;
 const TOTAL_TRAFFIC_MIN_WIDTH = 62;
 // 入场（设计稿 v2.7）：节点行 60ms、眼罩 120ms、速率 240ms、出站模式 300ms 依次上浮出现，
 // 眼罩带一点回弹放大到位。只动 opacity / transform，第一帧就是真实内容、可以点。
@@ -388,25 +392,108 @@ export struct DashboardHero {
     .accessibilityLevel('no')
   }
 
+  // 名称拆出倍率前缀；占位文案（Resource）不拆。
+  private nodeParts(): NodeNameParts {
+    const name = this.nodeName();
+    return typeof name === 'string' ? splitNodeTag(name) : { name: '', tag: '', multiplier: 0 };
+  }
+
+  private nodeTitle(): ResourceStr {
+    const name = this.nodeName();
+    return typeof name === 'string' ? splitNodeTag(name).name : name;
+  }
+
+  // 倍率标签：大于 1 偏暖（更耗流量），小于 1 偏绿，其余是中性灰。
+  private tagColor(multiplier: number): ResourceColor {
+    if (multiplier > 1) { return this.appStyle.dark ? '#FFB566' : '#B4630A'; }
+    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#5FD79A' : '#12804A'; }
+    return $r('sys.color.font_secondary');
+  }
+
+  private tagBackground(multiplier: number): ResourceColor {
+    if (multiplier > 1) { return this.appStyle.dark ? '#2EFFAA3C' : '#26FF9E28'; }
+    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#293CC882' : '#1F12A150'; }
+    return this.appStyle.palette.track;
+  }
+
+  @Builder
+  NodeTagChip(parts: NodeNameParts) {
+    Text(parts.tag)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(11)
+      .lineHeight(14)
+      .fontWeight(600)
+      .fontFeature('"tnum" on')
+      .fontColor(this.tagColor(parts.multiplier))
+      .maxLines(1)
+      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+      .borderRadius(9)
+      .backgroundColor(this.tagBackground(parts.multiplier))
+      .flexShrink(0)
+  }
+
+  // 延迟胶囊：状态点 + 数字 + ms；测速中换成三个点。固定最小宽度，数字变长不挤旁边。
+  @Builder
+  LatencyPill() {
+    Row({ space: 5 }) {
+      Row()
+        .width(6)
+        .height(6)
+        .borderRadius(3)
+        .backgroundColor(this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary'))
+        .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
+      if (this.latencyTesting) {
+        PulseDots({ motionEnabled: this.motionEnabled })
+      } else {
+        Text() {
+          Span(this.latency())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13.5)
+            .fontWeight(600)
+            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+          Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(10.5)
+            .fontColor($r('sys.color.font_tertiary'))
+        }
+        .lineHeight(18)
+        .height(18)
+        .fontFeature('"tnum" on')
+        .maxLines(1)
+      }
+    }
+    .height(26)
+    .constraintSize({ minWidth: LATENCY_PILL_MIN_WIDTH })
+    .padding({ left: 9, right: 10 })
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(13)
+    .backgroundColor(this.appStyle.palette.track)
+    .accessibilityGroup(true)
+    .accessibilityText(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
+    .onClick((): void => { this.testLatency(); })
+    .opacity(this.nodeOpacity())
+    .animation({ duration: this.motionEnabled ? 350 : 0 })
+  }
+
+  // 节点行：国家徽章 + 名称（单行省略）；下面一行是状态 / 时长（固定宽度，秒数变化不推挤）、倍率标签，延迟胶囊靠右。
   @Builder
   NodeRow() {
-    Row({ space: 14 }) {
+    Row({ space: 12 }) {
       Column() {
         this.NodeBadge()
       }
       .opacity(this.nodeOpacity())
       .animation({ duration: this.motionEnabled ? 350 : 0 })
-      Column({ space: 2 }) {
+      Column({ space: 4 }) {
         Row({ space: 4 }) {
           // 以节点名为键：换节点时旧名上移淡出、新名从下方翻入。占位文案之间切换不换键，避免叠影。
           Stack({ alignContent: Alignment.Start }) {
             ForEach([this.nodeKey()], (_key: string): void => {
-              Text(this.nodeName())
+              Text(this.nodeTitle())
                 .fontFamily(this.appStyle.fontFamily)
-                .fontSize(24)
-                .lineHeight(30)
+                .fontSize(21)
+                .lineHeight(26)
                 .fontWeight(600)
-                .letterSpacing(0.2)
                 .fontColor($r('sys.color.font_primary'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -419,108 +506,83 @@ export struct DashboardHero {
             }, (key: string): string => key)
           }
           .flexShrink(1)
-          AppGlyph({ name: 'chevronDown', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
+          AppGlyph({ name: 'chevronDown', iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
             .visibility(this.profileReady ? Visibility.Visible : Visibility.Hidden)
         }
-        // 给定整行宽度，长节点名才会让出箭头的位置，不压到右侧延迟上。
+        // 给定整行宽度，长节点名才会让出箭头的位置。
         .width('100%')
-        .height(30)
+        .height(26)
         .opacity(this.nodeOpacity())
         .animation({ duration: this.motionEnabled ? 350 : 0 })
         .onClick((): void => { this.openNodes(); })
         .accessibilityGroup(true)
-        Row({ space: 6 }) {
-          Row({ space: 5 }) {
-            // 用背景色画圆点：Circle.fill 不参与属性动画，状态切色时会跳变。
-            Row()
-              .width(6)
-              .height(6)
-              .borderRadius(3)
-              .backgroundColor(this.statusColor())
-              .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
-            Text(this.statusText())
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .lineHeight(18)
-              .height(18)
-              .fontWeight(600)
-              .fontColor(this.statusColor())
-              .maxLines(1)
+        Row({ space: 8 }) {
+          Row({ space: 6 }) {
+            Row({ space: 5 }) {
+              // 用背景色画圆点：Circle.fill 不参与属性动画，状态切色时会跳变。
+              Row()
+                .width(6)
+                .height(6)
+                .borderRadius(3)
+                .backgroundColor(this.statusColor())
+                .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
+              Text(this.statusText())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .lineHeight(18)
+                .height(18)
+                .fontWeight(600)
+                .fontColor(this.statusColor())
+                .maxLines(1)
+            }
+            .flexShrink(0)
+            .onClick((): void => { this.statusTap(); })
+            .accessibilityGroup(true)
+            .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(),
+              homeRunFailureMessage(this.conn.error, this.cleanupPending(), $r('app.string.dash_runtime_error'))))
+            if (this.failed()) {
+              Text($r('app.string.dash_retry'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .lineHeight(18)
+                .height(18)
+                .fontWeight(600)
+                .fontColor(this.appStyle.palette.brand)
+                .padding({ left: 2, right: 2, top: 4, bottom: 4 })
+                .margin({ top: -4, bottom: -4 })
+                .onClick((): void => { if (this.canToggle()) { this.toggleRun(); } })
+            } else {
+              // 已连接时是时长：给固定最小宽度，秒数变化不会推着后面的倍率标签左右抖。
+              Text(this.statusDetail())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .lineHeight(18)
+                .height(18)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFeature('"tnum" on')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ minWidth: this.conn.connected ? UPTIME_MIN_WIDTH : 0 })
+                .flexShrink(1)
+            }
+            if (this.nodeParts().tag !== '') {
+              this.NodeTagChip(this.nodeParts())
+            }
           }
-          .onClick((): void => { this.statusTap(); })
-          .accessibilityGroup(true)
-          .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(),
-            homeRunFailureMessage(this.conn.error, this.cleanupPending(), $r('app.string.dash_runtime_error'))))
-          if (this.failed()) {
-            Text($r('app.string.dash_retry'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .lineHeight(18)
-              .height(18)
-              .fontWeight(600)
-              .fontColor(this.appStyle.palette.brand)
-              .padding({ left: 2, right: 2, top: 4, bottom: 4 })
-              .margin({ top: -4, bottom: -4 })
-              .onClick((): void => { if (this.canToggle()) { this.toggleRun(); } })
-          } else {
-            Text(this.statusDetail())
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .lineHeight(18)
-              .height(18)
-              .fontColor($r('sys.color.font_secondary'))
-              .fontFeature('"tnum" on')
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .flexShrink(1)
-          }
+          .layoutWeight(1)
+          .clip(true)
+          this.LatencyPill()
         }
-        .height(18)
+        .width('100%')
+        .height(26)
+        .alignItems(VerticalAlign.Center)
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      Column({ space: 1 }) {
-        Stack({ alignContent: Alignment.End }) {
-          if (this.latencyTesting) {
-            Row() { PulseDots({ motionEnabled: this.motionEnabled }) }
-              .height(24)
-              .alignItems(VerticalAlign.Center)
-          } else {
-            Text() {
-              Span(this.latency())
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(20)
-                .fontWeight(600)
-                .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
-              Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontWeight(500)
-                .fontColor($r('sys.color.font_secondary'))
-            }
-            .lineHeight(24)
-            .height(24)
-            .fontFeature('"tnum" on')
-            .maxLines(1)
-          }
-        }
-        .height(24)
-        Text(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(11.5)
-          .lineHeight(16)
-          .height(16)
-          .fontColor($r('sys.color.font_tertiary'))
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.End)
-      .constraintSize({ minWidth: LATENCY_COL_MIN_WIDTH })
-      .accessibilityGroup(true)
-      .onClick((): void => { this.testLatency(); })
-      .opacity(this.nodeOpacity())
-      .animation({ duration: this.motionEnabled ? 350 : 0 })
     }
     .width('100%')
+    .height(NODE_ROW_HEIGHT)
+    .alignItems(VerticalAlign.Center)
     .padding({ left: 4, right: 4 })
   }
 
