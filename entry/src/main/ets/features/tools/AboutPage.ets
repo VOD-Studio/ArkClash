@@ -53,14 +53,12 @@ export struct AboutPage {
   @Local private ossItems: OssComponentEntry[] = [];
   @Local private devUnlocked: boolean = false;
   @Local private tapCount: number = 0;
-  @Local private glowUp: boolean = false;
   @Local private sheetOpen: boolean = false;
   @Local private sheetKind: AboutSheetKind = 'none';
   private version: string =
     bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName;
   private prefs?: preferences.Preferences;
   private shown: boolean = false;
-  private glowTimer: number = -1;
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -69,30 +67,6 @@ export struct AboutPage {
   private toast(message: ResourceStr): void {
     if (this.shown && this.foreground) {
       this.getUIContext().getPromptAction().showToast({ message: message });
-    }
-  }
-
-  aboutToDisappear(): void {
-    this.stopGlow();
-  }
-
-  private startGlow(): void {
-    this.stopGlow();
-    if (this.reduceMotion) {
-      this.glowUp = false;
-      return;
-    }
-    this.glowTimer = setInterval((): void => {
-      if (this.shown && this.foreground && !this.reduceMotion) {
-        this.glowUp = !this.glowUp;
-      }
-    }, 2200);
-  }
-
-  private stopGlow(): void {
-    if (this.glowTimer !== -1) {
-      clearInterval(this.glowTimer);
-      this.glowTimer = -1;
     }
   }
 
@@ -215,56 +189,56 @@ export struct AboutPage {
     Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
   }
 
+  // 干净的 Hero：应用图标、名称、一行灰字版本；没有光晕和胶囊底。点图标 7 次进开发者模式。
   @Builder
   HeroSection() {
-    Column({ space: 8 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Circle({ width: 108, height: 108 })
-          .fill(this.appStyle.palette.brandSoft)
-          .opacity(this.glowUp ? 0.85 : 0.35)
-          .scale({ x: this.glowUp ? 1.08 : 0.94, y: this.glowUp ? 1.08 : 0.94 })
-          .animation(this.reduceMotion ? { duration: 0 } : { duration: 2000, curve: Curve.EaseInOut })
-        Image($r('app.media.startIcon'))
-          .width(84)
-          .height(84)
-          .borderRadius(20)
-      }
-      .width(112)
-      .height(112)
-      .onClick((): void => { this.handleHeroTap(); })
-
+    Column() {
+      Image($r('app.media.startIcon'))
+        .width(88)
+        .height(88)
+        .borderRadius(24)
+        .shadow({ radius: 20, color: '#33082A7A', offsetY: 8 })
+        .onClick((): void => { this.handleHeroTap(); })
       Text($r('app.string.app_title'))
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(22)
+        .fontSize(26)
+        .lineHeight(32)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary'))
+        .margin({ top: 16 })
       Text(`v${this.version} · arm64`)
-        .fontFamily('monospace')
-        .fontSize(13)
-        .fontColor($r('sys.color.font_secondary'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(14)
+        .lineHeight(20)
+        .fontWeight(FontWeight.Medium)
+        .fontFeature('"tnum" on')
+        .fontColor($r('sys.color.font_tertiary'))
+        .margin({ top: 4 })
       if (this.heroTip() !== '') {
         Text(this.heroTip())
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
           .fontColor(this.appStyle.palette.brand)
+          .margin({ top: 8 })
       }
     }
     .width('100%')
-    .padding({ top: 12, bottom: 8 })
+    .padding({ top: 20, bottom: 6 })
     .alignItems(HorizontalAlign.Center)
   }
 
   @Builder
   UpdateRows() {
     Row({ space: 12 }) {
-      Stack() {
-        SymbolIcon({ symbol: this.hasUpdate() ? $r('sys.symbol.arrow_down') : $r('sys.symbol.checkmark_circle_fill'), iconSize: 20, iconColor: this.hasUpdate() ? this.appStyle.palette.brand : $r('app.color.success_foreground') })
-      }
-      .width(40)
-      .height(40)
-      .borderRadius(12)
-      .backgroundColor(this.hasUpdate() ? this.appStyle.palette.brandSoft : $r('app.color.success_soft'))
-      .flexShrink(0)
+      SymbolIcon({
+        symbol: this.hasUpdate() ? $r('sys.symbol.arrow_down_circle') : $r('sys.symbol.checkmark_circle'),
+        iconSize: 26,
+        iconColor: this.hasUpdate() ? this.appStyle.palette.brand : $r('app.color.success_foreground')
+      })
+        .width(40)
+        .height(40)
+        .flexShrink(0)
 
       Column({ space: 2 }) {
         Text(this.hasUpdate() ?
@@ -346,17 +320,16 @@ export struct AboutPage {
     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
   }
 
+  // 品牌标志本身就是图标：不再套着色底块。tint 为空时保留标志自己的颜色（Telegram）。
   @Builder
-  CommunityTile(icon: Resource, title: ResourceStr, sub: ResourceStr, fg: ResourceColor, bg: ResourceColor, onTap: () => void) {
+  CommunityTile(image: Resource, tint: ResourceColor | undefined, title: ResourceStr, sub: ResourceStr, onTap: () => void) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Column({ space: 6 }) {
-        Stack() {
-          SymbolIcon({ symbol: icon, iconSize: 20, iconColor: fg })
+        if (tint !== undefined) {
+          Image(image).width(36).height(36).fillColor(tint)
+        } else {
+          Image(image).width(36).height(36)
         }
-        .width(42)
-        .height(42)
-        .borderRadius(12)
-        .backgroundColor(bg)
         Text(title)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
@@ -383,16 +356,15 @@ export struct AboutPage {
   @Builder
   CommunityRows() {
     Row({ space: 4 }) {
-      this.CommunityTile($r('sys.symbol.link'), 'GitHub', $r('app.string.about_source'),
-        $r('sys.color.font_primary'), this.appStyle.palette.surfaceBlock,
+      this.CommunityTile($r('app.media.svc_github'), $r('sys.color.font_primary'), 'GitHub', $r('app.string.about_source'),
         (): void => { this.context().openLink(SOURCE_URL).catch((): void => {}); })
-      this.CommunityTile($r('sys.symbol.paperplane'), 'Telegram', $r('app.string.about_community_group'),
-        '#26A5E4', '#1F26A5E4', (): void => this.openTelegram())
-      this.CommunityTile($r('sys.symbol.exclamationmark_circle'), $r('app.string.about_feedback'), $r('app.string.about_feedback_sub'),
-        this.appStyle.palette.brand, this.appStyle.palette.brandSoft,
+      this.CommunityTile($r('app.media.svc_telegram'), undefined, 'Telegram', $r('app.string.about_community_group'),
+        (): void => this.openTelegram())
+      this.CommunityTile($r('app.media.brand_issue'), $r('sys.color.font_primary'), $r('app.string.about_feedback'),
+        $r('app.string.about_feedback_sub'),
         (): void => { this.context().openLink(ISSUES_URL).catch((): void => {}); })
-      this.CommunityTile($r('sys.symbol.doc_plaintext'), $r('app.string.about_email'), $r('app.string.about_email_sub'),
-        '#E0620F', '#1FE0620F',
+      this.CommunityTile($r('app.media.brand_mail'), $r('sys.color.font_primary'), $r('app.string.about_email'),
+        $r('app.string.about_email_sub'),
         (): void => { this.copyText(CONTACT_EMAIL, $r('app.string.about_email_copied')); })
     }
     .width('100%')
@@ -588,11 +560,9 @@ export struct AboutPage {
       pageShown: (): void => {
         this.shown = true;
         this.load();
-        this.startGlow();
       },
       pageHidden: (): void => {
         this.shown = false;
-        this.stopGlow();
       }
     }) {
       Scroll() {
