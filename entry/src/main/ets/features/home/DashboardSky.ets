@@ -47,7 +47,7 @@ struct SkyBloom {
       const ui = this.getUIContext();
       if (this.active) {
         ui.animateTo({ duration: this.period, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate },
-          (): void => { this.offsetX = this.driftX; this.offsetY = this.driftY; this.grow = 1.16; });
+          (): void => { this.offsetX = this.driftX; this.offsetY = this.driftY; this.grow = 1.3; });
       } else {
         ui.animateTo({ duration: 0 }, (): void => { this.offsetX = 0; this.offsetY = 0; this.grow = 1; });
       }
@@ -99,7 +99,7 @@ export struct DashboardSky {
     const base = dark ? 0xFF0E1220 : 0xFFFFFFFF;
     const hues: number[] = [this.appStyle.palette.brand, 0xFF7B61FF, 0xFF2FB8E8, 0xFF3FC8D8, 0xFFE58AD8];
     const mixes: number[] = dark ? [0.45, 0.38, 0.4, 0.3, 0.3] : [0.34, 0.38, 0.32, 0.26, 0.22];
-    const alphas: number[] = dark ? [0.34, 0.3, 0.3, 0.28, 0.28] : [0.4, 0.38, 0.32, 0.3, 0.26];
+    const alphas: number[] = dark ? [0.34, 0.3, 0.3, 0.28, 0.28] : [0.52, 0.5, 0.44, 0.4, 0.36];
     return alphaColor(mixColor(base, hues[index], mixes[index]), alphas[index]);
   }
 
@@ -123,16 +123,16 @@ export struct DashboardSky {
     Stack({ alignContent: Alignment.TopStart }) {
       if (on) {
         // 几团小而软的色晕，散在左边缘 / 右上 / 右下，眼罩周围和大部分区域保持干净的底色（设计稿「流动晕染」）
-        SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 130, color: this.bloom(0), driftX: 70, driftY: 46,
-          period: 19000, active: this.motionEnabled && this.power !== 'off' })
-        SkyBloom({ centerX: this.skyWidth - 30, centerY: this.contentTop - 10, radius: 125, color: this.bloom(1), driftX: -64, driftY: 52,
-          period: 23000, active: this.motionEnabled && this.power !== 'off' })
-        SkyBloom({ centerX: this.skyWidth - 60, centerY: this.contentTop + 330, radius: 135, color: this.bloom(2), driftX: -70, driftY: -44,
-          period: 29000, active: this.motionEnabled && this.power !== 'off' })
-        SkyBloom({ centerX: 40, centerY: this.contentTop + 340, radius: 110, color: this.bloom(3), driftX: 60, driftY: -30,
-          period: 31000, active: this.motionEnabled && this.power !== 'off' })
-        SkyBloom({ centerX: this.skyWidth - 10, centerY: this.contentTop + 180, radius: 100, color: this.bloom(4), driftX: -50, driftY: 36,
-          period: 37000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 130, color: this.bloom(0), driftX: 130, driftY: 70,
+          period: 9000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 30, centerY: this.contentTop - 10, radius: 125, color: this.bloom(1), driftX: -120, driftY: 80,
+          period: 11000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 60, centerY: this.contentTop + 330, radius: 135, color: this.bloom(2), driftX: -130, driftY: -70,
+          period: 13000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: 40, centerY: this.contentTop + 340, radius: 110, color: this.bloom(3), driftX: 110, driftY: -55,
+          period: 10000, active: this.motionEnabled && this.power !== 'off' })
+        SkyBloom({ centerX: this.skyWidth - 10, centerY: this.contentTop + 180, radius: 100, color: this.bloom(4), driftX: -100, driftY: 60,
+          period: 12000, active: this.motionEnabled && this.power !== 'off' })
       } else {
         // 未连接：珍珠白底上几乎看不见的冷蓝 / 淡紫 / 暖桃，静止不动
         SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 125, color: this.offBloom(0), active: false })
