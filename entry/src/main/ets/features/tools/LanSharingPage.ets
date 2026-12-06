@@ -483,12 +483,10 @@ export struct LanSharingPage {
   AddressHeroCard() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 22, iconColor: this.allowEnabled() ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
+        SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 26, iconColor: this.allowEnabled() ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
       }
       .width(44)
       .height(44)
-      .borderRadius(12)
-      .backgroundColor(this.allowEnabled() ? this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
       .flexShrink(0)
 
       Column({ space: 3 }) {
@@ -674,12 +672,10 @@ export struct LanSharingPage {
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           Row({ space: 12 }) {
             Stack() {
-              SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 18, iconColor: index === 0 ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
+              SymbolIcon({ symbol: $r('sys.symbol.nearby_devices'), iconSize: 22, iconColor: index === 0 ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
             }
             .width(38)
             .height(38)
-            .borderRadius(10)
-            .backgroundColor(index === 0 ? this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
             .flexShrink(0)
 
             Column({ space: 2 }) {

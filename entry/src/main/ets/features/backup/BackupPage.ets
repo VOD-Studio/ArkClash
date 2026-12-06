@@ -306,12 +306,10 @@ export struct BackupPage {
     Column() {
       Row({ space: 12 }) {
         Stack() {
-          SymbolIcon({ symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'), iconSize: 22, iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand })
+          SymbolIcon({ symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'), iconSize: 26, iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand })
         }
         .width(42)
         .height(42)
-        .borderRadius(12)
-        .backgroundColor(this.cloud.status === 'synced' ? $r('app.color.success_soft') : this.appStyle.palette.brandSoft)
         .flexShrink(0)
 
         Column({ space: 2 }) {

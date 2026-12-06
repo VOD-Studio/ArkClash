@@ -480,12 +480,10 @@ export struct RuleSetsPage {
   SetRow(row: RuleSetRowItem) {
     Row({ space: 12 }) {
       Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.list_bullet'), iconSize: 18, iconColor: row.item.url !== '' ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
+        SymbolIcon({ symbol: $r('sys.symbol.list_bullet'), iconSize: 22, iconColor: row.item.url !== '' ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
       }
       .width(40)
       .height(40)
-      .borderRadius(12)
-      .backgroundColor(row.item.url !== '' ? this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
       .flexShrink(0)
 
       Column({ space: 4 }) {

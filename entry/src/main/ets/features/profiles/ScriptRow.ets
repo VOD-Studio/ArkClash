@@ -55,12 +55,10 @@ export struct ScriptRow {
   Label() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolIcon({ symbol: this.remote() ? $r('sys.symbol.link') : $r('sys.symbol.doc_text'), iconSize: 20, iconColor: this.appStyle.palette.brand })
+        SymbolIcon({ symbol: this.remote() ? $r('sys.symbol.link') : $r('sys.symbol.doc_text'), iconSize: 24, iconColor: this.appStyle.palette.brand })
       }
       .width(SHEET_TILE_SIZE)
       .height(SHEET_TILE_SIZE)
-      .borderRadius(SHEET_TILE_SIZE / 2)
-      .backgroundColor(this.appStyle.palette.brandSoft)
       Column({ space: 2 }) {
         Text(this.item.name)
           .fontFamily(this.appStyle.fontFamily)

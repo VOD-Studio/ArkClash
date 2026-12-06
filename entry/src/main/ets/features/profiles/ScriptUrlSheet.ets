@@ -65,12 +65,10 @@ export struct ScriptUrlSheet {
   InputCard() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.link'), iconSize: 20, iconColor: this.appStyle.palette.brand })
+        SymbolIcon({ symbol: $r('sys.symbol.link'), iconSize: 24, iconColor: this.appStyle.palette.brand })
       }
       .width(SHEET_TILE_SIZE)
       .height(SHEET_TILE_SIZE)
-      .borderRadius(SHEET_TILE_SIZE / 2)
-      .backgroundColor(this.appStyle.palette.brandSoft)
       Column({ space: 2 }) {
         Text($r('app.string.script_url'))
           .fontFamily(this.appStyle.fontFamily)

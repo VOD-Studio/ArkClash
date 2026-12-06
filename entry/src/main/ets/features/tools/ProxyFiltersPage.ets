@@ -519,12 +519,10 @@ struct ProxyFilterRow {
     Column() {
       Row({ space: 12 }) {
         Stack() {
-          SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 18, iconColor: this.appStyle.palette.brand })
+          SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 22, iconColor: this.appStyle.palette.brand })
         }
         .width(40)
         .height(40)
-        .borderRadius(12)
-        .backgroundColor(this.appStyle.palette.brandSoft)
         .flexShrink(0)
 
         Column({ space: 3 }) {

@@ -773,12 +773,10 @@ export struct DnsOverridesPage {
       }
       Row({ space: 12 }) {
         Stack() {
-          SymbolIcon({ symbol: $r('sys.symbol.worldclock'), iconSize: 18, iconColor: this.appStyle.palette.brand })
+          SymbolIcon({ symbol: $r('sys.symbol.worldclock'), iconSize: 22, iconColor: this.appStyle.palette.brand })
         }
         .width(38)
         .height(38)
-        .borderRadius(10)
-        .backgroundColor(this.appStyle.palette.brandSoft)
         .flexShrink(0)
 
         Text(server)

@@ -242,12 +242,10 @@ export struct RuleTestPage {
       // 顶部结论行：状态图标 + 结论 + 耗时。
       Row({ space: 12 }) {
         Stack() {
-          SymbolIcon({ symbol: res.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'), iconSize: 20, iconColor: res.blocked ? $r('app.color.status_error') : $r('app.color.status_connected') })
+          SymbolIcon({ symbol: res.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'), iconSize: 24, iconColor: res.blocked ? $r('app.color.status_error') : $r('app.color.status_connected') })
         }
         .width(38)
         .height(38)
-        .borderRadius(12)
-        .backgroundColor(res.blocked ? $r('app.color.error_soft') : $r('app.color.success_soft'))
 
         Column({ space: 2 }) {
           Text(this.verdictTitle(res))
@@ -419,12 +417,10 @@ export struct RuleTestPage {
                 Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
                   Row({ space: 12 }) {
                     Stack() {
-                      SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 18, iconColor: this.appStyle.palette.brand })
+                      SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 22, iconColor: this.appStyle.palette.brand })
                     }
                     .width(38)
                     .height(38)
-                    .borderRadius(10)
-                    .backgroundColor(this.appStyle.palette.brandSoft)
 
                     Column({ space: 2 }) {
                       Text(item.target)

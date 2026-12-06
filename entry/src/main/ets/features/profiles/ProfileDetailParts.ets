@@ -223,12 +223,10 @@ export struct DetailAction {
   build() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolIcon({ symbol: this.icon, iconSize: 18, iconColor: this.appStyle.palette.brand })
+        SymbolIcon({ symbol: this.icon, iconSize: 22, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)
-      .borderRadius(17)
-      .backgroundColor(this.appStyle.palette.brandSoft)
       Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(16)

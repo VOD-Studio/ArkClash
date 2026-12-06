@@ -270,12 +270,10 @@ export struct AddedRuleEditor {
   @Builder
   Tile(icon: Resource) {
     Stack() {
-      SymbolIcon({ symbol: icon, iconSize: 20, iconColor: this.appStyle.palette.brand })
+      SymbolIcon({ symbol: icon, iconSize: 24, iconColor: this.appStyle.palette.brand })
     }
     .width(SHEET_TILE_SIZE)
     .height(SHEET_TILE_SIZE)
-    .borderRadius(SHEET_TILE_SIZE / 2)
-    .backgroundColor(this.appStyle.palette.brandSoft)
   }
 
   @Builder
@@ -317,12 +315,10 @@ export struct AddedRuleEditor {
       Row({ space: 12 }) {
         // 图标随类型分组切换。@Builder 按值传参不会随状态刷新，这里直接读 groupIndex。
         Stack() {
-          SymbolIcon({ symbol: KIND_GROUPS[this.groupIndex].icon, iconSize: 20, iconColor: this.appStyle.palette.brand })
+          SymbolIcon({ symbol: KIND_GROUPS[this.groupIndex].icon, iconSize: 24, iconColor: this.appStyle.palette.brand })
         }
         .width(SHEET_TILE_SIZE)
         .height(SHEET_TILE_SIZE)
-        .borderRadius(SHEET_TILE_SIZE / 2)
-        .backgroundColor(this.appStyle.palette.brandSoft)
         Column({ space: 2 }) {
           this.Caption($r('app.string.added_rules_type'))
           Text(this.draft.kind)
