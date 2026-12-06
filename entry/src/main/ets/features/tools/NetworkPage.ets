@@ -9,14 +9,13 @@ import { ListRow } from '../../components/ListRow';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import {
-  MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_CONGESTION_CONTROLLERS, TUN_STACKS, VpnNetworkSettings
+  MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_STACKS, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 enum NetworkEditor {
   Mtu,
-  Congestion,
   Routes,
   Exclusions
 }
@@ -24,15 +23,13 @@ enum NetworkEditor {
 const STACK_OPTIONS: CapsuleSegOption[] = [
   { key: 'gvisor', label: 'gVisor' },
   { key: 'system', label: $r('app.string.network_stack_system') },
-  { key: 'mixed', label: $r('app.string.network_stack_mixed') },
-  { key: 'mips', label: 'MIPS' }
+  { key: 'mixed', label: $r('app.string.network_stack_mixed') }
 ];
 
 @ComponentV2
 export struct NetworkPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
-  @Event onOpenAccessControl: () => void = (): void => {};
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
   @Local private settings: VpnNetworkSettings = peekVpnNetworkSettings() ?? new VpnNetworkSettings();
@@ -86,18 +83,6 @@ export struct NetworkPage {
     return idx >= 0 ? idx : 0;
   }
 
-  private async changeVpn(isOn: boolean): Promise<void> {
-    try {
-      if (isOn) {
-        await this.conn.connect(this.context());
-      } else {
-        await this.conn.disconnect(this.context());
-      }
-    } catch (error) {
-      this.toast((error as Error).message);
-    }
-  }
-
   private async save(next: VpnNetworkSettings, inEditor: boolean): Promise<void> {
     if (!this.editable()) {
       return;
@@ -138,16 +123,6 @@ export struct NetworkPage {
     }
   }
 
-  private accessControlSummary(): ResourceStr {
-    if (this.settings.appAccessMode === 'trusted') {
-      return $r('app.string.access_control_summary_trusted', this.settings.trustedApplications.length);
-    }
-    if (this.settings.appAccessMode === 'blocked') {
-      return $r('app.string.access_control_summary_blocked', this.settings.excludedApplications.length);
-    }
-    return $r('app.string.access_control_mode_off');
-  }
-
   private selectStack(index: number): void {
     const stack = TUN_STACKS[index];
     if (stack === undefined || stack === this.settings.stack || !this.editable()) {
@@ -179,7 +154,6 @@ export struct NetworkPage {
 
   private editorTitle(): ResourceStr {
     switch (this.editKind) {
-      case NetworkEditor.Congestion: return $r('app.string.network_congestion');
       case NetworkEditor.Mtu: return 'MTU';
       case NetworkEditor.Routes: return $r('app.string.network_routes');
       case NetworkEditor.Exclusions: return $r('app.string.network_exclusions');
@@ -191,12 +165,6 @@ export struct NetworkPage {
     this.draft = draft;
     this.editError = '';
     this.editing = true;
-  }
-
-  private chooseCongestion(option: string): void {
-    const next = this.settings.copy();
-    next.congestionController = option;
-    this.save(next, true);
   }
 
   private saveEditor(): void {
@@ -224,17 +192,6 @@ export struct NetworkPage {
     Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
   }
 
-  @Builder
-  VpnSwitch() {
-    NetworkToggleRow({
-      label: $r('app.string.network_vpn'),
-      checked: this.conn.intent === 'started' || this.conn.vpnCreated,
-      available: !this.conn.busy && !this.saving &&
-        (this.conn.intent === 'started' || this.conn.vpnCreated || (!this.loading && !this.loadFailed)),
-      onToggle: (isOn: boolean): void => { this.changeVpn(isOn); }
-    })
-  }
-
   // 依 ADR-0020 隐藏 HarmonyOS VpnConfig 不支持的系统代理与绕过域名占位行。
   @Builder
   VpnRows() {
@@ -258,12 +215,6 @@ export struct NetworkPage {
       available: this.editable(),
       onToggle: (isOn: boolean): void => this.setDnsHijacking(isOn)
     })
-    this.Rule()
-    ListRow({
-      title: $r('app.string.access_control_title'),
-      value: this.accessControlSummary(),
-      onTap: (): void => this.onOpenAccessControl()
-    })
   }
 
   @Builder
@@ -275,15 +226,6 @@ export struct NetworkPage {
       onTap: (): void => this.openEditor(NetworkEditor.Mtu, this.settings.mtu.toString())
     })
     .enabled(this.editable())
-    if (this.settings.stack === 'mips') {
-      this.Rule()
-      ListRow({
-        title: $r('app.string.network_congestion'),
-        value: this.settings.congestionController,
-        onTap: (): void => this.openEditor(NetworkEditor.Congestion)
-      })
-      .enabled(this.editable())
-    }
     this.Rule()
     ListRow({
       title: $r('app.string.network_routes'),
@@ -364,48 +306,36 @@ export struct NetworkPage {
   Editor() {
     Scroll() {
       Column({ space: 12 }) {
-        if (this.editKind === NetworkEditor.Congestion) {
-          ForEach(TUN_CONGESTION_CONTROLLERS, (option: string) => {
-            ListRow({
-              title: option,
-              chevron: false,
-              trailingIcon: option === this.settings.congestionController ? $r('sys.symbol.checkmark') : undefined,
-              onTap: (): void => this.chooseCongestion(option)
-            })
-            .enabled(this.editable())
-          }, (option: string): string => option)
+        if (this.editKind === NetworkEditor.Mtu) {
+          TextInput({
+            text: this.draft,
+            placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
+          })
+            .type(InputType.Number)
+            .maxLength(4)
+            .onChange((input: string): void => { this.draft = input; this.editError = ''; })
         } else {
-          if (this.editKind === NetworkEditor.Mtu) {
-            TextInput({
-              text: this.draft,
-              placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
-            })
-              .type(InputType.Number)
-              .maxLength(4)
-              .onChange((input: string): void => { this.draft = input; this.editError = ''; })
-          } else {
-            Text($r('app.string.network_route_hint'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(14)
-              .fontColor($r('sys.color.font_secondary'))
-            TextArea({ text: this.draft, placeholder: '192.0.2.0/24\n2001:db8::/32' })
-              .maxLength(4096)
-              .height(160)
-              .onChange((input: string): void => { this.draft = input; this.editError = ''; })
-          }
-          Row({ space: 12 }) {
-            Button($r('app.string.action_cancel'))
-              .buttonStyle(ButtonStyleMode.NORMAL)
-              .layoutWeight(1)
-              .enabled(!this.saving)
-              .onClick((): void => { this.editing = false; })
-            Button($r('app.string.action_save'))
-              .layoutWeight(1)
-              .enabled(this.editable())
-              .onClick((): void => this.saveEditor())
-          }
-          .width('100%')
+          Text($r('app.string.network_route_hint'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(14)
+            .fontColor($r('sys.color.font_secondary'))
+          TextArea({ text: this.draft, placeholder: '192.0.2.0/24\n2001:db8::/32' })
+            .maxLength(4096)
+            .height(160)
+            .onChange((input: string): void => { this.draft = input; this.editError = ''; })
         }
+        Row({ space: 12 }) {
+          Button($r('app.string.action_cancel'))
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .layoutWeight(1)
+            .enabled(!this.saving)
+            .onClick((): void => { this.editing = false; })
+          Button($r('app.string.action_save'))
+            .layoutWeight(1)
+            .enabled(this.editable())
+            .onClick((): void => this.saveEditor())
+        }
+        .width('100%')
         if (this.editError !== '') {
           Text(this.editError)
             .fontFamily(this.appStyle.fontFamily)
@@ -434,7 +364,6 @@ export struct NetworkPage {
               .enabled(!this.loading)
               .onClick((): void => { this.load(); })
           }
-          SettingsSection({ rows: (): void => this.VpnSwitch() })
           SettingsSection({
             heading: 'VPN',
             rows: (): void => this.VpnRows()

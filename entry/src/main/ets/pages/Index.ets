@@ -364,8 +364,7 @@ struct Index {
     } else if (name === ToolRoute.Network) {
       NetworkPage({
         foreground: this.foreground,
-        reduceMotion: this.reduceMotion,
-        onOpenAccessControl: (): void => { this.stack.pushPath({ name: ToolRoute.AccessControl }); }
+        reduceMotion: this.reduceMotion
       })
     } else if (name === ToolRoute.SpeedSubscription) {
       SpeedSubscriptionPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
