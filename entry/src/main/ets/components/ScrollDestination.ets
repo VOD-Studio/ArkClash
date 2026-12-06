@@ -7,8 +7,20 @@ import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle 
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 const DEFAULT_TITLE_HEIGHT = 56;
-// ✕ 分裂出来的起点：在搜索框右端往里 ✕ 圆键宽加间隔。
-export const SPLIT_OFFSET = 48;
+// ✕ 从搜索框右端「鼓出」的起点：向左偏 34、缩到 0.3 倍，随后滑回原位（录屏逐帧测量）。
+const SPLIT_OFFSET = 34;
+// ✕ 出入场时序：展开 +100ms 起 110ms 长出；收起先 70ms 缩成小圈消失。右侧其余按钮展开 +30ms 起 60ms 淡出，收起 +190ms 起 70ms 淡回。
+const SPLIT_IN: TransitionEffect = TransitionEffect.opacity(0.35)
+  .combine(TransitionEffect.translate({ x: -SPLIT_OFFSET }))
+  .combine(TransitionEffect.scale({ x: 0.3, y: 0.3 }))
+  .animation({ duration: 110, delay: 100, curve: curves.cubicBezierCurve(0.2, 0.7, 0.3, 1) });
+const SPLIT_OUT: TransitionEffect = TransitionEffect.opacity(0)
+  .combine(TransitionEffect.scale({ x: 0.4, y: 0.4 }))
+  .animation({ duration: 70, curve: Curve.EaseIn });
+const ACTIONS_TRANSITION: TransitionEffect = TransitionEffect.asymmetric(
+  TransitionEffect.OPACITY.animation({ duration: 70, delay: 190, curve: Curve.Linear }),
+  TransitionEffect.OPACITY.animation({ duration: 60, delay: 30, curve: Curve.Linear })
+);
 
 @Builder
 function emptyActions() {}
@@ -61,15 +73,13 @@ struct DestinationToolbar {
         .height('100%')
         // 与原来的操作键一样，右边留出页面边距，✕ 才会落在 ⋯ 原来的位置。
         .padding({ right: PAGE_GUTTER })
-        // ✕ 先藏在搜索框右端，再弹出来，像从框里分裂出去。
-        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ x: -SPLIT_OFFSET }))
-          .combine(TransitionEffect.scale({ x: 0.8, y: 0.8 }))
-          .animation({ curve: curves.springMotion(0.36, 0.78), delay: 40 }))
+        // ✕ 先藏在搜索框右端，再鼓出来滑到原位，像从框里分裂出去。
+        .transition(TransitionEffect.asymmetric(SPLIT_IN, SPLIT_OUT))
       } else {
-        // 其余操作键先快速淡掉，不和 ✕ 叠在一起。
+        // 其余操作键先快速淡掉，不和 ✕ 叠在一起；收起时最后淡回。
         Row() { this.actions() }
           .height('100%')
-          .transition(TransitionEffect.OPACITY.animation({ duration: 90, curve: Curve.Friction }))
+          .transition(ACTIONS_TRANSITION)
       }
     }
     .width('100%').height('100%')

@@ -1,18 +1,26 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
-import { DestinationSearchState, SPLIT_OFFSET, destinationSearch } from './ScrollDestination';
+import { DestinationSearchState, destinationSearch } from './ScrollDestination';
 import { uiResourceText } from './ResourceText';
 import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE } from './Theme';
 
-// 宽度伸缩用弹簧，收起和展开可以中途反向。
-const FIELD_SPRING: ICurve = curves.springMotion(0.38, 0.9);
+// 展开 / 收起的时序取自录屏逐帧测量（设计稿「标题栏 · 搜索与下拉」）：
+// 展开：+50ms 起右缘不动、左缘向左拉开 167ms；收起：+50ms 起左缘向右收回 120ms，是展开的逆过程。
+const FIELD_OPEN_CURVE: ICurve = curves.cubicBezierCurve(0.25, 0.05, 0.5, 0.9);
+const FIELD_CLOSE_CURVE: ICurve = curves.cubicBezierCurve(0.35, 0.05, 0.45, 0.95);
+const FIELD_OPEN_DURATION = 167;
+const FIELD_CLOSE_DURATION = 120;
+const FIELD_DELAY = 50;
 const FIELD_ICON_SIZE = 20;
 const COUNT_WIDTH = 30;
 const CLEAR_SIZE = 28;
 const CLEAR_ICON_SIZE = 14;
-// 输入框等搜索框伸展起来再淡入，避免文字挤在半宽的框里。
-const INPUT_FADE_DELAY = 120;
+// 输入框等搜索框伸展起来再淡入（+100ms 起 90ms，同时从模糊对焦），避免文字挤在半宽的框里；收起时先 45ms 淡掉。
+const INPUT_FADE_DELAY = 100;
+const INPUT_FADE_IN = 90;
+const INPUT_FADE_OUT = 45;
+const INPUT_BLUR = 5;
 
 let headerSearchSequence = 0;
 
@@ -29,13 +37,8 @@ export struct HeaderSearch {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private areaWidth: number = 0;
   @Local private focused: boolean = false;
-  // 收起时搜索框向左缩回（视频里的做法）：宽度回到 40 的同时整体左移，左缘不动，缩成一枚圆后渐隐，再在右端渐显。
-  @Local private shrinkOffset: number = 0;
-  @Local private pillAlpha: number = 1;
-  // 刚展开的一瞬间，搜索框右缘盖住 ✕ 的位置，随后收回来，露出分裂出去的 ✕。
-  @Local private merged: boolean = false;
-  private mergeTimer: number = -1;
-  private closingTimer: number = -1;
+  // 输入框出现时的对焦模糊，由 onAppear 里的 animateTo 收到 0。
+  @Local private inputBlur: number = 0;
   private dest: DestinationSearchState = destinationSearch;
   @BuilderParam title: () => void = emptyHeaderTitle;
   @Param open: boolean = false;
@@ -62,8 +65,6 @@ export struct HeaderSearch {
   }
 
   aboutToDisappear(): void {
-    if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); }
-    if (this.mergeTimer >= 0) { clearTimeout(this.mergeTimer); }
     if (this.dest.provided && this.open) { this.dest.active = false; }
   }
 
@@ -81,30 +82,18 @@ export struct HeaderSearch {
   }
 
   @Monitor('open')
-  onOpenChanged(monitor: IMonitor): void {
+  onOpenChanged(): void {
     this.syncDestination();
-    if (this.closingTimer >= 0) { clearTimeout(this.closingTimer); this.closingTimer = -1; }
-    if (this.open) {
-      this.shrinkOffset = 0;
-      this.pillAlpha = 1;
-      if (this.dest.provided && this.motionEnabled) {
-        this.merged = true;
-        if (this.mergeTimer >= 0) { clearTimeout(this.mergeTimer); }
-        this.mergeTimer = setTimeout((): void => { this.mergeTimer = -1; this.merged = false; }, 60);
-      }
-      return;
-    }
-    this.merged = false;
-    if (monitor.value()?.before !== true || !this.motionEnabled) { return; }
-    const ui = this.getUIContext();
-    const distance = Math.max(0, this.areaWidth - this.leadingGap - this.trailingGap - HEADER_ACTION_SIZE);
-    ui.animateTo({ curve: FIELD_SPRING }, (): void => { this.shrinkOffset = -distance; });
-    ui.animateTo({ duration: 130, delay: 110, curve: Curve.Friction }, (): void => { this.pillAlpha = 0; });
-    this.closingTimer = setTimeout((): void => {
-      this.closingTimer = -1;
-      ui.animateTo({ duration: 0 }, (): void => { this.shrinkOffset = 0; });
-      ui.animateTo({ duration: 180, curve: Curve.Friction }, (): void => { this.pillAlpha = 1; });
-    }, 320);
+    // 输入框随展开新建，先带着模糊出现，onAppear 再对焦。
+    this.inputBlur = this.open && this.motionEnabled ? INPUT_BLUR : 0;
+  }
+
+  // 宽度动画：展开与收起各用一条曲线；收起时右缘不动，圆键就是收尽后的搜索框本身，不需要交接。
+  private fieldAnimation(): AnimateParam {
+    if (!this.motionEnabled) { return { duration: 0 }; }
+    return this.open ?
+      { duration: FIELD_OPEN_DURATION, delay: FIELD_DELAY, curve: FIELD_OPEN_CURVE } :
+      { duration: FIELD_CLOSE_DURATION, delay: FIELD_DELAY, curve: FIELD_CLOSE_CURVE };
   }
 
   private fieldWidth(): number {
@@ -154,7 +143,8 @@ export struct HeaderSearch {
         .height('100%')
         .padding({ right: HEADER_ACTION_SIZE + this.trailingGap })
         .opacity(this.open ? 0 : 1)
-        .animation({ duration: this.motionEnabled ? (this.open ? 120 : 220) : 0, delay: this.open ? 0 : 90, curve: Curve.Friction })
+        // 展开：+20ms 起 70ms 淡出；收起：+50ms 起 90ms 淡回，随胶囊让出。
+        .animation({ duration: this.motionEnabled ? (this.open ? 70 : 90) : 0, delay: this.open ? 20 : FIELD_DELAY, curve: Curve.Linear })
         .hitTestBehavior(this.open ? HitTestMode.None : HitTestMode.Default)
 
       Row() {
@@ -196,12 +186,21 @@ export struct HeaderSearch {
             .onFocus((): void => { this.focused = true; })
             .onBlur((): void => { this.focused = false; })
             .onSubmit((): void => { this.dismissKeyboard(); })
+            .blur(this.inputBlur)
             .onAppear((): void => {
               // 挂载后的下一拍再要焦点，输入框此时才在焦点树里。
               setTimeout((): void => { this.focusInput(); }, 0);
+              if (this.inputBlur > 0) {
+                this.getUIContext().animateTo({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }, (): void => {
+                  this.inputBlur = 0;
+                });
+              }
             })
             .transition(this.motionEnabled ?
-              TransitionEffect.OPACITY.animation({ duration: 200, delay: INPUT_FADE_DELAY, curve: Curve.Friction }) :
+              TransitionEffect.asymmetric(
+                TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }),
+                TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_OUT, curve: Curve.Linear })
+              ) :
               TransitionEffect.IDENTITY)
 
           // 命中数和清除键宽度固定，数字变化不挤动输入区。
@@ -228,7 +227,7 @@ export struct HeaderSearch {
           .onClick((): void => { this.clearOrClose(); })
           .transition(this.motionEnabled ?
             TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
-              .animation({ duration: 240, delay: INPUT_FADE_DELAY, curve: Curve.Friction }) :
+              .animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }) :
             TransitionEffect.IDENTITY)
           }
         }
@@ -239,11 +238,8 @@ export struct HeaderSearch {
       .clip(true)
       .backgroundColor(this.appStyle.glass === 'none' ? $r('sys.color.comp_background_tertiary') : Color.Transparent)
       .systemMaterial(this.appStyle.headerMaterial())
-      .margin({ right: this.merged ? this.trailingGap - SPLIT_OFFSET : this.trailingGap })
-      .animation(this.motionEnabled ? { curve: FIELD_SPRING } : { duration: 0 })
-      // 下面两项由 onOpenChanged 里的 animateTo 驱动，不走上面的弹簧。
-      .translate({ x: this.shrinkOffset })
-      .opacity(this.pillAlpha)
+      .margin({ right: this.trailingGap })
+      .animation(this.fieldAnimation())
     }
     .width('100%')
     .height('100%')
