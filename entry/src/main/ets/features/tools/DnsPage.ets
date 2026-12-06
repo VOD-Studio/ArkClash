@@ -13,13 +13,11 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
-import { DnsFilterSheet } from './DnsFilterSheet';
 import { LatestPill } from './LatestPill';
 import { DnsRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
 import { recordErrorText } from './RecordLabels';
 import { DnsRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
-import { RecordFacets } from './RecordLogic';
 import { dnsRecords, DnsRecordsStore } from './RecordStores';
 import { menuIcon } from '../../components/MenuIcon';
 
@@ -37,12 +35,10 @@ export struct DnsPage {
   @Local actionsShown: boolean = false;
   @Local actionRecord: DiagnosticDnsRecord | undefined = undefined;
   @Local preferencePending: boolean = false;
-  @Local filtersShown: boolean = false;
   @Local reduceMotion: boolean = true;
   private active: boolean = false;
   private generation: number = 0;
   private consumedNotice: number = 0;
-  private filterOpen: boolean = false;
   private detailOpen: boolean = false;
   private actionOpen: boolean = false;
   private runtimeBoot: string = '';
@@ -72,7 +68,6 @@ export struct DnsPage {
     const entering = visible && !this.active;
     if (visible !== this.active || changed || ready !== this.runtimeReady) {
       ++this.generation;
-      this.filtersShown = false;
     }
     this.active = visible;
     this.runtimeReady = ready;
@@ -165,31 +160,21 @@ export struct DnsPage {
       $r('app.string.diagnostics_retry') : '';
   }
 
+  // 旧版本留下的筛选条件仍显示成可移除的胶囊，界面上不再提供新增入口。
   @Computed
   get hasActiveFilters(): boolean {
     return Object.keys(this.store.facets).some((key: string): boolean => this.store.facets[key].length > 0);
   }
 
-  @Computed
-  get filterSheetHeight(): Length {
-    return this.store.totalRecords > 0 || this.hasActiveFilters ? '70%' : 228;
-  }
-
-  private openFilters(): void {
-    if (!this.active || this.filtersShown || this.filterOpen || this.detailsShown ||
-      this.detailOpen || this.actionsShown || this.actionOpen) { return; }
-    this.filtersShown = true;
-  }
-
   private openDetails(id: string): void {
-    if (!this.active || this.filtersShown || this.filterOpen || this.detailsShown ||
+    if (!this.active || this.detailsShown ||
       this.detailOpen || this.actionsShown || this.actionOpen) { return; }
     this.store.select(id);
     this.detailsShown = this.store.selected !== undefined;
   }
 
   private openRowActions(record: DiagnosticDnsRecord): void {
-    if (!this.active || this.filtersShown || this.filterOpen || this.detailsShown ||
+    if (!this.active || this.detailsShown ||
       this.detailOpen || this.actionsShown || this.actionOpen) { return; }
     this.actionRecord = record;
     this.actionsShown = true;
@@ -246,7 +231,7 @@ export struct DnsPage {
   }
 
   private async clearCache(): Promise<void> {
-    if (!this.active || !this.store.canAct || this.filtersShown || this.filterOpen || this.detailsShown || this.detailOpen) { return; }
+    if (!this.active || !this.store.canAct || this.detailsShown || this.detailOpen) { return; }
     await this.store.clearCache();
   }
 
@@ -335,18 +320,6 @@ export struct DnsPage {
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ right: PAGE_GUTTER })
-  }
-
-  @Builder
-  FilterSheet() {
-    DnsFilterSheet({ store: this.store, reduceMotion: this.reduceMotion,
-      onClose: (): void => { this.filtersShown = false; },
-      onApply: (facets: RecordFacets): void => {
-        if (this.active && this.filtersShown) {
-          this.store.setFacets(facets);
-          this.filtersShown = false;
-        }
-      } })
   }
 
   @Builder
@@ -459,12 +432,6 @@ export struct DnsPage {
           })
         }
         .layoutWeight(1).width('100%')
-        Column().bindSheet($$this.filtersShown, this.FilterSheet, {
-          detents: [this.filterSheetHeight, SheetSize.LARGE],
-          preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
-          onWillAppear: (): void => { this.filterOpen = true; },
-          onDisappear: (): void => { this.filterOpen = false; }
-        })
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },

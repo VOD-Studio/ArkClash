@@ -15,9 +15,9 @@ import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER
 } from '../../components/Theme';
 import { ConnectionRecordDetails } from './RecordDetails';
-import { RecordFilterChips, recordGroupingText } from './RecordFilters';
+import { RecordFilterChips } from './RecordFilters';
 import {
-  connectionRule, ConnectionRecordView, diagnosticEndpoint, RecordGrouping, recordHostOrIp, RequestFeed
+  connectionRule, ConnectionRecordView, diagnosticEndpoint, recordHostOrIp, RequestFeed
 } from './RecordLogic';
 import { recordErrorText } from './RecordLabels';
 import { ConnectionRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
@@ -25,7 +25,6 @@ import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
 import { LatestPill } from './LatestPill';
 import { menuIcon } from '../../components/MenuIcon';
 
-const CONNECTION_GROUPINGS: RecordGrouping[] = ['none', 'host', 'rule', 'exit'];
 const MORE_MENU_WIDTH = 228;
 
 @ComponentV2

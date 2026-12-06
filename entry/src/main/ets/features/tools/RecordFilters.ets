@@ -3,7 +3,7 @@ import { AppGlyph } from '../../components/AppGlyph';
 import { ListSource } from '../../components/ListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, PAGE_GUTTER } from '../../components/Theme';
-import { RecordFacets, RecordGrouping } from './RecordLogic';
+import { RecordFacets } from './RecordLogic';
 import { recordColumnTitle, recordFacetText } from './RecordLabels';
 
 export interface RecordMenuOption {
@@ -17,15 +17,6 @@ interface RecordFilterChip {
   option: string;
   title: ResourceStr;
   text: ResourceStr;
-}
-
-export function recordGroupingText(grouping: RecordGrouping): ResourceStr {
-  switch (grouping) {
-    case 'host': return $r('app.string.diagnostics_group_host');
-    case 'rule': return $r('app.string.diagnostics_group_rule');
-    case 'exit': return $r('app.string.diagnostics_group_exit');
-    default: return $r('app.string.diagnostics_group_none');
-  }
 }
 
 // 选择仅在原生面板完全退出后交付，下一层菜单不会与前一层竞争。
