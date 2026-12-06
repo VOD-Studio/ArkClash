@@ -1,12 +1,14 @@
 import { common } from '@kit.AbilityKit';
-import { curves } from '@kit.ArkUI';
+import { AnimatorOptions, AnimatorResult, DrawContext, FrameNode, NodeController, RenderNode, Size, UIContext, curves } from '@kit.ArkUI';
+import { systemDateTime } from '@kit.BasicServicesKit';
+import { image } from '@kit.ImageKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { SymbolIcon } from '../../components/SymbolIcon';
 import { WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ContributorAvatar } from './ContributorAvatar';
 import { ContributorAvatarStore, contributorAvatars } from './ContributorAvatars';
 import {
-  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorInitial, contributorTotals
+  ContributorPerson, ContributorsBundle, buildContributorPeople, contributorTotals
 } from './ContributorsData';
 import { ReplayModel, ReplayPerson } from './ContributorReplayModel';
 import { ReplayCue, ReplayCueEvent, ReplayScene } from './ContributorReplayScene';
@@ -15,9 +17,79 @@ import { ReplaySound } from './ContributorReplaySound';
 // 用户上次选的声音开关：默认打开，本次运行内记住
 let soundPreferred: boolean = true;
 
-const FRAME_MS = 33;
-const BITMAP_PX = 64;
+// 不锁定 min=120，兼顾 120Hz 满帧与 Code Linter 的高负载帧率约束。
+const HIGH_FRAME_RATE: ExpectedFrameRateRange = { min: 60, max: 120, expected: 120 };
+const CLOCK_SYNC_MS = 50;
 const SHEET_HIDDEN_OFFSET = 420;
+
+function monotonicNs(): number {
+  try {
+    return systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true);
+  } catch (_error) {
+    return Date.now() * 1e6;
+  }
+}
+
+/** 直接向 Rosen RenderNode 录制原生 Drawing 指令，避免全屏 Canvas2D 离屏缓冲与清屏开销。 */
+class ReplayRenderNode extends RenderNode {
+  scene: ReplayScene | undefined = undefined;
+
+  draw(context: DrawContext): void {
+    const scene = this.scene;
+    if (scene === undefined) {
+      return;
+    }
+    const px = context.sizeInPixel;
+    scene.draw(context.canvas, px.width, px.height);
+  }
+}
+
+class ReplayNodeController extends NodeController {
+  readonly renderNode: ReplayRenderNode = new ReplayRenderNode();
+  private rootNode: FrameNode | null = null;
+  private readonly onResize: (width: number, height: number) => void;
+
+  constructor(onResize: (width: number, height: number) => void) {
+    super();
+    this.onResize = onResize;
+    this.renderNode.clipToFrame = false;
+  }
+
+  makeNode(uiContext: UIContext): FrameNode | null {
+    this.rootNode = new FrameNode(uiContext);
+    const host = this.rootNode.getRenderNode();
+    if (host !== null) {
+      try {
+        host.appendChild(this.renderNode);
+      } catch (_error) {
+        // 节点已挂载或正在释放时忽略。
+      }
+    }
+    return this.rootNode;
+  }
+
+  aboutToResize(size: Size): void {
+    if (size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    this.renderNode.frame = { x: 0, y: 0, width: size.width, height: size.height };
+    this.onResize(size.width, size.height);
+    this.renderNode.invalidate();
+  }
+
+  invalidate(): void {
+    this.renderNode.invalidate();
+  }
+
+  dispose(): void {
+    this.renderNode.scene = undefined;
+    this.renderNode.dispose();
+    if (this.rootNode !== null) {
+      this.rootNode.dispose();
+      this.rootNode = null;
+    }
+  }
+}
 
 /** 回顾进度（毫秒）。只有时间轴读它，主体不跟着每帧重建。 */
 @ObservedV2
@@ -95,6 +167,7 @@ export struct ContributorReplay {
   @Local private avatars: ContributorAvatarStore = contributorAvatars;
   @Local private insets: WindowInsets = windowInsets();
   @Param @Require bundle: ContributorsBundle;
+  @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   // 从名单进来时直接选中的人（ContributorPerson.key），空串表示从头播放
   @Param focusKey: string = '';
@@ -107,8 +180,13 @@ export struct ContributorReplay {
   @Local private selectedIndex: number = -1;
   @Local private isPlaying: boolean = true;
   private clock: ReplayClock = new ReplayClock();
-  private lastClockAt: number = 0;
-  private haloAnimating: boolean = false;
+  private lastClockAtMs: number = 0;
+  // 光晕阶段：-1 未启动 / 0 登场聚亮 / 1 拼合绽放 / 2 成品呼吸
+  private haloStage: number = -1;
+  private haloGeneration: number = 0;
+  private lastHaloBucket: number = -1;
+  private lastSweepCycle: number = -1;
+  private mounted: boolean = false;
   @Local private soundOn: boolean = false;
   private sound: ReplaySound = new ReplaySound();
   private bedSlot: number = -1;
@@ -123,119 +201,206 @@ export struct ContributorReplay {
   private people: ContributorPerson[] = [];
   private model: ReplayModel | undefined = undefined;
   private scene: ReplayScene | undefined = undefined;
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private bitmaps: ImageBitmap[] = [];
-  private timer: number = -1;
-  private lastTick: number = 0;
-  private frame: number = 0;
+  private avatarRefs: Array<image.PixelMap | undefined> = [];
+  private personDoneAt: Float64Array = new Float64Array(0);
+  private cumCommits: Int32Array = new Int32Array(0);
+  private cumIssues: Int32Array = new Int32Array(0);
+  private cachedSpanDays: number = 0;
+  private cachedTotalCommits: number = 0;
+  private cachedTotalIssues: number = 0;
+  private frameAnimator: AnimatorResult | undefined = undefined;
+  private syncRunning: boolean = false;
+  private lastFrameNs: number = 0;
+  private lastTouchMs: number = 0;
+  private alive: boolean = false;
+  private nodeController: ReplayNodeController = new ReplayNodeController((width: number, height: number): void => {
+    const scene = this.scene;
+    if (scene === undefined) {
+      return;
+    }
+    this.canvasWidth = width;
+    this.canvasHeight = height;
+    const density = this.getUIContext().vp2px(1);
+    scene.resize(width, height, density > 0 ? density : 1);
+  });
 
   aboutToAppear(): void {
+    this.alive = true;
     this.people = buildContributorPeople(this.bundle);
     if (this.people.length === 0) {
       return;
     }
+    this.cachedSpanDays = this.computeSpanDays();
+    const totals = contributorTotals(this.bundle);
+    this.cachedTotalCommits = totals.commits;
+    this.cachedTotalIssues = totals.issues;
+
     const model = new ReplayModel(this.people);
     this.model = model;
+    const count = model.people.length;
+    this.personDoneAt = new Float64Array(count);
+    this.cumCommits = new Int32Array(count);
+    this.cumIssues = new Int32Array(count);
+    this.avatarRefs = [];
     let focus = -1;
-    for (const entry of model.people) {
+    let sumCommits = 0;
+    let sumIssues = 0;
+    for (let i = 0; i < count; i++) {
+      const entry = model.people[i];
       if (entry.person.key === this.focusKey) {
         focus = entry.index;
       }
+      this.personDoneAt[i] = entry.arriveAt + 800;
+      sumCommits += entry.person.codeCount;
+      sumIssues += entry.person.issueCount;
+      this.cumCommits[i] = sumCommits;
+      this.cumIssues[i] = sumIssues;
+      this.avatarRefs.push(undefined);
     }
+
     const startAt = this.reduceMotion || focus >= 0 ? model.endAt + 200 : 0;
     const scene = new ReplayScene(model, startAt, this.reduceMotion);
     scene.selected = focus;
     this.scene = scene;
+    this.nodeController.renderNode.scene = scene;
     this.isPlaying = scene.playing;
     this.touched = focus >= 0;
     if (startAt >= model.assembleAt) {
       this.haloOpacity = 1;
       this.haloScale = 1;
-      this.haloAnimating = true;
+      this.haloStage = 2;
     }
     this.clock.value = startAt;
-    this.rebuildBitmaps();
+    this.syncAvatars();
     if (focus >= 0) {
       this.showSheet(focus);
     }
-    this.syncState();
-    this.lastTick = Date.now();
-    this.timer = setInterval((): void => this.tick(), FRAME_MS);
+    this.syncState(0, true);
+    this.initFrameAnimator();
+    this.updateFrameLoop();
     if (soundPreferred) {
       this.enableSound(false);
     }
   }
 
   aboutToDisappear(): void {
-    if (this.timer !== -1) {
-      clearInterval(this.timer);
-      this.timer = -1;
-    }
+    this.alive = false;
+    this.mounted = false;
+    ++this.haloGeneration;
+    this.releaseFrameAnimator();
     this.sound.release();
+    this.nodeController.dispose();
     this.scene?.release();
-    this.releaseBitmaps();
+    this.scene = undefined;
+    this.avatarRefs = [];
   }
 
-  @Monitor('avatars.version')
+  @Monitor('foreground')
+  onForegroundChanged(): void {
+    this.updateFrameLoop();
+  }
+
+  @Monitor('avatars.version', 'appStyle.fontFamily')
   onAvatarsChanged(): void {
-    this.rebuildBitmaps();
-  }
-
-  // ---------- 头像位图 ----------
-  private releaseBitmaps(): void {
-    for (const bitmap of this.bitmaps) {
-      bitmap.close();
+    if (this.syncAvatars()) {
+      this.nodeController.invalidate();
     }
-    this.bitmaps = [];
   }
 
-  private monogram(person: ContributorPerson): ImageBitmap {
-    const off = new OffscreenCanvas(BITMAP_PX, BITMAP_PX);
-    const c = off.getContext('2d', this.settings);
-    c.fillStyle = person.color;
-    c.fillRect(0, 0, BITMAP_PX, BITMAP_PX);
-    c.fillStyle = '#FFFFFF';
-    c.font = `600 ${Math.round(BITMAP_PX * 0.42)}px sans-serif`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(contributorInitial(person.name), BITMAP_PX / 2, BITMAP_PX / 2 + 2);
-    return off.transferToImageBitmap();
+  // 走 UIContext.createAnimator 绑定窗口动画帧率投票（实测独立 displaySync 在 LTPO 触控升频结束后会被拉回 60Hz）。
+  private initFrameAnimator(): void {
+    const options: AnimatorOptions = {
+      duration: 1000,
+      easing: 'linear',
+      delay: 0,
+      fill: 'none',
+      direction: 'normal',
+      iterations: -1,
+      begin: 0,
+      end: 1000
+    };
+    try {
+      const animator = this.getUIContext().createAnimator(options);
+      animator.setExpectedFrameRateRange(HIGH_FRAME_RATE);
+      animator.onFrame = (_progress: number): void => {
+        this.tick(monotonicNs());
+      };
+      this.frameAnimator = animator;
+    } catch (_error) {
+      this.frameAnimator = undefined;
+    }
   }
 
-  private rebuildBitmaps(): void {
+  private releaseFrameAnimator(): void {
+    const animator = this.frameAnimator;
+    this.frameAnimator = undefined;
+    if (animator !== undefined) {
+      animator.onFrame = (_progress: number): void => {};
+      animator.cancel();
+      this.syncRunning = false;
+    }
+  }
+
+  private updateFrameLoop(): void {
+    const animator = this.frameAnimator;
+    const scene = this.scene;
+    if (animator === undefined || scene === undefined) {
+      return;
+    }
+    const shouldRun = this.alive && this.foreground && scene.needsAnimation();
+    if (shouldRun && !this.syncRunning) {
+      this.lastFrameNs = 0;
+      this.syncRunning = true;
+      animator.setExpectedFrameRateRange(HIGH_FRAME_RATE);
+      animator.play();
+    } else if (!shouldRun && this.syncRunning) {
+      animator.pause();
+      this.syncRunning = false;
+    }
+  }
+
+  private wakeFrames(): void {
+    this.nodeController.invalidate();
+    this.updateFrameLoop();
+  }
+
+  // ---------- 头像位图（按人增量更新） ----------
+  private syncAvatars(): boolean {
     const scene = this.scene;
     const model = this.model;
     if (scene === undefined || model === undefined) {
-      return;
+      return false;
     }
-    this.releaseBitmaps();
-    for (const entry of model.people) {
-      const pixels = this.avatars.get(entry.person.login);
-      this.bitmaps.push(pixels !== undefined ? new ImageBitmap(pixels) : this.monogram(entry.person));
+    const count = model.people.length;
+    for (let i = 0; i < count; i++) {
+      this.avatarRefs[i] = this.avatars.get(model.people[i].person.login);
     }
-    scene.setBitmaps(this.bitmaps, this.settings);
+    return scene.syncAvatars(this.avatarRefs, this.appStyle.fontFamily);
   }
 
-  // ---------- 逐帧 ----------
-  private tick(): void {
+  // ---------- VSync 逐帧 ----------
+  private tick(timestampNs: number): void {
     const scene = this.scene;
-    if (scene === undefined) {
+    if (!this.alive || scene === undefined) {
       return;
     }
-    const now = Date.now();
-    const delta = now - this.lastTick;
-    this.lastTick = now;
-    const cues = scene.step(delta);
+    let deltaMs = 0;
+    if (this.lastFrameNs > 0 && timestampNs > this.lastFrameNs) {
+      deltaMs = (timestampNs - this.lastFrameNs) * 1e-6;
+      if (deltaMs > 50) {
+        deltaMs = 50;
+      }
+    }
+    this.lastFrameNs = timestampNs;
+    const cues = scene.step(deltaMs);
     if (this.soundOn) {
       this.playCues(cues, scene);
     }
-    this.frame++;
-    // 拼完且没人碰时只需偶尔重画（扫光、微闪），降到每 3 帧一次
-    if (scene.needsFastFrames() || this.frame % 3 === 0) {
-      scene.draw(this.ctx);
+    this.nodeController.invalidate();
+    this.syncState(timestampNs * 1e-6, false);
+    if (!scene.needsAnimation()) {
+      this.updateFrameLoop();
     }
-    this.syncState();
   }
 
   // ---------- 声音 ----------
@@ -300,26 +465,30 @@ export struct ContributorReplay {
     this.enableSound(true);
   }
 
-  // 只在值变了才写状态，避免每帧触发界面重建
-  private syncState(): void {
+  // 只在值变了才写状态，避免每帧触发界面重建；personDoneAt 单调递增，按当前 arrived 就地前移/回退。
+  private syncState(nowMs: number, forceClock: boolean): void {
     const scene = this.scene;
     const model = this.model;
     if (scene === undefined || model === undefined) {
       return;
     }
-    let arrived = 0;
-    let commits = 0;
-    let issues = 0;
-    let latest = -1;
-    for (const entry of model.people) {
-      if (scene.elapsed >= entry.arriveAt + 800) {
-        arrived++;
-        commits += entry.person.codeCount;
-        issues += entry.person.issueCount;
-        latest = entry.index;
-      }
+    const el = scene.elapsed;
+    const done = this.personDoneAt;
+    const total = done.length;
+    let arrived = this.arrived;
+    if (arrived > total) {
+      arrived = total;
     }
-    const phase = scene.elapsed >= model.landedAt ? 2 : scene.elapsed >= model.assembleAt ? 1 : 0;
+    while (arrived < total && el >= done[arrived]) {
+      arrived++;
+    }
+    while (arrived > 0 && el < done[arrived - 1]) {
+      arrived--;
+    }
+    const latest = arrived - 1;
+    const commits = latest >= 0 ? this.cumCommits[latest] : 0;
+    const issues = latest >= 0 ? this.cumIssues[latest] : 0;
+    const phase = el >= model.landedAt ? 2 : (el >= model.assembleAt ? 1 : 0);
     if (this.arrived !== arrived) {
       this.arrived = arrived;
     }
@@ -338,38 +507,123 @@ export struct ContributorReplay {
     if (this.isPlaying !== scene.playing) {
       this.isPlaying = scene.playing;
     }
-    const now = Date.now();
-    if (scene.scrubbing || now - this.lastClockAt >= 60) {
-      this.lastClockAt = now;
-      const value = Math.round(scene.elapsed);
-      if (this.clock.value !== value && !scene.scrubbing) {
+    if (!scene.scrubbing && (forceClock || nowMs - this.lastClockAtMs >= CLOCK_SYNC_MS || nowMs < this.lastClockAtMs)) {
+      this.lastClockAtMs = nowMs;
+      const value = Math.round(el);
+      if (this.clock.value !== value) {
         this.clock.value = value;
       }
     }
-    this.syncHalo(phase);
+    this.syncHalo(phase, scene, model);
   }
 
-  // 光晕交给系统动画：拼合开始后 2.2 秒渐亮长大；回到拼合前就立即收回
-  private syncHalo(phase: number): void {
-    const target = phase >= 1;
-    if (target && this.haloOpacity < 1 && !this.haloAnimating) {
-      this.haloAnimating = true;
-      if (this.reduceMotion) {
-        this.haloOpacity = 1;
-        this.haloScale = 1;
-      } else {
-        this.getUIContext().animateTo({ duration: 2200, curve: Curve.EaseOut }, (): void => {
+  // 光晕全程用有限时长 animateTo + expectedFrameRateRange(120) 驱动：
+  // 登场阶段轻柔聚亮，拼合阶段延续到 endAt，成品周期扫光轻微呼吸；同时让 LTPO HGM 在无触控段保持 120Hz。
+  private syncHalo(phase: number, scene: ReplayScene, model: ReplayModel): void {
+    if (!this.mounted) {
+      return;
+    }
+    if (this.reduceMotion) {
+      const target = phase >= 1 ? 1 : 0;
+      if (this.haloStage !== target) {
+        this.haloStage = target;
+        this.haloOpacity = target === 1 ? 1 : 0.15;
+        this.haloScale = target === 1 ? 1 : 0.5;
+      }
+      return;
+    }
+    const ui = this.getUIContext();
+    if (phase === 0) {
+      if (scene.playing && !scene.scrubbing) {
+        const bucket = Math.floor(scene.elapsed / 750);
+        if (this.haloStage !== 0 || bucket !== this.lastHaloBucket) {
+          this.haloStage = 0;
+          this.lastHaloBucket = bucket;
+          ++this.haloGeneration;
+          const progress = model.assembleAt > 0 ? Math.max(0, Math.min(1, (scene.elapsed + 750) / model.assembleAt)) : 1;
+          const baseScale = 0.5 + 0.14 * progress;
+          const targetScale = (bucket % 2 === 0) ? baseScale + 0.04 : baseScale;
+          const targetOpacity = 0.15 + 0.15 * progress + ((bucket % 2 === 0) ? 0.03 : 0);
+          ui.animateTo({
+            duration: 780,
+            curve: Curve.EaseInOut,
+            expectedFrameRateRange: HIGH_FRAME_RATE
+          }, (): void => {
+            this.haloOpacity = targetOpacity;
+            this.haloScale = targetScale;
+          });
+        }
+      } else if (this.haloStage !== -1) {
+        this.haloStage = -1;
+        this.lastHaloBucket = -1;
+        ++this.haloGeneration;
+        const progress = model.assembleAt > 0 ? Math.max(0, Math.min(1, scene.elapsed / model.assembleAt)) : 0;
+        ui.animateTo({ duration: 0 }, (): void => {
+          this.haloOpacity = 0.15 + 0.15 * progress;
+          this.haloScale = 0.5 + 0.14 * progress;
+        });
+      }
+      return;
+    }
+    this.lastHaloBucket = -1;
+    if (scene.elapsed < model.endAt) {
+      if (this.haloStage !== 1) {
+        this.haloStage = 1;
+        ++this.haloGeneration;
+        const remaining = Math.max(2200, Math.round(model.endAt - scene.elapsed));
+        ui.animateTo({
+          duration: remaining,
+          curve: Curve.EaseOut,
+          expectedFrameRateRange: HIGH_FRAME_RATE
+        }, (): void => {
           this.haloOpacity = 1;
           this.haloScale = 1;
         });
       }
-    } else if (!target && this.haloOpacity > 0.15) {
-      this.haloAnimating = false;
-      this.getUIContext().animateTo({ duration: 0 }, (): void => {
-        this.haloOpacity = 0.15;
-        this.haloScale = 0.5;
-      });
+      return;
     }
+    if (this.haloStage !== 2) {
+      this.haloStage = 2;
+      this.lastSweepCycle = -1;
+      if (this.haloOpacity < 1) {
+        ui.animateTo({ duration: 300, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
+          this.haloOpacity = 1;
+          this.haloScale = 1;
+        });
+      }
+    }
+    const sweepCycle = scene.idleSweepCycle();
+    if (sweepCycle >= 0 && sweepCycle !== this.lastSweepCycle) {
+      this.lastSweepCycle = sweepCycle;
+      this.pulseHalo(1.03, 650);
+    }
+  }
+
+  private pulseHalo(peakScale: number, halfMs: number): void {
+    if (!this.mounted || this.reduceMotion || this.haloStage !== 2) {
+      return;
+    }
+    const gen = ++this.haloGeneration;
+    const ui = this.getUIContext();
+    ui.animateTo({
+      duration: halfMs,
+      curve: Curve.EaseInOut,
+      expectedFrameRateRange: HIGH_FRAME_RATE,
+      onFinish: (): void => {
+        if (!this.alive || !this.mounted || this.haloGeneration !== gen) {
+          return;
+        }
+        ui.animateTo({
+          duration: halfMs,
+          curve: Curve.EaseInOut,
+          expectedFrameRateRange: HIGH_FRAME_RATE
+        }, (): void => {
+          this.haloScale = 1;
+        });
+      }
+    }, (): void => {
+      this.haloScale = peakScale;
+    });
   }
 
   // ---------- 选中与详情卡 ----------
@@ -382,6 +636,7 @@ export struct ContributorReplay {
     scene.selected = next;
     this.selectedIndex = next;
     this.touched = true;
+    this.wakeFrames();
     if (next >= 0) {
       this.pingPerson(next);
       this.showSheet(next);
@@ -406,7 +661,11 @@ export struct ContributorReplay {
       this.sheetOffset = 0;
       return;
     }
-    this.getUIContext().animateTo({ duration: 500, curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1) }, (): void => {
+    this.getUIContext().animateTo({
+      duration: 500,
+      curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1),
+      expectedFrameRateRange: HIGH_FRAME_RATE
+    }, (): void => {
       this.sheetOffset = 0;
     });
   }
@@ -417,7 +676,11 @@ export struct ContributorReplay {
       this.sheetOffset = SHEET_HIDDEN_OFFSET;
       return;
     }
-    this.getUIContext().animateTo({ duration: 320, curve: Curve.EaseIn }, (): void => {
+    this.getUIContext().animateTo({
+      duration: 320,
+      curve: Curve.EaseIn,
+      expectedFrameRateRange: HIGH_FRAME_RATE
+    }, (): void => {
       this.sheetOffset = SHEET_HIDDEN_OFFSET;
     });
   }
@@ -434,6 +697,7 @@ export struct ContributorReplay {
     scene.selected = next;
     this.shownIndex = next;
     this.selectedIndex = next;
+    this.wakeFrames();
     this.pingPerson(next);
   }
 
@@ -450,15 +714,17 @@ export struct ContributorReplay {
     }
     if (mode === SliderChangeMode.End) {
       scene.scrubbing = false;
-      this.syncState();
+      this.syncState(this.lastFrameNs * 1e-6, true);
+      this.wakeFrames();
       return;
     }
-    // 拖动事件很密：这里只更新时间，画面交给 33 毫秒的定时重画，不在事件里同步重画整屏
     const before = scene.elapsed;
     scene.playing = false;
     scene.seek(value);
     this.scrubSound(before, value);
     this.clock.value = value;
+    this.syncState(this.lastFrameNs * 1e-6, false);
+    this.wakeFrames();
     if (!this.touched) {
       this.touched = true;
     }
@@ -495,10 +761,12 @@ export struct ContributorReplay {
       this.bedSlot = -1;
       this.touched = false;
       this.hideSheet();
+      this.syncState(this.lastFrameNs * 1e-6, true);
     } else {
       scene.playing = !scene.playing;
     }
     this.isPlaying = scene.playing;
+    this.wakeFrames();
   }
 
   private shownPerson(): ContributorPerson | undefined {
@@ -519,7 +787,7 @@ export struct ContributorReplay {
   }
 
   // ---------- 文案 ----------
-  private spanDays(): number {
+  private computeSpanDays(): number {
     let first = '';
     for (const person of this.people) {
       if (person.firstAt !== '' && (first === '' || person.firstAt < first)) {
@@ -544,8 +812,8 @@ export struct ContributorReplay {
   HeaderBlock() {
     Column({ space: 2 }) {
       if (this.phase === 2) {
-        Text(this.spanDays() > 0 ?
-          $r('app.string.contributors_replay_days', this.spanDays()) : $r('app.string.contributors_replay_subtitle'))
+        Text(this.cachedSpanDays > 0 ?
+          $r('app.string.contributors_replay_days', this.cachedSpanDays) : $r('app.string.contributors_replay_subtitle'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
           .fontColor('#BDD6FF')
@@ -557,7 +825,7 @@ export struct ContributorReplay {
           .fontWeight(700)
           .fontColor('#FFFFFF')
           .maxLines(1)
-        Text($r('app.string.contributors_totals', contributorTotals(this.bundle).commits, contributorTotals(this.bundle).issues))
+        Text($r('app.string.contributors_totals', this.cachedTotalCommits, this.cachedTotalIssues))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(20)
@@ -900,22 +1168,16 @@ export struct ContributorReplay {
         .opacity(this.haloOpacity)
         .hitTestBehavior(HitTestMode.None)
 
-      Canvas(this.ctx)
+      NodeContainer(this.nodeController)
         .width('100%')
         .height('100%')
-        .onReady((): void => {
-          this.scene?.draw(this.ctx);
-        })
-        .onAreaChange((_old: Area, area: Area): void => {
-          const w = Number(area.width);
-          const h = Number(area.height);
-          if (w > 0 && h > 0 && this.scene !== undefined) {
-            this.canvasWidth = w;
-            this.canvasHeight = h;
-            this.scene.resize(w, h);
-            this.scene.draw(this.ctx);
-          }
-        })
+        .hitTestBehavior(HitTestMode.None)
+
+      // 独立透明层承接画布手势，避免仅挂 RenderNode 的 NodeContainer 漏掉空白区命中测试。
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Color.Transparent)
         .onTouch((event: TouchEvent): void => {
           const scene = this.scene;
           if (scene === undefined || event.touches.length === 0) {
@@ -924,21 +1186,34 @@ export struct ContributorReplay {
           const touch = event.touches[0];
           if (event.type === TouchType.Down) {
             scene.pointerDown(touch.x, touch.y);
-            this.lastTick = Date.now();
+            this.lastTouchMs = Date.now();
+            this.wakeFrames();
           } else if (event.type === TouchType.Move) {
-            scene.pointerMove(touch.x, touch.y, FRAME_MS);
+            const now = Date.now();
+            const deltaMs = this.lastTouchMs > 0 && now > this.lastTouchMs ?
+              Math.min(50, now - this.lastTouchMs) : 8.3;
+            this.lastTouchMs = now;
+            scene.pointerMove(touch.x, touch.y, deltaMs);
             if (!this.touched) {
               this.touched = true;
             }
           } else if (event.type === TouchType.Up) {
+            this.lastTouchMs = 0;
             const hit = scene.pointerUp();
             if (hit >= 0) {
               this.select(hit);
             } else if (hit === -1 && scene.selected >= 0) {
               this.select(scene.selected);
+            } else {
+              if (hit === -2 && scene.isSpringActive()) {
+                this.pulseHalo(1.02, 500);
+              }
+              this.wakeFrames();
             }
           } else if (event.type === TouchType.Cancel) {
+            this.lastTouchMs = 0;
             scene.pointerUp();
+            this.wakeFrames();
           }
         })
 
@@ -1003,6 +1278,10 @@ export struct ContributorReplay {
     }
     .width('100%')
     .height('100%')
+    .onAppear((): void => {
+      this.mounted = true;
+      this.syncState(this.lastFrameNs * 1e-6, false);
+    })
   }
 
   // 详情卡的占位高度：内容 + 内边距，用来把它从屏幕底边外推进来

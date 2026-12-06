@@ -1,23 +1,110 @@
+import { common2D, drawing } from '@kit.ArkGraphics2D';
+import { LengthMetricsUnit } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
 import {
   CENTER_Y_RATIO, DESIGN_WIDTH, FLY_MS, ICON_SCALE, REGION_COLORS, REGION_TINT, ReplayModel, ReplayPerson, ReplayTile,
   TILE_FLIGHT_MS
 } from './ContributorReplayModel';
+import { contributorInitial } from './ContributorsData';
 
 const TAU = Math.PI * 2;
-// 方块预合成图的边长（px，画布单位）
-const SPRITE_PX = 72;
+// 单个方块预合成图的边长与透明留边（px）：留边配合 SrcRectConstraint.FAST 避免纹理采样渗色。
+const SPRITE_PX = 80;
+const SPRITE_PAD = 2;
+const SPRITE_CELL = SPRITE_PX + SPRITE_PAD * 2;
+const SPRITE_VARIANTS = 5;
+const MONOGRAM_PX = 96;
+const AVATAR_PAD = 4;
 const RING_WIDTH = 3;
-// 手指推开方块的半径（设计单位）与弹簧参数
+// 手指推开方块的半径（设计单位）与弹簧参数。
 const PUSH_RADIUS = 74;
 const SPRING_STIFFNESS = 90;
 const SPRING_DAMPING = 7.5;
+// 288 个轮廓点按空间相位聚成 12 个静态 Path，每帧从 288 次 arc 降为最多 12 次 drawPath。
+const GHOST_BUCKETS = 12;
+const WAVE_DELAYS: number[] = [0, 220];
+const MAX_CACHE_PX = 4096;
+const LABEL_WIDTH_UNIT = 98;
+const LABEL_HEIGHT_SMALL_UNIT = 18;
+const LABEL_HEIGHT_BIG_UNIT = 34;
+
+const LINEAR_SAMPLING: drawing.SamplingOptions = new drawing.SamplingOptions(drawing.FilterMode.FILTER_MODE_LINEAR);
+const EMPTY_RECT: common2D.Rect = { left: 0, top: 0, right: 0, bottom: 0 };
+const REGION_RGB: Int32Array = parseRegionColors();
+
+function parseRegionColors(): Int32Array {
+  const out = new Int32Array(SPRITE_VARIANTS * 3);
+  for (let i = 0; i < REGION_COLORS.length; i++) {
+    const hex = REGION_COLORS[i];
+    out[i * 3] = parseInt(hex.slice(1, 3), 16);
+    out[i * 3 + 1] = parseInt(hex.slice(3, 5), 16);
+    out[i * 3 + 2] = parseInt(hex.slice(5, 7), 16);
+  }
+  // 第 4 槽为纯白外圈（飞行 / 扫光 / 选中）。
+  out[12] = 255;
+  out[13] = 255;
+  out[14] = 255;
+  return out;
+}
 
 function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
+  return v < lo ? lo : (v > hi ? hi : v);
 }
 
 function easeInOut(u: number): number {
-  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  if (u < 0.5) {
+    return 4 * u * u * u;
+  }
+  const t = -2 * u + 2;
+  return 1 - t * t * t * 0.5;
+}
+
+function createEmptyRgba(width: number, height: number): image.PixelMap | undefined {
+  if (width < 1 || height < 1 || width > MAX_CACHE_PX || height > MAX_CACHE_PX) {
+    return undefined;
+  }
+  try {
+    return image.createPixelMapSync({
+      size: { width: width, height: height },
+      pixelFormat: image.PixelMapFormat.RGBA_8888,
+      alphaType: image.AlphaType.PREMUL,
+      editable: true
+    });
+  } catch (_error) {
+    return undefined;
+  }
+}
+
+// 转为 editable=false 的不可变 PixelMap，让 Rosen 持久缓存 GPU 纹理，避免每帧跨线程拷贝。
+function freezeCopy(src: image.PixelMap, width: number, height: number): image.PixelMap | undefined {
+  try {
+    const buf = new ArrayBuffer(src.getPixelBytesNumber());
+    src.readPixelsToBufferSync(buf);
+    return image.createPixelMapSync(buf, {
+      size: { width: width, height: height },
+      srcPixelFormat: image.PixelMapFormat.RGBA_8888,
+      pixelFormat: image.PixelMapFormat.RGBA_8888,
+      alphaType: image.AlphaType.PREMUL,
+      editable: false
+    });
+  } catch (_error) {
+    return undefined;
+  }
+}
+
+function freezeAndRelease(src: image.PixelMap, width: number, height: number): image.PixelMap {
+  const frozen = freezeCopy(src, width, height);
+  if (frozen !== undefined) {
+    releasePixelMap(src);
+    return frozen;
+  }
+  return src;
+}
+
+function releasePixelMap(pm: image.PixelMap | undefined): void {
+  if (pm !== undefined) {
+    pm.release().catch((): void => {});
+  }
 }
 
 /** 回顾的一次触发：声音和触感按它对时，同一帧里最多出现几种。 */
@@ -36,8 +123,8 @@ export interface ReplayCueEvent {
 }
 
 /**
- * 回顾的画面状态与绘制：时间轴、头像环、方块飞向图标、手指推开方块、点选高亮。
- * 不碰界面组件，坐标以设计画布（390 宽）等比放缩到实际 Canvas。
+ * 回顾的画面状态与原生 Drawing 绘制：时间轴、头像环、方块飞向图标、手指推开方块、点选高亮。
+ * 坐标以设计画布（390 宽）等比放缩到 vp，绘制时由 RenderNode 的 drawing.Canvas 缩放到物理像素。
  */
 export class ReplayScene {
   readonly model: ReplayModel;
@@ -56,13 +143,98 @@ export class ReplayScene {
   private width: number = 0;
   private height: number = 0;
   private unit: number = 1;
+  private density: number = 1;
+  private fontFamily: string = '';
   private clock: number = 0;
   private ringRotation: number = 0;
   private camera: number = 0;
-  private bitmaps: Array<ImageBitmap | undefined> = [];
-  // 每个人的方块预先合成好：[人][0..3 = 各区域色圈 + 色罩, 4 = 白圈无色罩]，一帧里每块只画一次
-  private sprites: Array<Array<ImageBitmap | undefined>> = [];
-  private spriteSettings: RenderingContextSettings | undefined = undefined;
+
+  // 人物扁平数组，避免逐帧解引用对象。
+  private readonly personCount: number;
+  private readonly personArriveAt: Float64Array;
+  private readonly personArriveDoneAt: Float64Array;
+  private readonly personLeaveAt: Float64Array;
+  private readonly personAngle: Float64Array;
+  private readonly personRadiusX: Float32Array;
+  private readonly personRadiusY: Float32Array;
+  private readonly personRotFactor: Float32Array;
+  private readonly personSize: Float32Array;
+  private readonly personLabelLevel: Uint8Array;
+  private readonly personHasCode: Uint8Array;
+  private readonly personRegionMask: Uint8Array;
+  private readonly maxAvatarFadeEnd: number;
+
+  // 方块扁平数组（SoA）。
+  private readonly tileCount: number;
+  private readonly tilePerson: Int32Array;
+  private readonly tileIx: Float32Array;
+  private readonly tileIy: Float32Array;
+  private readonly tileLaunchAt: Float64Array;
+  private readonly tileLandAt: Float64Array;
+  private readonly tileLandSorted: Float64Array;
+  private readonly tileArc: Float32Array;
+  private readonly tilePhase3: Float32Array;
+  private readonly tileJitterX: Float32Array;
+  private readonly tileJitterY: Float32Array;
+  private readonly tileSweepBase: Float32Array;
+  private readonly tileBaseSrc: common2D.Rect[];
+  private readonly tileWhiteSrc: common2D.Rect[];
+  private readonly firstLandAt: number;
+  private readonly minIx: number;
+  private readonly maxIx: number;
+  private readonly minIy: number;
+  private readonly maxIy: number;
+
+  // 预分配的半透明叠层缓冲（两遍批处理用，避免每帧堆分配）。
+  private readonly ovTile: Int32Array;
+  private readonly ovX: Float32Array;
+  private readonly ovY: Float32Array;
+  private readonly ovR: Float32Array;
+  private readonly ovAlpha: Uint8Array;
+  private readonly ovWhite: Uint8Array;
+
+  // 单张方块纹理图集：仅打包实际用到的 (person, variant) 槽位；staging 增量写入，绘制时懒冻结为不可变图集。
+  private readonly slotCol: Int32Array;
+  private readonly slotRow: Int32Array;
+  private readonly atlasWidth: number;
+  private readonly atlasHeight: number;
+  private atlasStaging: image.PixelMap | undefined = undefined;
+  private tileAtlas: image.PixelMap | undefined = undefined;
+  private atlasDirty: boolean = false;
+
+  // 预分桶的轮廓点 Path（归一化到图标坐标）。
+  private readonly ghostPaths: drawing.Path[] = [];
+  private readonly ghostPhases: Float32Array;
+
+  // 每人一张带白圈的不可变圆形头像 + 可选文字标签位图。
+  private sourceAvatars: Array<image.PixelMap | undefined> = [];
+  private sourceBuilt: Uint8Array;
+  private avatarSprites: Array<image.PixelMap | undefined> = [];
+  private avatarDrawScale: Float32Array;
+  private labelSprites: Array<image.PixelMap | undefined> = [];
+  private labelScaleKey: number = 0;
+  private labelFontKey: string = '';
+  private monogramCanvas: OffscreenCanvas | undefined = undefined;
+  private monogramSettings: RenderingContextSettings = new RenderingContextSettings(true);
+
+  // 全部落位且静止时的整幅不可变图标缓存（只覆盖图标包围盒）。
+  private mosaicCache: image.PixelMap | undefined = undefined;
+  private mosaicDirty: boolean = true;
+  private mosaicUnit: number = 0;
+  private mosaicDensity: number = 0;
+  private mosaicLeftRel: number = 0;
+  private mosaicTopRel: number = 0;
+  private mosaicWidthVp: number = 0;
+  private mosaicHeightVp: number = 0;
+
+  // 复用的绘图工具与矩形，保证热路径零堆分配。
+  private readonly imageBrush: drawing.Brush = new drawing.Brush();
+  private readonly fillBrush: drawing.Brush = new drawing.Brush();
+  private readonly solidPen: drawing.Pen = new drawing.Pen();
+  private readonly dashedPen: drawing.Pen = new drawing.Pen();
+  private readonly tmpDstRect: common2D.Rect = { left: 0, top: 0, right: 0, bottom: 0 };
+  private readonly cueBuffer: ReplayCueEvent[] = [];
+
   private avatarX: Float64Array;
   private avatarY: Float64Array;
   private avatarSlotX: Float64Array;
@@ -74,93 +246,548 @@ export class ReplayScene {
   private velocityX: Float32Array;
   private velocityY: Float32Array;
   private glow: Float32Array;
+  private motionActive: boolean = false;
+  private hasDisplacement: boolean = false;
   private landedSeen: number = 0;
+  private arriveCursor: number = 0;
   private dragging: boolean = false;
   private downX: number = 0;
   private downY: number = 0;
   private lastElapsed: number = 0;
+  private released: boolean = false;
 
   constructor(model: ReplayModel, startAt: number, reduceMotion: boolean) {
     this.model = model;
     this.reduceMotion = reduceMotion;
+
+    const people = model.people.length;
+    this.personCount = people;
+    this.personArriveAt = new Float64Array(people);
+    this.personArriveDoneAt = new Float64Array(people);
+    this.personLeaveAt = new Float64Array(people);
+    this.personAngle = new Float64Array(people);
+    this.personRadiusX = new Float32Array(people);
+    this.personRadiusY = new Float32Array(people);
+    this.personRotFactor = new Float32Array(people);
+    this.personSize = new Float32Array(people);
+    this.personLabelLevel = new Uint8Array(people);
+    this.personHasCode = new Uint8Array(people);
+    this.personRegionMask = new Uint8Array(people);
+    this.sourceBuilt = new Uint8Array(people);
+    this.avatarDrawScale = new Float32Array(people);
+
+    let maxFade = model.assembleAt + 600;
+    for (let i = 0; i < people; i++) {
+      const entry: ReplayPerson = model.people[i];
+      const leaveAt = model.assembleAt + (people > 1 ? 700 * i / (people - 1) : 0);
+      this.personArriveAt[i] = entry.arriveAt;
+      this.personArriveDoneAt[i] = entry.arriveAt + FLY_MS;
+      this.personLeaveAt[i] = leaveAt;
+      if (leaveAt + 600 > maxFade) {
+        maxFade = leaveAt + 600;
+      }
+      this.personAngle[i] = entry.angle;
+      this.personRadiusX[i] = entry.radiusX;
+      this.personRadiusY[i] = entry.radiusY;
+      this.personRotFactor[i] = entry.galaxy ? 0.35 : 1;
+      this.personSize[i] = entry.size;
+      this.personLabelLevel[i] = entry.labelLevel;
+      this.personHasCode[i] = entry.person.codeCount > 0 ? 1 : 0;
+      this.avatarDrawScale[i] = 1;
+      this.sourceAvatars.push(undefined);
+      this.avatarSprites.push(undefined);
+      this.labelSprites.push(undefined);
+    }
+    this.maxAvatarFadeEnd = maxFade;
+
     const n = model.tiles.length;
+    this.tileCount = n;
+    this.tilePerson = new Int32Array(n);
+    this.tileIx = new Float32Array(n);
+    this.tileIy = new Float32Array(n);
+    this.tileLaunchAt = new Float64Array(n);
+    this.tileLandAt = new Float64Array(n);
+    this.tileLandSorted = new Float64Array(n);
+    this.tileArc = new Float32Array(n);
+    this.tilePhase3 = new Float32Array(n);
+    this.tileJitterX = new Float32Array(n);
+    this.tileJitterY = new Float32Array(n);
+    this.tileSweepBase = new Float32Array(n);
+    this.tileBaseSrc = [];
+    this.tileWhiteSrc = [];
+
+    // 预分配 2*n 上限，避免同帧同时出现飞入淡入与 pop 叠层越界。
+    const ovCap = Math.max(1, n * 2);
+    this.ovTile = new Int32Array(ovCap);
+    this.ovX = new Float32Array(ovCap);
+    this.ovY = new Float32Array(ovCap);
+    this.ovR = new Float32Array(ovCap);
+    this.ovAlpha = new Uint8Array(ovCap);
+    this.ovWhite = new Uint8Array(ovCap);
+
+    let minLand = Number.POSITIVE_INFINITY;
+    let minIx = Number.POSITIVE_INFINITY;
+    let maxIx = Number.NEGATIVE_INFINITY;
+    let minIy = Number.POSITIVE_INFINITY;
+    let maxIy = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < n; i++) {
+      const tile: ReplayTile = model.tiles[i];
+      const land = tile.launchAt + TILE_FLIGHT_MS;
+      this.tilePerson[i] = tile.personIndex;
+      this.personRegionMask[tile.personIndex] |= (1 << tile.region);
+      this.tileIx[i] = tile.ix;
+      this.tileIy[i] = tile.iy;
+      this.tileLaunchAt[i] = tile.launchAt;
+      this.tileLandAt[i] = land;
+      this.tileLandSorted[i] = land;
+      this.tileArc[i] = tile.arc;
+      this.tilePhase3[i] = tile.phase * 3;
+      this.tileJitterX[i] = tile.jitterX;
+      this.tileJitterY[i] = tile.jitterY;
+      this.tileSweepBase[i] = tile.ix * ICON_SCALE * 0.8 + tile.iy * ICON_SCALE * 0.6;
+      if (land < minLand) { minLand = land; }
+      if (tile.ix < minIx) { minIx = tile.ix; }
+      if (tile.ix > maxIx) { maxIx = tile.ix; }
+      if (tile.iy < minIy) { minIy = tile.iy; }
+      if (tile.iy > maxIy) { maxIy = tile.iy; }
+    }
+    this.tileLandSorted.sort();
+    this.firstLandAt = n > 0 ? minLand : Number.POSITIVE_INFINITY;
+    this.minIx = n > 0 ? minIx : 0;
+    this.maxIx = n > 0 ? maxIx : 0;
+    this.minIy = n > 0 ? minIy : 0;
+    this.maxIy = n > 0 ? maxIy : 0;
+
+    // 紧致排布单张图集槽位：每人只占实际出现的 region 加上第 4 槽（纯白圈）。
+    const slotCount = people * SPRITE_VARIANTS;
+    this.slotCol = new Int32Array(slotCount);
+    this.slotRow = new Int32Array(slotCount);
+    this.slotCol.fill(-1);
+    this.slotRow.fill(-1);
+    let usedSlots = 0;
+    for (let p = 0; p < people; p++) {
+      const mask = this.personRegionMask[p];
+      for (let v = 0; v < SPRITE_VARIANTS; v++) {
+        if (v === 4 || (mask & (1 << v)) !== 0) {
+          usedSlots++;
+        }
+      }
+    }
+    const cols = Math.max(1, Math.ceil(Math.sqrt(usedSlots)));
+    const rows = Math.max(1, Math.ceil(usedSlots / cols));
+    this.atlasWidth = cols * SPRITE_CELL;
+    this.atlasHeight = rows * SPRITE_CELL;
+    const slotRects: Array<common2D.Rect | undefined> = [];
+    for (let s = 0; s < slotCount; s++) {
+      slotRects.push(undefined);
+    }
+    let cursor = 0;
+    for (let p = 0; p < people; p++) {
+      const mask = this.personRegionMask[p];
+      for (let v = 0; v < SPRITE_VARIANTS; v++) {
+        if (v < 4 && (mask & (1 << v)) === 0) {
+          continue;
+        }
+        const col = cursor % cols;
+        const row = Math.floor(cursor / cols);
+        cursor++;
+        const idx = p * SPRITE_VARIANTS + v;
+        this.slotCol[idx] = col;
+        this.slotRow[idx] = row;
+        const left = col * SPRITE_CELL + SPRITE_PAD;
+        const top = row * SPRITE_CELL + SPRITE_PAD;
+        slotRects[idx] = { left: left, top: top, right: left + SPRITE_PX, bottom: top + SPRITE_PX };
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const tile: ReplayTile = model.tiles[i];
+      this.tileBaseSrc.push(slotRects[tile.personIndex * SPRITE_VARIANTS + tile.region] ?? EMPTY_RECT);
+      this.tileWhiteSrc.push(slotRects[tile.personIndex * SPRITE_VARIANTS + 4] ?? EMPTY_RECT);
+    }
+
+    // 预构建轮廓点分桶 Path。
+    const bucketPaths: Array<drawing.Path | undefined> = [];
+    for (let b = 0; b < GHOST_BUCKETS; b++) {
+      bucketPaths.push(undefined);
+    }
+    const dotRadius = 1.5 / ICON_SCALE;
+    for (const dot of model.ghostDots) {
+      const raw = dot.x * 0.05 + dot.y * 0.07;
+      const norm = ((raw % TAU) + TAU) % TAU;
+      const b = Math.floor(norm / TAU * GHOST_BUCKETS) % GHOST_BUCKETS;
+      let path = bucketPaths[b];
+      if (path === undefined) {
+        path = new drawing.Path();
+        bucketPaths[b] = path;
+      }
+      path.addCircle(dot.x, dot.y, dotRadius, drawing.PathDirection.CLOCKWISE);
+    }
+    const activePhases: number[] = [];
+    for (let b = 0; b < GHOST_BUCKETS; b++) {
+      const path = bucketPaths[b];
+      if (path !== undefined) {
+        this.ghostPaths.push(path);
+        activePhases.push((b + 0.5) * TAU / GHOST_BUCKETS);
+      }
+    }
+    this.ghostPhases = new Float32Array(activePhases);
+
     this.offsetX = new Float32Array(n);
     this.offsetY = new Float32Array(n);
     this.velocityX = new Float32Array(n);
     this.velocityY = new Float32Array(n);
     this.glow = new Float32Array(n);
-    const people = model.people.length;
     this.avatarX = new Float64Array(people);
     this.avatarY = new Float64Array(people);
     this.avatarSlotX = new Float64Array(people);
     this.avatarSlotY = new Float64Array(people);
     this.avatarProgress = new Float64Array(people);
     this.avatarEase = new Float64Array(people);
+
+    this.imageBrush.setColor(255, 255, 255, 255);
+    this.imageBrush.setAntiAlias(true);
+    this.fillBrush.setColor(255, 255, 255, 255);
+    this.fillBrush.setAntiAlias(true);
+    this.solidPen.setColor(255, 255, 255, 255);
+    this.solidPen.setAntiAlias(true);
+    this.dashedPen.setColor(255, 255, 255, 255);
+    this.dashedPen.setAntiAlias(true);
+    this.dashedPen.setPathEffect(drawing.PathEffect.createDashPathEffect([5, 4], 0));
+
     this.elapsed = startAt;
     this.lastElapsed = startAt;
     this.playing = startAt < model.endAt;
-    this.bitmaps = model.people.map((): ImageBitmap | undefined => undefined);
+    this.resetCursors(startAt);
   }
 
-  /** 换头像：同时把用到的「头像 + 色圈 + 色罩」合成成小图，之后每块只做一次 drawImage。 */
-  setBitmaps(list: Array<ImageBitmap | undefined>, settings: RenderingContextSettings): void {
-    this.bitmaps = list;
-    this.spriteSettings = settings;
-    this.releaseSprites();
-    const model = this.model;
-    this.sprites = model.people.map((): Array<ImageBitmap | undefined> => [undefined, undefined, undefined, undefined, undefined]);
-    for (const tile of model.tiles) {
-      if (this.sprites[tile.personIndex][tile.region] === undefined) {
-        this.sprites[tile.personIndex][tile.region] = this.makeSprite(tile.personIndex, tile.region);
+  /**
+   * 增量同步每位贡献者的源头像（只重绘 PixelMap 或字体发生变化的条目，不持有外部 PixelMap 所有权）。
+   */
+  syncAvatars(sources: Array<image.PixelMap | undefined>, fontFamily: string): boolean {
+    if (this.released) {
+      return false;
+    }
+    const fontChanged = this.fontFamily !== fontFamily;
+    this.fontFamily = fontFamily;
+    let changed = fontChanged;
+    let spritesChanged = false;
+    for (let i = 0; i < this.personCount; i++) {
+      const next = sources[i];
+      if (this.sourceBuilt[i] === 1 && this.sourceAvatars[i] === next && (!fontChanged || next !== undefined)) {
+        continue;
       }
+      this.sourceAvatars[i] = next;
+      this.sourceBuilt[i] = 1;
+      this.rebuildPersonSprites(i, next);
+      changed = true;
+      spritesChanged = true;
     }
-    for (const entry of model.people) {
-      this.sprites[entry.index][4] = this.makeSprite(entry.index, 4);
+    if (spritesChanged) {
+      this.atlasDirty = true;
+      this.mosaicDirty = true;
     }
+    return changed;
   }
 
-  releaseSprites(): void {
-    for (const group of this.sprites) {
-      for (const sprite of group) {
-        sprite?.close();
-      }
+  private ensureAtlasStaging(): image.PixelMap | undefined {
+    if (this.atlasStaging !== undefined) {
+      return this.atlasStaging;
     }
-    this.sprites = [];
+    const staging = createEmptyRgba(this.atlasWidth, this.atlasHeight);
+    if (staging !== undefined) {
+      const off = new drawing.Canvas(staging);
+      off.clear(0x00000000);
+      this.atlasStaging = staging;
+    }
+    return staging;
   }
 
-  private makeSprite(personIndex: number, variant: number): ImageBitmap | undefined {
-    const bmp = this.bitmaps[personIndex];
-    if (bmp === undefined || this.spriteSettings === undefined) {
+  private ensureTileAtlas(): image.PixelMap | undefined {
+    if (!this.atlasDirty && this.tileAtlas !== undefined) {
+      return this.tileAtlas;
+    }
+    const staging = this.atlasStaging;
+    if (staging === undefined) {
       return undefined;
     }
-    const off = new OffscreenCanvas(SPRITE_PX, SPRITE_PX);
-    const c = off.getContext('2d', this.spriteSettings);
-    const half = SPRITE_PX / 2;
-    const ringColor = variant === 4 ? '#FFFFFF' : REGION_COLORS[variant];
-    const inner = half * this.model.tileSize / 2 / (this.model.tileSize / 2 + RING_WIDTH);
-    c.fillStyle = ringColor;
-    c.beginPath();
-    c.arc(half, half, half, 0, TAU);
-    c.fill();
-    c.save();
-    c.beginPath();
-    c.arc(half, half, inner, 0, TAU);
-    c.clip();
-    c.drawImage(bmp, half - inner, half - inner, inner * 2, inner * 2);
-    const tint = variant === 4 ? 0 : REGION_TINT[variant];
-    if (tint > 0) {
-      c.globalAlpha = tint;
-      c.fillStyle = ringColor;
-      c.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
-    }
-    c.restore();
-    return off.transferToImageBitmap();
+    this.atlasDirty = false;
+    releasePixelMap(this.tileAtlas);
+    this.tileAtlas = freezeCopy(staging, this.atlasWidth, this.atlasHeight) ?? staging;
+    return this.tileAtlas;
   }
 
-  resize(width: number, height: number): void {
+  private rebuildPersonSprites(personIndex: number, borrowed: image.PixelMap | undefined): void {
+    const tempMono = borrowed === undefined ? this.makeMonogram(this.model.people[personIndex]) : undefined;
+    const source = borrowed ?? tempMono;
+    releasePixelMap(this.avatarSprites[personIndex]);
+    if (source !== undefined) {
+      this.paintPersonAtlasSlots(personIndex, source);
+      this.avatarSprites[personIndex] = this.makeAvatarSprite(personIndex, source);
+    } else {
+      this.avatarSprites[personIndex] = undefined;
+    }
+    releasePixelMap(tempMono);
+  }
+
+  private makeMonogram(entry: ReplayPerson): image.PixelMap | undefined {
+    if (this.monogramCanvas === undefined) {
+      this.monogramCanvas = new OffscreenCanvas(MONOGRAM_PX, MONOGRAM_PX, LengthMetricsUnit.PX);
+    }
+    const c = this.monogramCanvas.getContext('2d', this.monogramSettings);
+    c.fillStyle = entry.person.color;
+    c.fillRect(0, 0, MONOGRAM_PX, MONOGRAM_PX);
+    c.fillStyle = '#FFFFFF';
+    const family = this.fontFamily !== '' ? this.fontFamily : 'sans-serif';
+    c.font = `600 ${Math.round(MONOGRAM_PX * 0.42)}px ${family}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(contributorInitial(entry.person.name), MONOGRAM_PX / 2, MONOGRAM_PX / 2 + 2);
+    return c.getPixelMap(0, 0, MONOGRAM_PX, MONOGRAM_PX);
+  }
+
+  private paintPersonAtlasSlots(personIndex: number, source: image.PixelMap): void {
+    const staging = this.ensureAtlasStaging();
+    if (staging === undefined) {
+      return;
+    }
+    const off = new drawing.Canvas(staging);
+    const brush = new drawing.Brush();
+    brush.setAntiAlias(true);
+    const half = SPRITE_PX * 0.5;
+    const inner = half * (this.model.tileSize * 0.5) / (this.model.tileSize * 0.5 + RING_WIDTH);
+    const baseIdx = personIndex * SPRITE_VARIANTS;
+
+    for (let v = 0; v < SPRITE_VARIANTS; v++) {
+      const col = this.slotCol[baseIdx + v];
+      if (col < 0) {
+        continue;
+      }
+      const row = this.slotRow[baseIdx + v];
+      const cellLeft = col * SPRITE_CELL;
+      const cellTop = row * SPRITE_CELL;
+      const cx = cellLeft + SPRITE_CELL * 0.5;
+      const cy = cellTop + SPRITE_CELL * 0.5;
+
+      // 先清该槽位，避免旧首字母边缘残留。
+      off.save();
+      off.clipRect({ left: cellLeft, top: cellTop, right: cellLeft + SPRITE_CELL, bottom: cellTop + SPRITE_CELL },
+        drawing.ClipOp.INTERSECT, false);
+      off.clear(0x00000000);
+
+      const r = REGION_RGB[v * 3];
+      const g = REGION_RGB[v * 3 + 1];
+      const b = REGION_RGB[v * 3 + 2];
+      brush.setColor(255, r, g, b);
+      off.attachBrush(brush);
+      off.drawCircle(cx, cy, half);
+
+      const clipPath = new drawing.Path();
+      clipPath.addCircle(cx, cy, inner, drawing.PathDirection.CLOCKWISE);
+      off.clipPath(clipPath, drawing.ClipOp.INTERSECT, true);
+      brush.setColor(255, 255, 255, 255);
+      off.attachBrush(brush);
+      off.drawImageRect(source, { left: cx - inner, top: cy - inner, right: cx + inner, bottom: cy + inner },
+        LINEAR_SAMPLING);
+      const tint = v === 4 ? 0 : REGION_TINT[v];
+      if (tint > 0) {
+        brush.setColor(Math.round(tint * 255), r, g, b);
+        off.attachBrush(brush);
+        off.drawCircle(cx, cy, inner);
+      }
+      off.restore();
+    }
+    off.detachBrush();
+  }
+
+  private makeAvatarSprite(personIndex: number, source: image.PixelMap): image.PixelMap | undefined {
+    const sizeUnit = this.personSize[personIndex];
+    const px = sizeUnit <= 16 ? 48 : (sizeUnit <= 46 ? 144 : 224);
+    const pm = createEmptyRgba(px, px);
+    if (pm === undefined) {
+      return undefined;
+    }
+    const off = new drawing.Canvas(pm);
+    off.clear(0x00000000);
+    const half = px * 0.5;
+    const outer = half - AVATAR_PAD;
+    const rVp = sizeUnit * 0.5;
+    const pxPerVp = outer / (rVp + 1);
+    const circleR = rVp * pxPerVp;
+    const strokeW = 2 * pxPerVp;
+    this.avatarDrawScale[personIndex] = half / circleR;
+
+    const clipPath = new drawing.Path();
+    clipPath.addCircle(half, half, circleR, drawing.PathDirection.CLOCKWISE);
+    const brush = new drawing.Brush();
+    brush.setAntiAlias(true);
+    brush.setColor(255, 255, 255, 255);
+    off.save();
+    off.clipPath(clipPath, drawing.ClipOp.INTERSECT, true);
+    off.attachBrush(brush);
+    off.drawImageRect(source, { left: half - circleR, top: half - circleR, right: half + circleR, bottom: half + circleR },
+      LINEAR_SAMPLING);
+    off.detachBrush();
+    off.restore();
+
+    const pen = new drawing.Pen();
+    pen.setAntiAlias(true);
+    pen.setColor(255, 255, 255, 255);
+    pen.setStrokeWidth(strokeW);
+    if (this.personHasCode[personIndex] === 0) {
+      pen.setPathEffect(drawing.PathEffect.createDashPathEffect([5 * pxPerVp, 4 * pxPerVp], 0));
+    }
+    off.attachPen(pen);
+    off.drawCircle(half, half, circleR);
+    off.detachPen();
+    return freezeAndRelease(pm, px, px);
+  }
+
+  private ensureLabels(): void {
+    const scale = this.unit * this.density;
+    if (scale <= 0) {
+      return;
+    }
+    if (this.labelFontKey === this.fontFamily && Math.abs(this.labelScaleKey - scale) <= scale * 0.005) {
+      return;
+    }
+    this.releaseLabels();
+    this.labelScaleKey = scale;
+    this.labelFontKey = this.fontFamily;
+    const family = this.fontFamily !== '' ? this.fontFamily : 'sans-serif';
+    let smallCanvas: OffscreenCanvas | undefined = undefined;
+    let bigCanvas: OffscreenCanvas | undefined = undefined;
+    const wPx = Math.max(2, Math.ceil(LABEL_WIDTH_UNIT * scale));
+    const smallHPx = Math.max(2, Math.ceil(LABEL_HEIGHT_SMALL_UNIT * scale));
+    const bigHPx = Math.max(2, Math.ceil(LABEL_HEIGHT_BIG_UNIT * scale));
+
+    for (let i = 0; i < this.personCount; i++) {
+      const level = this.personLabelLevel[i];
+      if (level === 0) {
+        continue;
+      }
+      const big = level === 2;
+      const hPx = big ? bigHPx : smallHPx;
+      let off: OffscreenCanvas;
+      if (big) {
+        if (bigCanvas === undefined) {
+          bigCanvas = new OffscreenCanvas(wPx, hPx, LengthMetricsUnit.PX);
+        }
+        off = bigCanvas;
+      } else {
+        if (smallCanvas === undefined) {
+          smallCanvas = new OffscreenCanvas(wPx, hPx, LengthMetricsUnit.PX);
+        }
+        off = smallCanvas;
+      }
+      const c = off.getContext('2d', this.monogramSettings);
+      c.clearRect(0, 0, wPx, hPx);
+      c.textAlign = 'center';
+      c.textBaseline = 'top';
+      c.fillStyle = 'rgba(255,255,255,0.95)';
+      c.font = `${big ? 600 : 500} ${(big ? 13 : 11) * scale}px ${family}`;
+      const entry = this.model.people[i];
+      c.fillText(entry.person.name, wPx / 2, scale, 92 * scale);
+      if (big) {
+        c.fillStyle = 'rgba(255,255,255,0.78)';
+        c.font = `400 ${11 * scale}px ${family}`;
+        c.fillText(`${entry.person.codeCount + entry.person.issueCount}`, wPx / 2, 18 * scale, 92 * scale);
+      }
+      this.labelSprites[i] = c.getPixelMap(0, 0, wPx, hPx);
+    }
+  }
+
+  private ensureMosaicCache(atlas: image.PixelMap): image.PixelMap | undefined {
+    if (this.tileCount === 0 || this.unit <= 0 || this.density <= 0) {
+      return undefined;
+    }
+    const scaleMatch = Math.abs(this.mosaicUnit - this.unit) <= this.unit * 0.002 &&
+      Math.abs(this.mosaicDensity - this.density) <= 0.01;
+    if (!this.mosaicDirty && scaleMatch && this.mosaicCache !== undefined) {
+      return this.mosaicCache;
+    }
+    releasePixelMap(this.mosaicCache);
+    this.mosaicCache = undefined;
+    this.mosaicDirty = false;
+    this.mosaicUnit = this.unit;
+    this.mosaicDensity = this.density;
+
+    const unit = this.unit;
+    const su = ICON_SCALE * unit;
+    const baseRadius = (this.model.tileSize * 0.5 + RING_WIDTH) * unit;
+    const margin = baseRadius + 2 * unit;
+    const leftRel = this.minIx * su - margin;
+    const topRel = this.minIy * su - margin;
+    const widthVp = (this.maxIx - this.minIx) * su + margin * 2;
+    const heightVp = (this.maxIy - this.minIy) * su + margin * 2;
+    const wPx = Math.max(1, Math.ceil(widthVp * this.density));
+    const hPx = Math.max(1, Math.ceil(heightVp * this.density));
+    const pm = createEmptyRgba(wPx, hPx);
+    if (pm === undefined) {
+      return undefined;
+    }
+    const off = new drawing.Canvas(pm);
+    off.clear(0x00000000);
+    off.scale(wPx / widthVp, hPx / heightVp);
+    off.translate(-leftRel, -topRel);
+    this.imageBrush.setAlpha(255);
+    off.attachBrush(this.imageBrush);
+    const dst = this.tmpDstRect;
+    for (let i = 0; i < this.tileCount; i++) {
+      const x = this.tileIx[i] * su;
+      const y = this.tileIy[i] * su;
+      dst.left = x - baseRadius;
+      dst.top = y - baseRadius;
+      dst.right = x + baseRadius;
+      dst.bottom = y + baseRadius;
+      off.drawImageRectWithSrc(atlas, this.tileBaseSrc[i], dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
+    }
+    off.detachBrush();
+    this.mosaicLeftRel = leftRel;
+    this.mosaicTopRel = topRel;
+    this.mosaicWidthVp = widthVp;
+    this.mosaicHeightVp = heightVp;
+    this.mosaicCache = freezeAndRelease(pm, wPx, hPx);
+    return this.mosaicCache;
+  }
+
+  private releaseLabels(): void {
+    for (let i = 0; i < this.labelSprites.length; i++) {
+      releasePixelMap(this.labelSprites[i]);
+      this.labelSprites[i] = undefined;
+    }
+    this.labelScaleKey = 0;
+  }
+
+  /** 离开时释放所有自建离屏位图，不释放外部共享的头像 PixelMap。 */
+  release(): void {
+    this.released = true;
+    if (this.tileAtlas !== this.atlasStaging) {
+      releasePixelMap(this.tileAtlas);
+    }
+    this.tileAtlas = undefined;
+    releasePixelMap(this.atlasStaging);
+    this.atlasStaging = undefined;
+    for (let i = 0; i < this.avatarSprites.length; i++) {
+      releasePixelMap(this.avatarSprites[i]);
+      this.avatarSprites[i] = undefined;
+    }
+    this.releaseLabels();
+    releasePixelMap(this.mosaicCache);
+    this.mosaicCache = undefined;
+    this.monogramCanvas = undefined;
+    this.sourceAvatars = [];
+  }
+
+  resize(width: number, height: number, density: number = this.density): void {
+    if (width <= 0 || height <= 0) {
+      return;
+    }
     this.width = width;
     this.height = height;
     this.unit = width / DESIGN_WIDTH;
+    if (density > 0) {
+      this.density = density;
+    }
   }
 
   /** 手指推方块的力度 0~1，声音的沙沙声按它走。 */
@@ -168,50 +795,83 @@ export class ReplayScene {
     if (!this.pointerOn || !this.dragging) {
       return 0;
     }
-    return clamp(Math.hypot(this.pointerVX, this.pointerVY) / 2500, 0, 1);
-  }
-
-  /** 离开时释放预合成图。 */
-  release(): void {
-    this.releaseSprites();
+    return clamp(Math.sqrt(this.pointerVX * this.pointerVX + this.pointerVY * this.pointerVY) / 2500, 0, 1);
   }
 
   isFinished(): boolean {
     return this.elapsed >= this.model.landedAt;
   }
 
-  // 选中某人时镜头上移、图标缩小，给底部详情卡让位。
+  /** 当前是否处于周期扫光窗口内（返回第几轮扫光，未扫光返回 -1）。 */
+  idleSweepCycle(): number {
+    if (this.reduceMotion || this.elapsed < this.model.endAt || this.selected >= 0) {
+      return -1;
+    }
+    return (this.clock % 8) < 1.2 ? Math.floor(this.clock / 8) : -1;
+  }
+
+  /** 是否有方块弹簧位移或余晖仍在衰减。 */
+  isSpringActive(): boolean {
+    return this.motionActive || this.pointerOn;
+  }
+
   cameraProgress(): number {
     return this.camera;
   }
 
-  /** 空闲（拼完、没人碰、镜头不动）时不必每帧重画，只在扫光和微闪需要时画。 */
-  needsFastFrames(): boolean {
-    return this.playing || this.scrubbing || this.pointerOn || this.dragging || this.elapsed < this.model.endAt ||
-      Math.abs(this.camera - (this.selected >= 0 ? 1 : 0)) > 0.002 || this.hasMotion();
-  }
-
-  private hasMotion(): boolean {
-    for (let i = 0; i < this.offsetX.length; i++) {
-      if (Math.abs(this.offsetX[i]) > 0.3 || Math.abs(this.offsetY[i]) > 0.3 || this.glow[i] > 0.02) {
-        return true;
-      }
+  /** 是否仍有需要持续推进的视觉变化；减弱动态且静止时可停掉帧循环省电。 */
+  needsAnimation(): boolean {
+    if (this.playing || this.scrubbing || this.pointerOn || this.dragging || this.motionActive) {
+      return true;
+    }
+    const targetCamera = this.selected >= 0 ? 1 : 0;
+    if (Math.abs(this.camera - targetCamera) > 0.001) {
+      return true;
+    }
+    const waveEnd = this.model.landedAt + 1320;
+    if (this.elapsed >= this.model.landedAt && this.elapsed <= waveEnd) {
+      return true;
+    }
+    if (!this.reduceMotion) {
+      return this.elapsed < this.model.landedAt || this.selected < 0;
     }
     return false;
+  }
+
+  private resetCursors(ms: number): void {
+    let landed = 0;
+    while (landed < this.tileCount && ms >= this.tileLandSorted[landed]) {
+      landed++;
+    }
+    this.landedSeen = landed;
+    let arrived = 0;
+    while (arrived < this.personCount && ms >= this.personArriveDoneAt[arrived]) {
+      arrived++;
+    }
+    this.arriveCursor = arrived;
+  }
+
+  private clearTileMotion(): void {
+    if (!this.motionActive && !this.hasDisplacement) {
+      return;
+    }
+    this.offsetX.fill(0);
+    this.offsetY.fill(0);
+    this.velocityX.fill(0);
+    this.velocityY.fill(0);
+    this.glow.fill(0);
+    this.motionActive = false;
+    this.hasDisplacement = false;
   }
 
   seek(ms: number): void {
     this.elapsed = clamp(ms, 0, this.model.endAt + 1);
     this.lastElapsed = this.elapsed;
     this.selected = -1;
-    // 从新位置继续播时，已经落位的方块不再补发落位声
-    let landed = 0;
-    for (const tile of this.model.tiles) {
-      if (this.elapsed >= tile.launchAt + TILE_FLIGHT_MS) {
-        landed++;
-      }
+    this.resetCursors(this.elapsed);
+    if (this.elapsed < this.firstLandAt) {
+      this.clearTileMotion();
     }
-    this.landedSeen = landed;
   }
 
   restart(): void {
@@ -220,14 +880,19 @@ export class ReplayScene {
     this.playing = true;
     this.selected = -1;
     this.landedSeen = 0;
+    this.arriveCursor = 0;
+    this.clearTileMotion();
   }
 
-  /** 推进一帧，返回这一帧跨过的触发点（只在正向播放时有）。 */
+  /** 推进一帧，返回复用的触发点数组（调用方勿跨帧持有）。 */
   step(deltaMs: number): ReplayCueEvent[] {
-    const dt = Math.min(0.05, deltaMs / 1000);
+    const dt = deltaMs > 50 ? 0.05 : (deltaMs > 0 ? deltaMs * 0.001 : 0);
     this.clock += dt;
-    this.ringRotation += dt * 0.1;
-    const cues: ReplayCueEvent[] = [];
+    if (!this.reduceMotion) {
+      this.ringRotation += dt * 0.1;
+    }
+    const cues = this.cueBuffer;
+    cues.length = 0;
     if (this.playing && !this.scrubbing) {
       this.elapsed += deltaMs;
       if (this.elapsed >= this.model.endAt) {
@@ -238,27 +903,31 @@ export class ReplayScene {
     }
     this.lastElapsed = this.elapsed;
     const target = this.selected >= 0 ? 1 : 0;
-    this.camera += (target - this.camera) * Math.min(1, dt * 7);
+    const camDiff = target - this.camera;
+    if (Math.abs(camDiff) <= 0.0005) {
+      this.camera = target;
+    } else {
+      const blend = dt * 7;
+      this.camera += camDiff * (blend > 1 ? 1 : blend);
+    }
     this.stepTiles(dt);
     return cues;
   }
 
   private collectCues(from: number, to: number, out: ReplayCueEvent[]): void {
     const model = this.model;
-    for (const entry of model.people) {
-      const at = entry.arriveAt + FLY_MS;
-      if (from < at && to >= at) {
-        out.push({ kind: ReplayCue.Arrive, personIndex: entry.index, count: 0 });
+    while (this.arriveCursor < this.personCount && to >= this.personArriveDoneAt[this.arriveCursor]) {
+      if (from < this.personArriveDoneAt[this.arriveCursor]) {
+        out.push({ kind: ReplayCue.Arrive, personIndex: this.arriveCursor, count: 0 });
       }
+      this.arriveCursor++;
     }
     if (from < model.assembleAt && to >= model.assembleAt) {
       out.push({ kind: ReplayCue.Assemble, personIndex: -1, count: 0 });
     }
-    let landed = 0;
-    for (const tile of model.tiles) {
-      if (to >= tile.launchAt + TILE_FLIGHT_MS) {
-        landed++;
-      }
+    let landed = this.landedSeen;
+    while (landed < this.tileCount && to >= this.tileLandSorted[landed]) {
+      landed++;
     }
     if (landed > this.landedSeen) {
       out.push({ kind: ReplayCue.Land, personIndex: -1, count: landed });
@@ -270,7 +939,7 @@ export class ReplayScene {
   }
 
   private iconCenterX(): number {
-    return this.width / 2;
+    return this.width * 0.5;
   }
 
   private iconCenterY(): number {
@@ -282,15 +951,31 @@ export class ReplayScene {
   }
 
   private stepTiles(dt: number): void {
-    const model = this.model;
+    if (this.elapsed < this.firstLandAt) {
+      this.clearTileMotion();
+      return;
+    }
+    if (!this.pointerOn && !this.motionActive) {
+      return;
+    }
     const cx = this.iconCenterX();
     const cy = this.iconCenterY();
     const su = ICON_SCALE * this.viewUnit();
     const radius = PUSH_RADIUS * this.unit;
+    const radiusSq = radius * radius;
+    const invRadius = radius > 0 ? 1 / radius : 0;
     const decay = Math.exp(-dt * 1.6);
-    for (let i = 0; i < model.tiles.length; i++) {
-      const tile = model.tiles[i];
-      if (this.elapsed < tile.launchAt + TILE_FLIGHT_MS) {
+    const pointerOn = this.pointerOn;
+    const px = this.pointerX;
+    const py = this.pointerY;
+    const pvx = this.pointerVX * 0.9;
+    const pvy = this.pointerVY * 0.9;
+    const el = this.elapsed;
+    let anyMotion = false;
+    let anyDisp = false;
+
+    for (let i = 0; i < this.tileCount; i++) {
+      if (el < this.tileLandAt[i]) {
         this.offsetX[i] = 0;
         this.offsetY[i] = 0;
         this.velocityX[i] = 0;
@@ -298,38 +983,67 @@ export class ReplayScene {
         this.glow[i] = 0;
         continue;
       }
-      const tx = cx + tile.ix * su;
-      const ty = cy + tile.iy * su;
       let vx = this.velocityX[i];
       let vy = this.velocityY[i];
       let ox = this.offsetX[i];
       let oy = this.offsetY[i];
-      if (this.pointerOn) {
-        const dx = tx + ox - this.pointerX;
-        const dy = ty + oy - this.pointerY;
-        const d = Math.hypot(dx, dy);
-        if (d < radius) {
-          const w = Math.pow(1 - d / radius, 2);
-          const nx = d > 0.1 ? dx / d : 0;
-          const ny = d > 0.1 ? dy / d : 1;
-          vx += (nx * 1500 * w + this.pointerVX * 0.9 * w) * dt;
-          vy += (ny * 1500 * w + this.pointerVY * 0.9 * w) * dt;
-          this.glow[i] = Math.max(this.glow[i], 1 - d / radius);
+      let g = this.glow[i];
+
+      if (pointerOn) {
+        const dx = cx + this.tileIx[i] * su + ox - px;
+        const dy = cy + this.tileIy[i] * su + oy - py;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < radiusSq) {
+          const d = Math.sqrt(dSq);
+          const u = 1 - d * invRadius;
+          const w = u * u;
+          const invD = d > 0.1 ? 1 / d : 0;
+          const nx = d > 0.1 ? dx * invD : 0;
+          const ny = d > 0.1 ? dy * invD : 1;
+          vx += (nx * 1500 * w + pvx * w) * dt;
+          vy += (ny * 1500 * w + pvy * w) * dt;
+          if (u > g) {
+            g = u;
+          }
         }
       }
-      vx += (-SPRING_STIFFNESS * ox - SPRING_DAMPING * vx) * dt;
-      vy += (-SPRING_STIFFNESS * oy - SPRING_DAMPING * vy) * dt;
-      ox += vx * dt;
-      oy += vy * dt;
-      this.offsetX[i] = ox;
-      this.offsetY[i] = oy;
-      this.velocityX[i] = vx;
-      this.velocityY[i] = vy;
-      this.glow[i] *= decay;
+
+      if (ox !== 0 || oy !== 0 || vx !== 0 || vy !== 0) {
+        vx += (-SPRING_STIFFNESS * ox - SPRING_DAMPING * vx) * dt;
+        vy += (-SPRING_STIFFNESS * oy - SPRING_DAMPING * vy) * dt;
+        ox += vx * dt;
+        oy += vy * dt;
+        if (Math.abs(ox) < 0.05 && Math.abs(oy) < 0.05 && Math.abs(vx) < 0.5 && Math.abs(vy) < 0.5) {
+          ox = 0;
+          oy = 0;
+          vx = 0;
+          vy = 0;
+        } else {
+          anyMotion = true;
+          anyDisp = true;
+        }
+        this.offsetX[i] = ox;
+        this.offsetY[i] = oy;
+        this.velocityX[i] = vx;
+        this.velocityY[i] = vy;
+      }
+      if (g > 0) {
+        g *= decay;
+        if (g < 0.004) {
+          g = 0;
+        } else {
+          anyMotion = true;
+        }
+        this.glow[i] = g;
+      }
     }
-    if (this.pointerOn) {
-      this.pointerVX *= 0.8;
-      this.pointerVY *= 0.8;
+    this.motionActive = anyMotion;
+    this.hasDisplacement = anyDisp;
+    if (pointerOn) {
+      // 按 30Hz 原参考步长做指数衰减，保证 120Hz 下手势惯性手感一致。
+      const dragDecay = Math.pow(0.8, dt * 30);
+      this.pointerVX *= dragDecay;
+      this.pointerVY *= dragDecay;
     }
   }
 
@@ -346,10 +1060,12 @@ export class ReplayScene {
   }
 
   pointerMove(x: number, y: number, deltaMs: number): void {
-    if (!this.dragging && Math.hypot(x - this.downX, y - this.downY) > 6) {
+    const moveDx = x - this.downX;
+    const moveDy = y - this.downY;
+    if (!this.dragging && moveDx * moveDx + moveDy * moveDy > 36) {
       this.dragging = true;
     }
-    const dt = Math.max(0.008, deltaMs / 1000);
+    const dt = deltaMs > 4 ? deltaMs * 0.001 : 0.004;
     this.pointerVX = clamp((x - this.pointerX) / dt, -2500, 2500);
     this.pointerVY = clamp((y - this.pointerY) / dt, -2500, 2500);
     this.pointerX = x;
@@ -375,24 +1091,29 @@ export class ReplayScene {
       const cy = this.iconCenterY();
       const su = ICON_SCALE * this.viewUnit();
       let best = -1;
-      let bestDistance = 20 * unit;
-      for (let i = 0; i < model.tiles.length; i++) {
-        const tile = model.tiles[i];
-        const d = Math.hypot(cx + tile.ix * su + this.offsetX[i] - x, cy + tile.iy * su + this.offsetY[i] - y);
-        if (d < bestDistance) {
-          bestDistance = d;
-          best = tile.personIndex;
+      let bestDistSq = 20 * unit * 20 * unit;
+      for (let i = 0; i < this.tileCount; i++) {
+        const dx = cx + this.tileIx[i] * su + this.offsetX[i] - x;
+        const dy = cy + this.tileIy[i] * su + this.offsetY[i] - y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          best = this.tilePerson[i];
         }
       }
       return best;
     }
     if (this.elapsed < model.assembleAt) {
       this.computeAvatars();
-      for (const entry of model.people) {
-        const i = entry.index;
-        if (this.avatarProgress[i] >= 1 &&
-          Math.hypot(this.avatarX[i] - x, this.avatarY[i] - y) < entry.size * this.viewUnit() / 2 + 10) {
-          return i;
+      const vu = this.viewUnit();
+      for (let i = 0; i < this.personCount; i++) {
+        if (this.avatarProgress[i] >= 1) {
+          const hitR = this.personSize[i] * vu * 0.5 + 10;
+          const dx = this.avatarX[i] - x;
+          const dy = this.avatarY[i] - y;
+          if (dx * dx + dy * dy < hitR * hitR) {
+            return i;
+          }
         }
       }
     }
@@ -400,24 +1121,29 @@ export class ReplayScene {
   }
 
   // ---------- 绘制 ----------
-  // 每帧算一次所有头像的位置，方块飞行和点选命中都读这几个数组，避免每块分配对象。
   private computeAvatars(): void {
     const vu = this.viewUnit();
     const cx = this.iconCenterX();
     const cy = this.iconCenterY();
-    for (const entry of this.model.people) {
-      const i = entry.index;
-      const progress = clamp((this.elapsed - entry.arriveAt) / FLY_MS, 0, 1);
-      const e = 1 - Math.pow(1 - progress, 3);
+    const el = this.elapsed;
+    const rot = this.ringRotation;
+    const invFly = 1 / FLY_MS;
+    for (let i = 0; i < this.personCount; i++) {
+      const raw = (el - this.personArriveAt[i]) * invFly;
+      const progress = raw <= 0 ? 0 : (raw >= 1 ? 1 : raw);
+      const inv = 1 - progress;
+      const e = 1 - inv * inv * inv;
       const spread = 1 + (1 - e) * 1.5;
-      const theta = entry.angle + (entry.galaxy ? 0.35 : 1) * this.ringRotation;
+      const theta = this.personAngle[i] + this.personRotFactor[i] * rot;
       const a = theta + (1 - e) * 0.9;
+      const rx = vu * this.personRadiusX[i];
+      const ry = vu * this.personRadiusY[i];
       this.avatarProgress[i] = progress;
       this.avatarEase[i] = e;
-      this.avatarX[i] = cx + vu * entry.radiusX * spread * Math.cos(a);
-      this.avatarY[i] = cy + vu * entry.radiusY * spread * Math.sin(a);
-      this.avatarSlotX[i] = cx + vu * entry.radiusX * Math.cos(theta);
-      this.avatarSlotY[i] = cy + vu * entry.radiusY * Math.sin(theta);
+      this.avatarX[i] = cx + rx * spread * Math.cos(a);
+      this.avatarY[i] = cy + ry * spread * Math.sin(a);
+      this.avatarSlotX[i] = cx + rx * Math.cos(theta);
+      this.avatarSlotY[i] = cy + ry * Math.sin(theta);
     }
   }
 
@@ -436,227 +1162,454 @@ export class ReplayScene {
     return -160 + phase * 780;
   }
 
-  private drawCircleImage(ctx: CanvasRenderingContext2D, bmp: ImageBitmap | undefined, x: number, y: number,
-    r: number, fallback: string): void {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.closePath();
-    ctx.clip();
-    if (bmp !== undefined) {
-      ctx.drawImage(bmp, x - r, y - r, r * 2, r * 2);
-    } else {
-      ctx.fillStyle = fallback;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    ctx.restore();
-  }
-
-  draw(ctx: CanvasRenderingContext2D): void {
-    const model = this.model;
-    const w = this.width;
-    const h = this.height;
-    if (w <= 0 || h <= 0) {
+  /** 直接向 RenderNode 提供的原生 drawing.Canvas 录制绘制指令（物理像素坐标）。 */
+  draw(canvas: drawing.Canvas, pxWidth: number, pxHeight: number): void {
+    if (this.released || this.width <= 0 || this.height <= 0 || pxWidth <= 0 || pxHeight <= 0) {
       return;
     }
-    ctx.clearRect(0, 0, w, h);
-    const cx = this.iconCenterX();
-    const cy = this.iconCenterY();
-    const vu = this.viewUnit();
-    const el = this.elapsed;
-    const assembled = el >= model.assembleAt;
-
-    this.computeAvatars();
-
-    // 拼合前先给出图标轮廓：很淡的点
-    if (!assembled) {
-      const su = ICON_SCALE * vu;
-      for (const dot of model.ghostDots) {
-        const a = 0.16 + 0.1 * Math.sin(this.clock * 2 + dot.x * 0.05 + dot.y * 0.07);
-        ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(cx + dot.x * su, cy + dot.y * su, 1.5 * vu, 0, TAU);
-        ctx.fill();
-      }
+    const sx = pxWidth / this.width;
+    const sy = pxHeight / this.height;
+    if (Math.abs(sx - this.density) > 0.01) {
+      this.density = sx;
     }
 
-    this.drawAvatars(ctx);
-    this.drawTiles(ctx);
-    this.drawWaves(ctx);
-  }
-
-  private drawWaves(ctx: CanvasRenderingContext2D): void {
     const model = this.model;
+    const el = this.elapsed;
     const cx = this.iconCenterX();
     const cy = this.iconCenterY();
     const vu = this.viewUnit();
-    for (const delay of [0, 220]) {
-      const t = this.elapsed - model.landedAt - delay;
+
+    canvas.save();
+    canvas.scale(sx, sy);
+
+    if (el < model.landedAt || el < this.maxAvatarFadeEnd) {
+      this.computeAvatars();
+    }
+    if (el < model.assembleAt) {
+      this.drawGhostDots(canvas, cx, cy, ICON_SCALE * vu);
+    }
+    if (el < this.maxAvatarFadeEnd) {
+      this.drawAvatars(canvas, cx, cy, vu);
+    }
+    if (el >= model.assembleAt) {
+      this.drawTiles(canvas, cx, cy, vu);
+    }
+    if (el >= model.landedAt && el <= model.landedAt + 1320) {
+      this.drawWaves(canvas, cx, cy, vu);
+    }
+
+    canvas.detachBrush();
+    canvas.detachPen();
+    canvas.restore();
+  }
+
+  private drawGhostDots(canvas: drawing.Canvas, cx: number, cy: number, su: number): void {
+    const count = this.ghostPaths.length;
+    if (count === 0) {
+      return;
+    }
+    canvas.save();
+    canvas.translate(cx, cy);
+    canvas.scale(su, su);
+    const t = this.clock * 2;
+    const brush = this.fillBrush;
+    for (let b = 0; b < count; b++) {
+      const a = Math.round((0.16 + 0.1 * Math.sin(t + this.ghostPhases[b])) * 255);
+      brush.setAlpha(a);
+      canvas.attachBrush(brush);
+      canvas.drawPath(this.ghostPaths[b]);
+    }
+    canvas.detachBrush();
+    canvas.restore();
+  }
+
+  private drawWaves(canvas: drawing.Canvas, cx: number, cy: number, vu: number): void {
+    const landedAt = this.model.landedAt;
+    const pen = this.solidPen;
+    pen.setStrokeWidth(2);
+    for (let w = 0; w < WAVE_DELAYS.length; w++) {
+      const t = this.elapsed - landedAt - WAVE_DELAYS[w];
       if (t < 0 || t > 1100) {
         continue;
       }
       const k = t / 1100;
-      const eased = 1 - Math.pow(1 - k, 3);
-      ctx.strokeStyle = `rgba(255,255,255,${(0.8 * (1 - k)).toFixed(3)})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 150 * vu * (0.5 + 2.6 * eased), 0, TAU);
-      ctx.stroke();
+      const inv = 1 - k;
+      const eased = 1 - inv * inv * inv;
+      const alpha = Math.round(0.8 * inv * 255);
+      if (alpha <= 0) {
+        continue;
+      }
+      pen.setAlpha(alpha);
+      canvas.attachPen(pen);
+      canvas.drawCircle(cx, cy, 150 * vu * (0.5 + 2.6 * eased));
     }
+    canvas.detachPen();
   }
 
-  private drawAvatars(ctx: CanvasRenderingContext2D): void {
-    const model = this.model;
-    const vu = this.viewUnit();
-    const count = model.people.length;
-    for (const entry of model.people) {
-      const i = entry.index;
+  private drawAvatars(canvas: drawing.Canvas, cx: number, cy: number, vu: number): void {
+    this.ensureLabels();
+    const el = this.elapsed;
+    const rot = this.ringRotation;
+    const sel = this.selected;
+    const dst = this.tmpDstRect;
+    let lastImgAlpha = -1;
+
+    for (let i = 0; i < this.personCount; i++) {
       const progress = this.avatarProgress[i];
       if (progress <= 0) {
+        continue;
+      }
+      const rawFade = 1 - clamp((el - this.personLeaveAt[i]) / 600, 0, 1);
+      if (rawFade <= 0.01) {
         continue;
       }
       const ease = this.avatarEase[i];
       const x = this.avatarX[i];
       const y = this.avatarY[i];
-      const leaveAt = model.assembleAt + (count > 1 ? 700 * i / (count - 1) : 0);
-      const fade = 1 - clamp((this.elapsed - leaveAt) / 600, 0, 1);
-      if (fade <= 0.01) {
+      const dim = sel >= 0 && sel !== i ? 0.3 : 1;
+      const alpha = (progress * 2.5 < 1 ? progress * 2.5 : 1) * rawFade * dim;
+      const alphaByte = Math.round(alpha * 255);
+      if (alphaByte <= 0) {
         continue;
       }
-      const dim = this.selected >= 0 && this.selected !== i ? 0.3 : 1;
-      const alpha = Math.min(1, progress * 2.5) * fade * dim;
-      const size = entry.size * vu * (0.35 + 0.65 * ease) * (1 - 0.25 * (1 - fade));
-      const r = size / 2;
-      // 飞行时的彗尾
+      const r = this.personSize[i] * vu * (0.35 + 0.65 * ease) * (1 - 0.25 * (1 - rawFade)) * 0.5;
+
+      // 飞行时的彗尾。
       if (progress < 1) {
-        const theta = entry.angle + (entry.galaxy ? 0.35 : 1) * this.ringRotation;
+        const theta = this.personAngle[i] + this.personRotFactor[i] * rot;
+        const rx = vu * this.personRadiusX[i];
+        const ry = vu * this.personRadiusY[i];
         for (let k = 1; k <= 3; k++) {
-          const e = Math.max(0, ease - k * 0.07);
-          const spread = 1 + (1 - e) * 1.5;
-          const a = theta + (1 - e) * 0.9;
-          ctx.globalAlpha = (0.4 - k * 0.1) * alpha;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(this.iconCenterX() + vu * entry.radiusX * spread * Math.cos(a),
-            this.iconCenterY() + vu * entry.radiusY * spread * Math.sin(a), r * (0.5 - k * 0.1), 0, TAU);
-          ctx.fill();
+          const e = ease - k * 0.07;
+          const ek = e > 0 ? e : 0;
+          const spread = 1 + (1 - ek) * 1.5;
+          const a = theta + (1 - ek) * 0.9;
+          const tailAlpha = Math.round((0.4 - k * 0.1) * alpha * 255);
+          if (tailAlpha > 0) {
+            this.fillBrush.setAlpha(tailAlpha);
+            canvas.attachBrush(this.fillBrush);
+            canvas.drawCircle(cx + rx * spread * Math.cos(a), cy + ry * spread * Math.sin(a), r * (0.5 - k * 0.1));
+          }
+        }
+        lastImgAlpha = -1;
+      }
+
+      const sprite = this.avatarSprites[i];
+      if (sprite !== undefined) {
+        if (lastImgAlpha !== alphaByte) {
+          this.imageBrush.setAlpha(alphaByte);
+          canvas.attachBrush(this.imageBrush);
+          lastImgAlpha = alphaByte;
+        }
+        const drawR = r * this.avatarDrawScale[i];
+        dst.left = x - drawR;
+        dst.top = y - drawR;
+        dst.right = x + drawR;
+        dst.bottom = y + drawR;
+        canvas.drawImageRect(sprite, dst, LINEAR_SAMPLING);
+      }
+
+      // 仅选中态补画加粗外圈；默认 2vp 白圈（实线/虚线）已烘焙进 avatarSprites。
+      const since = el - this.personArriveDoneAt[i];
+      const hasRipple = since > 0 && since < 620 && this.playing;
+      if (sel === i || hasRipple) {
+        canvas.detachBrush();
+        lastImgAlpha = -1;
+        const pen = this.personHasCode[i] === 1 ? this.solidPen : this.dashedPen;
+        if (sel === i) {
+          pen.setStrokeWidth(3);
+          pen.setAlpha(alphaByte);
+          canvas.attachPen(pen);
+          canvas.drawCircle(x, y, r);
+        }
+        if (hasRipple) {
+          const k = since / 620;
+          const rippleAlpha = Math.round(0.9 * (1 - k) * alpha * 255);
+          if (rippleAlpha > 0) {
+            pen.setStrokeWidth(2);
+            pen.setAlpha(rippleAlpha);
+            canvas.attachPen(pen);
+            canvas.drawCircle(x, y, r * (1 + 1.1 * k));
+          }
+        }
+        canvas.detachPen();
+      }
+
+      if (progress >= 1 && this.personLabelLevel[i] > 0) {
+        const label = this.labelSprites[i];
+        if (label !== undefined) {
+          if (lastImgAlpha !== alphaByte) {
+            this.imageBrush.setAlpha(alphaByte);
+            canvas.attachBrush(this.imageBrush);
+            lastImgAlpha = alphaByte;
+          }
+          const halfW = LABEL_WIDTH_UNIT * vu * 0.5;
+          const h = (this.personLabelLevel[i] === 2 ? LABEL_HEIGHT_BIG_UNIT : LABEL_HEIGHT_SMALL_UNIT) * vu;
+          const top = y + r + 5 * vu;
+          dst.left = x - halfW;
+          dst.top = top;
+          dst.right = x + halfW;
+          dst.bottom = top + h;
+          canvas.drawImageRect(label, dst, LINEAR_SAMPLING);
         }
       }
-      ctx.globalAlpha = alpha;
-      this.drawCircleImage(ctx, this.bitmaps[i], x, y, r, entry.person.color);
-      ctx.lineWidth = this.selected === i ? 3 : 2;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.setLineDash(entry.person.codeCount > 0 ? [] : [5, 4]);
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // 落位时的波纹
-      const since = this.elapsed - entry.arriveAt - FLY_MS;
-      if (since > 0 && since < 620 && this.playing) {
-        const k = since / 620;
-        ctx.globalAlpha = 0.9 * (1 - k) * alpha;
-        ctx.beginPath();
-        ctx.arc(x, y, r * (1 + 1.1 * k), 0, TAU);
-        ctx.stroke();
+    }
+    canvas.detachBrush();
+  }
+
+  private drawOverlays(canvas: drawing.Canvas, atlas: image.PixelMap, count: number): void {
+    const dst = this.tmpDstRect;
+    let lastAlpha = -1;
+    for (let k = 0; k < count; k++) {
+      // 4 级量化透明度，视觉无差且大幅减少 attachBrush 次数。
+      const rawA = this.ovAlpha[k];
+      const qA = rawA >= 252 ? 255 : (rawA & 0xFC);
+      if (qA <= 0) {
+        continue;
       }
-      ctx.globalAlpha = alpha;
-      if (progress >= 1 && entry.labelLevel > 0) {
-        this.drawLabel(ctx, entry, x, y + r + 6 * vu, alpha);
+      if (lastAlpha !== qA) {
+        this.imageBrush.setAlpha(qA);
+        canvas.attachBrush(this.imageBrush);
+        lastAlpha = qA;
       }
-      ctx.globalAlpha = 1;
+      const i = this.ovTile[k];
+      const x = this.ovX[k];
+      const y = this.ovY[k];
+      const r = this.ovR[k];
+      dst.left = x - r;
+      dst.top = y - r;
+      dst.right = x + r;
+      dst.bottom = y + r;
+      canvas.drawImageRectWithSrc(atlas, this.ovWhite[k] === 1 ? this.tileWhiteSrc[i] : this.tileBaseSrc[i],
+        dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
     }
   }
 
-  private drawLabel(ctx: CanvasRenderingContext2D, entry: ReplayPerson, x: number, y: number, alpha: number): void {
-    const vu = this.viewUnit();
-    const big = entry.labelLevel === 2;
-    ctx.fillStyle = `rgba(255,255,255,${(0.95 * alpha).toFixed(3)})`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.font = `${big ? 600 : 500} ${(big ? 13 : 11) * vu}px sans-serif`;
-    ctx.fillText(entry.person.name, x, y, 92 * vu);
-    if (big) {
-      ctx.fillStyle = `rgba(255,255,255,${(0.78 * alpha).toFixed(3)})`;
-      ctx.font = `400 ${11 * vu}px sans-serif`;
-      const total = entry.person.codeCount + entry.person.issueCount;
-      ctx.fillText(`${total}`, x, y + 17 * vu, 92 * vu);
+  private drawTiles(canvas: drawing.Canvas, cx: number, cy: number, vu: number): void {
+    const atlas = this.ensureTileAtlas();
+    if (atlas === undefined) {
+      return;
     }
-  }
-
-  private drawTiles(ctx: CanvasRenderingContext2D): void {
+    const el = this.elapsed;
     const model = this.model;
-    const cx = this.iconCenterX();
-    const cy = this.iconCenterY();
-    const vu = this.viewUnit();
     const su = ICON_SCALE * vu;
     const sweep = this.sweepValue();
     const hasSweep = !Number.isNaN(sweep);
-    const baseRadius = model.tileSize / 2 * vu;
+    const baseRadius = model.tileSize * 0.5 * vu;
     const ringW = RING_WIDTH * vu;
-    for (let i = 0; i < model.tiles.length; i++) {
-      const tile: ReplayTile = model.tiles[i];
-      const progress = clamp((this.elapsed - tile.launchAt) / TILE_FLIGHT_MS, 0, 1);
-      if (progress <= 0) {
-        continue;
+    const dst = this.tmpDstRect;
+    const sel = this.selected;
+    const shimmerOn = !this.reduceMotion;
+    const clock11 = this.clock * 1.1;
+    const invUnit = 1 / this.unit;
+    const sweepOrigin = cx * invUnit * 0.8 + 388 * 0.6;
+    const invSweepWidth = 1 / 46;
+
+    // 快速路径 1：全部落位、无位移且未选中，整幅不可变拼图 1 次 blit，两遍批画少数 pop > 0.03 方块。
+    if (el >= model.landedAt && !this.hasDisplacement && sel < 0 && this.camera < 0.001) {
+      const mosaic = this.ensureMosaicCache(atlas);
+      if (mosaic !== undefined) {
+        this.imageBrush.setAlpha(255);
+        canvas.attachBrush(this.imageBrush);
+        dst.left = cx + this.mosaicLeftRel;
+        dst.top = cy + this.mosaicTopRel;
+        dst.right = dst.left + this.mosaicWidthVp;
+        dst.bottom = dst.top + this.mosaicHeightVp;
+        canvas.drawImageRect(mosaic, dst, LINEAR_SAMPLING);
+
+        let ovCount = 0;
+        for (let i = 0; i < this.tileCount; i++) {
+          let pop = this.glow[i];
+          if (hasSweep) {
+            const diff = sweepOrigin + this.tileSweepBase[i] - sweep;
+            if (diff > -115 && diff < 115) {
+              const s = diff * invSweepWidth;
+              const v = Math.exp(-s * s);
+              if (v > pop) { pop = v; }
+            }
+          }
+          if (shimmerOn) {
+            const s = Math.sin(clock11 + this.tilePhase3[i]);
+            if (s > 0.93) {
+              const v = (s - 0.93) * 12;
+              const cv = v > 1 ? 1 : v;
+              if (cv > pop) { pop = cv; }
+            }
+          }
+          if (pop <= 0.03) {
+            continue;
+          }
+          const x = cx + this.tileIx[i] * su;
+          const y = cy + this.tileIy[i] * su;
+          const radius = baseRadius * (1 + 0.38 * pop) + ringW;
+          dst.left = x - radius;
+          dst.top = y - radius;
+          dst.right = x + radius;
+          dst.bottom = y + radius;
+          canvas.drawImageRectWithSrc(atlas, this.tileBaseSrc[i], dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
+          const popAlpha = Math.round(pop * 255);
+          if (popAlpha > 0) {
+            this.ovTile[ovCount] = i;
+            this.ovX[ovCount] = x;
+            this.ovY[ovCount] = y;
+            this.ovR[ovCount] = radius;
+            this.ovAlpha[ovCount] = popAlpha;
+            this.ovWhite[ovCount] = 1;
+            ovCount++;
+          }
+        }
+        if (ovCount > 0) {
+          this.drawOverlays(canvas, atlas, ovCount);
+        }
+        canvas.detachBrush();
+        return;
       }
-      const tx = cx + tile.ix * su;
-      const ty = cy + tile.iy * su;
+    }
+
+    // 快速路径 2：选中某人且全部落位，单纹理两遍绘制（整帧仅 2 次 attachBrush）。
+    if (sel >= 0 && el >= model.landedAt) {
+      const dimRadius = baseRadius + ringW;
+      this.imageBrush.setAlpha(71);
+      canvas.attachBrush(this.imageBrush);
+      for (let i = 0; i < this.tileCount; i++) {
+        if (this.tilePerson[i] === sel) {
+          continue;
+        }
+        const x = cx + this.tileIx[i] * su + this.offsetX[i];
+        const y = cy + this.tileIy[i] * su + this.offsetY[i];
+        dst.left = x - dimRadius;
+        dst.top = y - dimRadius;
+        dst.right = x + dimRadius;
+        dst.bottom = y + dimRadius;
+        canvas.drawImageRectWithSrc(atlas, this.tileBaseSrc[i], dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
+      }
+      const selRadius = baseRadius * 1.58 + ringW;
+      this.imageBrush.setAlpha(255);
+      canvas.attachBrush(this.imageBrush);
+      for (let i = 0; i < this.tileCount; i++) {
+        if (this.tilePerson[i] !== sel) {
+          continue;
+        }
+        const x = cx + this.tileIx[i] * su + this.offsetX[i];
+        const y = cy + this.tileIy[i] * su + this.offsetY[i];
+        dst.left = x - selRadius;
+        dst.top = y - selRadius;
+        dst.right = x + selRadius;
+        dst.bottom = y + selRadius;
+        canvas.drawImageRectWithSrc(atlas, this.tileWhiteSrc[i], dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
+      }
+      canvas.detachBrush();
+      return;
+    }
+
+    // 通用动态路径（飞行拼合 / 手指推开弹簧运动）：单纹理两遍批处理，先全量不透明底块，再补半透明叠层。
+    const invFlight = 1 / TILE_FLIGHT_MS;
+    const allLanded = el >= model.landedAt;
+    this.imageBrush.setAlpha(255);
+    canvas.attachBrush(this.imageBrush);
+    let ovCount = 0;
+
+    for (let i = 0; i < this.tileCount; i++) {
+      let progress = 1;
+      if (!allLanded) {
+        const raw = (el - this.tileLaunchAt[i]) * invFlight;
+        if (raw <= 0) {
+          continue;
+        }
+        progress = raw >= 1 ? 1 : raw;
+      }
+      const owner = this.tilePerson[i];
+      const tx = cx + this.tileIx[i] * su;
+      const ty = cy + this.tileIy[i] * su;
       let x = tx;
       let y = ty;
       let scale = 1;
       let alpha = 1;
       const flying = progress < 1;
-      const owner = tile.personIndex;
       if (flying) {
         const e = easeInOut(progress);
-        const ox = this.avatarSlotX[owner] + tile.jitterX * vu;
-        const oy = this.avatarSlotY[owner] + tile.jitterY * vu;
+        const ox = this.avatarSlotX[owner] + this.tileJitterX[i] * vu;
+        const oy = this.avatarSlotY[owner] + this.tileJitterY[i] * vu;
         const dx = tx - ox;
         const dy = ty - oy;
-        const len = Math.hypot(dx, dy) || 1;
-        const bend = Math.sin(Math.PI * e) * tile.arc * vu;
-        x = ox + dx * e + (-dy / len) * bend;
-        y = oy + dy * e + (dx / len) * bend;
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        const bend = Math.sin(Math.PI * e) * this.tileArc[i] * vu / len;
+        x = ox + dx * e - dy * bend;
+        y = oy + dy * e + dx * bend;
         scale = 0.3 + 0.7 * e;
-        alpha = Math.min(1, progress * 5);
+        alpha = progress < 0.2 ? progress * 5 : 1;
       } else {
         x += this.offsetX[i];
         y += this.offsetY[i];
       }
-      const mine = this.selected === owner;
-      // 扫光、手指经过、随机微闪、选中：色罩褪去，头像露出来
+      const mine = sel === owner;
       let pop = 0;
-      if (this.selected >= 0) {
+      if (sel >= 0) {
         pop = mine ? 1 : 0;
       } else if (!flying) {
         pop = this.glow[i];
         if (hasSweep) {
-          const px = x / this.unit;
-          const py = (y - cy) / this.unit + 388;
-          pop = Math.max(pop, Math.exp(-Math.pow((px * 0.8 + py * 0.6 - sweep) / 46, 2)));
+          const px = x * invUnit;
+          const py = (y - cy) * invUnit + 388;
+          const diff = px * 0.8 + py * 0.6 - sweep;
+          if (diff > -115 && diff < 115) {
+            const s = diff * invSweepWidth;
+            const v = Math.exp(-s * s);
+            if (v > pop) { pop = v; }
+          }
         }
-        if (!this.reduceMotion) {
-          pop = Math.max(pop, Math.min(1, Math.max(0, Math.sin(this.clock * 1.1 + tile.phase * 3) - 0.93) * 12));
+        if (shimmerOn) {
+          const s = Math.sin(clock11 + this.tilePhase3[i]);
+          if (s > 0.93) {
+            const v = (s - 0.93) * 12;
+            const cv = v > 1 ? 1 : v;
+            if (cv > pop) { pop = cv; }
+          }
         }
       }
-      scale *= 1 + (flying ? 0 : 0.38 * pop) + (mine ? 0.2 : 0);
-      if (this.selected >= 0 && !mine) {
+      if (!flying) {
+        scale *= 1 + 0.38 * pop + (mine ? 0.2 : 0);
+      } else if (mine) {
+        scale *= 1.2;
+      }
+      if (sel >= 0 && !mine) {
         alpha *= 0.28;
       }
-      const radius = (baseRadius * scale + ringW);
-      const sprites = this.sprites[owner];
-      const base = flying || mine ? sprites[4] : sprites[tile.region];
-      if (base === undefined) {
-        continue;
+      const radius = baseRadius * scale + ringW;
+      const useWhite = flying || mine;
+      const alphaByte = Math.round(alpha * 255);
+      if (alphaByte >= 255) {
+        dst.left = x - radius;
+        dst.top = y - radius;
+        dst.right = x + radius;
+        dst.bottom = y + radius;
+        canvas.drawImageRectWithSrc(atlas, useWhite ? this.tileWhiteSrc[i] : this.tileBaseSrc[i],
+          dst, LINEAR_SAMPLING, drawing.SrcRectConstraint.FAST);
+      } else if (alphaByte > 0) {
+        this.ovTile[ovCount] = i;
+        this.ovX[ovCount] = x;
+        this.ovY[ovCount] = y;
+        this.ovR[ovCount] = radius;
+        this.ovAlpha[ovCount] = alphaByte;
+        this.ovWhite[ovCount] = useWhite ? 1 : 0;
+        ovCount++;
       }
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(base, x - radius, y - radius, radius * 2, radius * 2);
-      if (!flying && !mine && pop > 0.03 && sprites[4] !== undefined) {
-        ctx.globalAlpha = alpha * pop;
-        ctx.drawImage(sprites[4], x - radius, y - radius, radius * 2, radius * 2);
+      if (!flying && !mine && pop > 0.03) {
+        const popAlpha = Math.round(alpha * pop * 255);
+        if (popAlpha > 0) {
+          this.ovTile[ovCount] = i;
+          this.ovX[ovCount] = x;
+          this.ovY[ovCount] = y;
+          this.ovR[ovCount] = radius;
+          this.ovAlpha[ovCount] = popAlpha;
+          this.ovWhite[ovCount] = 1;
+          ovCount++;
+        }
       }
     }
-    ctx.globalAlpha = 1;
+    if (ovCount > 0) {
+      this.drawOverlays(canvas, atlas, ovCount);
+    }
+    canvas.detachBrush();
   }
 }

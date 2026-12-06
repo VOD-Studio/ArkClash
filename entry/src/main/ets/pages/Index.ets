@@ -604,7 +604,7 @@ struct Index {
         onOpenContributors: (): void => { this.stack.pushPath({ name: ToolRoute.Contributors }); }
       })
     } else if (name === ToolRoute.Contributors) {
-      ContributorsPage({ reduceMotion: this.reduceMotion })
+      ContributorsPage({ foreground: this.foreground, reduceMotion: this.reduceMotion })
     }
   }
 

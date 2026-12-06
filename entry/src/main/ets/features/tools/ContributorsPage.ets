@@ -36,6 +36,7 @@ interface FanItem {
 // 贡献者页：顶部是「合影」入口卡（点开从卡片原位展开成回顾），下面按提交代码 / 反馈问题分栏的名单。
 @ComponentV2
 export struct ContributorsPage {
+  @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private bundle: ContributorsBundle = {
@@ -303,6 +304,7 @@ export struct ContributorsPage {
   CoverContent() {
     ContributorReplay({
       bundle: this.bundle,
+      foreground: this.foreground,
       reduceMotion: this.reduceMotion,
       onClose: (): void => this.requestClose()
     })

@@ -29,6 +29,7 @@ export function componentRect(ui: UIContext, id: string, radius: number): Expand
 
 const OPEN_MS = 460;
 const CLOSE_MS = 340;
+const HIGH_FRAME_RATE: ExpectedFrameRateRange = { min: 60, max: 120, expected: 120 };
 
 /**
  * 行展开成页：外框从被点的卡片或行的位置和大小原位展开成全屏，收回时原位收回；下层页面不缩放、不压暗。
@@ -94,23 +95,32 @@ export struct ExpandFromRect {
       return;
     }
     const ui = this.getUIContext();
-    ui.animateTo({ duration: OPEN_MS, curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1) }, (): void => {
+    ui.animateTo({
+      duration: OPEN_MS,
+      curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1),
+      expectedFrameRateRange: HIGH_FRAME_RATE
+    }, (): void => {
       this.frameX = 0;
       this.frameY = 0;
       this.frameW = this.winW;
       this.frameH = this.winH;
       this.frameRadius = 0;
     });
-    ui.animateTo({ duration: 300, delay: 50, curve: Curve.EaseOut }, (): void => {
+    ui.animateTo({ duration: 300, delay: 50, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.fieldOpacity = 1;
     });
-    ui.animateTo({ duration: 160, delay: 20, curve: Curve.EaseOut }, (): void => {
+    ui.animateTo({ duration: 160, delay: 20, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.ghostOpacity = 0;
     });
-    ui.animateTo({ duration: 300, delay: 100, curve: Curve.EaseOut }, (): void => {
+    ui.animateTo({ duration: 300, delay: 100, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.contentOpacity = 1;
     });
-    ui.animateTo({ duration: OPEN_MS, delay: 40, curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1) }, (): void => {
+    ui.animateTo({
+      duration: OPEN_MS,
+      delay: 40,
+      curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1),
+      expectedFrameRateRange: HIGH_FRAME_RATE
+    }, (): void => {
       this.contentScale = 1;
     });
     // 记下代次：快速反向时，打开动画的收尾不能覆盖收回的状态。
@@ -136,21 +146,22 @@ export struct ExpandFromRect {
       return;
     }
     const ui = this.getUIContext();
-    ui.animateTo({ duration: 150, curve: Curve.EaseIn }, (): void => {
+    ui.animateTo({ duration: 150, curve: Curve.EaseIn, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.contentOpacity = 0;
     });
-    ui.animateTo({ duration: 300, curve: Curve.EaseIn }, (): void => {
+    ui.animateTo({ duration: 300, curve: Curve.EaseIn, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.contentScale = 0.9;
     });
-    ui.animateTo({ duration: 200, curve: Curve.EaseIn }, (): void => {
+    ui.animateTo({ duration: 200, curve: Curve.EaseIn, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.fieldOpacity = 0;
     });
-    ui.animateTo({ duration: 200, delay: 110, curve: Curve.EaseOut }, (): void => {
+    ui.animateTo({ duration: 200, delay: 110, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
       this.ghostOpacity = 1;
     });
     ui.animateTo({
       duration: CLOSE_MS,
       curve: curves.cubicBezierCurve(0.2, 0.9, 0.25, 1),
+      expectedFrameRateRange: HIGH_FRAME_RATE,
       onFinish: (): void => {
         this.onClosed();
       }
