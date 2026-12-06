@@ -289,7 +289,8 @@ export struct DashboardMask {
       }
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
-      .backgroundColor(this.colors().cavity)
+      .linearGradient({ angle: 180, colors: [[this.colors().cavityTop, 0], [this.colors().cavityMid, 0.55],
+        [this.colors().cavityBottom, 1]] })
       .clipShape(new PathShape({ commands: this.outlinePath }))
       Path()
         .commands(this.outlinePath)

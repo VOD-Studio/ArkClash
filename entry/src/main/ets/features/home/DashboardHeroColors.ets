@@ -36,10 +36,17 @@ function rgba(red: number, green: number, blue: number, alpha: number): string {
   return pack(alpha * 255, red, green, blue);
 }
 
+// 设计稿里凹槽的上沿内阴影压到 0.45、下沿接光压到 0.55，珍珠底才不被压灰。
+const CAVITY_INK_SCALE = 0.45;
+const CAVITY_LIGHT_SCALE = 0.55;
+
 export type MaskPower = 'off' | 'busy' | 'on';
 
 export interface MaskColors {
-  cavity: string;
+  // 凹槽底：自上而下三个色标，未连接时是珍珠蓝白，不是灰。
+  cavityTop: string;
+  cavityMid: string;
+  cavityBottom: string;
   cavityInk: string;
   cavityLight: string;
   rim: string;
@@ -60,9 +67,11 @@ export function maskColors(brand: number, dark: boolean, power: MaskPower): Mask
   const on = power === 'on';
   if (dark) {
     return {
-      cavity: rgba(0, 0, 0, 0.32),
-      cavityInk: rgba(0, 0, 0, on ? 0.55 : 0.6),
-      cavityLight: rgba(255, 255, 255, on ? 0.09 : 0.07),
+      cavityTop: rgba(255, 255, 255, 0.1),
+      cavityMid: rgba(255, 255, 255, 0.07),
+      cavityBottom: rgba(255, 255, 255, 0.04),
+      cavityInk: rgba(0, 0, 0, (on ? 0.55 : 0.6) * CAVITY_INK_SCALE),
+      cavityLight: rgba(255, 255, 255, (on ? 0.09 : 0.07) * CAVITY_LIGHT_SCALE),
       rim: rgba(255, 255, 255, 0.05),
       etchInk: rgba(0, 0, 0, 0.35),
       etchLight: rgba(255, 255, 255, 0.08),
@@ -76,9 +85,11 @@ export function maskColors(brand: number, dark: boolean, power: MaskPower): Mask
     };
   }
   return {
-    cavity: rgba(40, 60, 110, 0.07),
-    cavityInk: on ? rgba(30, 50, 120, 0.2) : rgba(40, 60, 110, 0.16),
-    cavityLight: rgba(255, 255, 255, on ? 0.85 : 0.95),
+    cavityTop: rgba(255, 255, 255, 0.95),
+    cavityMid: rgba(234, 240, 251, 0.94),
+    cavityBottom: rgba(216, 226, 246, 0.95),
+    cavityInk: on ? rgba(30, 50, 120, 0.2 * CAVITY_INK_SCALE) : rgba(40, 60, 110, 0.16 * CAVITY_INK_SCALE),
+    cavityLight: rgba(255, 255, 255, (on ? 0.85 : 0.95) * CAVITY_LIGHT_SCALE),
     rim: rgba(40, 60, 110, 0.1),
     etchInk: rgba(40, 60, 110, 0.06),
     etchLight: rgba(255, 255, 255, 0.55),

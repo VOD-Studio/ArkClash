@@ -328,7 +328,7 @@ export struct DashboardHero {
     Stack() {
       Shape() {
         Path().commands(NODE_BADGE)
-          .fill(this.conn.connected ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
+          .fill(this.conn.connected ? this.appStyle.palette.brandSoft : (this.appStyle.dark ? '#14FFFFFF' : '#1F6078B0'))
           .strokeWidth(0)
           .animation({ duration: this.motionEnabled ? 500 : 0, curve: Curve.EaseOut })
       }
@@ -547,6 +547,14 @@ export struct DashboardHero {
     .padding({ left: 4, right: 4 })
   }
 
+  // 速率数字：连上是主色；未连接是冷灰蓝，不发灰；数据过期（连着但没数）才用中性三级色。
+  private rateColor(): ResourceColor {
+    if (this.conn.connected) {
+      return this.stats.stale ? $r('sys.color.font_tertiary') : $r('sys.color.font_primary');
+    }
+    return this.appStyle.dark ? '#66FFFFFF' : '#FF8E9BB5';
+  }
+
   @Builder
   Rate(upload: boolean) {
     Column({ space: 3 }) {
@@ -593,8 +601,7 @@ export struct DashboardHero {
           .fontSize(30)
           .fontWeight(600)
           .letterSpacing(-0.5)
-          .fontColor(this.conn.connected && !this.stats.stale ? $r('sys.color.font_primary') :
-            $r('sys.color.font_tertiary'))
+          .fontColor(this.rateColor())
         Span(this.rateUnit(upload))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12.5)
