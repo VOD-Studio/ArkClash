@@ -7,7 +7,7 @@ import { AppGlyph } from '../components/AppGlyph';
 import { HEADER_ACTION, HEADER_ICON_SIZE } from '../components/Theme';
 import { LeafBadge } from '../components/LeafBadge';
 import { nameMonogram } from '../components/NameMonogram';
-import { nodeRegionCode, nodeRegionName } from '../components/NodeRegion';
+import { nodeRegionCode, nodeRegionName, NodeNameParts, splitNodeTag } from '../components/NodeRegion';
 import { PulseDots } from '../components/PulseDots';
 import { uiResourceText } from '../components/ResourceText';
 import { ProxyBrowser } from '../features/proxies/Proxies';
@@ -395,12 +395,56 @@ struct NodeSheetRow {
     return this.node.delay < SLOW_DELAY_MS ? $r('app.color.warning') : $r('app.color.status_error');
   }
 
+  // 嵌套代理组的名字不拆；普通节点把「【1.5x】」前缀提成小标签，名字只留线路和地区。
+  private nameParts(): NodeNameParts {
+    return this.node.nested ? { name: this.node.name, tag: '', multiplier: 0 } : splitNodeTag(this.node.name);
+  }
+
+  private tagColor(multiplier: number): ResourceColor {
+    if (multiplier > 1) { return this.appStyle.dark ? '#FFB566' : '#B4630A'; }
+    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#5FD79A' : '#12804A'; }
+    return $r('sys.color.font_secondary');
+  }
+
+  private tagBackground(multiplier: number): ResourceColor {
+    if (multiplier > 1) { return this.appStyle.dark ? '#2EFFAA3C' : '#26FF9E28'; }
+    if (multiplier > 0 && multiplier < 1) { return this.appStyle.dark ? '#293CC882' : '#1F12A150'; }
+    return this.appStyle.palette.track;
+  }
+
+  // 布局对齐设计稿「首页 · 选择节点」：名称独占第一行；第二行左边是地区 · 协议 · 倍率，右边是延迟；
+  // 选中的对勾挪到左边徽章的右下角，不占名称那一行。
   build() {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        LeafBadge({ code: this.code, leafSize: 40, codeSize: 12, active: this.chosen() })
-        Column() {
-          Text(this.node.name)
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          LeafBadge({ code: this.code, leafSize: 40, codeSize: 12, active: this.chosen() })
+          if (this.node.pending) {
+            Stack() {
+              LoadingProgress().width(14).height(14).color(this.appStyle.palette.brand)
+            }
+            .width(18)
+            .height(18)
+            .borderRadius(9)
+            .backgroundColor(this.appStyle.palette.tileBackground)
+            .margin({ right: -4, bottom: -4 })
+          } else if (this.chosen()) {
+            Stack() {
+              Row().width(18).height(18).borderRadius(9).backgroundColor(this.appStyle.palette.brand)
+              AppGlyph({ name: 'check', iconSize: 11, iconColor: this.appStyle.palette.onBrand })
+            }
+            .width(18)
+            .height(18)
+            .borderRadius(9)
+            // 外圈用卡片底色描一圈，让勾从徽章上「剪」出来。
+            .border({ width: 2, color: this.appStyle.palette.tileBackground, radius: 9 })
+            .margin({ right: -4, bottom: -4 })
+          }
+        }
+        .width(40)
+        .height(40)
+        Column({ space: 1 }) {
+          Text(this.nameParts().name)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15.5)
             .lineHeight(20)
@@ -408,45 +452,59 @@ struct NodeSheetRow {
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
+            .width('100%')
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .wordBreak(WordBreak.BREAK_ALL)
-          Text(this.subtitle)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12.5)
-            .lineHeight(17)
-            .height(17)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .wordBreak(WordBreak.BREAK_ALL)
+          Row({ space: 8 }) {
+            Row({ space: 6 }) {
+              Text(this.subtitle)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .wordBreak(WordBreak.BREAK_ALL)
+                .flexShrink(1)
+              if (this.nameParts().tag !== '') {
+                Text(this.nameParts().tag)
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(11)
+                  .lineHeight(14)
+                  .fontWeight(600)
+                  .fontFeature('"tnum" on')
+                  .fontColor(this.tagColor(this.nameParts().multiplier))
+                  .maxLines(1)
+                  .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                  .borderRadius(8)
+                  .backgroundColor(this.tagBackground(this.nameParts().multiplier))
+                  .flexShrink(0)
+              }
+            }
+            .layoutWeight(1)
+            .clip(true)
+            Row() {
+              if (this.node.phase !== 'idle') {
+                PulseDots({ motionEnabled: this.motionEnabled })
+              } else {
+                Text(this.delayLabel())
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(12.5)
+                  .lineHeight(16)
+                  .fontWeight(600)
+                  .fontFeature('"tnum" on')
+                  .fontColor(this.delayColor())
+                  .maxLines(1)
+              }
+            }
+            .constraintSize({ minWidth: NODE_DELAY_MIN_WIDTH - 18 })
+            .justifyContent(FlexAlign.End)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Row() {
-          if (this.node.phase !== 'idle') {
-            PulseDots({ motionEnabled: this.motionEnabled })
-          } else {
-            Text(this.delayLabel())
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13.5)
-              .fontWeight(600)
-              .fontFeature('"tnum" on')
-              .fontColor(this.delayColor())
-              .maxLines(1)
-          }
-        }
-        .constraintSize({ minWidth: NODE_DELAY_MIN_WIDTH })
-        .justifyContent(FlexAlign.End)
-        Stack() {
-          if (this.node.pending) {
-            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-          } else if (this.chosen()) {
-            Row().width(22).height(22).borderRadius(11).backgroundColor(this.appStyle.palette.brand)
-            AppGlyph({ name: 'check', iconSize: 14, iconColor: this.appStyle.palette.onBrand })
-          }
-        }
-        .width(22)
-        .height(22)
       }
       .width('100%')
       .height(NODE_ROW_HEIGHT)
