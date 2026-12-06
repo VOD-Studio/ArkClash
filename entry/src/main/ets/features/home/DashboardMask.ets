@@ -21,6 +21,10 @@ const STROKE_SCALE_Y = 0.68;
 const STROKE_CENTER_X = 164;
 const STROKE_CENTER_Y = 62.4;
 
+// 内阴影（模糊 6）和接光（模糊 3）各自的分层：越宽越淡，叠起来的剖面近似高斯。
+const SHADE_LAYERS: number[][] = [[4, 0.24], [8, 0.3], [12, 0.19], [16, 0.08], [20, 0.02]];
+const LIGHT_LAYERS: number[][] = [[2, 0.2], [4, 0.3], [6, 0.25], [8, 0.1]];
+
 const FILL_CURVE = curves.cubicBezierCurve(0.3, 0.1, 0.2, 1);
 const DRAIN_CURVE = curves.cubicBezierCurve(0.55, 0, 0.35, 1);
 const DRAW_CURVE = curves.cubicBezierCurve(0.3, 0.7, 0.2, 1);
@@ -257,24 +261,26 @@ export struct DashboardMask {
       { duration: this.duration(350), curve: Curve.EaseOut };
   }
 
+  // 设计稿的内阴影是一条宽 16 的描边下移 7，再做 6 的高斯模糊；接光是宽 8 的描边上移 4，模糊 3。
+  // 真机上 foregroundEffect 几乎不柔化，blur 又会把压在下面的液体和笔触一起糊掉，
+  // 所以用几层由宽到窄、各自低透明度的描边叠出同样的柔和衰减。每项是 [半宽（设计单位）, 透明度]。
   @Builder
   Outline(shade: boolean) {
-    // 上沿内阴影宽 16、下移 7；下沿接光宽 8、上移 4。
-    // 只能用 foregroundEffect 柔化描边本身：blur 会连同它盖住的液体和笔触一起模糊。
-    // 效果只在组件范围内生效，下移加在内层，否则凹槽顶部会缺一条阴影。
     Stack({ alignContent: Alignment.TopStart }) {
-      Path()
-        .commands(this.outlinePath)
-        .fillOpacity(0)
-        .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
-        .strokeWidth(`${(shade ? 16 : 8) * this.pixels}px`)
-        .width(this.maskWidth)
-        .height(MASK_VIEW_HEIGHT * this.unit())
-        .translate({ y: (shade ? 7 : -4) * this.unit() })
+      ForEach(shade ? SHADE_LAYERS : LIGHT_LAYERS, (layer: number[]): void => {
+        Path()
+          .commands(this.outlinePath)
+          .fillOpacity(0)
+          .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
+          .strokeWidth(`${layer[0] * 2 * this.pixels}px`)
+          .opacity(layer[1])
+          .width(this.maskWidth)
+          .height(MASK_VIEW_HEIGHT * this.unit())
+          .translate({ y: (shade ? 7 : -4) * this.unit() })
+      }, (layer: number[]): string => `${layer[0]}`)
     }
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
-    .foregroundEffect({ radius: (shade ? 6 : 3) * this.unit() })
   }
 
   build() {
