@@ -149,7 +149,7 @@ export struct DashboardSky {
         [this.appStyle.palette.pageBackground, 1]]
     })
     .opacity(this.layerOpacity(on))
-    .scale(on ? { x: this.power === 'on' ? 1 : 0.72, y: this.power === 'on' ? 1 : 0.72, centerX: '50%', centerY: this.contentTop + MASK_CENTER } : { x: 1, y: 1 })
+    // 只淡入淡出，不缩放：这一层是整块矩形，缩放时它的边会像一个方形在扩散。
     .animation({ duration: this.motionEnabled ? 1200 : 0, curve: Curve.EaseInOut })
   }
 
