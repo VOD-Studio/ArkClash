@@ -32,6 +32,10 @@ export default class EntryAbility extends UIAbility {
     this.appearance.configurationChanged(config);
   }
 
+  onForeground(): void {
+    this.appearance.configurationChanged(this.context.config, true);
+  }
+
   onDestroy(): void {
     this.appearance.destroy();
   }

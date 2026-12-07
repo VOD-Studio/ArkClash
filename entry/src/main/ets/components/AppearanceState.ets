@@ -110,6 +110,12 @@ const STANDARD_SHEET = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.Imme
 const ULTRA_SHEET = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
 const STANDARD_REGULAR = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.REGULAR });
 
+function explicitColorModeDark(colorMode: ConfigurationConstant.ColorMode | undefined): boolean | undefined {
+  if (colorMode === DARK) { return true; }
+  if (colorMode === LIGHT) { return false; }
+  return undefined;
+}
+
 function systemDarkMode(fallback: boolean): boolean {
   try {
     return uiAppearance.getDarkMode() === uiAppearance.DarkMode.ALWAYS_DARK;
@@ -143,6 +149,8 @@ export class AppearanceState {
   private lastPure: boolean = false;
   private lastStyle: AppearanceColorStyle = 'vivid';
   private overridesFontScale: boolean = false;
+  // 强制深/浅色期间若已收到系统原始颜色回调，切回跟随系统时直接复用，避免读到滞后的 uiAppearance.getDarkMode()。
+  private systemColorTrackedWhileForced: boolean = false;
 
   private enqueue(operation: () => Promise<void>): Promise<void> {
     const result = this.updates.then(operation);
@@ -163,8 +171,8 @@ export class AppearanceState {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'System font scale unavailable: %{public}s', (e as Error).message);
     }
-    const colorMode = context.config.colorMode;
-    this.applySystemColors(colorMode === undefined ? this.dark : colorMode === DARK);
+    const initialDark = explicitColorModeDark(context.config.colorMode);
+    this.applySystemColors(initialDark ?? systemDarkMode(this.dark));
     try {
       this.prefs = await preferences.getPreferences(context, { name: 'appearance' });
       const raw = await this.prefs.get(PREF_KEY, '');
@@ -177,9 +185,23 @@ export class AppearanceState {
   }
 
   updateSystem(config: Configuration): void {
-    // Ability 的配置可能仍是上一次强制的颜色模式，跟随系统时以系统当前值为准。
-    const systemDark = config.colorMode === undefined ? this.dark : systemDarkMode(config.colorMode === DARK);
+    // 跟随系统时以 Ability 实际生效的 config.colorMode 为唯一真源，避免睡眠模式等切换瞬间
+    // uiAppearance.getDarkMode() 返回旧值导致 palette 与 sys.color / dark 资源反色；
+    // 手动强制深/浅色时 config.colorMode 是应用覆盖值，保留由 onColorModeUpdated 维护的系统值。
+    let systemDark = this.dark;
+    if (this.config.mode === 'system') {
+      const reported = explicitColorModeDark(config.colorMode);
+      if (reported !== undefined) { systemDark = reported; }
+    }
     this.applySystemColors(systemDark);
+  }
+
+  updateSystemColorMode(colorMode: ConfigurationConstant.ColorMode): void {
+    const systemDark = explicitColorModeDark(colorMode);
+    if (systemDark === undefined || this.config.mode === 'system') { return; }
+    // 应用覆盖深浅色后，onConfigurationUpdate 不再反映系统值，由系统配置监听静默跟踪。
+    this.systemColorTrackedWhileForced = true;
+    this.dark = systemDark;
   }
 
   private applySystemColors(systemDark: boolean): void {
@@ -248,7 +270,8 @@ export class AppearanceState {
 
   private apply(next: AppearanceSettings, systemDark: boolean = this.dark): void {
     const followsSystem = next.mode === 'system' && this.config.mode !== 'system';
-    const currentSystemDark = followsSystem ? systemDarkMode(systemDark) : systemDark;
+    const currentSystemDark = followsSystem && !this.systemColorTrackedWhileForced ?
+      systemDarkMode(systemDark) : systemDark;
     if (this.colorModeTransition !== undefined && this.isDark !== resolvesDark(next.mode, currentSystemDark)) {
       this.colorModeTransition((): void => this.applySettings(next, currentSystemDark));
     } else {
@@ -266,6 +289,7 @@ export class AppearanceState {
     this.motion = next.motion;
     this.glass = next.glass;
     if (previous.mode !== next.mode) {
+      this.systemColorTrackedWhileForced = false;
       this.context?.setColorMode(next.mode === 'system' ? SYSTEM : next.mode === 'dark' ? DARK : LIGHT);
     }
     if (previous.customScale !== next.customScale || (next.customScale && previous.scale !== next.scale)) {

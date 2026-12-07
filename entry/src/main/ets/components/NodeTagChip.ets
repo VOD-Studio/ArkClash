@@ -11,14 +11,14 @@ export struct NodeTagChip {
   @Param vertical: number = 1;
 
   private tagInk(): ResourceColor {
-    if (this.multiplier > 1) { return this.appStyle.dark ? '#FFB566' : '#B4630A'; }
-    if (this.multiplier > 0 && this.multiplier < 1) { return this.appStyle.dark ? '#5FD79A' : '#12804A'; }
+    if (this.multiplier > 1) { return this.appStyle.isDark ? '#FFB566' : '#B4630A'; }
+    if (this.multiplier > 0 && this.multiplier < 1) { return this.appStyle.isDark ? '#5FD79A' : '#12804A'; }
     return $r('sys.color.font_secondary');
   }
 
   private tagFill(): ResourceColor {
-    if (this.multiplier > 1) { return this.appStyle.dark ? '#2EFFAA3C' : '#26FF9E28'; }
-    if (this.multiplier > 0 && this.multiplier < 1) { return this.appStyle.dark ? '#293CC882' : '#1F12A150'; }
+    if (this.multiplier > 1) { return this.appStyle.isDark ? '#2EFFAA3C' : '#26FF9E28'; }
+    if (this.multiplier > 0 && this.multiplier < 1) { return this.appStyle.isDark ? '#293CC882' : '#1F12A150'; }
     return this.appStyle.palette.track;
   }
 

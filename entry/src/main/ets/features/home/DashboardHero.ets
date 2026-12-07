@@ -329,7 +329,7 @@ export struct DashboardHero {
     Stack() {
       Shape() {
         Path().commands(NODE_BADGE)
-          .fill(this.conn.connected ? this.appStyle.palette.brandSoft : (this.appStyle.dark ? '#14FFFFFF' : '#1F6078B0'))
+          .fill(this.conn.connected ? this.appStyle.palette.brandSoft : (this.appStyle.isDark ? '#14FFFFFF' : '#1F6078B0'))
           .strokeWidth(0)
           .animation({ duration: this.motionEnabled ? 500 : 0, curve: Curve.EaseOut })
       }
@@ -525,7 +525,7 @@ export struct DashboardHero {
     if (this.conn.connected) {
       return this.stats.stale ? $r('sys.color.font_tertiary') : $r('sys.color.font_primary');
     }
-    return this.appStyle.dark ? '#66FFFFFF' : '#FF8E9BB5';
+    return this.appStyle.isDark ? '#66FFFFFF' : '#FF8E9BB5';
   }
 
   @Builder

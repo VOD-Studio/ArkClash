@@ -112,6 +112,47 @@ test('only effective light/dark changes transition, including a return to the cu
   assert.deepEqual(transitions, [[false, true], [true, false], [false, true], [true, false]]);
 });
 
+test('system mode follows config.colorMode even when uiAppearance.getDarkMode lags during sleep-mode toggles', async () => {
+  const system = { dark: false };
+  const { state } = await appearanceFixture(async () => {}, system);
+  const lightBg = state.palette.pageBackground;
+
+  // 模拟开启睡眠模式：onConfigurationUpdate 已推送深色(0)，但 uiAppearance.getDarkMode 仍滞后返回浅色(1)。
+  state.updateSystem({ colorMode: 0 });
+  assert.equal(state.isDark, true);
+  assert.notEqual(state.palette.pageBackground, lightBg);
+  const darkBg = state.palette.pageBackground;
+
+  // COLOR_MODE_NOT_SET(-1) 或未携带 colorMode 的无关配置变更不得把深色误判为浅色。
+  state.updateSystem({ colorMode: -1 });
+  state.updateSystem({});
+  assert.equal(state.isDark, true);
+  assert.equal(state.palette.pageBackground, darkBg);
+
+  // 模拟关闭睡眠模式：getDarkMode 刚追上变成深色(0)，而新 config.colorMode 已切回浅色(1)。
+  system.dark = true;
+  state.updateSystem({ colorMode: 1 });
+  assert.equal(state.isDark, false);
+  assert.equal(state.palette.pageBackground, lightBg);
+});
+
+test('forced mode ignores overridden Ability colorMode and tracks system callback before returning to system', async () => {
+  const system = { dark: false };
+  const { state } = await appearanceFixture(async () => {}, system);
+
+  await state.save(next => { next.mode = 'dark'; });
+  state.updateSystem({ colorMode: 0 });
+  assert.equal(state.dark, false);
+
+  // 强制深色期间系统开启睡眠模式（推送深色 0），但 getDarkMode 仍滞后为浅色。
+  state.updateSystemColorMode(0);
+  assert.equal(state.dark, true);
+  assert.equal(state.isDark, true);
+
+  await state.save(next => { next.mode = 'system'; });
+  assert.equal(state.isDark, true);
+});
+
 function lum(argb) {
   const channel = (shift) => {
     const s = ((argb >>> shift) & 255) / 255;
