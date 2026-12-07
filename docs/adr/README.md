@@ -50,8 +50,9 @@
 | [0043](0043-reuse-unchanged-rule-providers.md) | 热切换复用定义未变的 rule provider | 已采纳，待真机验收 |
 | [0044](0044-core-cmd-and-five-layer-internal-dag.md) | 内核目录收口（cmd/ 入口与 5 层单向 internal DAG） | 已采纳，双 ABI 与宿主/竞态门禁通过，真机门禁待验收 |
 | [0045](0045-installed-app-picker-acl.md) | 用系统应用选择器添加已安装应用，接受受限 ACL 权限 | 已采纳 |
-| [0046](0046-adaptive-background-keepalive-and-run-settings.md) | 设备自适应原生后台保活、独立运行页与平板/PC 运行期兼容 | 已采纳 |
+| [0046](0046-adaptive-background-keepalive-and-run-settings.md) | 设备自适应原生后台保活、独立运行页与平板/PC 运行期兼容 | 已采纳，由 0051 扩展四种可选保活方式 |
 | [0047](0047-persistent-run-events-and-log-redaction-switch.md) | 落盘运行事件、宿主清理看门狗与日志脱敏开关 | 已采纳，宿主回归通过，真机与性能待验收 |
 | [0048](0048-hourly-traffic-usage-in-core.md) | 由内核按小时持久化流量用量 | 已采纳 |
 | [0049](0049-desktop-service-widgets.md) | 桌面卡片调用既有连接控制器，按需采样流量 | 提议，待真机验收 |
 | [0050](0050-system-download-in-standby.md) | 未转发时通过系统网络下载订阅 | 已采纳，待真机验收 |
+| [0051](0051-multi-mode-background-keepalive.md) | 支持通知、音频、定位、画中画四种可选后台保活方式 | 已采纳 |

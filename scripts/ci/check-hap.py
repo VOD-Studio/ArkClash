@@ -73,7 +73,7 @@ def check_manifest(z: zipfile.ZipFile, variant: str) -> list[str]:
     bg_modes = set((abilities.get("EntryAbility") or {}).get("backgroundModes") or [])
     errors: list[str] = []
 
-    if not {"dataTransfer", "taskKeeping"}.issubset(bg_modes):
+    if not {"dataTransfer", "taskKeeping", "audioPlayback", "location"}.issubset(bg_modes):
         errors.append(f"`EntryAbility.backgroundModes` 缺少预期保活模式：{sorted(bg_modes)}")
 
     if variant == "tablet-pc":

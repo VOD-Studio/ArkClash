@@ -1,9 +1,12 @@
 import { common } from '@kit.AbilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
-import { BackgroundKeep, backgroundKeep } from '../../client/BackgroundKeep';
+import {
+  BACKGROUND_KEEP_MODES, BackgroundKeep, backgroundKeep, BackgroundKeepMode
+} from '../../client/BackgroundKeep';
 import { Connection, connection } from '../../client/Connection';
 import { TrustedWifiState, trustedWifiState, normalizeWifiSsid } from '../../client/TrustedWifi';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -13,6 +16,22 @@ import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 type RunSheetKind = 'none' | 'addWifi' | 'removeWifi';
+
+const KEEP_MODE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'notice', label: $r('app.string.run_keep_mode_notice') },
+  { key: 'audio', label: $r('app.string.run_keep_mode_audio') },
+  { key: 'location', label: $r('app.string.run_keep_mode_location') },
+  { key: 'pip', label: $r('app.string.run_keep_mode_pip') }
+];
+
+// 与 backgroundTaskManager.ContinuousTaskSuspendReason（API 20 / 26）数值对齐。
+const SUSPEND_DATA_LOW_SPEED = 4;
+const SUSPEND_AUDIO_NO_AVSESSION = 5;
+const SUSPEND_AUDIO_NOT_RUNNING = 6;
+const SUSPEND_LOCATION_NOT_USED = 8;
+const SUSPEND_POSITION_NOT_MOVED = 15;
+const SUSPEND_AUDIO_MUTE = 16;
+const SUSPEND_USER_UNAUTHORIZED = 19;
 
 @ComponentV2
 export struct RunPage {
@@ -26,6 +45,8 @@ export struct RunPage {
   @Local private keepSaving: boolean = false;
   @Local private onDemandSaving: boolean = false;
   @Local private requestingNotification: boolean = false;
+  @Local private requestingLocation: boolean = false;
+  @Local private pipBusy: boolean = false;
   @Local private sheetOpen: boolean = false;
   @Local private sheetKind: RunSheetKind = 'none';
   @Local private wifiDraft: string = '';
@@ -70,6 +91,45 @@ export struct RunPage {
     }
   }
 
+  private keepModeIndex(): number {
+    const index = BACKGROUND_KEEP_MODES.indexOf(this.keep.mode);
+    return index >= 0 ? index : 0;
+  }
+
+  private async changeKeepMode(index: number): Promise<void> {
+    const next: BackgroundKeepMode = BACKGROUND_KEEP_MODES[index] ?? 'notice';
+    if (this.keepSaving || next === this.keep.mode) {
+      return;
+    }
+    this.keepSaving = true;
+    try {
+      await this.keep.setMode(this.context(), next);
+    } catch (_error) {
+      this.toast($r('app.string.network_save_failed'));
+    } finally {
+      this.keepSaving = false;
+    }
+  }
+
+  private async togglePipWindow(): Promise<void> {
+    if (this.pipBusy) {
+      return;
+    }
+    this.pipBusy = true;
+    try {
+      if (this.keep.pipWindowVisible) {
+        await this.keep.stopPipWindow();
+      } else {
+        const started = await this.keep.startPipNow();
+        if (!started) {
+          this.toast($r('app.string.run_keep_pip_failed'));
+        }
+      }
+    } finally {
+      this.pipBusy = false;
+    }
+  }
+
   private async changeTrustedWifi(isOn: boolean): Promise<void> {
     if (this.onDemandSaving || isOn === this.trustedWifi.enabled) {
       return;
@@ -100,6 +160,35 @@ export struct RunPage {
       }
     } finally {
       this.requestingNotification = false;
+    }
+  }
+
+  private locationGranted(): boolean {
+    return this.keep.locationAllowed && this.keep.backgroundLocationAllowed;
+  }
+
+  private locationStatusText(): ResourceStr {
+    if (this.locationGranted()) {
+      return $r('app.string.run_permission_allowed');
+    }
+    if (this.keep.locationAllowed) {
+      return $r('app.string.run_permission_foreground_only');
+    }
+    return $r('app.string.run_permission_pending');
+  }
+
+  private async authorizeLocation(): Promise<void> {
+    if (this.requestingLocation || this.locationGranted()) {
+      return;
+    }
+    this.requestingLocation = true;
+    try {
+      const granted = await this.keep.requestLocationPermission(this.context());
+      if (!granted) {
+        this.toast($r('app.string.run_permission_location_denied'));
+      }
+    } finally {
+      this.requestingLocation = false;
     }
   }
 
@@ -175,12 +264,47 @@ export struct RunPage {
       this.keep.state === 'removed' || this.keep.state === 'failed';
   }
 
+  private keepSuspendText(): ResourceStr {
+    switch (this.keep.suspendReason) {
+      case SUSPEND_DATA_LOW_SPEED: return $r('app.string.run_keep_suspended_low_speed');
+      case SUSPEND_AUDIO_NO_AVSESSION:
+      case SUSPEND_AUDIO_NOT_RUNNING: return $r('app.string.run_keep_suspended_audio_idle');
+      case SUSPEND_AUDIO_MUTE: return $r('app.string.run_keep_suspended_audio_mute');
+      case SUSPEND_LOCATION_NOT_USED: return $r('app.string.run_keep_suspended_location_idle');
+      case SUSPEND_POSITION_NOT_MOVED: return $r('app.string.run_keep_suspended_not_moved');
+      case SUSPEND_USER_UNAUTHORIZED: return $r('app.string.run_keep_suspended_unauthorized');
+      default: return $r('app.string.network_keep_alive_suspended');
+    }
+  }
+
   private keepIssueText(): ResourceStr {
     switch (this.keep.state) {
-      case 'suspended': return $r('app.string.network_keep_alive_suspended');
+      case 'suspended': return this.keepSuspendText();
       case 'stopped': return $r('app.string.network_keep_alive_stopped');
-      case 'removed': return $r('app.string.network_keep_alive_removed');
-      default: return $r('app.string.network_keep_alive_failed');
+      case 'removed':
+        if (this.keep.mode === 'pip') {
+          return $r('app.string.run_keep_pip_removed');
+        }
+        if (this.keep.mode === 'audio') {
+          return $r('app.string.run_keep_audio_removed');
+        }
+        return $r('app.string.network_keep_alive_removed');
+      default:
+        if (this.keep.mode === 'audio' && !this.keep.audioSupported) {
+          return $r('app.string.run_keep_audio_unsupported');
+        }
+        if (this.keep.mode === 'location') {
+          if (!this.keep.locationSupported) {
+            return $r('app.string.run_keep_location_unsupported');
+          }
+          if (!this.keep.locationServiceEnabled) {
+            return $r('app.string.run_keep_location_service_off');
+          }
+        }
+        if (this.keep.mode === 'pip' && !this.keep.pipSupported) {
+          return $r('app.string.run_keep_pip_failed');
+        }
+        return $r('app.string.network_keep_alive_failed');
     }
   }
 
@@ -247,12 +371,181 @@ export struct RunPage {
     .padding({ left: 16, right: 16 })
   }
 
-  // 按实机 HarmonyOS 系统实况窗样式渲染预览（左图标、中标题与流量、右环形进度），运行时同步真实数据。
+  private canLaunchPip(): boolean {
+    const wantsConnection = this.conn.connected || this.conn.intent === 'started';
+    return this.keep.enabled && this.keep.mode === 'pip' && this.keep.pipSupported && wantsConnection;
+  }
+
+  private pipPreviewSubtitle(): ResourceStr {
+    if (this.keep.pipWindowVisible && this.keep.lastTrafficText !== '') {
+      return this.keep.lastTrafficText;
+    }
+    if (!this.keep.pipSupported) {
+      return $r('app.string.run_keep_pip_failed');
+    }
+    return $r('app.string.run_keep_preview_pip_sub');
+  }
+
+  private locationPreviewSubtitle(): ResourceStr {
+    if (!this.keep.locationSupported) {
+      return $r('app.string.run_keep_location_unsupported');
+    }
+    if (!this.keep.locationServiceEnabled) {
+      return $r('app.string.run_keep_preview_location_off');
+    }
+    return $r('app.string.run_keep_preview_location_sub');
+  }
+
+  @Builder
+  KeepModePicker() {
+    Column({ space: 10 }) {
+      Text($r('app.string.run_keep_mode'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      CapsuleSeg({
+        options: KEEP_MODE_OPTIONS,
+        selectedIndex: this.keepModeIndex(),
+        reduceMotion: this.reduceMotion,
+        onSelect: (index: number): void => { this.changeKeepMode(index); }
+      })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 12 })
+    .enabled(!this.keepSaving)
+  }
+
+  @Builder
+  KeepPreviewBadge(symbol: Resource) {
+    Row() {
+      SymbolIcon({ symbol: symbol, iconSize: 18, iconColor: this.appStyle.palette.brand })
+    }
+    .width(38)
+    .height(38)
+    .borderRadius(19)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.appStyle.palette.surfaceBlock)
+  }
+
+  // 按所选保活方式渲染等高胶囊预览卡，切换分段时不抖动。
   @Builder
   KeepPreview() {
     Column() {
       Column() {
-        if (this.keep.channel === 'taskKeeping') {
+        if (this.keep.mode === 'audio') {
+          Row({ space: 12 }) {
+            Image($r('app.media.startIcon'))
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+            Column({ space: 2 }) {
+              Text($r('app.string.keep_notification_title'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text($r('app.string.run_keep_preview_audio_sub'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            this.KeepPreviewBadge($r('sys.symbol.speaker_wave_2_fill'))
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+          .borderRadius(22)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+        } else if (this.keep.mode === 'location') {
+          Row({ space: 12 }) {
+            Image($r('app.media.startIcon'))
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+            Column({ space: 2 }) {
+              Text($r('app.string.keep_notification_title'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.locationPreviewSubtitle())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor(!this.keep.locationServiceEnabled && this.keep.locationSupported ?
+                  $r('app.color.warning') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            this.KeepPreviewBadge($r('sys.symbol.scope'))
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+          .borderRadius(22)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+        } else if (this.keep.mode === 'pip') {
+          Row({ space: 12 }) {
+            Image($r('app.media.startIcon'))
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+            Column({ space: 2 }) {
+              Text($r('app.string.keep_notification_title'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.pipPreviewSubtitle())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFeature('"tnum" on')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            if (this.canLaunchPip()) {
+              Button(this.keep.pipWindowVisible ?
+                $r('app.string.run_keep_pip_close') : $r('app.string.run_keep_pip_open'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.keep.pipWindowVisible ? $r('sys.color.font_primary') : this.appStyle.palette.brand)
+                .backgroundColor(this.appStyle.palette.surfaceBlock)
+                .type(ButtonType.Capsule)
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .enabled(!this.pipBusy)
+                .onClick((): void => { this.togglePipWindow(); })
+            } else {
+              this.KeepPreviewBadge($r('sys.symbol.rectangle_on_rectangle'))
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+          .borderRadius(22)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .border({ width: 1, color: this.appStyle.palette.divider })
+        } else if (this.keep.channel === 'taskKeeping') {
           Row({ space: 12 }) {
             Image($r('app.media.startIcon'))
               .width(38)
@@ -326,7 +619,7 @@ export struct RunPage {
       .backgroundColor(this.appStyle.palette.surfaceBlock)
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 2, bottom: 14 })
+    .padding({ left: 16, right: 16, top: 0, bottom: 14 })
   }
 
   @Builder
@@ -353,6 +646,8 @@ export struct RunPage {
 
   @Builder
   KeepExpandedBody() {
+    this.Rule()
+    this.KeepModePicker()
     this.KeepPreview()
     if (this.hasKeepIssue()) {
       this.Rule()
@@ -489,6 +784,60 @@ export struct RunPage {
     .backgroundColor(Color.Transparent)
     .enabled(!this.keep.notificationAllowed && !this.requestingNotification)
     .onClick((): void => { this.authorizeNotification(); })
+
+    if (this.keep.mode === 'location' && this.keep.locationSupported) {
+      this.Rule()
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Row({ space: 12 }) {
+          SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 20, iconColor: $r('sys.color.icon_secondary') })
+          Column({ space: 2 }) {
+            Text($r('app.string.run_permission_location'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(16)
+              .fontColor($r('sys.color.font_primary'))
+            if (!this.locationGranted()) {
+              Text($r('app.string.run_permission_location_hint'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontColor($r('sys.color.font_secondary'))
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          if (this.requestingLocation) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.appStyle.palette.brand)
+          } else {
+            Row({ space: 6 }) {
+              Circle({ width: 7, height: 7 })
+                .fill(this.locationGranted() ? $r('app.color.status_connected') : $r('app.color.warning'))
+                .strokeWidth(0)
+              Text(this.locationStatusText())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(14)
+                .fontColor($r('sys.color.font_secondary'))
+              if (!this.locationGranted()) {
+                SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
+              }
+            }
+            .alignItems(VerticalAlign.Center)
+          }
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 56 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .padding(0)
+      .borderRadius(0)
+      .backgroundColor(Color.Transparent)
+      .enabled(!this.locationGranted() && !this.requestingLocation)
+      .onClick((): void => { this.authorizeLocation(); })
+    }
   }
 
   @Builder

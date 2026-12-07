@@ -5573,6 +5573,102 @@
       "value": "后台保活"
     },
     {
+      "name": "run_keep_mode",
+      "value": "保活方式"
+    },
+    {
+      "name": "run_keep_mode_notice",
+      "value": "通知"
+    },
+    {
+      "name": "run_keep_mode_audio",
+      "value": "音频"
+    },
+    {
+      "name": "run_keep_mode_location",
+      "value": "定位"
+    },
+    {
+      "name": "run_keep_mode_pip",
+      "value": "画中画"
+    },
+    {
+      "name": "run_keep_preview_audio_sub",
+      "value": "静音混音 · 播控中心"
+    },
+    {
+      "name": "run_keep_preview_location_sub",
+      "value": "低功耗后台定位"
+    },
+    {
+      "name": "run_keep_preview_location_off",
+      "value": "系统定位服务未开启"
+    },
+    {
+      "name": "run_keep_preview_pip_sub",
+      "value": "退到后台自动开启小窗"
+    },
+    {
+      "name": "run_keep_pip_active",
+      "value": "画中画保活中"
+    },
+    {
+      "name": "run_keep_pip_open",
+      "value": "开启小窗"
+    },
+    {
+      "name": "run_keep_pip_close",
+      "value": "收起小窗"
+    },
+    {
+      "name": "run_keep_pip_failed",
+      "value": "当前设备或系统未开启画中画"
+    },
+    {
+      "name": "run_keep_pip_removed",
+      "value": "小窗已关闭，下次连接时恢复"
+    },
+    {
+      "name": "run_keep_audio_removed",
+      "value": "已在播控中心暂停，下次连接时恢复"
+    },
+    {
+      "name": "run_keep_audio_unsupported",
+      "value": "当前设备不支持音频保活"
+    },
+    {
+      "name": "run_keep_location_unsupported",
+      "value": "当前设备不支持定位保活"
+    },
+    {
+      "name": "run_keep_location_service_off",
+      "value": "请先开启系统定位服务"
+    },
+    {
+      "name": "run_keep_suspended_low_speed",
+      "value": "流量较低，已被系统暂停"
+    },
+    {
+      "name": "run_keep_suspended_audio_idle",
+      "value": "音频未处于播放态，已被系统暂停"
+    },
+    {
+      "name": "run_keep_suspended_audio_mute",
+      "value": "静音播放已被系统暂停"
+    },
+    {
+      "name": "run_keep_suspended_location_idle",
+      "value": "未检测到定位活动，已被系统暂停"
+    },
+    {
+      "name": "run_keep_suspended_not_moved",
+      "value": "设备长时间静止，已被系统暂停"
+    },
+    {
+      "name": "run_keep_suspended_unauthorized",
+      "value": "权限不足，已被系统暂停"
+    },
+    {
       "name": "run_channel_task_keeping",
       "value": "计算任务"
     },
@@ -5599,6 +5695,30 @@
     {
       "name": "run_permission_notification_hint",
       "value": "用于显示通知栏进度"
+    },
+    {
+      "name": "run_permission_location",
+      "value": "后台定位"
+    },
+    {
+      "name": "run_permission_location_hint",
+      "value": "需设为「始终允许」以在后台保活"
+    },
+    {
+      "name": "run_permission_foreground_only",
+      "value": "仅前台"
+    },
+    {
+      "name": "run_permission_location_denied",
+      "value": "需要授予「始终允许」定位权限"
+    },
+    {
+      "name": "permission_location_reason",
+      "value": "用于在开启定位保活时维持后台连接，不记录或上报位置"
+    },
+    {
+      "name": "permission_location_bg_reason",
+      "value": "用于在应用退到后台后通过低功耗定位维持代理连接"
     },
     {
       "name": "run_permission_authorize",

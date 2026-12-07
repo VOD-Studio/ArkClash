@@ -31,8 +31,8 @@
         "startWindowBackground": "$color:start_window_background",
         "launchType": "singleton",
         "exported": true,
-        // 后台保活：PC/2in1 优先免 ACL 的计算任务，其余设备使用数据传输长时任务（ADR-0038、ADR-0046）。
-        "backgroundModes": ["dataTransfer", "taskKeeping"],
+        // 后台保活：默认 PC/2in1 优先计算任务、其余用数据传输，亦支持用户切换音频或定位（ADR-0038、0046、0051）。
+        "backgroundModes": ["dataTransfer", "taskKeeping", "audioPlayback", "location"],
         "skills": [
           {
             "entities": [
@@ -59,7 +59,7 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "launchType": "singleton",
-        "backgroundModes": ["dataTransfer", "taskKeeping"],
+        "backgroundModes": ["dataTransfer", "taskKeeping", "audioPlayback", "location"],
         "exported": false
       }
     ],
@@ -96,6 +96,23 @@
       },
       {
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
+      },
+      {
+        // 定位保活（ADR-0051）：仅用户手动选择「定位」保活并授权后启用，不记录或上报坐标。
+        "name": "ohos.permission.APPROXIMATELY_LOCATION",
+        "reason": "$string:permission_location_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility", "WidgetActionAbility"],
+          "when": "inuse"
+        }
+      },
+      {
+        "name": "ohos.permission.LOCATION_IN_BACKGROUND",
+        "reason": "$string:permission_location_bg_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility", "WidgetActionAbility"],
+          "when": "always"
+        }
       },
       {
         "name": "ohos.permission.USE_FRAUD_APP_PICKER"

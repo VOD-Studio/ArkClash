@@ -9,6 +9,7 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { AppStorageV2 } from '@kit.ArkUI';
 import { HdsBarStyle, HdsTabs, HdsTabsBarChangeMode, HdsAnimationMode, HdsTabsController, HdsTabsFloatingStyle } from '@kit.UIDesignKit';
 import { appUpdateState } from '../client/AppUpdate';
+import { backgroundKeep } from '../client/BackgroundKeep';
 import { connection, Connection } from '../client/Connection';
 import { DiagnosticFeedTarget } from '../client/Diagnostics';
 import { generalSettingsState } from '../client/GeneralSettings';
@@ -59,6 +60,7 @@ import { IconSetPreviewPage, IconSetsPage } from '../features/tools/IconSetsPage
 import { AppIcon } from '../components/AppIcon';
 import { WindowInsets, windowInsets } from '../components/WindowInsets';
 import { DashboardTab } from './DashboardTab';
+import { PipKeepHost } from './PipKeepHost';
 import lazy { syncDesktopWidgets } from './DesktopWidgets';
 
 enum Tab {
@@ -149,6 +151,7 @@ struct Index {
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     accessibility.onAnimationReduceStateChange(this.reductionListener);
     this.profiles.load(this.context);
+    backgroundKeep.setPipHost(new PipKeepHost(this.context, this.getUIContext()));
     this.conn.restore(this.context);
     applyBackupPreferences(this.context).then((changed: boolean): void => {
       if (changed) { this.backupChanged(); }
@@ -172,6 +175,7 @@ struct Index {
     this.profiles.setForeground(false);
     this.installInbox.finish();
     appUpdateState.setForeground(this.context, false);
+    backgroundKeep.setPipHost(undefined);
   }
 
   @Monitor('installInbox.pending', 'foreground', 'profiles.loaded', 'profiles.loadError')

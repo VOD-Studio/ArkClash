@@ -28,7 +28,8 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
     {
       id: 'background_keep', title: $r('app.string.tools_search_item_background_keep'), section: $r('app.string.tools_run'),
       route: ToolRoute.Run, icon: $r('sys.symbol.play_circle'),
-      keywords: ['后台保活', '后台保持连接', '保活', 'background keep', 'keepalive']
+      keywords: ['后台保活', '后台保持连接', '保活', '保活方式', '通知', '音频', '定位', '画中画',
+        'background keep', 'keepalive', 'audio', 'location', 'pip']
     },
     {
       id: 'trusted_wifi', title: $r('app.string.tools_search_item_trusted_wifi'), section: $r('app.string.tools_run'),
