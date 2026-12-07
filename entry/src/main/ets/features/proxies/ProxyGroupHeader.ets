@@ -12,9 +12,10 @@ import { PROXY_GROUP_RADIUS, proxyHeaderHeight } from './ProxyMetrics';
 import { ProxyTestGlyph } from './ProxyTestGlyph';
 import { ProxyGroupView } from './ProxyView';
 
-const BADGE_SIZE = 40;
-const PLAIN_BADGE_SIZE = 28;
-const TOOL_SIZE = 38;
+const BADGE_SIZE = 36;
+const PLAIN_BADGE_SIZE = 26;
+const TOOL_SIZE = 36;
+const TOOL_ICON_SIZE = 18;
 const TOOL_GAP = 6;
 const HEADER_END = 12;
 // 预留常见延迟与未测标签宽度，避免测速前后挤压左侧标题。
@@ -112,7 +113,7 @@ export struct ProxyGroupHeader {
         LeafBadge({
           code: proxyBadgeCode(this.group.currentName === '' ? this.group.name : this.group.currentName),
           glyph: proxyBadgeGlyph(this.group.currentNested, this.group.currentType),
-          leafSize: this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : BADGE_SIZE, codeSize: 12,
+          leafSize: this.group.iconStyle === 'icon' ? PLAIN_BADGE_SIZE : BADGE_SIZE, codeSize: 11,
           active: false, plain: this.group.iconStyle === 'icon'
         })
       }
@@ -201,7 +202,7 @@ export struct ProxyGroupHeader {
           this.titleColumn()
           // 固定槽位容纳延迟与类型，展开后原地淡出给定位与测速按钮，标题宽度保持稳定。
           Stack({ alignContent: Alignment.End }) {
-            Column({ space: 3 }) {
+            Column({ space: 2 }) {
               ProxyLatencyChip({
                 delayValue: this.group.delay, testing: this.group.phase !== 'idle',
                 motionEnabled: this.motionEnabled && this.statusMotion, chipHeight: 22,
@@ -223,7 +224,7 @@ export struct ProxyGroupHeader {
           .width(this.toolsWidth())
           .margin({ left: 8 })
           Stack() {
-            AppGlyph({ name: 'chevronDown', iconSize: 20 })
+            AppGlyph({ name: 'chevronDown', iconSize: TOOL_ICON_SIZE })
               .rotate({ angle: this.group.expanded ? 180 : 0 })
               .animation(this.spring())
           }
@@ -237,7 +238,7 @@ export struct ProxyGroupHeader {
       }
       .width('100%')
       .height(proxyHeaderHeight(this.textScale))
-      .padding({ left: (this.group.iconStyle === 'hidden' ? 18 : 14) - PRESS_INSET, right: HEADER_END - PRESS_INSET })
+      .padding({ left: (this.group.iconStyle === 'hidden' ? 16 : 14) - PRESS_INSET, right: HEADER_END - PRESS_INSET })
       .border({ width: PRESS_INSET, color: this.appStyle.palette.cardBackground })
       .borderRadius(PROXY_GROUP_RADIUS)
       .backgroundColor(Color.Transparent)
@@ -249,7 +250,7 @@ export struct ProxyGroupHeader {
       if (!this.searching) {
         Row({ space: TOOL_GAP }) {
           Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'locate', iconSize: 20 })
+            AppGlyph({ name: 'locate', iconSize: TOOL_ICON_SIZE })
           }
           .width(TOOL_SIZE)
           .height(TOOL_SIZE)
@@ -265,7 +266,7 @@ export struct ProxyGroupHeader {
             if (this.group.testing && this.statusMotion) {
               ProxyTestGlyph({ motionEnabled: this.motionEnabled })
             } else {
-              AppGlyph({ name: 'bolt', iconSize: 20,
+              AppGlyph({ name: 'bolt', iconSize: TOOL_ICON_SIZE,
                 iconColor: this.online ? $r('sys.color.icon_primary') : $r('sys.color.font_tertiary') })
             }
           }

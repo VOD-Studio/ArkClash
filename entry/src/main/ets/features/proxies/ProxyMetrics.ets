@@ -15,9 +15,9 @@ export function proxyTextScale(ui: UIContext): number {
 
 // 分组列表按这里的高度计算懒加载位置，组件的实际排版必须与之一致。
 
-/** 分组标题：默认字号下 72。 */
+/** 分组标题：默认字号下 64，对齐配置页卡片高度。 */
 export function proxyHeaderHeight(scale: number): number {
-  return 30 + 42 * scale;
+  return 22 + 42 * scale;
 }
 
 /** 网格节点卡：默认字号下宽松 90、标准 78、紧凑 60。 */

@@ -34,7 +34,7 @@ export struct ProxySkeleton {
       ForEach(Array.from<number, number>({ length: PLACEHOLDERS }, (_value: number, index: number): number => index),
         (_index: number): void => {
           Row({ space: 12 }) {
-            this.Bar(40, 40, 15)
+            this.Bar(36, 36, 13)
             Column({ space: 8 }) {
               this.Bar(96, 12, 6)
               this.Bar(140, 10, 5)
@@ -44,7 +44,7 @@ export struct ProxySkeleton {
             this.Bar(60, 24, 12)
           }
           .width('100%')
-          .height(72)
+          .height(64)
           .padding({ left: 14, right: 14 })
           .borderRadius(PROXY_GROUP_RADIUS)
           .backgroundColor(this.appStyle.palette.cardBackground)

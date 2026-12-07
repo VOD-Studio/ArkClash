@@ -47,8 +47,8 @@ export struct ProxyStateCard {
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 68 })
-    .padding({ left: 16, right: 14, top: 12, bottom: 12 })
+    .constraintSize({ minHeight: 64 })
+    .padding({ left: 16, right: 14, top: 10, bottom: 10 })
     .borderRadius(PROXY_GROUP_RADIUS)
     .backgroundColor(this.appStyle.palette.cardBackground)
   }
