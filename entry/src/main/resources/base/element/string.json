@@ -5626,7 +5626,7 @@
     },
     {
       "name": "run_keep_preview_pip_sub",
-      "value": "Auto-opens when backgrounded"
+      "value": "Auto on background"
     },
     {
       "name": "run_keep_pip_active",

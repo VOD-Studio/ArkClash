@@ -239,6 +239,10 @@ struct Index {
   }
 
   onPageShow(): void {
+    // 从后台经桌面图标切回时收起画中画小窗，保留退后台自动拉起；应用内手动点「开启小窗」不触发此处。
+    if (!this.foreground && backgroundKeep.pipWindowVisible) {
+      backgroundKeep.stopPipWindow().catch((): void => {});
+    }
     this.foreground = true;
     appUpdateState.setForeground(this.context, true);
   }

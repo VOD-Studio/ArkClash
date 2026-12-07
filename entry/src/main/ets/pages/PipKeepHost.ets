@@ -18,19 +18,19 @@ interface PipKeepCardParams {
 
 @Builder
 function buildPipKeepCard(params: PipKeepCardParams) {
-  Row({ space: 10 }) {
+  Row({ space: 12 }) {
     Image($r('app.media.startIcon'))
-      .width(34)
-      .height(34)
-      .borderRadius(9)
-    Column({ space: 2 }) {
-      Row({ space: 5 }) {
-        Circle({ width: 6, height: 6 })
+      .width(42)
+      .height(42)
+      .borderRadius(11)
+    Column({ space: 3 }) {
+      Row({ space: 6 }) {
+        Circle({ width: 7, height: 7 })
           .fill($r('app.color.status_connected'))
           .strokeWidth(0)
         Text($r('app.string.keep_notification_title'))
           .fontFamily(appAppearance.fontFamily)
-          .fontSize(13)
+          .fontSize(15)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
@@ -42,7 +42,7 @@ function buildPipKeepCard(params: PipKeepCardParams) {
 
       Text(params.traffic !== '' ? params.traffic : $r('app.string.run_keep_pip_active'))
         .fontFamily(appAppearance.fontFamily)
-        .fontSize(11)
+        .fontSize(13)
         .fontColor($r('sys.color.font_secondary'))
         .fontFeature('"tnum" on')
         .maxLines(1)
@@ -54,7 +54,7 @@ function buildPipKeepCard(params: PipKeepCardParams) {
   }
   .width('100%')
   .height('100%')
-  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+  .padding({ left: 18, right: 18, top: 12, bottom: 12 })
   .alignItems(VerticalAlign.Center)
   .backgroundColor(appAppearance.palette.cardBackground)
 }

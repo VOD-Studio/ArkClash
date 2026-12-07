@@ -5606,7 +5606,7 @@
     },
     {
       "name": "run_keep_preview_pip_sub",
-      "value": "退到后台自动开启小窗"
+      "value": "退后台自动开启"
     },
     {
       "name": "run_keep_pip_active",
