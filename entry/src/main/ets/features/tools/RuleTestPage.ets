@@ -47,6 +47,225 @@ function ruleTestChainText(result: RuleTestResult): string {
   return result.adapter || (result.blocked ? 'REJECT' : 'DIRECT');
 }
 
+function ruleTestVerdictTitle(res: RuleTestResult): ResourceStr {
+  if (res.blocked) {
+    return $r('app.string.rule_test_verdict_blocked');
+  }
+  if (res.direct) {
+    return $r('app.string.rule_test_verdict_direct');
+  }
+  return $r('app.string.rule_test_verdict_proxy');
+}
+
+// 规则匹配单步时间线：用文字区左边框画竖线，避免在未定高的 Scroll/Row 内使用纵向 layoutWeight(1) 撑爆高度。
+@ComponentV2
+struct RuleTestStepItem {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param label: ResourceStr = '';
+  @Param contentText: ResourceStr = '';
+  @Param subText: ResourceStr = '';
+  @Param danger: boolean = false;
+  @Param isFirst: boolean = false;
+  @Param isLast: boolean = false;
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Row() {
+        Column({ space: 2 }) {
+          Text(this.label)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
+          Text(this.contentText)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.danger ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+            .wordBreak(WordBreak.BREAK_WORD)
+          if (this.subText !== '') {
+            Text(this.subText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .wordBreak(WordBreak.BREAK_WORD)
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: 18.75, bottom: this.isLast ? 0 : 14 })
+        .border({ width: { left: this.isLast ? 0 : 1.5 }, color: this.appStyle.palette.divider })
+      }
+      .width('100%')
+      .padding({ left: 5.25 })
+
+      if (this.isLast) {
+        if (!this.isFirst) {
+          Row()
+            .width(1.5)
+            .height(3)
+            .margin({ left: 5.25 })
+            .backgroundColor(this.appStyle.palette.divider)
+        }
+      } else if (this.isFirst) {
+        Row()
+          .width(12)
+          .height(17)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+      } else {
+        Row()
+          .width(12)
+          .height(14)
+          .margin({ top: 3 })
+          .backgroundColor(this.appStyle.palette.cardBackground)
+      }
+
+      Row()
+        .width(8)
+        .height(8)
+        .borderRadius(4)
+        .backgroundColor(this.danger ? $r('app.color.status_error') : this.appStyle.palette.brand)
+        .margin({ left: 2, top: 6 })
+    }
+    .width('100%')
+  }
+}
+
+@ComponentV2
+struct RuleTestResultCard {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require result: RuleTestResult;
+  @Event onAddRule: (target: string) => void = (): void => {};
+  @Event onCopy: () => void = (): void => {};
+
+  private dnsValue(): ResourceStr {
+    if (this.result.blocked) {
+      return $r('app.string.rule_test_dns_skipped');
+    }
+    return this.result.resolvedIp !== '' ? this.result.resolvedIp : $r('app.string.rule_test_dns_none');
+  }
+
+  private dnsSub(): ResourceStr {
+    if (this.result.blocked) {
+      return $r('app.string.rule_test_dns_skipped_hint');
+    }
+    if (this.result.dnsError !== '') {
+      return this.result.dnsError;
+    }
+    return this.result.dnsMode;
+  }
+
+  private exitValue(): ResourceStr {
+    if (this.result.blocked) {
+      return $r('app.string.records_exit_reject');
+    }
+    if (this.result.direct) {
+      return $r('app.string.records_exit_direct');
+    }
+    return ruleTestChainText(this.result);
+  }
+
+  build() {
+    Column({ space: 16 }) {
+      // 顶部结论行：状态图标 + 结论 + 耗时。
+      Row({ space: 12 }) {
+        Stack() {
+          SymbolIcon({
+            symbol: this.result.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'),
+            iconSize: 24,
+            iconColor: this.result.blocked ? $r('app.color.status_error') : $r('app.color.status_connected')
+          })
+        }
+        .width(38)
+        .height(38)
+
+        Column({ space: 2 }) {
+          Text(ruleTestVerdictTitle(this.result))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+          Text(this.result.host)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Text(this.result.blocked ? '—' : `${this.result.delay} ms`)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_secondary'))
+          .fontFeature('"tnum" on')
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Divider().color(this.appStyle.palette.divider)
+
+      // 匹配步骤时间线：DNS -> 命中规则 -> 最终出口。
+      Column() {
+        RuleTestStepItem({
+          label: $r('app.string.rule_test_step_dns'),
+          contentText: this.dnsValue(),
+          subText: this.dnsSub(),
+          danger: this.result.dnsError !== '',
+          isFirst: true,
+          isLast: false
+        })
+        RuleTestStepItem({
+          label: $r('app.string.rule_test_step_rule'),
+          contentText: ruleTestRuleSummary(this.result),
+          subText: this.result.ruleIndex > 0 ?
+            $r('app.string.rule_test_rule_position', this.result.ruleIndex, this.result.ruleTotal) : '',
+          danger: false,
+          isFirst: false,
+          isLast: false
+        })
+        RuleTestStepItem({
+          label: $r('app.string.rule_test_step_exit'),
+          contentText: this.exitValue(),
+          subText: '',
+          danger: this.result.blocked,
+          isFirst: false,
+          isLast: true
+        })
+      }
+      .width('100%')
+
+      // 快捷操作：添加规则 / 复制结果。
+      Row({ space: 10 }) {
+        Button($r('app.string.records_action_add_rule'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .constraintSize({ minHeight: 42 })
+          .layoutWeight(1)
+          .onClick((): void => { this.onAddRule(this.result.host || this.result.target); })
+        Button($r('app.string.rule_test_copy_result'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .constraintSize({ minHeight: 42 })
+          .layoutWeight(1)
+          .onClick((): void => { this.onCopy(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
+  }
+}
+
 // 规则测试页：对任意域名、URL 或 IP 执行内核干跑规则匹配与可选 DNS 解析，不建立实际连接。
 @ComponentV2
 export struct RuleTestPage {
@@ -156,16 +375,6 @@ export struct RuleTestPage {
     }
   }
 
-  private verdictTitle(res: RuleTestResult): ResourceStr {
-    if (res.blocked) {
-      return $r('app.string.rule_test_verdict_blocked');
-    }
-    if (res.direct) {
-      return $r('app.string.rule_test_verdict_direct');
-    }
-    return $r('app.string.rule_test_verdict_proxy');
-  }
-
   private outboundColor(blocked: boolean, direct: boolean): ResourceColor {
     if (blocked) {
       return $r('app.color.status_error');
@@ -184,153 +393,6 @@ export struct RuleTestPage {
       return $r('app.string.records_exit_direct');
     }
     return name;
-  }
-
-  @Builder
-  private StepItem(label: ResourceStr, value: ResourceStr, sub: ResourceStr, danger: boolean = false,
-    isLast: boolean = false) {
-    Row({ space: 12 }) {
-      Column() {
-        Row()
-          .width(8)
-          .height(8)
-          .borderRadius(4)
-          .backgroundColor(danger ? $r('app.color.status_error') : this.appStyle.palette.brand)
-          .margin({ top: 6 })
-        if (!isLast) {
-          Row()
-            .width(1.5)
-            .layoutWeight(1)
-            .constraintSize({ minHeight: 24 })
-            .backgroundColor(this.appStyle.palette.divider)
-            .margin({ top: 4, bottom: 2 })
-        }
-      }
-      .width(12)
-      .alignItems(HorizontalAlign.Center)
-
-      Column({ space: 2 }) {
-        Text(label)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-        Text(value)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(danger ? $r('app.color.status_error') : $r('sys.color.font_primary'))
-          .wordBreak(WordBreak.BREAK_WORD)
-        if (sub !== '') {
-          Text(sub)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('sys.color.font_tertiary'))
-            .wordBreak(WordBreak.BREAK_WORD)
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .padding({ bottom: isLast ? 0 : 12 })
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Top)
-  }
-
-  @Builder
-  private ResultCard(res: RuleTestResult) {
-    Column({ space: 16 }) {
-      // 顶部结论行：状态图标 + 结论 + 耗时。
-      Row({ space: 12 }) {
-        Stack() {
-          SymbolIcon({ symbol: res.blocked ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark_circle'), iconSize: 24, iconColor: res.blocked ? $r('app.color.status_error') : $r('app.color.status_connected') })
-        }
-        .width(38)
-        .height(38)
-
-        Column({ space: 2 }) {
-          Text(this.verdictTitle(res))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(16)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_primary'))
-          Text(res.host)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Text(res.blocked ? '—' : `${res.delay} ms`)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_secondary'))
-          .fontFeature('"tnum" on')
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      Divider().color(this.appStyle.palette.divider)
-
-      // 匹配步骤时间线：DNS -> 命中规则 -> 最终出口。
-      Column() {
-        this.StepItem(
-          $r('app.string.rule_test_step_dns'),
-          res.blocked ? $r('app.string.rule_test_dns_skipped') :
-            (res.resolvedIp !== '' ? res.resolvedIp : $r('app.string.rule_test_dns_none')),
-          res.blocked ? $r('app.string.rule_test_dns_skipped_hint') :
-            (res.dnsError !== '' ? res.dnsError : (res.dnsMode !== '' ? res.dnsMode : '')),
-          res.dnsError !== '',
-          false
-        )
-        this.StepItem(
-          $r('app.string.rule_test_step_rule'),
-          ruleTestRuleSummary(res),
-          res.ruleIndex > 0 ? $r('app.string.rule_test_rule_position', res.ruleIndex, res.ruleTotal) : '',
-          false,
-          false
-        )
-        this.StepItem(
-          $r('app.string.rule_test_step_exit'),
-          res.blocked ? $r('app.string.records_exit_reject') :
-            (res.direct ? $r('app.string.records_exit_direct') : ruleTestChainText(res)),
-          '',
-          res.blocked,
-          true
-        )
-      }
-      .width('100%')
-
-      // 快捷操作：添加规则 / 复制结果。
-      Row({ space: 10 }) {
-        Button($r('app.string.records_action_add_rule'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .backgroundColor(this.appStyle.palette.surfaceBlock)
-          .constraintSize({ minHeight: 42 })
-          .layoutWeight(1)
-          .onClick((): void => { this.onAddRule(res.host || res.target); })
-        Button($r('app.string.rule_test_copy_result'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .backgroundColor(this.appStyle.palette.surfaceBlock)
-          .constraintSize({ minHeight: 42 })
-          .layoutWeight(1)
-          .onClick((): void => { this.copyResult(); })
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .padding(16)
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(16)
   }
 
   build() {
@@ -354,6 +416,8 @@ export struct RuleTestPage {
                 .fontSize(15)
                 .fontColor($r('sys.color.font_primary'))
                 .placeholderColor($r('sys.color.font_tertiary'))
+                .caretColor(this.appStyle.palette.brand)
+                .cancelButton({ style: CancelButtonStyle.INPUT })
                 .backgroundColor(this.appStyle.palette.cardBackground)
                 .borderRadius(14)
                 .height(48)
@@ -364,7 +428,11 @@ export struct RuleTestPage {
                   this.targetInput = value;
                   if (this.errorText !== '') { this.errorText = ''; }
                 })
-                .onSubmit((): void => { this.executeTest(); })
+                .onSubmit((): void => {
+                  if (!this.running) {
+                    this.executeTest();
+                  }
+                })
 
               Button({ type: ButtonType.Normal }) {
                 Row({ space: 6 }) {
@@ -383,85 +451,98 @@ export struct RuleTestPage {
               .padding({ left: 18, right: 18 })
               .borderRadius(14)
               .backgroundColor(this.appStyle.palette.brand)
-              .enabled(!this.running && this.targetInput.trim() !== '')
-              .onClick((): void => { this.executeTest(); })
+              .enabled(this.targetInput.trim() !== '')
+              .onClick((): void => {
+                if (!this.running) {
+                  this.executeTest();
+                }
+              })
             }
             .width('100%')
+            .alignItems(VerticalAlign.Center)
 
             if (!this.conn.coreReady) {
               Text($r('app.string.rule_test_core_offline'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13)
                 .fontColor($r('sys.color.font_secondary'))
-                .padding({ left: 4 })
+                .padding({ left: 4, right: 4 })
             } else if (this.errorText !== '') {
               Text(this.errorText)
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13)
                 .fontColor($r('app.color.status_error'))
-                .padding({ left: 4 })
+                .padding({ left: 4, right: 4 })
             }
           }
           .width('100%')
+          .alignItems(HorizontalAlign.Start)
 
           if (this.result !== undefined) {
-            this.ResultCard(this.result)
+            RuleTestResultCard({
+              result: this.result,
+              onAddRule: (target: string): void => { this.onAddRule(target); },
+              onCopy: (): void => { this.copyResult(); }
+            })
           }
 
           if (this.recent.length > 0) {
             SettingsSection({ heading: $r('app.string.rule_test_recent') }) {
-              ForEach(this.recent, (item: RuleTestHistoryEntry, index: number) => {
-                if (index > 0) {
-                  Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
-                }
-                Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-                  Row({ space: 12 }) {
-                    Stack() {
-                      SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 22, iconColor: this.appStyle.palette.brand })
-                    }
-                    .width(38)
-                    .height(38)
+              Repeat<RuleTestHistoryEntry>(this.recent).each((ri: RepeatItem<RuleTestHistoryEntry>): void => {
+                Column() {
+                  if (ri.index > 0) {
+                    Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
+                  }
+                  Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+                    Row({ space: 12 }) {
+                      Stack() {
+                        SymbolIcon({ symbol: $r('sys.symbol.scope'), iconSize: 22, iconColor: this.appStyle.palette.brand })
+                      }
+                      .width(38)
+                      .height(38)
 
-                    Column({ space: 2 }) {
-                      Text(item.target)
+                      Column({ space: 2 }) {
+                        Text(ri.item.target)
+                          .fontFamily(this.appStyle.fontFamily)
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('sys.color.font_primary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .width('100%')
+                        Text(ri.item.summary)
+                          .fontFamily(this.appStyle.fontFamily)
+                          .fontSize(12)
+                          .fontColor($r('sys.color.font_secondary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .width('100%')
+                      }
+                      .layoutWeight(1)
+                      .alignItems(HorizontalAlign.Start)
+
+                      Text(this.outboundLabel(ri.item.outbound, ri.item.blocked, ri.item.direct))
                         .fontFamily(this.appStyle.fontFamily)
-                        .fontSize(15)
+                        .fontSize(13)
                         .fontWeight(FontWeight.Medium)
-                        .fontColor($r('sys.color.font_primary'))
+                        .fontColor(this.outboundColor(ri.item.blocked, ri.item.direct))
                         .maxLines(1)
+                        .constraintSize({ maxWidth: '34%' })
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .width('100%')
-                      Text(item.summary)
-                        .fontFamily(this.appStyle.fontFamily)
-                        .fontSize(12)
-                        .fontColor($r('sys.color.font_secondary'))
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .width('100%')
                     }
-                    .layoutWeight(1)
-                    .alignItems(HorizontalAlign.Start)
-
-                    Text(this.outboundLabel(item.outbound, item.blocked, item.direct))
-                      .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.outboundColor(item.blocked, item.direct))
-                      .maxLines(1)
-                      .constraintSize({ maxWidth: '34%' })
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                    .constraintSize({ minHeight: 60 })
+                    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+                    .alignItems(VerticalAlign.Center)
                   }
                   .width('100%')
-                  .constraintSize({ minHeight: 60 })
-                  .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-                  .alignItems(VerticalAlign.Center)
+                  .padding(0)
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
+                  .onClick((): void => { this.executeTest(ri.item.target); })
                 }
                 .width('100%')
-                .padding(0)
-                .borderRadius(0)
-                .backgroundColor(Color.Transparent)
-                .onClick((): void => { this.executeTest(item.target); })
-              }, (item: RuleTestHistoryEntry): string => item.target)
+              }).key((item: RuleTestHistoryEntry): string => item.target)
             }
           }
         }
@@ -470,6 +551,7 @@ export struct RuleTestPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
