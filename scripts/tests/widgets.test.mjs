@@ -466,12 +466,33 @@ test('来源卡片发布失败时，其他卡片的旧更新结束后才允许�
   assert.equal(displayed.get('2')?.state, 'off');
 });
 
+test('启动失败且补刷新仍确认停止时，保留打开应用的入口', async t => {
+  const { widgets, displayed, connection, send, snapshots, writes } = formFixture(t);
+  Object.assign(connection, {
+    intent: 'stopped', forward: 'stopped', hostState: 'stopped',
+    listenersOpen: false, tunAttached: false, vpnCreated: false
+  });
+  connection.connect = async () => {
+    widgets.syncDesktopWidgets(context);
+    throw new Error('VPN start requires foreground');
+  };
+  snapshots.widgetSnapshot = async () => ({ state: 'off', vpnAction: 'start' });
+  send('1', 'start');
+  await tick();
+  assert.equal(writes.filter(write => write.id === '1').length, 3);
+  assert.equal(displayed.get('1')?.vpnAction, 'open');
+  assert.equal(displayed.get('1')?.problem, 'open');
+});
+
 test('应用已恢复连接时重放当前状态，来源卡片重放失败时仍能重试', async t => {
   for (const failReplay of [false, true]) {
-    const { provider, widgets, displayed, connection, send } = formFixture(t);
+    const { provider, widgets, displayed, connection, send, snapshots } = formFixture(t);
     const update = provider.updateForm.bind(provider);
     let release;
     const publishing = new Promise(resolve => { release = resolve; });
+    let connected = false;
+    snapshots.widgetSnapshot = async () => connected
+      ? { state: 'on', vpnAction: 'stop' } : { state: 'off', vpnAction: 'start' };
     connection.recheck = async () => { throw new Error('connection busy'); };
     provider.updateForm = async (id, binding) => {
       const data = JSON.parse(binding.data);
@@ -482,6 +503,7 @@ test('应用已恢复连接时重放当前状态，来源卡片重放失败时�
     send('1', 'start');
     await tick();
     assert.equal(displayed.get('1')?.vpnAction, 'open');
+    connected = true;
     widgets.syncDesktopWidgets(context);
     release();
     await tick();

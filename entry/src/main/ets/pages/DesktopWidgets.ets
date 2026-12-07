@@ -58,9 +58,10 @@ async function updateInstalled(context: common.UIAbilityContext, problem: string
   const has = (name: string): boolean => forms.some((info: formInfo.RunningFormInfo): boolean => info.formName === name);
   const data = await widgetSnapshot(context, has('LanWidget'), has('TrafficWidget'), true);
   if (revision !== latestRefresh) { return; }
-  data.problem = problem;
+  const connected = data.state === 'on' || data.state === 'proxy';
+  data.problem = problem === 'open' && connected ? '' : problem;
   if (connection.busy) { data.state = 'busy'; data.vpnAction = 'busy'; }
-  if (problem === 'open') { data.vpnAction = 'open'; }
+  if (data.problem === 'open') { data.vpnAction = 'open'; }
   await publishIfCurrent(context.filesDir, epoch, async (): Promise<void> => {
     let sourceFailed = false;
     await Promise.all(forms.map(async (info: formInfo.RunningFormInfo): Promise<void> => {
@@ -114,13 +115,14 @@ async function runWidgetAction(context: common.UIAbilityContext, request: Widget
   if (!validWidgetCommand(form.formName, request.command)) { return; }
   actionPending = true;
   ++latestRefresh;
+  let problem = '';
   try {
     if (request.command !== 'refresh') {
       await formProvider.updateForm(request.formId, formBindingData.createFormBindingData({
         vpnAction: 'busy', canShare: 'no', problem: ''
       }));
     }
-    const problem = await applyWidgetRequest(context, request)
+    problem = await applyWidgetRequest(context, request)
       .catch((): string => request.command === 'start' ? 'open' : 'retry');
     await updateInstalled(context, problem, request.formId);
   } catch (_error) {
@@ -129,7 +131,8 @@ async function runWidgetAction(context: common.UIAbilityContext, request: Widget
     try {
       while (refreshPending) {
         refreshPending = false;
-        await updateInstalled(context, '', request.formId).catch((): Promise<void> => showWidgetRetry(request.formId));
+        await updateInstalled(context, problem === 'open' ? problem : '', request.formId)
+          .catch((): Promise<void> => showWidgetRetry(request.formId));
       }
     } finally { actionPending = false; }
   }
