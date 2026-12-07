@@ -4,6 +4,8 @@ import { ProxyNodeRow } from './ProxyView';
 
 // 网格里相邻两行节点卡的间距，也是卡片之间的横向间距。
 export const PROXY_ROW_GAP = 8;
+// 分组卡纵向间距，对齐配置页列表（listSpacing: 8）。
+export const PROXY_GROUP_GAP = 8;
 export const PROXY_GROUP_RADIUS = 24;
 
 export function proxyTextScale(ui: UIContext): number {

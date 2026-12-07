@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { animationsEnabled } from '../../components/Motion';
-import { PROXY_GROUP_RADIUS } from './ProxyMetrics';
+import { PROXY_GROUP_GAP, PROXY_GROUP_RADIUS } from './ProxyMetrics';
 
 const PLACEHOLDERS = 6;
 const PULSE_PERIOD = 700;
@@ -30,7 +30,7 @@ export struct ProxySkeleton {
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: PROXY_GROUP_GAP }) {
       ForEach(Array.from<number, number>({ length: PLACEHOLDERS }, (_value: number, index: number): number => index),
         (_index: number): void => {
           Row({ space: 12 }) {

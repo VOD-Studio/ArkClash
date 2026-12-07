@@ -51,6 +51,5 @@ export struct ProxyStateCard {
     .padding({ left: 16, right: 14, top: 12, bottom: 12 })
     .borderRadius(PROXY_GROUP_RADIUS)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .shadow({ radius: 24, offsetY: 6, color: $r('app.color.dashboard_shadow') })
   }
 }

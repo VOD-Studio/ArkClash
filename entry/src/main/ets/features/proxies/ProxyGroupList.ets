@@ -1,11 +1,11 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ComponentContent, curves, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
-import { FLOATING_BAR_INSET, PAGE_GUTTER, SECTION_GAP } from '../../components/Theme';
+import { FLOATING_BAR_INSET, PAGE_GUTTER } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
 import { ProxyGroupHeader } from './ProxyGroupHeader';
 import {
-  PROXY_GROUP_RADIUS, proxyBodySide, proxyBodyTop, proxyHeaderHeight, proxyRowExtent, proxyTextScale
+  PROXY_GROUP_GAP, PROXY_GROUP_RADIUS, proxyBodySide, proxyBodyTop, proxyHeaderHeight, proxyRowExtent, proxyTextScale
 } from './ProxyMetrics';
 import { ProxyNodeLine } from './ProxyNodeLine';
 import { ProxyNoticeState, ProxyStateCard } from './ProxyStateCard';
@@ -42,8 +42,7 @@ export struct ProxyGroupList {
   private listBound: boolean = false;
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
-  private groupShadows: Map<string, ProxyGroupShadow> = new Map<string, ProxyGroupShadow>();
-  // 组标题挂在分组外单独建一次；避免分组外阴影等属性变化时把标题整个重建。
+  // 组标题挂在分组外单独建一次，避免分组属性变化时把标题整个重建。
   private headers: Map<string, ComponentContent<ProxyHeaderSlot>> = new Map<string, ComponentContent<ProxyHeaderSlot>>();
   private headerSlots: Map<string, ProxyHeaderSlot> = new Map<string, ProxyHeaderSlot>();
   private headerEnv: ProxyHeaderEnv = new ProxyHeaderEnv();
@@ -111,7 +110,6 @@ export struct ProxyGroupList {
     this.stopLocateScroll();
     this.listBound = false;
     this.finishReveal(false);
-    this.groupShadows.clear();
     Array.from(this.headers.keys()).forEach((key: string): void => this.dropHeader(key));
     this.onScrollerRelease();
   }
@@ -130,11 +128,6 @@ export struct ProxyGroupList {
     if (this.movingGroup !== undefined && !this.browser.groups.includes(this.movingGroup)) {
       this.finishReveal(false);
     }
-    Array.from(this.groupShadows.keys()).forEach((key: string): void => {
-      if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
-        this.groupShadows.delete(key);
-      }
-    });
     Array.from(this.headers.keys()).forEach((key: string): void => {
       if (!this.browser.groups.some((group: ProxyGroupView): boolean => group.key === key)) {
         this.dropHeader(key);
@@ -232,17 +225,7 @@ export struct ProxyGroupList {
       if (group.lift !== lift) {
         group.lift = lift;
       }
-      this.shadowFor(group).update(floating);
     }
-  }
-
-  private shadowFor(group: ProxyGroupView): ProxyGroupShadow {
-    let shadow = this.groupShadows.get(group.key);
-    if (shadow === undefined) {
-      shadow = new ProxyGroupShadow();
-      this.groupShadows.set(group.key, shadow);
-    }
-    return shadow;
   }
 
   private resetFloating(group: ProxyGroupView): void {
@@ -252,7 +235,6 @@ export struct ProxyGroupList {
     if (group.lift !== 0) {
       group.lift = 0;
     }
-    this.shadowFor(group).update(0);
   }
 
   private toggleGroup(group: ProxyGroupView): void {
@@ -407,7 +389,7 @@ export struct ProxyGroupList {
   }
 
   build() {
-    List({ scroller: this.scroller, space: SECTION_GAP }) {
+    List({ scroller: this.scroller, space: PROXY_GROUP_GAP }) {
       if (this.notice !== '') {
         ListItem() {
           ProxyStateCard({ kind: this.notice, available: this.active && !this.modeBusy,
@@ -536,7 +518,6 @@ export struct ProxyGroupList {
         .backgroundColor(this.appStyle.palette.cardBackground)
         .borderRadius(PROXY_GROUP_RADIUS)
         .clip(true)
-        .attributeModifier(this.shadowFor(group))
         .transition(TransitionEffect.IDENTITY)
       }, (group: ProxyGroupView): string => group.key)
     }
@@ -599,35 +580,6 @@ export struct ProxyGroupList {
       }
       this.syncFloating();
     })
-  }
-}
-
-/**
- * 吸顶后，本组顶部已经滚到固定标题上方；整组外阴影随吸顶过渡收起，避免阴影条在固定标题上方两侧露出。
- * 不用按帧更新的 clipShape 裁切分组：onAreaChange 落后于原生滚动帧，快速回滚时会把吸顶标题一并裁掉。
- */
-@ObservedV2
-class ProxyGroupShadow implements AttributeModifier<ListItemGroupAttribute> {
-  // 未吸顶时为 1，完全吸顶后为 0；正常滚览期间值不变，不触发每帧刷新。
-  @Trace strength: number = 1;
-
-  update(floating: number): void {
-    const next = Math.max(0, Math.min(1, 1 - floating));
-    if (this.strength !== next) {
-      this.strength = next;
-    }
-  }
-
-  applyNormalAttribute(instance: ListItemGroupAttribute): void {
-    if (this.strength <= 0) {
-      instance.shadow(undefined);
-      return;
-    }
-    instance.shadow({
-      radius: 24 * this.strength,
-      offsetY: 6 * this.strength,
-      color: $r('app.color.dashboard_shadow')
-    });
   }
 }
 
