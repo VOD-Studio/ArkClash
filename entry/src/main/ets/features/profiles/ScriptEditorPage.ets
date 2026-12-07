@@ -8,6 +8,10 @@ import { appearanceHex } from '../../components/AppearancePalette';
 import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuCheckMark
+} from '../../components/HeaderMenu';
+import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { ConfigScript, readConfigScripts, saveConfigScript, SCRIPT_TEMPLATE } from '../../shared/profiles/Scripts';
@@ -265,20 +269,43 @@ export struct ScriptEditorPage {
   @Builder
   EditorMenu() {
     Menu() {
-      MenuItem({ content: $r('app.string.script_complete') }).onClick((): void => this.command('complete'))
-      MenuItem({ content: $r('app.string.added_rules_select_all') }).onClick((): void => this.command('selectAll'))
-      MenuItem({ content: $r('app.string.script_copy_selection') }).onClick((): void => { this.copySelection(); })
-      MenuItem({ content: $r('app.string.script_editor_wrap') }).selected(this.wrapLines).selectIcon(true)
+      MenuItem({ content: $r('app.string.script_complete'), startIcon: menuIcon($r('sys.symbol.list_bullet')) })
+        .onClick((): void => this.command('complete'))
+      MenuItem({ content: $r('app.string.added_rules_select_all'), startIcon: menuIcon($r('sys.symbol.checkmark_circle')) })
+        .onClick((): void => this.command('selectAll'))
+      MenuItem({ content: $r('app.string.script_copy_selection'), startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')) })
+        .onClick((): void => { this.copySelection(); })
+      MenuItem({
+        content: $r('app.string.script_editor_wrap'),
+        startIcon: menuIcon($r('sys.symbol.doc_text')),
+        symbolEndIcon: headerMenuCheckMark(this.wrapLines, this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.wrapLines)
         .onClick((): void => { this.wrapLines = !this.wrapLines; this.saveSettings(); })
       MenuItemGroup({ header: $r('app.string.script_editor_font') }) {
-        MenuItem({ content: $r('app.string.script_font_standard') }).selected(this.fontIndex === 0).selectIcon(true)
+        MenuItem({
+          content: $r('app.string.script_font_standard'),
+          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 0, this.appStyle.palette.brand)
+        })
+          .accessibilitySelected(this.fontIndex === 0)
           .onClick((): void => { this.fontIndex = 0; this.saveSettings(); })
-        MenuItem({ content: $r('app.string.script_font_large') }).selected(this.fontIndex === 1).selectIcon(true)
+        MenuItem({
+          content: $r('app.string.script_font_large'),
+          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 1, this.appStyle.palette.brand)
+        })
+          .accessibilitySelected(this.fontIndex === 1)
           .onClick((): void => { this.fontIndex = 1; this.saveSettings(); })
-        MenuItem({ content: $r('app.string.script_font_extra_large') }).selected(this.fontIndex === 2).selectIcon(true)
+        MenuItem({
+          content: $r('app.string.script_font_extra_large'),
+          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 2, this.appStyle.palette.brand)
+        })
+          .accessibilitySelected(this.fontIndex === 2)
           .onClick((): void => { this.fontIndex = 2; this.saveSettings(); })
       }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -299,10 +326,10 @@ export struct ScriptEditorPage {
       Blank()
       this.Action({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
         available: this.ready && !this.saving, invoke: (): void => this.command('search') })
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-      }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_more')).enabled(this.ready && !this.saving).bindMenu(this.EditorMenu)
+      HeaderMoreButton({
+        menu: (): void => this.EditorMenu(),
+        available: this.ready && !this.saving
+      })
     }.width('100%').height(56).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
   }
 

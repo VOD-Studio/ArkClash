@@ -15,6 +15,9 @@ import { EmptyAction, IllustratedEmpty } from '../../components/IllustratedEmpty
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
 import { MAX_VPN_EXCLUDED_APPS, MAX_VPN_TRUSTED_APPS, VpnNetworkSettings } from '../../shared/VpnNetwork';
 import { ACCESS_APP_CATEGORIES, AccessAppCategory } from './AccessControlCatalog';
 import {
@@ -526,6 +529,9 @@ export struct AccessControlPage {
           .onClick((): void => this.clearActive())
       }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -551,14 +557,11 @@ export struct AccessControlPage {
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.accessOn) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_more'))
-        .enabled(this.editable())
-        .bindMenu(this.MoreMenu)
+        HeaderMoreButton({
+          menu: (): void => this.MoreMenu(),
+          available: this.editable(),
+          motionEnabled: !this.reduceMotion
+        })
       }
       this.HeaderButton({
         icon: $r('sys.symbol.checkmark'),

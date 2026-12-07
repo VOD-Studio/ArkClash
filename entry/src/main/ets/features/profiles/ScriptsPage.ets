@@ -1,6 +1,9 @@
 import { common } from '@kit.AbilityKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -295,18 +298,29 @@ export struct ScriptsPage {
     })
   }
 
+  private hasMoreActions(): boolean {
+    return this.snapshot.scripts.some((item: ConfigScript): boolean => item.url !== '') ||
+      (this.count > 1 && this.query.trim() === '');
+  }
+
   @Builder
   MoreMenu() {
     Menu() {
       if (this.snapshot.scripts.some((item: ConfigScript): boolean => item.url !== '')) {
-        MenuItem({ content: $r('app.string.ext_sync_all') })
+        MenuItem({ content: $r('app.string.ext_sync_all'), startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath')) })
           .onClick((): void => { this.syncAllRemote(); })
       }
       if (this.count > 1 && this.query.trim() === '') {
-        MenuItem({ content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort') })
+        MenuItem({
+          content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort'),
+          startIcon: menuIcon(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
+        })
           .onClick((): void => this.settle((): void => { this.sorting = !this.sorting; }))
       }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -349,15 +363,11 @@ export struct ScriptsPage {
         .accessibilityText($r('app.string.action_add'))
         .enabled(!this.busy && !this.loading && !this.loadFailed)
         .bindMenu(this.AddMenu)
-        if (this.count > 0) {
-          Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-          .attributeModifier(HEADER_ACTION)
-          .systemMaterial(this.appStyle.headerMaterial())
-          .accessibilityText($r('app.string.action_more'))
-          .enabled(!this.busy && !this.loading && !this.loadFailed)
-          .bindMenu(this.MoreMenu)
+        if (this.hasMoreActions()) {
+          HeaderMoreButton({
+            menu: (): void => this.MoreMenu(),
+            available: !this.busy && !this.loading && !this.loadFailed
+          })
         }
       }
     }

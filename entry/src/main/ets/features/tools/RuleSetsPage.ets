@@ -6,7 +6,11 @@ import {
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuOptions
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
+import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { formatUpdatedAgo } from '../../components/Format';
@@ -392,25 +396,45 @@ export struct RuleSetsPage {
   RowMenu(item: RuleSetItem) {
     Menu() {
       if (item.url !== '') {
-        MenuItem({ content: $r('app.string.rule_set_sync') }).onClick((): void => { this.run('sync', item); })
+        MenuItem({ content: $r('app.string.rule_set_sync'), startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
+          .onClick((): void => { this.run('sync', item); })
       }
-      MenuItem({ content: $r('app.string.network_options') }).onClick((): void => this.open('options', item))
-      MenuItem({ content: $r('app.string.action_delete') }).onClick((): void => this.open('delete', item))
+      MenuItem({ content: $r('app.string.network_options'), startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')) })
+        .onClick((): void => this.open('options', item))
+      MenuItemGroup() {
+        MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
+          .contentFontColor($r('app.color.status_error'))
+          .onClick((): void => this.open('delete', item))
+      }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+  }
+
+  private hasMoreActions(): boolean {
+    return this.catalog.items.some((item: RuleSetItem): boolean => item.url !== '') ||
+      (this.count > 1 && this.query.trim() === '');
   }
 
   @Builder
   MoreMenu() {
     Menu() {
       if (this.catalog.items.some((item: RuleSetItem): boolean => item.url !== '')) {
-        MenuItem({ content: $r('app.string.ext_sync_all') })
+        MenuItem({ content: $r('app.string.ext_sync_all'), startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath')) })
           .onClick((): void => { this.syncAllRemote(); })
       }
       if (this.count > 1 && this.query.trim() === '') {
-        MenuItem({ content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort') })
+        MenuItem({
+          content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort'),
+          startIcon: menuIcon(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
+        })
           .onClick((): void => { this.sorting = !this.sorting; })
       }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -461,15 +485,11 @@ export struct RuleSetsPage {
         .accessibilityText($r('app.string.action_add'))
         .enabled(!this.busy && !this.loading && !this.failed)
         .bindMenu(this.AddMenu)
-        if (this.count > 0) {
-          Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-          .attributeModifier(HEADER_ACTION)
-          .systemMaterial(this.appStyle.headerMaterial())
-          .accessibilityText($r('app.string.action_more'))
-          .enabled(!this.busy && !this.loading && !this.failed)
-          .bindMenu(this.MoreMenu)
+        if (this.hasMoreActions()) {
+          HeaderMoreButton({
+            menu: (): void => this.MoreMenu(),
+            available: !this.busy && !this.loading && !this.failed
+          })
         }
       }
     }
@@ -509,7 +529,7 @@ export struct RuleSetsPage {
           SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 21, iconColor: $r('sys.color.font_secondary') })
         }
         .width(40).height(40).accessibilityText($r('app.string.action_more'))
-        .bindMenu((): void => this.RowMenu(row.item))
+        .bindMenu((): void => this.RowMenu(row.item), headerMenuOptions())
       }
     }
     .width('100%').constraintSize({ minHeight: 64 }).padding({ left: 14, right: 8 })

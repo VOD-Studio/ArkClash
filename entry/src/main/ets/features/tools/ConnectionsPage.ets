@@ -5,15 +5,16 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
-import { AppGlyph } from '../../components/AppGlyph';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH,
+  HeaderMoreButton, headerMenuCheckMark
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
-import {
-  COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER
-} from '../../components/Theme';
+import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { ConnectionRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
 import {
@@ -24,8 +25,6 @@ import { ConnectionRecordList, RECORD_LIST_ANIMATION, recordListTransition } fro
 import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
 import { LatestPill } from './LatestPill';
 import { menuIcon } from '../../components/MenuIcon';
-
-const MORE_MENU_WIDTH = 228;
 
 @ComponentV2
 export struct ConnectionsPage {
@@ -365,35 +364,50 @@ export struct ConnectionsPage {
   @Builder
   SortSubmenu() {
     Menu() {
-      MenuItem({ content: $r('app.string.records_sort_speed') })
-        .selected(this.store.sort.column === '' || this.store.sort.column === 'downloadSpeed')
-        .selectIcon(true)
+      MenuItem({
+        content: $r('app.string.records_sort_speed'),
+        symbolEndIcon: headerMenuCheckMark(this.store.sort.column === '' || this.store.sort.column === 'downloadSpeed',
+          this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.store.sort.column === '' || this.store.sort.column === 'downloadSpeed')
         .onClick((): void => { this.store.setSort({ column: '', direction: '' }); })
-      MenuItem({ content: $r('app.string.records_sort_start_time') })
-        .selected(this.store.sort.column === 'time')
-        .selectIcon(true)
+      MenuItem({
+        content: $r('app.string.records_sort_start_time'),
+        symbolEndIcon: headerMenuCheckMark(this.store.sort.column === 'time', this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.store.sort.column === 'time')
         .onClick((): void => { this.store.setSort({ column: 'time', direction: 'desc' }); })
     }
-    .font({ size: 15, weight: FontWeight.Normal })
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_SUB_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
   RouteFilterSubmenu() {
     Menu() {
-      MenuItem({ content: $r('app.string.records_only_all') })
-        .selected(this.activeRouteFilter() === '')
-        .selectIcon(true)
+      MenuItem({
+        content: $r('app.string.records_only_all'),
+        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === '', this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.activeRouteFilter() === '')
         .onClick((): void => { this.store.setFacetSingle('route', ''); })
-      MenuItem({ content: $r('app.string.records_only_proxy') })
-        .selected(this.activeRouteFilter() === 'proxy')
-        .selectIcon(true)
+      MenuItem({
+        content: $r('app.string.records_only_proxy'),
+        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === 'proxy', this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.activeRouteFilter() === 'proxy')
         .onClick((): void => { this.store.setFacetSingle('route', 'proxy'); })
-      MenuItem({ content: $r('app.string.records_only_direct') })
-        .selected(this.activeRouteFilter() === 'direct')
-        .selectIcon(true)
+      MenuItem({
+        content: $r('app.string.records_only_direct'),
+        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === 'direct', this.appStyle.palette.brand)
+      })
+        .accessibilitySelected(this.activeRouteFilter() === 'direct')
         .onClick((): void => { this.store.setFacetSingle('route', 'direct'); })
     }
-    .font({ size: 15, weight: FontWeight.Normal })
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_SUB_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   // 菜单内容按设计稿：连接是 排序 / 只看 / 关闭全部连接，请求是 只看失败 / 清空记录。
@@ -414,12 +428,12 @@ export struct ConnectionsPage {
           builder: this.RouteFilterSubmenu
         })
       } else {
-        // 勾放在右边（设计稿），不用系统的选中图标，它会在左侧留出一块位置。
         MenuItem({
           content: $r('app.string.records_only_failed'),
-          labelInfo: this.isOnlyFailed() ? '✓' : '',
-          startIcon: menuIcon($r('sys.symbol.exclamationmark_circle'))
+          startIcon: menuIcon($r('sys.symbol.exclamationmark_circle')),
+          symbolEndIcon: headerMenuCheckMark(this.isOnlyFailed(), this.appStyle.palette.brand)
         })
+          .accessibilitySelected(this.isOnlyFailed())
           .onClick((): void => {
             this.store.setFacetSingle('status', this.isOnlyFailed() ? '' : 'failed');
           })
@@ -444,9 +458,10 @@ export struct ConnectionsPage {
         }
       }
     }
-    .font({ size: 15, weight: FontWeight.Normal })
-    .width(MORE_MENU_WIDTH)
-    .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
   }
 
   @Builder
@@ -472,17 +487,12 @@ export struct ConnectionsPage {
   @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        if (this.store.actionPending) {
-          LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
-        } else {
-          AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
-        }
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_more'))
-      .bindMenu(this.MoreMenu)
+      HeaderMoreButton({
+        menu: (): void => this.MoreMenu(),
+        label: $r('app.string.diagnostics_more'),
+        busy: this.store.actionPending,
+        motionEnabled: !this.reduceMotion
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

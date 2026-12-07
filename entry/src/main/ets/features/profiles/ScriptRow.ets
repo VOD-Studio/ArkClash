@@ -1,5 +1,8 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { formatUpdatedAgo } from '../../components/Format';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, headerMenuOptions
+} from '../../components/HeaderMenu';
 import { sectionTransition, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET,
   SHEET_TILE_SIZE } from '../../components/SheetParts';
 import { ConfigScript } from '../../shared/profiles/Scripts';
@@ -44,11 +47,16 @@ export struct ScriptRow {
           startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
           .onClick((): void => this.onSync())
       }
-      MenuItem({ content: $r('app.string.action_delete'),
-        startIcon: menuIcon($r('sys.symbol.trash'), true) })
-        .contentFontColor($r('app.color.status_error'))
-        .onClick((): void => this.onDelete())
+      MenuItemGroup() {
+        MenuItem({ content: $r('app.string.action_delete'),
+          startIcon: menuIcon($r('sys.symbol.trash'), true) })
+          .contentFontColor($r('app.color.status_error'))
+          .onClick((): void => this.onDelete())
+      }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -108,7 +116,7 @@ export struct ScriptRow {
         .width(40)
         .height(40)
         .accessibilityText($r('app.string.action_more'))
-        .bindMenu(this.RowActions)
+        .bindMenu(this.RowActions, headerMenuOptions(this.motion))
         .transition(sectionTransition(this.motion))
       }
     }

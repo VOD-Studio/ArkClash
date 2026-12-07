@@ -10,7 +10,11 @@ import { readRuleSets, RuleSetItem } from '../../client/RuleSets';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
+import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
@@ -536,17 +540,22 @@ export struct AddedRulesPage {
   @Builder
   MoreMenu() {
     Menu() {
-      MenuItem({ content: $r('app.string.added_rules_presets') })
+      MenuItem({ content: $r('app.string.added_rules_presets'), startIcon: menuIcon($r('sys.symbol.square_stack_3d')) })
         .onClick((): void => this.openPresets())
-      MenuItem({ content: $r('app.string.added_rules_import_clipboard') })
+      MenuItem({ content: $r('app.string.added_rules_import_clipboard'), startIcon: menuIcon($r('sys.symbol.square_and_arrow_down')) })
         .onClick((): void => { this.importFromClipboard(); })
       if (this.rules().length > 0) {
-        MenuItem({ content: $r('app.string.added_rules_copy_all') })
-          .onClick((): void => { this.copyAllRules(); })
-        MenuItem({ content: $r('app.string.added_rules_select') })
-          .onClick((): void => { this.selecting = true; })
+        MenuItemGroup() {
+          MenuItem({ content: $r('app.string.added_rules_copy_all'), startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')) })
+            .onClick((): void => { this.copyAllRules(); })
+          MenuItem({ content: $r('app.string.added_rules_select'), startIcon: menuIcon($r('sys.symbol.checkmark_circle')) })
+            .onClick((): void => { this.selecting = true; })
+        }
       }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -562,14 +571,10 @@ export struct AddedRulesPage {
       } else {
         AddedRuleHeaderButton({ icon: $r('sys.symbol.plus'), label: $r('app.string.action_add'),
           available: !this.loading && !this.loadFailed && !this.saving, onPress: (): void => this.openEdit() })
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_more'))
-        .enabled(!this.loading && !this.loadFailed && !this.saving)
-        .bindMenu(this.MoreMenu)
+        HeaderMoreButton({
+          menu: (): void => this.MoreMenu(),
+          available: !this.loading && !this.loadFailed && !this.saving
+        })
       }
     }
     .height('100%')

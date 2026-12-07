@@ -8,17 +8,20 @@ import {
   redactLogRecord
 } from '../../client/Logs';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
-import { AppGlyph } from '../../components/AppGlyph';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH,
+  HeaderMoreButton, headerMenuCheckMark
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollControls } from '../../components/ScrollControls';
 import { ScrollDestination } from '../../components/ScrollDestination';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import {
   AppEvent, clearEventLog, CoreCrashReport, EVENT_READ_LIMIT, flushEventLog, readCoreCrashes, readEventLog,
   redactAppEvent, redactDiagnosticLines, sanitizeDiagnosticText
@@ -34,7 +37,6 @@ import { RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport } from 
 import { menuIcon } from '../../components/MenuIcon';
 
 const LOG_SEGMENT_LEVELS: string[] = ['', 'error', 'warning', 'info'];
-const LOG_MORE_MENU_WIDTH = 236;
 const LOG_GAP_TOAST_COOLDOWN_MS = 15000;
 // 连接状态连续变化时合并为一次重读，单次最多读 6 个 64 KiB 文件。
 const EVENT_RELOAD_DELAY_MS = 400;
@@ -775,9 +777,11 @@ export struct LogsPage {
   LevelSubmenu() {
     Menu() {
       ForEach(GENERAL_LEVELS, (level: string) => {
-        MenuItem({ content: logLevelLabel(level) })
-          .selected(this.settings.saved.logLevel === level)
-          .selectIcon(true)
+        MenuItem({
+          content: logLevelLabel(level),
+          symbolEndIcon: headerMenuCheckMark(this.settings.saved.logLevel === level, this.appStyle.palette.brand)
+        })
+          .accessibilitySelected(this.settings.saved.logLevel === level)
           .enabled(!this.isUpdatingSettings)
           .onClick((): void => {
             if (this.settings.saved.logLevel !== level) {
@@ -786,7 +790,9 @@ export struct LogsPage {
           })
       }, (level: string): string => level)
     }
-    .font({ size: 15, weight: FontWeight.Normal })
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_SUB_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -805,18 +811,18 @@ export struct LogsPage {
       })
       MenuItem({
         content: $r('app.string.general_capture_logs'),
-        startIcon: menuIcon($r('sys.symbol.waveform_path_ecg_square'))
+        startIcon: menuIcon($r('sys.symbol.waveform_path_ecg_square')),
+        symbolEndIcon: headerMenuCheckMark(this.settings.saved.captureLogs, this.appStyle.palette.brand)
       })
-        .selected(this.settings.saved.captureLogs)
-        .selectIcon(true)
+        .accessibilitySelected(this.settings.saved.captureLogs)
         .enabled(!this.isUpdatingSettings)
         .onClick((): void => { this.updateLogSettings(!this.settings.saved.captureLogs); })
       MenuItem({
         content: $r('app.string.logs_redact'),
-        startIcon: menuIcon($r('sys.symbol.eye_slash'))
+        startIcon: menuIcon($r('sys.symbol.eye_slash')),
+        symbolEndIcon: headerMenuCheckMark(this.settings.saved.redactLogs === true, this.appStyle.palette.brand)
       })
-        .selected(this.settings.saved.redactLogs === true)
-        .selectIcon(true)
+        .accessibilitySelected(this.settings.saved.redactLogs === true)
         .enabled(!this.isUpdatingSettings)
         .onClick((): void => {
           this.updateLogSettings(this.settings.saved.captureLogs, undefined, this.settings.saved.redactLogs !== true);
@@ -837,22 +843,21 @@ export struct LogsPage {
           .onClick((): void => { this.clearCoreLogs(); })
       }
     }
-    .font({ size: 15, weight: FontWeight.Normal })
-    .width(LOG_MORE_MENU_WIDTH)
-    .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
   }
 
   @Builder
   Actions() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_more'))
-      .id('logs-more')
-      .bindMenu(this.MoreMenu)
+      HeaderMoreButton({
+        menu: (): void => this.MoreMenu(),
+        label: $r('app.string.diagnostics_more'),
+        inspectorId: 'logs-more',
+        motionEnabled: !this.reduceMotion
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)

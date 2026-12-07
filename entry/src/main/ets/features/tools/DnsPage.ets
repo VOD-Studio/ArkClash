@@ -6,13 +6,15 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { DiagnosticDnsRecord } from '../../client/Diagnostics';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
-import { AppGlyph } from '../../components/AppGlyph';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { LatestPill } from './LatestPill';
 import { DnsRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
@@ -298,24 +300,20 @@ export struct DnsPage {
         .enabled(this.store.canAct)
         .onClick((): void => { this.clearCache(); })
     }
-    .font({ size: 15, weight: FontWeight.Normal })
-    .width(216)
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        if (this.store.actionPending) {
-          LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
-        } else {
-          AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
-        }
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_more'))
-      .bindMenu(this.MoreMenu)
+      HeaderMoreButton({
+        menu: (): void => this.MoreMenu(),
+        label: $r('app.string.diagnostics_more'),
+        busy: this.store.actionPending,
+        motionEnabled: !this.reduceMotion
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
