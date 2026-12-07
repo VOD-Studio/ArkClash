@@ -244,13 +244,13 @@ func (e *Engine) ObserveProbe() (running bool, bootID string, revision uint64, r
 }
 
 // ObserveSubfetch 返回无锁只读的运行快照与订阅路由一致性判断，供 subfetch 使用。
-func (e *Engine) ObserveSubfetch() (running bool, homeDir, forward string, stillCurrent func() bool) {
+func (e *Engine) ObserveSubfetch() (status StatusResponse, homeDir string, stillCurrent func() bool) {
 	view := e.View()
 	if view == nil || !view.Status.Running {
-		return false, "", "", nil
+		return StatusResponse{}, "", nil
 	}
-	status := view.Status
-	return true, view.HomeDir, status.Forward, func() bool {
+	status = view.Status
+	return status, view.HomeDir, func() bool {
 		return e.subscriptionRouteCurrent(&status)
 	}
 }

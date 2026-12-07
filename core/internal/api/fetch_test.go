@@ -204,15 +204,30 @@ proxy-groups:
 		srv.Close()
 	}()
 
-	// 1. 模拟通过内核下载 Gist 托管的 text/plain 订阅链接落盘到 profiles/。
+	// 1. 模拟待机时系统下载 Gist 托管的 text/plain 订阅，内核处理已落盘的正文。
 	gistPath := filepath.Join(options.HomeDir, "profiles", "gist.yaml")
+	request, err := http.NewRequest(http.MethodGet, srv.URL+"/gist/raw/config.yaml", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("User-Agent", "ArkClash clash.meta")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := gistPath + ".download"
+	writeErr := subfetch.WriteBody(source, response.Body, subfetch.Limit)
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK || writeErr != nil {
+		t.Fatalf("system download: HTTP %d, write: %v", response.StatusCode, writeErr)
+	}
 	emptyKey := ""
+	route := testSrv.subfetchView().Route
 	res := subfetch.Fetch(subfetch.Request{
-		URL:          srv.URL + "/gist/raw/config.yaml",
-		Header:       map[string]string{"User-Agent": "ArkClash clash.meta"},
 		Path:         gistPath,
-		TimeoutMs:    10000,
+		SourcePath:   source,
 		AgeSecretKey: &emptyKey,
+		Route:        &route,
 	}, testSrv.subfetchView)
 	if res.Error != "" || res.Status != http.StatusOK {
 		t.Fatalf("subfetch Gist config failed: %+v", res)

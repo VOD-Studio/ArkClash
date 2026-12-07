@@ -68,6 +68,7 @@ const kits = {
   '@kit.BasicServicesKit': {},
   '@kit.CoreFileKit': { fileIo },
   '@kit.NetworkKit': { http: {} },
+  'libarkclash.so': { default: {} },
   '@kit.ArkTS': { taskpool: { execute: async (operation, ...args) => operation(...args) }, url: { URL: OhosURL }, util: {
     TextEncoder: class { encodeInto(text) { return new TextEncoder().encode(text); } },
     TextDecoder: class extends TextDecoder { decodeToString(bytes) { return this.decode(bytes); } },
@@ -136,6 +137,73 @@ async function sandbox(run) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'arkclash-profile-case-'));
   try { await run(dir); } finally { await fsp.rm(dir, { recursive: true, force: true }); }
 }
+
+test('VPN subscription downloads use system HTTP during standby and preserve native preparation', async () => {
+  await sandbox(async (dir) => {
+    await store.ensureProfilesDir(dir);
+    const { KernelDownloader } = load(path.join(etsDir, 'vpn/KernelDownloader.ets'));
+    const native = kits['libarkclash.so'].default;
+    const kit = kits['@kit.NetworkKit'].http;
+    const calls = [];
+    const body = 'fixture subscription body';
+    const url = 'https://example.invalid/sub';
+    const identity = { ageSecretKey: 'fixture-identity', canceled: () => false };
+    const target = store.candidatePath(dir, 'p1');
+    let forward = 'stopped';
+    let preparationError;
+    native.runtimeStatus = async () => JSON.stringify({ running: true, forward, bootId: 'boot', forwardRevision: 7 });
+    native.fetch = async (input) => {
+      const request = JSON.parse(input);
+      calls.push({ native: request });
+      if (request.sourcePath) {
+        assert.equal(await fsp.readFile(request.sourcePath, 'utf8'), body);
+        assert.equal(request.url, undefined);
+        assert.equal(request.ageSecretKey, identity.ageSecretKey);
+        assert.deepEqual(request.route, { bootId: 'boot', forwardRevision: 7 });
+        if (preparationError) { return JSON.stringify({ error: preparationError }); }
+        await fsp.rename(request.sourcePath, request.path);
+      }
+      return JSON.stringify({ status: 200 });
+    };
+    Object.assign(kit, { RequestMethod: { GET: 'GET' }, HttpDataType: { ARRAY_BUFFER: 1 },
+      createHttp: () => ({ destroy() {}, async request(address, options) {
+        calls.push({ address, usingProxy: options.usingProxy });
+        return { responseCode: 200, result: new TextEncoder().encode(body).buffer,
+          header: { 'Content-Disposition': 'attachment; filename=fixture.yaml' } };
+      } }) });
+    try {
+      const downloader = new KernelDownloader(dir);
+      for (const state of ['stopped', 'paused']) {
+        forward = state;
+        calls.length = 0;
+        assert.equal((await downloader.download(url, target, identity)).name, 'fixture.yaml');
+        assert.deepEqual(calls[0], { address: url, usingProxy: false });
+        assert.equal(calls.length, 2);
+        assert.equal(await fsp.readFile(target, 'utf8'), body);
+        await fsp.unlink(target);
+      }
+      preparationError = 'canceled';
+      await assert.rejects(downloader.download(url, target, identity), /canceled/);
+      assert.deepEqual(await fsp.readdir(store.profileWorkDir(dir)), []);
+
+      calls.length = 0;
+      forward = 'running';
+      await downloader.download(url, target, identity);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].native.url, url);
+      assert.equal(calls[0].native.sourcePath, undefined);
+
+      calls.length = 0;
+      forward = 'preparing';
+      await assert.rejects(downloader.download(url, target, identity), /busy/);
+      assert.deepEqual(calls, []);
+    } finally {
+      for (const key of Object.keys(kit)) { delete kit[key]; }
+      delete native.fetch;
+      delete native.runtimeStatus;
+    }
+  });
+});
 
 test('node share links stay on one line and produce a usable configuration with distinct names', () => {
   const source = 'socks5://example.invalid:1080#Test node';

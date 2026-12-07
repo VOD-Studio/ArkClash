@@ -54,3 +54,4 @@
 | [0047](0047-persistent-run-events-and-log-redaction-switch.md) | 落盘运行事件、宿主清理看门狗与日志脱敏开关 | 已采纳，宿主回归通过，真机与性能待验收 |
 | [0048](0048-hourly-traffic-usage-in-core.md) | 由内核按小时持久化流量用量 | 已采纳 |
 | [0049](0049-desktop-service-widgets.md) | 桌面卡片调用既有连接控制器，按需采样流量 | 提议，待真机验收 |
+| [0050](0050-system-download-in-standby.md) | 未转发时通过系统网络下载订阅 | 已采纳，待真机验收 |

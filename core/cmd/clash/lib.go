@@ -53,11 +53,12 @@ func init() {
 }
 
 func subfetchView() subfetch.RuntimeView {
-	running, homeDir, forward, stillCurrent := runtimeEngine.ObserveSubfetch()
+	status, homeDir, stillCurrent := runtimeEngine.ObserveSubfetch()
 	return subfetch.RuntimeView{
-		Running:      running,
+		Running:      status.Running,
 		HomeDir:      homeDir,
-		Forward:      forward,
+		Forward:      status.Forward,
+		Route:        subfetch.Route{BootID: status.BootID, ForwardRevision: status.ForwardRevision},
 		StillCurrent: stillCurrent,
 	}
 }
@@ -153,7 +154,7 @@ func ArkClashPrefetch(path *C.char) *C.char {
 	return C.CString(string(data))
 }
 
-// ArkClashFetch 经内核下载，参数和结果都是 JSON（见 subfetch.Request、subfetch.Result）。
+// ArkClashFetch 经内核下载或处理系统下载的订阅正文，参数和结果见 subfetch.Request、subfetch.Result。
 // 返回值由调用方用 ArkClashFree 释放。会阻塞到请求结束，只能在工作线程上调用。
 //
 //export ArkClashFetch

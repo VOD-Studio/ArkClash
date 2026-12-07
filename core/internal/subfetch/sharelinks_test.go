@@ -3,6 +3,8 @@ package subfetch
 import (
 	"encoding/base64"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,6 +30,18 @@ func TestShareLinkBody(t *testing.T) {
 		}
 		if !tt.convert && string(out) != tt.input {
 			t.Fatal("非分享链接内容被改动")
+		}
+		target := filepath.Join(t.TempDir(), "candidate")
+		source := target + ".download"
+		if err := os.WriteFile(source, []byte(tt.input), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepareLocal(source, target, "", Limit); err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := os.ReadFile(target)
+		if err != nil || string(prepared) != string(out) {
+			t.Fatalf("系统下载的处理结果不同：%v", err)
 		}
 	}
 	if _, err := ShareLinkBody(strings.NewReader(link+"\n"+strings.Repeat("A", 64)), 16); err == nil {

@@ -74,11 +74,12 @@ func (s *Server) ProbeHandler() *probe.Handler {
 }
 
 func (s *Server) subfetchView() subfetch.RuntimeView {
-	running, homeDir, forward, stillCurrent := s.eng.ObserveSubfetch()
+	status, homeDir, stillCurrent := s.eng.ObserveSubfetch()
 	return subfetch.RuntimeView{
-		Running:      running,
+		Running:      status.Running,
 		HomeDir:      homeDir,
-		Forward:      forward,
+		Forward:      status.Forward,
+		Route:        subfetch.Route{BootID: status.BootID, ForwardRevision: status.ForwardRevision},
 		StillCurrent: stillCurrent,
 	}
 }

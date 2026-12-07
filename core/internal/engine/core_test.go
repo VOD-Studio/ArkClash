@@ -68,11 +68,12 @@ var (
 )
 
 func testSubfetchView() subfetch.RuntimeView {
-	running, homeDir, forward, stillCurrent := eng.ObserveSubfetch()
+	status, homeDir, stillCurrent := eng.ObserveSubfetch()
 	return subfetch.RuntimeView{
-		Running:      running,
+		Running:      status.Running,
 		HomeDir:      homeDir,
-		Forward:      forward,
+		Forward:      status.Forward,
+		Route:        subfetch.Route{BootID: status.BootID, ForwardRevision: status.ForwardRevision},
 		StillCurrent: stillCurrent,
 	}
 }

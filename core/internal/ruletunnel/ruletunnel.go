@@ -14,9 +14,8 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
-// RoutePolicy 用于订阅下载等需要按当前转发状态约束直连或校验代次有效性的请求。
+// RoutePolicy 用于需要在实际拨号前校验代次的请求。
 type RoutePolicy struct {
-	ForceDirect  bool
 	StillCurrent func() bool
 }
 
@@ -68,9 +67,6 @@ func dialRuleRequest(ctx context.Context, network, address string) (net.Conn, er
 	if policy := state.policy; policy != nil {
 		if policy.StillCurrent != nil && !policy.StillCurrent() {
 			return nil, errors.New("canceled")
-		}
-		if policy.ForceDirect {
-			metadata.SpecialProxy = "DIRECT"
 		}
 		return tunnel.DialContextWithTimeout(state.ctx, metadata, 0)
 	}

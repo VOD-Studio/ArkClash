@@ -35,6 +35,7 @@ export interface DownloadRequestIdentity {
   canceled: () => boolean;
   maxBytes?: number;
   ageSecretKey?: string;
+  bypassProxy?: boolean;
 }
 
 export interface Downloader {
@@ -211,6 +212,7 @@ export class DirectDownloader implements Downloader {
           connectTimeout: DOWNLOAD_TIMEOUT_MS,
           readTimeout: DOWNLOAD_TIMEOUT_MS,
           expectDataType: http.HttpDataType.ARRAY_BUFFER,
+          usingProxy: identity?.bypassProxy === true || identity?.ageSecretKey !== undefined ? false : undefined,
           maxLimit: identity?.maxBytes
         });
         response = await Promise.race<http.HttpResponse>([pending, deadline]);
