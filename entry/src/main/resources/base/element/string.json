@@ -7685,6 +7685,70 @@
       "value": "Manage Cloud Space"
     },
     {
+      "name": "backup_cloud_pending",
+      "value": "Waiting to sync"
+    },
+    {
+      "name": "backup_cloud_waiting",
+      "value": "Backup written; waiting for upload"
+    },
+    {
+      "name": "backup_cloud_found",
+      "value": "Cloud backup found"
+    },
+    {
+      "name": "backup_cloud_sync_now",
+      "value": "Sync now"
+    },
+    {
+      "name": "backup_cloud_restore",
+      "value": "Restore from Cloud Space"
+    },
+    {
+      "name": "backup_cloud_open_failed",
+      "value": "Unable to open Huawei Cloud Space; check System Settings"
+    },
+    {
+      "name": "backup_cloud_err_switch_off",
+      "value": "Turn on sync for ArkClash in Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_err_network",
+      "value": "Network unavailable"
+    },
+    {
+      "name": "backup_cloud_err_wifi",
+      "value": "Waiting for Wi-Fi to sync"
+    },
+    {
+      "name": "backup_cloud_err_battery",
+      "value": "Low battery; sync paused by system"
+    },
+    {
+      "name": "backup_cloud_err_storage_full",
+      "value": "Huawei Cloud Space storage is full"
+    },
+    {
+      "name": "backup_cloud_err_local_full",
+      "value": "Local device storage is full"
+    },
+    {
+      "name": "backup_cloud_err_overheat",
+      "value": "Device temperature too high; sync paused"
+    },
+    {
+      "name": "backup_cloud_err_server",
+      "value": "Cloud Space service unavailable"
+    },
+    {
+      "name": "backup_cloud_err_empty",
+      "value": "No backup found in Cloud Space"
+    },
+    {
+      "name": "backup_cloud_err_download",
+      "value": "Failed to download backup from Cloud Space"
+    },
+    {
       "name": "backup_cloud_contents",
       "value": "Synced contents"
     },

@@ -7665,6 +7665,70 @@
       "value": "管理云空间"
     },
     {
+      "name": "backup_cloud_pending",
+      "value": "待系统同步"
+    },
+    {
+      "name": "backup_cloud_waiting",
+      "value": "备份已写入，等待云空间上传"
+    },
+    {
+      "name": "backup_cloud_found",
+      "value": "发现云端备份，可直接恢复"
+    },
+    {
+      "name": "backup_cloud_sync_now",
+      "value": "立即同步"
+    },
+    {
+      "name": "backup_cloud_restore",
+      "value": "从云空间恢复"
+    },
+    {
+      "name": "backup_cloud_open_failed",
+      "value": "无法打开华为云空间，请前往系统设置查看"
+    },
+    {
+      "name": "backup_cloud_err_switch_off",
+      "value": "请先在华为云空间开启本应用同步"
+    },
+    {
+      "name": "backup_cloud_err_network",
+      "value": "网络不可用，稍后可重试同步"
+    },
+    {
+      "name": "backup_cloud_err_wifi",
+      "value": "等待 Wi-Fi 连接后同步"
+    },
+    {
+      "name": "backup_cloud_err_battery",
+      "value": "电量偏低，系统已暂缓同步"
+    },
+    {
+      "name": "backup_cloud_err_storage_full",
+      "value": "华为云空间存储不足"
+    },
+    {
+      "name": "backup_cloud_err_local_full",
+      "value": "设备本地存储空间不足"
+    },
+    {
+      "name": "backup_cloud_err_overheat",
+      "value": "设备温度过高，系统已暂缓同步"
+    },
+    {
+      "name": "backup_cloud_err_server",
+      "value": "云空间服务暂时异常，请稍后重试"
+    },
+    {
+      "name": "backup_cloud_err_empty",
+      "value": "云空间中暂无可用备份"
+    },
+    {
+      "name": "backup_cloud_err_download",
+      "value": "从云空间下载备份失败，请稍后重试"
+    },
+    {
       "name": "backup_cloud_contents",
       "value": "同步内容"
     },

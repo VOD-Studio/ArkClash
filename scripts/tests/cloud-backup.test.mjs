@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
+const ts = require(process.env.ARKCLASH_TYPESCRIPT);
+
+function loadCloudBackup(options = {}) {
+  const file = new URL('../../entry/src/main/ets/client/CloudBackup.ets', import.meta.url);
+  const source = readFileSync(file, 'utf8')
+    .replace(/^\s*@ObservedV2\s*$/gm, '')
+    .replace(/@Trace\s+/g, '');
+  const code = ts.transpileModule(source, {
+    fileName: 'CloudBackup.ets',
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+
+  const env = {
+    supported: options.supported ?? true,
+    cloudFileDir: options.cloudFileDir ?? '/data/storage/el2/cloud',
+    dirExists: options.dirExists ?? true,
+    files: new Map(Object.entries(options.files ?? {})),
+    saved: { ...(options.saved ?? {}) },
+    exported: [],
+    syncStarts: 0,
+    syncAction: options.syncAction ?? (async (emit) => { emit({ state: 4, error: 0 }); }),
+    downloadAction: options.downloadAction ?? (async (uri, emit, files) => {
+      const p = uri.replace(/^file:\/\//, '');
+      const prev = files.get(p);
+      if (prev) files.set(p, { ...prev, location: 3 });
+      emit({ uri, state: 1, processed: 100, size: 100, error: 0 });
+    }),
+    openLinkCalls: [],
+    openLinkError: options.openLinkError ?? null,
+    startAbilityCalls: [],
+    startAbilityFailFirst: options.startAbilityFailFirst ?? false
+  };
+
+  const prefs = {
+    async get(key, fallback) { return key in env.saved ? env.saved[key] : fallback; },
+    putSync(key, value) { env.saved[key] = value; },
+    async flush() {}
+  };
+
+  class FileSync {
+    constructor() { this.listener = null; }
+    on(event, cb) { assert.equal(event, 'progress'); this.listener = cb; }
+    off(event) { assert.equal(event, 'progress'); this.listener = null; }
+    async start() {
+      env.syncStarts++;
+      await env.syncAction((pg) => { this.listener?.(pg); }, env.files);
+    }
+  }
+
+  class CloudFileCache {
+    constructor() { this.listener = null; }
+    on(event, cb) { assert.equal(event, 'progress'); this.listener = cb; }
+    off(event) { assert.equal(event, 'progress'); this.listener = null; }
+    async start(uri) {
+      await env.downloadAction(uri, (pg) => { this.listener?.(pg); }, env.files);
+    }
+  }
+
+  const mod = { exports: {} };
+  const bindings = {
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': { preferences: { async getPreferences() { return prefs; } } },
+    '@kit.BasicServicesKit': {},
+    '@kit.PerformanceAnalysisKit': { hilog: { info() {}, warn() {}, error() {} } },
+    '@kit.CoreFileKit': {
+      cloudSync: {
+        FileSync,
+        CloudFileCache,
+        SyncState: { UPLOADING: 0, UPLOAD_FAILED: 1, DOWNLOADING: 2, DOWNLOAD_FAILED: 3, COMPLETED: 4, STOPPED: 5 },
+        ErrorType: {
+          NO_ERROR: 0, NETWORK_UNAVAILABLE: 1, WIFI_UNAVAILABLE: 2, BATTERY_LEVEL_LOW: 3,
+          BATTERY_LEVEL_WARNING: 4, CLOUD_STORAGE_FULL: 5, LOCAL_STORAGE_FULL: 6,
+          DEVICE_TEMPERATURE_TOO_HIGH: 7, REMOTE_SERVER_ABNORMAL: 8
+        },
+        State: { RUNNING: 0, COMPLETED: 1, FAILED: 2, STOPPED: 3 }
+      },
+      fileIo: {
+        async access(p) { return p === env.cloudFileDir ? env.dirExists : env.files.has(p); },
+        async mkdir(p) { if (p === env.cloudFileDir) env.dirExists = true; },
+        async stat(p) {
+          const item = env.files.get(p);
+          if (!item) throw Object.assign(new Error('ENOENT'), { code: 13900002 });
+          return item;
+        }
+      },
+      fileUri: { getUriFromPath(p) { return `file://${p}`; } }
+    },
+    '../shared/backup/BackupModel': {},
+    '../shared/profiles/Store': { async readListAsync() { return { profiles: [{ id: 'p1' }, { id: 'p2' }] }; } },
+    './AddedRules': { async readAddedRules() { return { rules: [{ id: 'r1' }] }; } },
+    './BackupService': {
+      async exportBackupToFile(_ctx, scope, targetPath) {
+        env.exported.push({ scope, targetPath });
+        env.files.set(targetPath, { size: 4096, mtime: Math.floor(Date.now() / 1000), location: 1 });
+      }
+    }
+  };
+
+  const timers = [];
+  const context = {
+    Date, Promise, Error, Number, Math, String, Map, Set,
+    setTimeout(fn, ms) {
+      const handle = { fn, ms, cleared: false };
+      timers.push(handle);
+      return timers.length;
+    },
+    clearTimeout(id) {
+      if (timers[id - 1]) timers[id - 1].cleared = true;
+    },
+    canIUse: () => env.supported,
+    require(name) {
+      if (name in bindings) return bindings[name];
+      assert.fail(`unexpected module ${name}`);
+    },
+    module: mod,
+    exports: mod.exports
+  };
+  vm.runInNewContext(code, context);
+
+  let abilityAttempt = 0;
+  const abilityContext = {
+    filesDir: '/data/storage/el2/base/files',
+    cloudFileDir: env.cloudFileDir,
+    async openLink(link, opts) {
+      env.openLinkCalls.push({ link, opts: { ...opts } });
+      if (env.openLinkError) throw env.openLinkError;
+    },
+    async startAbility(want) {
+      abilityAttempt++;
+      env.startAbilityCalls.push({ ...want });
+      if (env.startAbilityFailFirst && abilityAttempt === 1) {
+        throw Object.assign(new Error('restricted'), { code: 16000019 });
+      }
+    }
+  };
+
+  return { state: new mod.exports.CloudBackupState(), env, context: abilityContext, timers };
+}
+
+test('refresh 在云空间目录无真实归档时不伪造 synced（即使旧版本曾保存 enabled=true）', async () => {
+  const { state, env, context } = loadCloudBackup({
+    saved: { cloudSyncUserEnabled: true, cloudLastSyncedAt: Date.now() }
+  });
+  await state.refresh(context);
+  assert.equal(state.status, 'disabled');
+  assert.equal(state.archiveExists, false);
+  assert.equal(state.profilesCount, 2);
+  assert.equal(state.rulesCount, 1);
+  assert.equal(env.syncStarts, 0);
+});
+
+test('syncNow 先写入真实 arkclash-backup.zip 再触发 FileSync，完成后才标记 synced', async () => {
+  const { state, env, context } = loadCloudBackup({
+    syncAction: async (emit, files) => {
+      const p = '/data/storage/el2/cloud/arkclash-backup.zip';
+      assert.equal(files.has(p), true);
+      files.set(p, { ...files.get(p), location: 3 });
+      emit({ state: 4, error: 0 });
+    }
+  });
+  const ok = await state.syncNow(context);
+  assert.equal(ok, true);
+  assert.deepEqual(env.exported, [{ scope: 'all', targetPath: '/data/storage/el2/cloud/arkclash-backup.zip' }]);
+  assert.equal(state.status, 'synced');
+  assert.equal(state.archiveExists, true);
+  assert.equal(state.archiveSize, 4096);
+  assert.equal(state.lastError, '');
+  assert.equal(env.saved.cloudSyncUserEnabled, true);
+  assert.ok(env.saved.cloudLastSyncedAt > 0);
+});
+
+test('FileSync 报错 22400001 / 云空间已满 / 22400002 / 22400003 时准确映射错误且不伪装 synced', async () => {
+  const off = loadCloudBackup({
+    syncAction: async () => { throw Object.assign(new Error('not ready'), { code: 22400001 }); }
+  });
+  assert.equal(await off.state.syncNow(off.context), false);
+  assert.equal(off.state.lastError, 'switch_off');
+  assert.equal(off.state.status, 'disabled');
+
+  const full = loadCloudBackup({
+    syncAction: async (emit) => { emit({ state: 1, error: 5 }); }
+  });
+  assert.equal(await full.state.syncNow(full.context), false);
+  assert.equal(full.state.lastError, 'storage_full');
+  assert.equal(full.state.status, 'pending');
+
+  const lowBat = loadCloudBackup({
+    syncAction: async () => { throw Object.assign(new Error('battery'), { code: 22400003 }); }
+  });
+  assert.equal(await lowBat.state.syncNow(lowBat.context), false);
+  assert.equal(lowBat.state.lastError, 'battery');
+});
+
+test('prepareRestoreFile 对仅云端归档自动调用 CloudFileCache 下载后再返回路径', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const { state, context } = loadCloudBackup({
+    files: { [target]: { size: 8192, mtime: 1700000000, location: 2 } }
+  });
+  await state.refresh(context);
+  assert.equal(state.archiveExists, true);
+  assert.equal(state.archiveCloudOnly, true);
+
+  const path = await state.prepareRestoreFile(context);
+  assert.equal(path, target);
+  assert.equal(state.archiveCloudOnly, false);
+});
+
+test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，失败回退系统设置首页且绝不传无效 uri', async () => {
+  const primary = loadCloudBackup();
+  assert.equal(await primary.state.openCloudSettings(primary.context), true);
+  assert.deepEqual(primary.env.openLinkCalls, [{
+    link: 'hicloud://cloudDrive/getInfo?path=MainActivity',
+    opts: { appLinkingOnly: false }
+  }]);
+  assert.equal(primary.env.startAbilityCalls.length, 0);
+
+  const fallback = loadCloudBackup({
+    openLinkError: Object.assign(new Error('no handler'), { code: 16000019 }),
+    startAbilityFailFirst: true
+  });
+  assert.equal(await fallback.state.openCloudSettings(fallback.context), true);
+  assert.deepEqual(fallback.env.startAbilityCalls, [
+    { bundleName: 'com.huawei.hmos.clouddrive', abilityName: 'MainAbility' },
+    { bundleName: 'com.huawei.hmos.settings', abilityName: 'com.huawei.hmos.settings.MainAbility' }
+  ]);
+  for (const call of fallback.env.startAbilityCalls) {
+    assert.equal('uri' in call, false);
+  }
+});

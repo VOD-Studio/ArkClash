@@ -1,11 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { CloudBackupState, cloudBackupState } from '../../client/CloudBackup';
+import { CloudBackupState, cloudBackupState, CloudSyncErrorKey } from '../../client/CloudBackup';
 import { appAppearance, AppearanceState } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { formatUpdatedAgo } from '../../components/Format';
+import { formatBytes, formatUpdatedAgo } from '../../components/Format';
 import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
@@ -92,6 +92,9 @@ export struct BackupPage {
       case 'backup_dav_settings': return $r('app.string.backup_error_dav_settings');
       case 'backup_dav_network': return $r('app.string.backup_error_dav_network');
       case 'backup_dav_response': return $r('app.string.backup_error_dav_response');
+      case 'backup_cloud_empty': return $r('app.string.backup_cloud_err_empty');
+      case 'backup_cloud_download': return $r('app.string.backup_cloud_err_download');
+      case 'backup_cloud_unavailable': return $r('app.string.backup_cloud_unavailable');
       default: return $r('app.string.backup_error_io');
     }
   }
@@ -203,9 +206,16 @@ export struct BackupPage {
     };
     try {
       if (restore) {
-        const file = target === 'local' ? await chooseBackupFile(context) : '';
+        let file: string | undefined = '';
+        if (target === 'local') {
+          file = await chooseBackupFile(context);
+        } else if (target === 'cloud') {
+          this.operationPhase = 'transfer';
+          file = await this.cloud.prepareRestoreFile(context);
+        }
         if (file === undefined) { return; }
-        const outcome = await restoreBackup(context, target, scope, policy, file, dav, control,
+        const restoreTarget: BackupDestination = target === 'cloud' ? 'local' : target;
+        const outcome = await restoreBackup(context, restoreTarget, scope, policy, file, dav, control,
           (plan: BackupPlan): Promise<boolean> => this.confirmOverwrite(plan));
         if (outcome.canceled) { return; }
         if (!outcome.plan?.changes && !outcome.plan?.settings) {
@@ -215,6 +225,7 @@ export struct BackupPage {
         this.pendingApply = outcome.pendingApply;
         this.onChanged();
         await this.load(true);
+        await this.cloud.refresh(context);
         this.notify(this.pendingApply ? $r('app.string.backup_restore_pending') : $r('app.string.backup_restored'));
       } else {
         const saved = await exportBackup(context, target, scope, dav, control,
@@ -278,12 +289,86 @@ export struct BackupPage {
     }
   }
 
-  private async enableCloudSync(): Promise<void> {
-    const ok = await this.cloud.enableAndSync(this.context());
-    if (ok) {
-      this.notify($r('app.string.backup_cloud_synced'));
-    } else {
-      this.cloud.openCloudSettings(this.context());
+  private cloudErrorText(key: CloudSyncErrorKey): ResourceStr {
+    switch (key) {
+      case 'switch_off': return $r('app.string.backup_cloud_err_switch_off');
+      case 'network': return $r('app.string.backup_cloud_err_network');
+      case 'wifi': return $r('app.string.backup_cloud_err_wifi');
+      case 'battery': return $r('app.string.backup_cloud_err_battery');
+      case 'storage_full': return $r('app.string.backup_cloud_err_storage_full');
+      case 'local_full': return $r('app.string.backup_cloud_err_local_full');
+      case 'overheat': return $r('app.string.backup_cloud_err_overheat');
+      case 'server': return $r('app.string.backup_cloud_err_server');
+      default: return $r('app.string.backup_error_io');
+    }
+  }
+
+  private cloudTitle(): ResourceStr {
+    if (this.cloud.status === 'synced') {
+      return $r('app.string.backup_cloud_synced');
+    }
+    if (this.cloud.status === 'pending') {
+      return $r('app.string.backup_cloud_pending');
+    }
+    return $r('app.string.backup_cloud_title');
+  }
+
+  private cloudSubtitle(): ResourceStr {
+    if (this.cloud.status === 'synced') {
+      return this.cloud.lastSyncedAt > 0 ?
+        formatUpdatedAgo(this.cloud.lastSyncedAt, Date.now()) : $r('app.string.backup_cloud_huawei');
+    }
+    if (this.cloud.status === 'pending') {
+      return this.cloud.lastError !== '' ?
+        this.cloudErrorText(this.cloud.lastError) : $r('app.string.backup_cloud_waiting');
+    }
+    if (this.cloud.status === 'unavailable') {
+      return $r('app.string.backup_cloud_unavailable');
+    }
+    if (this.cloud.lastError === 'switch_off') {
+      return $r('app.string.backup_cloud_err_switch_off');
+    }
+    if (this.cloud.archiveExists) {
+      return $r('app.string.backup_cloud_found');
+    }
+    return $r('app.string.backup_cloud_off');
+  }
+
+  private async openCloudSpace(): Promise<void> {
+    const opened = await this.cloud.openCloudSettings(this.context());
+    if (!opened) {
+      this.notify($r('app.string.backup_cloud_open_failed'));
+    }
+  }
+
+  private async triggerCloudSync(): Promise<void> {
+    if (this.busy || this.cloud.busy) {
+      return;
+    }
+    this.canceled = false;
+    this.busy = true;
+    this.restoring = false;
+    this.operationPhase = 'idle';
+    const control: BackupControl = {
+      phase: (current: BackupPhase): void => { this.operationPhase = current; },
+      canceled: (): boolean => this.canceled
+    };
+    try {
+      const ok = await this.cloud.syncNow(this.context(), 'all', control);
+      if (ok) {
+        this.notify(this.cloud.status === 'synced' ?
+          $r('app.string.backup_cloud_synced') : $r('app.string.backup_cloud_waiting'));
+      } else if (!this.canceled) {
+        if (this.cloud.lastError === 'switch_off') {
+          this.notify($r('app.string.backup_cloud_err_switch_off'));
+          await this.openCloudSpace();
+        } else if (this.cloud.lastError !== '') {
+          this.notify(this.cloudErrorText(this.cloud.lastError));
+        }
+      }
+    } finally {
+      this.busy = false;
+      this.operationPhase = 'idle';
     }
   }
 
@@ -306,58 +391,76 @@ export struct BackupPage {
     Column() {
       Row({ space: 12 }) {
         Stack() {
-          SymbolIcon({ symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'), iconSize: 26, iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') : this.appStyle.palette.brand })
+          SymbolIcon({
+            symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'),
+            iconSize: 26,
+            iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') :
+              (this.cloud.status === 'pending' && this.cloud.lastError !== '' ?
+                $r('app.color.warning') : this.appStyle.palette.brand)
+          })
         }
         .width(42)
         .height(42)
         .flexShrink(0)
 
         Column({ space: 2 }) {
-          Text(this.cloud.status === 'synced' ? $r('app.string.backup_cloud_synced') : $r('app.string.backup_cloud_title'))
+          Text(this.cloudTitle())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(16)
             .fontWeight(600)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
-          Text(this.cloud.status === 'synced' ?
-            (this.cloud.lastSyncedAt > 0 ? formatUpdatedAgo(this.cloud.lastSyncedAt, Date.now()) : $r('app.string.backup_cloud_huawei')) :
-            (this.cloud.status === 'unavailable' ? $r('app.string.backup_cloud_unavailable') : $r('app.string.backup_cloud_off')))
+          Text(this.cloudSubtitle())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        if (this.cloud.status !== 'synced' && this.cloud.status !== 'unavailable') {
+        if (this.cloud.status !== 'unavailable') {
           Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
             if (this.cloud.busy) {
-              LoadingProgress().width(16).height(16).color(this.appStyle.palette.onBrand)
+              LoadingProgress().width(16).height(16).color(
+                this.cloud.status === 'disabled' ? this.appStyle.palette.onBrand : this.appStyle.palette.brand)
             } else {
-              Text($r('app.string.backup_cloud_enable'))
+              Text(this.cloud.status === 'disabled' ?
+                $r('app.string.backup_cloud_enable') : $r('app.string.backup_cloud_sync_now'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.appStyle.palette.onBrand)
+                .fontColor(this.cloud.status === 'disabled' ?
+                  this.appStyle.palette.onBrand : this.appStyle.palette.brand)
             }
           }
           .height(32)
           .padding({ left: 14, right: 14 })
-          .backgroundColor(this.appStyle.palette.brand)
-          .enabled(!this.cloud.busy)
-          .onClick((): void => { this.enableCloudSync(); })
+          .backgroundColor(this.cloud.status === 'disabled' ?
+            this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
+          .enabled(!this.busy && !this.cloud.busy)
+          .onClick((): void => { this.triggerCloudSync(); })
         }
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 14, bottom: 14 })
       .alignItems(VerticalAlign.Center)
 
-      if (this.cloud.status === 'synced') {
+      if (this.cloud.status !== 'unavailable' && this.cloud.archiveExists) {
+        this.Rule()
+        ListRow({
+          title: $r('app.string.backup_cloud_restore'),
+          value: formatBytes(this.cloud.archiveSize),
+          onTap: (): void => this.operate('cloud', true)
+        }).enabled(!this.busy && !this.cloud.busy)
+      }
+
+      if (this.cloud.status !== 'unavailable') {
         this.Rule()
         ListRow({
           title: $r('app.string.backup_cloud_manage'),
-          onTap: (): void => this.cloud.openCloudSettings(this.context())
+          onTap: (): void => { this.openCloudSpace(); }
         })
       }
     }
@@ -606,7 +709,7 @@ export struct BackupPage {
       Scroll() {
         Column({ space: 16 }) {
           this.CloudCard()
-          if (this.cloud.status === 'synced') {
+          if (this.cloud.archiveExists && (this.cloud.status === 'synced' || this.cloud.status === 'pending')) {
             this.CloudSummarySection()
           }
           this.OtherMethodsSection()
