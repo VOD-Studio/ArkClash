@@ -391,6 +391,7 @@ func TestProvidersMutexAndStaleConfigRejection(t *testing.T) {
 	home := t.TempDir()
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
 	var blockProxy atomic.Bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -409,6 +410,7 @@ func TestProvidersMutexAndStaleConfigRejection(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	defer unblock()
 
 	cfgA := fmt.Sprintf(`mode: rule
 proxy-providers:
@@ -433,6 +435,10 @@ rules:
   - MATCH,DIRECT
 `, srv.URL, home, srv.URL, home)
 	bootID, revA := providerTestStart(t, home, "p-a", cfgA)
+	// 初始下载也访问同一路径，等后台按顺序加载完 proxy 和 rule 后再阻塞手动更新。
+	waitForCondition(t, 3*time.Second, "initial HTTP rule provider match", func() bool {
+		return tunnel.RuleProviders()["same"].Match(&C.Metadata{Host: "fast.example.test"}, C.RuleMatchHelper{})
+	})
 	blockProxy.Store(true)
 
 	var wg sync.WaitGroup
@@ -488,7 +494,7 @@ rules:
 	if err := reload(cfgBPath, "p-b", nil); err != nil {
 		t.Fatalf("reload to p-b: %v", err)
 	}
-	close(release)
+	unblock()
 	wg.Wait()
 
 	if firstCode != http.StatusConflict || !strings.Contains(firstBody, "provider_stale_config") {
