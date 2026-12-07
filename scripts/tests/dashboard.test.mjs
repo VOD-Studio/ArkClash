@@ -716,6 +716,27 @@ try {
   respondProbe(requests.at(-1), { ip: '198.51.100.2', type: 'isp' }); await flush();
   assert.equal(exit.quality.type, 'residential'); assert.equal(exit.quality.level, 'good');
   assert.equal(exit.qualityBusy, false); assert.equal(exit.busy, false);
+  // 已连接态下路由 revision 连续递增（如后台自动组测速完成）：保留已显示的 IP 与质量并标为 stale，不回退骨架屏。
+  exit.observe('/unused', 'route-c', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
+  assert.equal(exit.stale, true); assert.equal(exit.busy, true);
+  respond(requests.at(-1), { message: 'route changed' }, 409); await flush();
+  assert.equal(exit.failure, 'routeChanged'); assert.equal(exit.result.ip, '198.51.100.2');
+  assert.equal(exit.quality.level, 'good'); assert.equal(exit.stale, true);
+  exit.observe('/unused', 'route-d', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
+  respondProbe(requests.at(-1), { ip: '198.51.100.2', country_code: 'US' }, 200, 8); await flush();
+  assert.equal(exit.stale, false); assert.equal(exit.quality.level, 'good'); assert.equal(exit.busy, false);
+  // 真实换到新出口 IP 时替换为新 IP 并重查质量，同 boot 下的后续 revision 不丢弃匹配 result.ip 的质量结果。
+  exit.observe('/unused', 'route-e', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.stale, true);
+  respondProbe(requests.at(-1), { ip: '198.51.100.8', country_code: 'JP' }, 200, 9); await flush();
+  assert.equal(exit.result.ip, '198.51.100.8'); assert.equal(exit.quality, undefined); assert.equal(exit.qualityBusy, true);
+  respondProbe(requests.at(-1), { ip: '198.51.100.8', type: 'business' }, 200, 10); await flush();
+  assert.equal(exit.quality.ip, '198.51.100.8'); assert.equal(exit.quality.type, 'business'); assert.equal(exit.busy, false);
+  // 手动刷新继续保持严格 409 失效语义；先切回原测试 IP 供后续断言复用。
+  exit.observe('/unused', 'route-b', true, true); await flush();
+  respondProbe(requests.at(-1), { ip: '198.51.100.2', country_code: 'US' }, 200, 11); await flush();
   const retry = exit.refresh(); await flush(); respondProbe(requests.at(-1), {}, 500);
   await flush(); respondProbe(requests.at(-1), { success: false }); await retry;
   assert.equal(exit.failed, true); assert.equal(exit.stale, true); assert.equal(exit.result.ip, '198.51.100.2');

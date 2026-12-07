@@ -855,12 +855,15 @@ export class Connection {
         this.netCheckQueued = false;
         let netId = 0;
         let bearers = '';
+        let isVpn = false;
         try {
           const handle = await networkConnection.getDefaultNet();
           netId = handle?.netId ?? 0;
           if (netId > 0) {
             const cap = await networkConnection.getNetCapabilities(handle);
-            bearers = this.sortedBearers(cap?.bearerTypes);
+            const rawBearers = cap?.bearerTypes ?? [];
+            isVpn = rawBearers.includes(networkConnection.NetBearType.BEARER_VPN);
+            bearers = this.sortedBearers(rawBearers);
           }
         } catch (_error) {
           if (!this.netCheckQueued) {
@@ -870,6 +873,13 @@ export class Connection {
         }
         if (!this.foreground || generation !== this.netCheckGeneration) {
           return;
+        }
+        // VPN 建立/回收瞬间默认网络回调可能短暂返回 BEARER_VPN，不视为底层物理网络切换。
+        if (isVpn) {
+          if (!this.netCheckQueued) {
+            break;
+          }
+          continue;
         }
         if (this.defaultNetId === -1) {
           this.defaultNetId = netId;

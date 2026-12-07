@@ -79,18 +79,25 @@ export class ExitIpProbe {
   private qualityCache: Map<string, ExitIpQuality> = new Map();
 
   observe(filesDir: string, route: string, routed: boolean, active: boolean): void {
-    const changed = route !== this.route || routed !== this.routed;
+    const routedChanged = routed !== this.routed;
+    const changed = route !== this.route || routedChanged;
     this.filesDir = filesDir;
     if (changed) {
       this.cancel();
       this.route = route;
       this.routed = routed;
-      this.result = undefined;
-      this.quality = undefined;
+      // 保持在已连接转发态时（如刚连上后后台自动测速组陆续更新 revision），保留已显示的出口 IP 与质量并标为 stale，
+      // 待新探测返回后原地替换，避免出口卡片反复回退骨架屏。
+      if (routedChanged || !routed) {
+        this.result = undefined;
+        this.quality = undefined;
+        this.stale = false;
+      } else {
+        this.stale = this.result !== undefined;
+      }
       this.qualityFailed = false;
       this.failed = false;
       this.failure = '';
-      this.stale = false;
       this.lastStartedAt = 0;
     }
     this.observing = active;
@@ -186,9 +193,13 @@ export class ExitIpProbe {
         this.failed = true;
         this.failure = e instanceof RoutedProbeError ? e.reason : 'transport';
         if (this.failure === 'routeChanged') {
-          this.result = undefined;
-          this.quality = undefined;
-          this.stale = false;
+          if (forceQuality || !routed) {
+            this.result = undefined;
+            this.quality = undefined;
+            this.stale = false;
+          } else {
+            this.stale = this.result !== undefined;
+          }
         }
       }
     } finally {
@@ -227,7 +238,8 @@ export class ExitIpProbe {
           if (generation !== this.generation || this.result !== result) {
             return;
           }
-          if (response.bootId !== result.bootId || response.revision !== result.revision) {
+          // 质量结果按 result.ip 强校验且跨路由缓存；后台自动探测时同 boot 的无关自动组 revision 递增不应丢弃有效结果。
+          if (response.bootId !== result.bootId || (force && response.revision !== result.revision)) {
             throw new RoutedProbeError('routeChanged');
           }
           if (response.status !== 200) {

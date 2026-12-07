@@ -1282,6 +1282,15 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   });
   await settle();
   assert.equal(connection.routeRevision, initialRoute, '带宽抖动不误清路由');
+  // VPN 建立瞬间默认网络若短暂返回 BEARER_VPN，不得误判为底层物理网络切换。
+  defaultNet = { netId: 102, bearerTypes: [4] };
+  firstNet.emit('netAvailable', { netId: 102 });
+  await settle();
+  assert.equal(connection.routeRevision, initialRoute, '默认网络短暂返回 VPN 不误清路由');
+  defaultNet = { netId: 100, bearerTypes: [1] };
+  firstNet.emit('netAvailable', { netId: 100 });
+  await settle();
+  assert.equal(connection.routeRevision, initialRoute, '恢复原物理网络后仍不误清路由');
 
   // 模拟 Index.ets onPageShow 同步连续触发 observe(true) + ensureReady(true)（含多网回调重放）。
   connection.observe(context, false);
