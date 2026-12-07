@@ -1,13 +1,32 @@
-<img src="docs/assets/icon.png" width="96" alt="ArkClash 图标">
+<p align="center">
+  <img src="docs/assets/readme-hero.webp" alt="ArkClash：原生 HarmonyOS NEXT 代理客户端，左侧是图标和名称，右侧是仪表盘、贡献回顾和工具三张界面截图">
+</p>
 
-# ArkClash
+<p align="center">
+  <a href="https://github.com/VOD-Studio/ArkClash/actions/workflows/ci.yml"><img src="https://github.com/VOD-Studio/ArkClash/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/VOD-Studio/ArkClash/releases/latest"><img src="https://img.shields.io/github/v/release/VOD-Studio/ArkClash?label=release" alt="最新版本"></a>
+</p>
 
-[![CI](https://github.com/VOD-Studio/ArkClash/actions/workflows/ci.yml/badge.svg)](https://github.com/VOD-Studio/ArkClash/actions/workflows/ci.yml)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+**ArkClash** 是为 HarmonyOS NEXT 原生写的代理客户端：界面用 ArkTS / ArkUI，内核是 [mihomo](https://github.com/MetaCubeX/mihomo)（Go，交叉编译成 `libclash.so`）。交互参考 [FlClash](https://github.com/chen08209/FlClash)，目标是在同一台真机上比同类客户端更快、更省电、更稳。
 
-基于 mihomo 的原生 HarmonyOS NEXT 代理客户端。
+- **原生**：界面进程只管界面，内核和 TUN 在独立的 VPN 进程里，两边只通过 mihomo controller 和文件通信。
+- **轻**：先用缓存状态渲染，内核状态异步获取；流量、连接和日志走推送，页面不可见就退订。
+- **全**：订阅、节点链接、本地 YAML、Tailscale 出站、规则覆写、应用黑白名单、备份与恢复都在应用里完成。
 
-<img src="docs/assets/screenshot-dashboard.webp" width="400" alt="ArkClash 仪表盘由左下至右上的斜线分隔，上方亮色，下方暗色，状态卡片和启动按钮可见">
+## 看一眼
+
+<p align="center">
+  <img src="docs/assets/readme-gallery.webp" alt="ArkClash 的四个界面：仪表盘、工具、主题和贡献回顾">
+</p>
+
+仪表盘一屏看完速率、服务状态和出口；工具页把连接、请求、DNS 和规则收在一起；主题支持浅色、深色和自定义主题色。
+
+「关于 → 贡献者」里还藏着一段用贡献者头像做的动画：头像依次登场，拆成方块，一道幕扫过去，拼成 ArkClash 的图标。拼好之后可以用手指划开方块，点一块看这位贡献者的详情。
+
+<p align="center">
+  <img src="docs/assets/readme-replay.webp" alt="贡献回顾的三个阶段：头像依次登场、拆成方块、拼成 ArkClash 图标">
+</p>
 
 ## 安装
 
@@ -32,13 +51,22 @@
 
 ## 功能
 
+**连接与节点**
 - 内核就绪后可在连接 VPN 前选择节点和执行延迟测试。每份配置单独保存节点选择。
 - 支持 Tailscale 出站、MagicDNS 和出口节点。首次使用时可在「代理」长按 Tailscale 节点，通过浏览器登录。
+- VPN 进程被系统回收后自动重连。在「工具 → 运行」可开启「打开应用时连接」与「后台保活」（手机与平板使用数据传输实况窗，PC/2in1 自动优先使用计算任务），退到后台也能立即重连。
+
+**配置与订阅**
 - 支持扫码、从相册导入二维码、更新 age 加密订阅，也可编辑 YAML 或组装自定义配置。
 - 可用附加规则和 JavaScript 覆写配置，管理本地节点库、规则集、筛选预设及代理组图标。
-- 仪表盘显示实时速率、连接统计和出口 IP，支持检查连通性与应用更新。工具页提供实时连接、近期请求、DNS 查询和日志。
-- 内置 MMDB 和 GEOSITE，支持自定义 Geo 下载源和自动更新。可调整 VPN 网络设置、应用黑白名单（可从系统应用选择器直接选已安装应用）和主题，并通过本地 ZIP 或 WebDAV 备份与恢复。
-- VPN 进程被系统回收后自动重连。在「工具 → 运行」可开启「打开应用时连接」与「后台保活」（手机与平板使用数据传输实况窗，PC/2in1 自动优先使用计算任务），退到后台也能立即重连。
+
+**观测与排查**
+- 仪表盘显示实时速率、连接统计和出口 IP，支持检查连通性与应用更新。
+- 工具页提供实时连接、近期请求、DNS 查询和日志。
+
+**系统与外观**
+- 内置 MMDB 和 GEOSITE，支持自定义 Geo 下载源和自动更新。
+- 可调整 VPN 网络设置、应用黑白名单（可从系统应用选择器直接选已安装应用）和主题，并通过本地 ZIP 或 WebDAV 备份与恢复。
 
 ## 真机验证
 
@@ -63,6 +91,7 @@ make run       # 安装到连着的手机并启动
 
 | 文档 | 内容 |
 |---|---|
+| [使用指南](docs/usage.md) | 安装发布包、配置与订阅、进阶设置 |
 | [更新日志](CHANGELOG.md) | 各版本的功能与修复 |
 | [架构](docs/architecture.md) | 进程划分、连接流程、目录分层 |
 | [决策记录](docs/adr/) | 关键技术取舍和理由 |
