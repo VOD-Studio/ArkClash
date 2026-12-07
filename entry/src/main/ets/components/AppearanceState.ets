@@ -23,9 +23,13 @@ export class AppearanceSettings {
   swatches: number[];
   style: AppearanceColorStyle = 'vivid';
   floating: boolean = true;
+  // 悬浮页签栏旁的连接按钮（迷你栏）。关闭后只在首页眼罩上连接和断开。
+  runButton: boolean = true;
   motion: AppearanceMotion = 'slide';
   glass: AppearanceGlass = 'standard';
   font: string = '';
+  // 图标集：line 细线 / solid 圆润实心 / glass 通透玻璃 / bold 粗线圆润 / flow 流光描边 / sticker 手绘贴纸。
+  iconSet: string = 'bold';
   customScale: boolean = false;
   scale: number = 1;
 
@@ -40,9 +44,11 @@ export class AppearanceSettings {
     copy.seed = this.seed;
     copy.style = this.style;
     copy.floating = this.floating;
+    copy.runButton = this.runButton;
     copy.motion = this.motion;
     copy.glass = this.glass;
     copy.font = this.font;
+    copy.iconSet = this.iconSet;
     copy.customScale = this.customScale;
     copy.scale = this.scale;
     return copy;
@@ -69,14 +75,17 @@ function decodeAppearance(text: string): AppearanceSettings {
   }
   const seed = raw['seed'];
   if (typeof seed === 'number') {
-    config.seed = seed === 0 || config.swatches.includes(seed) ? seed : 0;
+    config.seed = seed === 0 || validSeed(seed) ? seed : 0;
   }
   config.pureBlack = raw['pureBlack'] === true;
   config.floating = raw['floating'] !== false;
+  config.runButton = raw['runButton'] !== false;
   config.motion = raw['motion'] === 'fade' ? 'fade' : 'slide';
   const glass = raw['glass'];
   if (glass === 'none' || glass === 'ultra') { config.glass = glass as AppearanceGlass; }
   if (typeof raw['font'] === 'string') { config.font = raw['font'] as string; }
+  const iconSet = raw['iconSet'];
+  if (iconSet === 'line' || iconSet === 'solid' || iconSet === 'glass' || iconSet === 'flow' || iconSet === 'sticker') { config.iconSet = iconSet as string; }
   config.customScale = raw['customScale'] === true;
   const scale = raw['scale'];
   if (typeof scale === 'number' && Number.isFinite(scale) && scale >= TEXT_SCALE_MIN && scale <= TEXT_SCALE_MAX) {
@@ -120,6 +129,7 @@ export class AppearanceState {
   @Trace dark: boolean = false;
   @Trace fontFamily: string = '';
   @Trace floating: boolean = true;
+  @Trace runButton: boolean = true;
   @Trace motion: AppearanceMotion = 'slide';
   @Trace glass: AppearanceGlass = 'standard';
   @Trace systemSeed: number = DEFAULT_APPEARANCE_SEED;
@@ -252,6 +262,7 @@ export class AppearanceState {
     this.config = next;
     this.fontFamily = next.font;
     this.floating = next.floating;
+    this.runButton = next.runButton;
     this.motion = next.motion;
     this.glass = next.glass;
     if (previous.mode !== next.mode) {

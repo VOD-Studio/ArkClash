@@ -230,7 +230,7 @@
     },
     {
       "name": "traffic_total",
-      "value": "累计 %s"
+      "value": "共 %s"
     },
     {
       "name": "usage_used",
@@ -275,10 +275,6 @@
     {
       "name": "download_failed",
       "value": "下载失败：%s"
-    },
-    {
-      "name": "proxies_empty",
-      "value": "代理组页面开发中"
     },
     {
       "name": "proxies_empty_hint",
@@ -505,16 +501,16 @@
       "value": "连接后显示"
     },
     {
-      "name": "card_status",
-      "value": "状态"
+      "name": "dash_last_latency",
+      "value": "上次延迟"
     },
     {
-      "name": "card_speed",
-      "value": "网络速度"
+      "name": "dash_latency",
+      "value": "延迟"
     },
     {
-      "name": "card_mode",
-      "value": "出站模式"
+      "name": "card_exit",
+      "value": "出口"
     },
     {
       "name": "card_profile",
@@ -573,12 +569,8 @@
       "value": "点左边的按钮连接"
     },
     {
-      "name": "chip_running",
-      "value": "运行中"
-    },
-    {
-      "name": "uptime_label",
-      "value": "运行时长"
+      "name": "bar_traffic_stale",
+      "value": "流量暂未更新"
     },
     {
       "name": "connect_time_label",
@@ -643,10 +635,6 @@
     {
       "name": "usage_warn_expired",
       "value": "订阅已到期"
-    },
-    {
-      "name": "group_count_unit",
-      "value": "个"
     },
     {
       "name": "exit_local",
@@ -719,6 +707,14 @@
     {
       "name": "card_memory",
       "value": "内存信息"
+    },
+    {
+      "name": "card_traffic_usage",
+      "value": "流量使用"
+    },
+    {
+      "name": "dash_usage_today",
+      "value": "今日"
     },
     {
       "name": "mem_core",
@@ -930,7 +926,7 @@
     },
     {
       "name": "dash_add_cards",
-      "value": "添加卡片"
+      "value": "添加组件"
     },
     {
       "name": "dash_check",
@@ -953,20 +949,16 @@
       "value": "复制 IP"
     },
     {
-      "name": "dash_delay_timeout",
-      "value": "节点检测超时"
-    },
-    {
       "name": "dash_done",
       "value": "完成"
     },
     {
       "name": "dash_drag_hint",
-      "value": "拖动此处排序，也可使用上移和下移按钮"
+      "value": "长按卡片后拖动排序"
     },
     {
       "name": "dash_edit_cards",
-      "value": "编辑卡片"
+      "value": "编辑组件"
     },
     {
       "name": "dash_edit_hint",
@@ -994,7 +986,7 @@
     },
     {
       "name": "dash_hide_ip",
-      "value": "隐藏出口 IP"
+      "value": "隐藏 IP"
     },
     {
       "name": "dash_lan_failed",
@@ -1007,10 +999,6 @@
     {
       "name": "dash_mode_failed",
       "value": "模式未能生效，仍显示最后确认的模式"
-    },
-    {
-      "name": "dash_mode_pending",
-      "value": "正在应用模式…"
     },
     {
       "name": "dash_move_down",
@@ -1041,20 +1029,12 @@
       "value": "订阅配置"
     },
     {
-      "name": "dash_profile_switch",
-      "value": "切换"
-    },
-    {
       "name": "dash_profile_updated",
       "value": "更新于 %s"
     },
     {
       "name": "dash_profile_usage",
       "value": "已用 %d%%"
-    },
-    {
-      "name": "dash_proxy_running",
-      "value": "本地代理运行中"
     },
     {
       "name": "dash_remove",
@@ -1175,10 +1155,6 @@
     {
       "name": "dash_traffic_window",
       "value": "最近 30 秒 · 空白区为未采样时段"
-    },
-    {
-      "name": "dash_tun_running",
-      "value": "VPN 运行中"
     },
     {
       "name": "dash_ui_pss_swap",
@@ -1497,10 +1473,6 @@
       "value": "节点已切换，但连接清理失败，已有连接可能仍使用原节点。"
     },
     {
-      "name": "proxy_clear_search",
-      "value": "清除搜索"
-    },
-    {
       "name": "proxy_collapse_group",
       "value": "收起代理组"
     },
@@ -1519,10 +1491,6 @@
     {
       "name": "proxy_density_standard",
       "value": "标准"
-    },
-    {
-      "name": "proxy_direct_empty",
-      "value": "当前为直连模式，可在仪表盘切换出站模式。"
     },
     {
       "name": "proxy_dynamic_offline",
@@ -1565,10 +1533,6 @@
       "value": "纯图标"
     },
     {
-      "name": "proxy_jump_group",
-      "value": "跳转代理组"
-    },
-    {
       "name": "proxy_layout_density",
       "value": "网格布局"
     },
@@ -1579,10 +1543,6 @@
     {
       "name": "proxy_load_failed",
       "value": "读取代理组失败"
-    },
-    {
-      "name": "proxy_load_failed_hint",
-      "value": "请检查连接或配置后重试。"
     },
     {
       "name": "proxy_loading",
@@ -1638,7 +1598,7 @@
     },
     {
       "name": "proxy_search_empty_hint",
-      "value": "可使用名称和类型，多个词需同时匹配。"
+      "value": "可搜名称和类型"
     },
     {
       "name": "proxy_selection_failed",
@@ -1885,18 +1845,6 @@
       "value": "IP 归属机构"
     },
     {
-      "name": "dash_card_description_status",
-      "value": "出口 IP 与运行状态"
-    },
-    {
-      "name": "dash_card_description_connections",
-      "value": "活跃连接、最近请求与 DNS 查询统计"
-    },
-    {
-      "name": "dash_card_description_memory",
-      "value": "界面与内核的实际内存口径"
-    },
-    {
       "name": "proxy_menu_size",
       "value": "尺寸"
     },
@@ -1911,10 +1859,6 @@
     {
       "name": "proxy_layout_tight",
       "value": "紧凑"
-    },
-    {
-      "name": "proxy_groups",
-      "value": "策略组"
     },
     {
       "name": "proxy_search_close",
@@ -1979,10 +1923,6 @@
     {
       "name": "dash_used_short",
       "value": "已用"
-    },
-    {
-      "name": "dash_profile_updated_prefix",
-      "value": "更新于"
     },
     {
       "name": "dash_service_shown",
@@ -2218,7 +2158,7 @@
     },
     {
       "name": "diagnostics_close_all",
-      "value": "关闭全部"
+      "value": "关闭全部连接"
     },
     {
       "name": "diagnostics_close_all_hint",
@@ -2226,7 +2166,7 @@
     },
     {
       "name": "diagnostics_clear_cache",
-      "value": "清 DNS 缓存"
+      "value": "清空 DNS 缓存"
     },
     {
       "name": "diagnostics_copy_host",
@@ -3866,7 +3806,7 @@
     },
     {
       "name": "local_proxy_title",
-      "value": "代理"
+      "value": "本地节点"
     },
     {
       "name": "local_proxy_add",
@@ -4034,7 +3974,7 @@
     },
     {
       "name": "proxy_filters_title",
-      "value": "筛选"
+      "value": "代理过滤器"
     },
     {
       "name": "proxy_filter_label",
@@ -4134,7 +4074,7 @@
     },
     {
       "name": "icon_sets_title",
-      "value": "图标集"
+      "value": "图标库"
     },
     {
       "name": "icon_sets_empty",
@@ -5602,15 +5542,23 @@
     },
     {
       "name": "dash_conn_live",
-      "value": "活跃连接"
+      "value": "连接"
     },
     {
       "name": "dash_conn_recent",
-      "value": "最近请求"
+      "value": "请求"
     },
     {
       "name": "dash_conn_dns",
-      "value": "DNS 查询"
+      "value": "DNS"
+    },
+    {
+      "name": "dash_conn_failed",
+      "value": "失败 %d"
+    },
+    {
+      "name": "dash_conn_cached",
+      "value": "缓存 %s"
     },
     {
       "name": "tools_run",
@@ -5655,6 +5603,270 @@
     {
       "name": "run_permission_authorize",
       "value": "授权"
+    },
+    {
+      "name": "dash_quota_total",
+      "value": "共 %s"
+    },
+    {
+      "name": "dash_groups_more",
+      "value": "另有 %d 个代理组"
+    },
+    {
+      "name": "dash_node_count",
+      "value": "%d 个节点"
+    },
+    {
+      "name": "dash_test_all",
+      "value": "全部测速"
+    },
+    {
+      "name": "dash_test_after_connect",
+      "value": "连接后可测速"
+    },
+    {
+      "name": "dash_connect_failed",
+      "value": "连接失败"
+    },
+    {
+      "name": "dash_svc_untested",
+      "value": "未测"
+    },
+    {
+      "name": "dash_svc_restricted",
+      "value": "受限"
+    },
+    {
+      "name": "dash_svc_blocked",
+      "value": "封禁"
+    },
+    {
+      "name": "dash_svc_region",
+      "value": "地区不支持"
+    },
+    {
+      "name": "dash_svc_originals",
+      "value": "仅自制剧"
+    },
+    {
+      "name": "dash_svc_soon",
+      "value": "即将上线"
+    },
+    {
+      "name": "dash_svc_unavailable",
+      "value": "不可用"
+    },
+    {
+      "name": "dash_svc_available",
+      "value": "可用"
+    },
+    {
+      "name": "dash_svc_busy",
+      "value": "繁忙"
+    },
+    {
+      "name": "dash_svc_failed",
+      "value": "失败"
+    },
+    {
+      "name": "dash_check_after_connect",
+      "value": "连接后可检测"
+    },
+    {
+      "name": "dash_service_count",
+      "value": "%d 项检测"
+    },
+    {
+      "name": "dash_service_manage_title",
+      "value": "管理服务"
+    },
+    {
+      "name": "dash_service_manage_hint",
+      "value": "前 4 个显示在首页"
+    },
+    {
+      "name": "dash_exit_after_connect",
+      "value": "连接后获取"
+    },
+    {
+      "name": "dash_exit_hint",
+      "value": "点按查看出口详情"
+    },
+    {
+      "name": "dash_copied_value",
+      "value": "已复制 %s"
+    },
+    {
+      "name": "dash_vpn_off",
+      "value": "未开启"
+    },
+    {
+      "name": "dash_quota_with_days",
+      "value": "共 %s · %d 天"
+    },
+    {
+      "name": "dash_profile_hint",
+      "value": "点按查看配置详情"
+    },
+    {
+      "name": "dash_lan_port",
+      "value": "端口 %d"
+    },
+    {
+      "name": "dash_lan_no_port",
+      "value": "未开放端口"
+    },
+    {
+      "name": "dash_lan_on",
+      "value": "已开启"
+    },
+    {
+      "name": "dash_lan_ethernet",
+      "value": "以太网"
+    },
+    {
+      "name": "dash_lan_cellular",
+      "value": "移动数据"
+    },
+    {
+      "name": "dash_lan_ipv6",
+      "value": "IPv6 可用"
+    },
+    {
+      "name": "dash_lan_no_ipv6",
+      "value": "IPv6 不可用"
+    },
+    {
+      "name": "dash_lan_proxy_hint",
+      "value": "生效后点按复制代理地址"
+    },
+    {
+      "name": "dash_all_added",
+      "value": "已全部添加"
+    },
+    {
+      "name": "dash_records",
+      "value": "连接记录"
+    },
+    {
+      "name": "proxy_select_node",
+      "value": "选择此节点"
+    },
+    {
+      "name": "proxy_pin_node",
+      "value": "设为首选"
+    },
+    {
+      "name": "proxy_type_selector",
+      "value": "手动选择"
+    },
+    {
+      "name": "proxy_type_urltest",
+      "value": "自动测速"
+    },
+    {
+      "name": "proxy_type_fallback",
+      "value": "故障转移"
+    },
+    {
+      "name": "proxy_type_loadbalance",
+      "value": "负载均衡"
+    },
+    {
+      "name": "proxy_direct_node",
+      "value": "不经过代理"
+    },
+    {
+      "name": "proxy_delay_short",
+      "value": "%d ms"
+    },
+    {
+      "name": "proxy_region_groups",
+      "value": "代理组与直连"
+    },
+    {
+      "name": "proxy_region_other",
+      "value": "其他地区"
+    },
+    {
+      "name": "proxy_region_count",
+      "value": "%d 个"
+    },
+    {
+      "name": "proxy_direct_title",
+      "value": "当前是直连模式"
+    },
+    {
+      "name": "proxy_direct_hint",
+      "value": "切到规则后选择才生效"
+    },
+    {
+      "name": "proxy_switch_rule",
+      "value": "切到规则"
+    },
+    {
+      "name": "proxy_rule_switched",
+      "value": "已切到规则"
+    },
+    {
+      "name": "proxy_offline_title",
+      "value": "未连接"
+    },
+    {
+      "name": "proxy_offline_hint",
+      "value": "选择会保存，连接后生效"
+    },
+    {
+      "name": "proxy_no_profile_hint",
+      "value": "导入订阅或本地文件"
+    },
+    {
+      "name": "proxy_core_idle",
+      "value": "内核未启动"
+    },
+    {
+      "name": "proxy_core_idle_hint",
+      "value": "启动后读取代理组"
+    },
+    {
+      "name": "proxy_read_failed",
+      "value": "读取失败"
+    },
+    {
+      "name": "proxy_read_failed_hint",
+      "value": "请检查连接或配置"
+    },
+    {
+      "name": "proxy_groups_empty",
+      "value": "这个配置没有代理组"
+    },
+    {
+      "name": "proxy_groups_empty_hint",
+      "value": "换一个配置试试"
+    },
+    {
+      "name": "proxy_toast_tested",
+      "value": "测速完成"
+    },
+    {
+      "name": "proxy_toast_test_offline",
+      "value": "连接后才能测速"
+    },
+    {
+      "name": "proxy_toast_on_connect",
+      "value": "连接后生效"
+    },
+    {
+      "name": "proxy_toast_on_rule",
+      "value": "切到规则后生效"
+    },
+    {
+      "name": "proxy_toast_pinned",
+      "value": "已设为首选"
+    },
+    {
+      "name": "proxy_toast_unpinned",
+      "value": "已取消首选"
     },
     {
       "name": "event_app_launch",
@@ -6355,6 +6567,1366 @@
     {
       "name": "event_field_build",
       "value": "内核构建号"
+    },
+    {
+      "name": "header_search_clear",
+      "value": "清除搜索词"
+    },
+    {
+      "name": "header_search_close",
+      "value": "收起搜索"
+    },
+    {
+      "name": "tools_search_placeholder",
+      "value": "搜索设置"
+    },
+    {
+      "name": "tools_search_empty_title",
+      "value": "没有匹配的设置"
+    },
+    {
+      "name": "tools_search_empty_hint",
+      "value": "换个关键词试试"
+    },
+    {
+      "name": "tools_group_records",
+      "value": "记录"
+    },
+    {
+      "name": "tools_group_daily",
+      "value": "日常"
+    },
+    {
+      "name": "tools_group_rules",
+      "value": "规则"
+    },
+    {
+      "name": "tools_group_network_kernel",
+      "value": "网络与内核"
+    },
+    {
+      "name": "tools_requests",
+      "value": "请求"
+    },
+    {
+      "name": "tools_traffic_stats",
+      "value": "流量统计"
+    },
+    {
+      "name": "tools_lan_sharing",
+      "value": "局域网共享"
+    },
+    {
+      "name": "tools_rule_test",
+      "value": "规则测试"
+    },
+    {
+      "name": "tools_extensions",
+      "value": "扩展"
+    },
+    {
+      "name": "tools_dns_settings",
+      "value": "DNS"
+    },
+    {
+      "name": "tools_speed_sub",
+      "value": "测速与订阅"
+    },
+    {
+      "name": "tools_kernel_resources",
+      "value": "内核与资源"
+    },
+    {
+      "name": "tools_failed_count",
+      "value": "%d 个失败"
+    },
+    {
+      "name": "tools_today_usage",
+      "value": "今天 %s"
+    },
+    {
+      "name": "tools_run_foreground_only",
+      "value": "仅前台"
+    },
+    {
+      "name": "tools_access_whitelist",
+      "value": "白名单 · %d"
+    },
+    {
+      "name": "tools_access_blacklist",
+      "value": "黑名单 · %d"
+    },
+    {
+      "name": "tools_state_off",
+      "value": "关闭"
+    },
+    {
+      "name": "tools_lan_enabled",
+      "value": "已开启 · %d"
+    },
+    {
+      "name": "tools_count_rules",
+      "value": "%d 条"
+    },
+    {
+      "name": "tools_count_items",
+      "value": "%d 项"
+    },
+    {
+      "name": "tools_count_units",
+      "value": "%d 个"
+    },
+    {
+      "name": "tools_count_sets",
+      "value": "%d 套"
+    },
+    {
+      "name": "tools_dns_overridden",
+      "value": "已覆写"
+    },
+    {
+      "name": "tools_dns_follow",
+      "value": "跟随配置"
+    },
+    {
+      "name": "tools_backup_webdav_bound",
+      "value": "已绑定"
+    },
+    {
+      "name": "tools_about_update_available",
+      "value": "有新版本"
+    },
+    {
+      "name": "tools_coming_soon",
+      "value": "即将上线"
+    },
+    {
+      "name": "tools_search_item_auto_connect",
+      "value": "打开应用时连接"
+    },
+    {
+      "name": "tools_search_item_background_keep",
+      "value": "后台保活"
+    },
+    {
+      "name": "tools_search_item_trusted_wifi",
+      "value": "信任的 Wi-Fi"
+    },
+    {
+      "name": "tools_search_item_live_window",
+      "value": "实况窗"
+    },
+    {
+      "name": "tools_search_item_whitelist",
+      "value": "白名单"
+    },
+    {
+      "name": "tools_search_item_lan_allow",
+      "value": "局域网连接"
+    },
+    {
+      "name": "tools_search_item_port",
+      "value": "端口"
+    },
+    {
+      "name": "tools_search_item_auth",
+      "value": "认证"
+    },
+    {
+      "name": "tools_search_item_display_mode",
+      "value": "显示模式"
+    },
+    {
+      "name": "tools_search_item_accent_color",
+      "value": "主题色"
+    },
+    {
+      "name": "tools_search_item_font_size",
+      "value": "文字大小"
+    },
+    {
+      "name": "tools_search_item_glass",
+      "value": "沉浸光感"
+    },
+    {
+      "name": "tools_search_item_ipv6",
+      "value": "IPv6"
+    },
+    {
+      "name": "tools_search_item_dns_hijack",
+      "value": "DNS 劫持"
+    },
+    {
+      "name": "tools_search_item_mtu",
+      "value": "MTU"
+    },
+    {
+      "name": "tools_search_item_stack",
+      "value": "栈模式"
+    },
+    {
+      "name": "tools_search_item_fakeip",
+      "value": "Fake-IP"
+    },
+    {
+      "name": "tools_search_item_hosts",
+      "value": "Hosts"
+    },
+    {
+      "name": "tools_search_item_test_url",
+      "value": "测速链接"
+    },
+    {
+      "name": "tools_search_item_test_timeout",
+      "value": "测速超时"
+    },
+    {
+      "name": "tools_search_item_ua",
+      "value": "User-Agent"
+    },
+    {
+      "name": "tools_search_item_sub_auto",
+      "value": "订阅自动更新"
+    },
+    {
+      "name": "tools_search_item_log_level",
+      "value": "日志等级"
+    },
+    {
+      "name": "tools_search_item_capture_log",
+      "value": "记录日志"
+    },
+    {
+      "name": "tools_search_item_controller",
+      "value": "外部控制器"
+    },
+    {
+      "name": "tools_search_item_geo",
+      "value": "Geo 数据"
+    },
+    {
+      "name": "tools_search_item_export_diag",
+      "value": "导出诊断"
+    },
+    {
+      "name": "tools_search_item_webdav",
+      "value": "WebDAV"
+    },
+    {
+      "name": "tools_search_item_auto_update",
+      "value": "自动检查更新"
+    },
+    {
+      "name": "records_filter_only",
+      "value": "只看"
+    },
+    {
+      "name": "records_filter_status",
+      "value": "状态"
+    },
+    {
+      "name": "records_only_all",
+      "value": "全部"
+    },
+    {
+      "name": "records_only_proxy",
+      "value": "代理"
+    },
+    {
+      "name": "records_only_direct",
+      "value": "直连"
+    },
+    {
+      "name": "records_only_failed",
+      "value": "只看失败"
+    },
+    {
+      "name": "records_menu_sort",
+      "value": "排序"
+    },
+    {
+      "name": "records_sort_speed",
+      "value": "按速率"
+    },
+    {
+      "name": "records_sort_start_time",
+      "value": "按开始时间"
+    },
+    {
+      "name": "records_sort_traffic",
+      "value": "按流量"
+    },
+    {
+      "name": "records_exit_direct",
+      "value": "直连"
+    },
+    {
+      "name": "records_exit_reject",
+      "value": "拒绝"
+    },
+    {
+      "name": "records_rejected_by_rule",
+      "value": "已被规则拒绝"
+    },
+    {
+      "name": "records_dns_blocked",
+      "value": "已拦截"
+    },
+    {
+      "name": "records_dns_failed",
+      "value": "失败"
+    },
+    {
+      "name": "records_new_connections",
+      "value": "%d 条新连接"
+    },
+    {
+      "name": "records_search_connections",
+      "value": "搜索域名或 IP"
+    },
+    {
+      "name": "records_search_requests",
+      "value": "搜索域名"
+    },
+    {
+      "name": "records_clear_filters",
+      "value": "清除筛选"
+    },
+    {
+      "name": "records_clear_requests",
+      "value": "清空记录"
+    },
+    {
+      "name": "records_clear_requests_title",
+      "value": "清空请求记录？"
+    },
+    {
+      "name": "records_clear_requests_hint",
+      "value": "仅清空当前展示的历史记录，不影响内核运行。"
+    },
+    {
+      "name": "records_confirm_close",
+      "value": "关闭"
+    },
+    {
+      "name": "records_confirm_clear",
+      "value": "清空"
+    },
+    {
+      "name": "records_cleared",
+      "value": "已清空"
+    },
+    {
+      "name": "records_detail_route",
+      "value": "路线"
+    },
+    {
+      "name": "records_detail_location",
+      "value": "位置"
+    },
+    {
+      "name": "records_detail_failure",
+      "value": "失败原因"
+    },
+    {
+      "name": "records_detail_reason",
+      "value": "原因"
+    },
+    {
+      "name": "records_detail_query",
+      "value": "查询"
+    },
+    {
+      "name": "records_action_copy_target",
+      "value": "复制目标"
+    },
+    {
+      "name": "records_action_copy_answers",
+      "value": "复制应答"
+    },
+    {
+      "name": "records_action_add_rule",
+      "value": "按此目标添加规则"
+    },
+    {
+      "name": "records_action_test_address",
+      "value": "测试这个地址"
+    },
+    {
+      "name": "records_log_pause",
+      "value": "暂停"
+    },
+    {
+      "name": "records_log_resume",
+      "value": "继续"
+    },
+    {
+      "name": "records_log_copy_line",
+      "value": "复制这条"
+    },
+    {
+      "name": "records_log_same_source",
+      "value": "只看相同来源"
+    },
+    {
+      "name": "rule_test_placeholder",
+      "value": "输入域名、URL 或 IP"
+    },
+    {
+      "name": "rule_test_run",
+      "value": "测试"
+    },
+    {
+      "name": "rule_test_core_offline",
+      "value": "内核未启动，启动后可执行规则测试。"
+    },
+    {
+      "name": "rule_test_failed",
+      "value": "规则测试失败，请检查地址后重试。"
+    },
+    {
+      "name": "rule_test_verdict_blocked",
+      "value": "会被拒绝"
+    },
+    {
+      "name": "rule_test_verdict_direct",
+      "value": "直连"
+    },
+    {
+      "name": "rule_test_verdict_proxy",
+      "value": "走代理"
+    },
+    {
+      "name": "rule_test_step_dns",
+      "value": "DNS"
+    },
+    {
+      "name": "rule_test_step_rule",
+      "value": "命中规则"
+    },
+    {
+      "name": "rule_test_step_exit",
+      "value": "出口"
+    },
+    {
+      "name": "rule_test_dns_skipped",
+      "value": "不解析"
+    },
+    {
+      "name": "rule_test_dns_skipped_hint",
+      "value": "命中前已拒绝"
+    },
+    {
+      "name": "rule_test_dns_none",
+      "value": "未解析"
+    },
+    {
+      "name": "rule_test_rule_position",
+      "value": "配置第 %d 条（共 %d 条）"
+    },
+    {
+      "name": "rule_test_copy_result",
+      "value": "复制结果"
+    },
+    {
+      "name": "rule_test_recent",
+      "value": "最近"
+    },
+    {
+      "name": "traffic_range_today",
+      "value": "今天"
+    },
+    {
+      "name": "traffic_range_week",
+      "value": "7 天"
+    },
+    {
+      "name": "traffic_range_month",
+      "value": "30 天"
+    },
+    {
+      "name": "traffic_by_outbound",
+      "value": "按出口"
+    },
+    {
+      "name": "traffic_by_domain",
+      "value": "按域名"
+    },
+    {
+      "name": "traffic_total_note",
+      "value": "共 %s"
+    },
+    {
+      "name": "traffic_breakdown_empty",
+      "value": "该时段暂无流量分布记录"
+    },
+    {
+      "name": "run_section_connection",
+      "value": "连接"
+    },
+    {
+      "name": "run_section_on_demand",
+      "value": "按需运行"
+    },
+    {
+      "name": "run_trusted_wifi_toggle",
+      "value": "连上信任的 Wi‑Fi 时断开"
+    },
+    {
+      "name": "run_trusted_wifi_keep_enabled",
+      "value": "已同时开启后台保活"
+    },
+    {
+      "name": "run_trusted_wifi_current",
+      "value": "当前网络"
+    },
+    {
+      "name": "run_trusted_wifi_add",
+      "value": "添加 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_add_title",
+      "value": "添加信任的 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_placeholder",
+      "value": "Wi‑Fi 名称（SSID）"
+    },
+    {
+      "name": "run_trusted_wifi_nearby",
+      "value": "附近 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_confirm_add",
+      "value": "添加"
+    },
+    {
+      "name": "run_trusted_wifi_added",
+      "value": "已添加 Wi‑Fi"
+    },
+    {
+      "name": "run_trusted_wifi_duplicate",
+      "value": "该 Wi‑Fi 已存在"
+    },
+    {
+      "name": "run_trusted_wifi_remove_title",
+      "value": "移除「%s」？"
+    },
+    {
+      "name": "run_trusted_wifi_remove_action",
+      "value": "移除"
+    },
+    {
+      "name": "run_trusted_wifi_removed",
+      "value": "已移除 Wi‑Fi"
+    },
+    {
+      "name": "run_permission_allowed",
+      "value": "已允许"
+    },
+    {
+      "name": "run_permission_pending",
+      "value": "待授权"
+    },
+    {
+      "name": "lan_sharing_off",
+      "value": "未开启"
+    },
+    {
+      "name": "lan_sharing_off_hint",
+      "value": "其他设备无法使用"
+    },
+    {
+      "name": "lan_sharing_no_address",
+      "value": "等待局域网地址"
+    },
+    {
+      "name": "lan_sharing_proto_hint",
+      "value": "HTTP 与 SOCKS5 共用"
+    },
+    {
+      "name": "lan_sharing_copy",
+      "value": "复制地址"
+    },
+    {
+      "name": "lan_sharing_copied",
+      "value": "已复制地址"
+    },
+    {
+      "name": "lan_sharing_allow",
+      "value": "允许局域网连接"
+    },
+    {
+      "name": "lan_sharing_port",
+      "value": "端口"
+    },
+    {
+      "name": "lan_sharing_port_hint",
+      "value": "可用范围 1024–49151"
+    },
+    {
+      "name": "lan_sharing_port_invalid",
+      "value": "请输入 1024–49151 之间的可用端口"
+    },
+    {
+      "name": "lan_sharing_port_conflict",
+      "value": "与其他代理端口冲突"
+    },
+    {
+      "name": "lan_sharing_auth",
+      "value": "需要认证"
+    },
+    {
+      "name": "lan_sharing_username",
+      "value": "用户名"
+    },
+    {
+      "name": "lan_sharing_password",
+      "value": "密码"
+    },
+    {
+      "name": "lan_sharing_unset",
+      "value": "未设置"
+    },
+    {
+      "name": "lan_sharing_auth_invalid",
+      "value": "用户名（不能含冒号）和密码不能为空"
+    },
+    {
+      "name": "lan_sharing_saved",
+      "value": "已保存"
+    },
+    {
+      "name": "lan_sharing_devices_heading",
+      "value": "正在使用的设备"
+    },
+    {
+      "name": "lan_sharing_devices_heading_count",
+      "value": "正在使用的设备 · %d 台"
+    },
+    {
+      "name": "lan_sharing_devices_empty",
+      "value": "暂无其他设备连接"
+    },
+    {
+      "name": "lan_sharing_devices_offline",
+      "value": "连接代理后显示局域网设备"
+    },
+    {
+      "name": "lan_sharing_device_conns",
+      "value": "%d 个连接"
+    },
+    {
+      "name": "theme_section_appearance",
+      "value": "外观"
+    },
+    {
+      "name": "theme_section_color",
+      "value": "颜色"
+    },
+    {
+      "name": "theme_section_text",
+      "value": "文字"
+    },
+    {
+      "name": "theme_section_interface",
+      "value": "界面"
+    },
+    {
+      "name": "theme_scale_small",
+      "value": "小"
+    },
+    {
+      "name": "theme_scale_large",
+      "value": "大"
+    },
+    {
+      "name": "rule_kind_suffix",
+      "value": "域名后缀"
+    },
+    {
+      "name": "rule_kind_domain",
+      "value": "完整域名"
+    },
+    {
+      "name": "rule_kind_keyword",
+      "value": "关键词"
+    },
+    {
+      "name": "rule_kind_ip",
+      "value": "IP 段"
+    },
+    {
+      "name": "rule_kind_ruleset",
+      "value": "规则集"
+    },
+    {
+      "name": "added_rules_write_preview",
+      "value": "写入：%s"
+    },
+    {
+      "name": "added_rules_from_source",
+      "value": "来自 %s"
+    },
+    {
+      "name": "added_rules_import_clipboard",
+      "value": "从剪贴板导入"
+    },
+    {
+      "name": "added_rules_import_empty",
+      "value": "剪贴板中没有有效规则"
+    },
+    {
+      "name": "added_rules_import_duplicate",
+      "value": "剪贴板里的规则已全部存在"
+    },
+    {
+      "name": "added_rules_copy_all",
+      "value": "复制全部"
+    },
+    {
+      "name": "added_rules_copy_one",
+      "value": "复制规则"
+    },
+    {
+      "name": "added_rules_copied",
+      "value": "已复制"
+    },
+    {
+      "name": "added_rules_move_top",
+      "value": "移到最前"
+    },
+    {
+      "name": "ext_sync_all",
+      "value": "全部同步"
+    },
+    {
+      "name": "ext_no_remote_to_sync",
+      "value": "没有可同步的远程项"
+    },
+    {
+      "name": "ext_search_hint",
+      "value": "搜索"
+    },
+    {
+      "name": "ext_copy_expression",
+      "value": "复制表达式"
+    },
+    {
+      "name": "action_done",
+      "value": "完成"
+    },
+    {
+      "name": "network_stack_system",
+      "value": "系统"
+    },
+    {
+      "name": "network_stack_mixed",
+      "value": "混合"
+    },
+    {
+      "name": "network_advanced",
+      "value": "高级"
+    },
+    {
+      "name": "network_advanced_hint",
+      "value": "MTU、路由地址"
+    },
+    {
+      "name": "network_value_default",
+      "value": "默认"
+    },
+    {
+      "name": "network_value_none",
+      "value": "无"
+    },
+    {
+      "name": "dns_override_master",
+      "value": "覆写配置里的 DNS"
+    },
+    {
+      "name": "dns_mode_title",
+      "value": "解析模式"
+    },
+    {
+      "name": "dns_mode_real_ip",
+      "value": "真实 IP"
+    },
+    {
+      "name": "dns_section_upstream",
+      "value": "上游"
+    },
+    {
+      "name": "dns_section_fallback",
+      "value": "回退"
+    },
+    {
+      "name": "dns_add_server",
+      "value": "添加服务器"
+    },
+    {
+      "name": "dns_append_system",
+      "value": "追加系统 DNS"
+    },
+    {
+      "name": "dns_more_overrides",
+      "value": "更多 DNS 覆写项"
+    },
+    {
+      "name": "dns_hosts_hint",
+      "value": "每行「域名 地址」"
+    },
+    {
+      "name": "dns_hosts_saved",
+      "value": "已保存 Hosts"
+    },
+    {
+      "name": "dns_hosts_invalid",
+      "value": "Hosts 格式无效，每行请填写「域名 地址」"
+    },
+    {
+      "name": "speed_section_speed",
+      "value": "测速"
+    },
+    {
+      "name": "speed_section_subscription",
+      "value": "订阅"
+    },
+    {
+      "name": "speed_test_url",
+      "value": "测速链接"
+    },
+    {
+      "name": "speed_test_url_invalid",
+      "value": "请输入有效的 http 或 https 测速链接"
+    },
+    {
+      "name": "speed_ua_invalid",
+      "value": "User-Agent 格式无效"
+    },
+    {
+      "name": "speed_timeout",
+      "value": "超时"
+    },
+    {
+      "name": "speed_timeout_3s",
+      "value": "3 秒"
+    },
+    {
+      "name": "speed_timeout_5s",
+      "value": "5 秒"
+    },
+    {
+      "name": "speed_timeout_10s",
+      "value": "10 秒"
+    },
+    {
+      "name": "speed_unified_delay",
+      "value": "统一延迟"
+    },
+    {
+      "name": "speed_close_on_switch",
+      "value": "切换节点后断开旧连接"
+    },
+    {
+      "name": "speed_tcp_concurrent",
+      "value": "TCP 并发"
+    },
+    {
+      "name": "speed_verify_tls",
+      "value": "校验 TLS 证书"
+    },
+    {
+      "name": "speed_sub_auto_update",
+      "value": "自动更新"
+    },
+    {
+      "name": "speed_sub_off",
+      "value": "关闭"
+    },
+    {
+      "name": "speed_sub_6h",
+      "value": "6 小时"
+    },
+    {
+      "name": "speed_sub_12h",
+      "value": "12 小时"
+    },
+    {
+      "name": "speed_sub_daily",
+      "value": "每天"
+    },
+    {
+      "name": "kernel_section_core",
+      "value": "内核"
+    },
+    {
+      "name": "kernel_section_resources",
+      "value": "资源"
+    },
+    {
+      "name": "kernel_section_diagnostics",
+      "value": "诊断"
+    },
+    {
+      "name": "kernel_capture_logs",
+      "value": "记录日志"
+    },
+    {
+      "name": "kernel_log_started",
+      "value": "已开始记录"
+    },
+    {
+      "name": "kernel_log_stopped",
+      "value": "已停止记录"
+    },
+    {
+      "name": "kernel_external_controller",
+      "value": "外部控制器"
+    },
+    {
+      "name": "kernel_controller_address",
+      "value": "地址"
+    },
+    {
+      "name": "kernel_controller_secret",
+      "value": "密钥"
+    },
+    {
+      "name": "kernel_secret_regenerate",
+      "value": "随机生成"
+    },
+    {
+      "name": "kernel_geo_builtin",
+      "value": "内置"
+    },
+    {
+      "name": "kernel_geo_update_now",
+      "value": "立即更新"
+    },
+    {
+      "name": "kernel_geo_updating",
+      "value": "正在更新 Geo 数据"
+    },
+    {
+      "name": "kernel_diag_hint",
+      "value": "可选择离开沙箱前是否抹掉链接与地址"
+    },
+    {
+      "name": "kernel_runtime_events",
+      "value": "运行事件"
+    },
+    {
+      "name": "backup_cloud_synced",
+      "value": "已与云空间同步"
+    },
+    {
+      "name": "backup_cloud_title",
+      "value": "同步到华为云空间"
+    },
+    {
+      "name": "backup_cloud_huawei",
+      "value": "华为云空间"
+    },
+    {
+      "name": "backup_cloud_off",
+      "value": "未开启"
+    },
+    {
+      "name": "backup_cloud_unavailable",
+      "value": "当前设备暂不支持"
+    },
+    {
+      "name": "backup_cloud_enable",
+      "value": "去开启"
+    },
+    {
+      "name": "backup_cloud_manage",
+      "value": "管理云空间"
+    },
+    {
+      "name": "backup_cloud_contents",
+      "value": "同步内容"
+    },
+    {
+      "name": "backup_cloud_profiles",
+      "value": "订阅与配置"
+    },
+    {
+      "name": "backup_cloud_rules",
+      "value": "附加规则与扩展"
+    },
+    {
+      "name": "backup_cloud_settings",
+      "value": "设置"
+    },
+    {
+      "name": "backup_other_methods",
+      "value": "其他方式"
+    },
+    {
+      "name": "backup_export_file",
+      "value": "导出到文件"
+    },
+    {
+      "name": "backup_restore_file",
+      "value": "从文件恢复"
+    },
+    {
+      "name": "backup_dav_bound",
+      "value": "已绑定"
+    },
+    {
+      "name": "contributors_title",
+      "value": "贡献者"
+    },
+    {
+      "name": "contributors_replay_title",
+      "value": "贡献回顾"
+    },
+    {
+      "name": "contributors_replay_subtitle",
+      "value": "ArkClash · 贡献回顾"
+    },
+    {
+      "name": "contributors_replay_desc",
+      "value": "共 %d 位贡献者 · %d 次提交"
+    },
+    {
+      "name": "contributors_replay_play",
+      "value": "播放"
+    },
+    {
+      "name": "contributors_replay_skip",
+      "value": "跳过"
+    },
+    {
+      "name": "contributors_replay_again",
+      "value": "重播"
+    },
+    {
+      "name": "contributors_tab_code",
+      "value": "提交代码"
+    },
+    {
+      "name": "contributors_tab_issues",
+      "value": "反馈问题"
+    },
+    {
+      "name": "contributors_stat_people",
+      "value": "位贡献者"
+    },
+    {
+      "name": "contributors_stat_commits",
+      "value": "次提交"
+    },
+    {
+      "name": "contributors_stat_issues",
+      "value": "个问题"
+    },
+    {
+      "name": "contributors_thank_title",
+      "value": "感谢 %d 位贡献者"
+    },
+    {
+      "name": "contributors_totals",
+      "value": "%d 次提交 · %d 个问题"
+    },
+    {
+      "name": "contributors_commits_count",
+      "value": "%d 次提交"
+    },
+    {
+      "name": "contributors_issues_count",
+      "value": "%d 个问题"
+    },
+    {
+      "name": "contributors_empty",
+      "value": "暂无记录"
+    },
+    {
+      "name": "contributors_join",
+      "value": "成为贡献者"
+    },
+    {
+      "name": "contributors_solo_title",
+      "value": "只有 1 位贡献者"
+    },
+    {
+      "name": "contributors_card_play",
+      "value": "播放回顾"
+    },
+    {
+      "name": "contributors_more_count",
+      "value": "+%d"
+    },
+    {
+      "name": "contributors_replay_join",
+      "value": "%s 加入"
+    },
+    {
+      "name": "contributors_replay_days",
+      "value": "ArkClash · %d 天"
+    },
+    {
+      "name": "contributors_replay_pause",
+      "value": "暂停"
+    },
+    {
+      "name": "contributors_replay_close",
+      "value": "关闭"
+    },
+    {
+      "name": "contributors_replay_sound_on",
+      "value": "打开声音"
+    },
+    {
+      "name": "contributors_replay_sound_off",
+      "value": "关闭声音"
+    },
+    {
+      "name": "contributors_replay_timeline",
+      "value": "时间轴"
+    },
+    {
+      "name": "contributors_sheet_first",
+      "value": "首次出现"
+    },
+    {
+      "name": "contributors_sheet_blocks",
+      "value": "在图标里占 %d 块"
+    },
+    {
+      "name": "contributors_sheet_github",
+      "value": "打开 GitHub 主页"
+    },
+    {
+      "name": "contributors_sheet_prev",
+      "value": "上一位"
+    },
+    {
+      "name": "contributors_sheet_next",
+      "value": "下一位"
+    },
+    {
+      "name": "contributors_sheet_commits",
+      "value": "提交"
+    },
+    {
+      "name": "contributors_sheet_issues",
+      "value": "反馈"
+    },
+    {
+      "name": "about_channel_stable",
+      "value": "正式版"
+    },
+    {
+      "name": "about_channel_prerelease",
+      "value": "预发布"
+    },
+    {
+      "name": "about_dev_unlocked",
+      "value": "已进入开发者模式"
+    },
+    {
+      "name": "about_dev_countdown",
+      "value": "再点 %d 次进入开发者模式"
+    },
+    {
+      "name": "about_dev_disable",
+      "value": "退出开发者模式"
+    },
+    {
+      "name": "about_update_available",
+      "value": "%s 可以更新"
+    },
+    {
+      "name": "about_update_new",
+      "value": "新版本"
+    },
+    {
+      "name": "about_update_latest",
+      "value": "已是最新版本"
+    },
+    {
+      "name": "about_update_action",
+      "value": "更新"
+    },
+    {
+      "name": "about_update_check",
+      "value": "检查"
+    },
+    {
+      "name": "about_update_failed",
+      "value": "检查更新失败"
+    },
+    {
+      "name": "about_auto_check",
+      "value": "自动检查更新"
+    },
+    {
+      "name": "about_update_channel",
+      "value": "更新通道"
+    },
+    {
+      "name": "about_section_community",
+      "value": "联系与社区"
+    },
+    {
+      "name": "about_community_group",
+      "value": "交流群"
+    },
+    {
+      "name": "about_feedback",
+      "value": "反馈"
+    },
+    {
+      "name": "about_feedback_sub",
+      "value": "提交问题"
+    },
+    {
+      "name": "about_email",
+      "value": "邮件"
+    },
+    {
+      "name": "about_email_sub",
+      "value": "商务联系"
+    },
+    {
+      "name": "about_email_copied",
+      "value": "已复制邮箱"
+    },
+    {
+      "name": "about_oss_components",
+      "value": "开源组件"
+    },
+    {
+      "name": "about_disclaimer",
+      "value": "免责声明"
+    },
+    {
+      "name": "about_disclaimer_body",
+      "value": "ArkClash 是基于 GPL-3.0 协议发布的开源网络工具，不提供任何代理服务器或订阅服务。请在使用过程中遵守所在地法律法规，相关责任由使用者自行承担。"
+    },
+    {
+      "name": "about_developer",
+      "value": "开发者"
+    },
+    {
+      "name": "records_detail_address",
+      "value": "地址"
+    },
+    {
+      "name": "records_source_local",
+      "value": "本机"
+    },
+    {
+      "name": "records_detail_answer",
+      "value": "应答"
+    },
+    {
+      "name": "records_detail_initiator",
+      "value": "发起方"
+    },
+    {
+      "name": "records_duration_sec",
+      "value": "%d 秒"
+    },
+    {
+      "name": "records_duration_min",
+      "value": "%d 分 %s 秒"
+    },
+    {
+      "name": "records_duration_hour",
+      "value": "%d 时 %s 分"
+    },
+    {
+      "name": "theme_icon_set",
+      "value": "图标风格"
+    },
+    {
+      "name": "icon_set_line",
+      "value": "纤细"
+    },
+    {
+      "name": "icon_set_solid",
+      "value": "实心"
+    },
+    {
+      "name": "icon_set_glass",
+      "value": "玻璃"
+    },
+    {
+      "name": "icon_set_bold",
+      "value": "圆润"
+    },
+    {
+      "name": "icon_set_flow",
+      "value": "流光"
+    },
+    {
+      "name": "icon_set_sticker",
+      "value": "贴纸"
+    },
+    {
+      "name": "records_close_all_title",
+      "value": "关闭全部连接？"
+    },
+    {
+      "name": "records_close_all_message",
+      "value": "正在进行的 %d 个连接会断开，应用会自动重连。"
+    },
+    {
+      "name": "records_confirm_close_all",
+      "value": "全部关闭"
+    },
+    {
+      "name": "theme_run_button",
+      "value": "连接按钮"
+    },
+    {
+      "name": "theme_run_button_hint",
+      "value": "悬浮栏旁的开关键；关闭后在首页眼罩上操作"
+    },
+    {
+      "name": "card_mode",
+      "value": "出站模式"
+    },
+    {
+      "name": "dash_exit_off",
+      "value": "尚未连接"
+    },
+    {
+      "name": "dash_exit_off_hint",
+      "value": "连接后显示出口 IP 与归属"
+    },
+    {
+      "name": "theme_custom_hue",
+      "value": "色相"
+    },
+    {
+      "name": "theme_custom_saturation",
+      "value": "饱和度"
+    },
+    {
+      "name": "theme_custom_value",
+      "value": "明度"
+    },
+    {
+      "name": "theme_custom_hex",
+      "value": "十六进制"
+    },
+    {
+      "name": "theme_custom_apply",
+      "value": "应用"
+    },
+    {
+      "name": "theme_custom_contrast",
+      "value": "白字对比度"
+    },
+    {
+      "name": "theme_custom_too_light",
+      "value": "颜色太浅，按钮上的白字会看不清"
     }
   ]
 }

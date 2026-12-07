@@ -117,6 +117,10 @@ export class MemoryStats {
       if (!Number.isFinite(bytes) || bytes < 0) {
         throw new Error('invalid memory sample');
       }
+      // mihomo 的 /memory 订阅后第一帧固定为 0，不是读数；重新订阅时保留上一次的值。
+      if (bytes === 0) {
+        return;
+      }
       this.coreBytes = bytes;
       this.received = true;
       this.failed = false;

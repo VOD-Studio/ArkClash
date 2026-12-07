@@ -106,7 +106,7 @@ func ComposeRawConfig(rawCfg *mihomoConfig.RawConfig, opts StartOptions) error {
 		}
 	}
 	ApplyOverrides(rawCfg, opts)
-	if opts.Profile != "" && opts.DNS.Entries.MissingProxyServers(&rawCfg.DNS) {
+	if opts.Profile != "" && opts.DNS.IsEnabled() && opts.DNS.Entries.MissingProxyServers(&rawCfg.DNS) {
 		return ErrDNSProxyServersRequired
 	}
 	// 自定义 TUN 不经过平台 fd 所有权，不能让订阅绕过唯一的系统 VPN。
@@ -171,10 +171,10 @@ func ApplyOverrides(rawCfg *mihomoConfig.RawConfig, opts StartOptions) {
 		rawCfg.DNS.Enable = true
 		rawCfg.DNS.EnhancedMode = constant.DNSFakeIP
 	}
-	if opts.Profile != "" {
+	if opts.Profile != "" && opts.DNS.IsEnabled() {
 		opts.DNS.Entries.Apply(&rawCfg.DNS)
 	}
-	if opts.DNS.Entries.Listen == nil && rawCfg.DNS.Listen != "" && !validUnprivilegedListen(rawCfg.DNS.Listen) {
+	if (!opts.DNS.IsEnabled() || opts.DNS.Entries.Listen == nil) && rawCfg.DNS.Listen != "" && !validUnprivilegedListen(rawCfg.DNS.Listen) {
 		rawCfg.DNS.Listen = ""
 	}
 	ensureDNSBaseline(&rawCfg.DNS)

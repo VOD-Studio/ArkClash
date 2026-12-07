@@ -12,7 +12,6 @@ export interface AppearancePalette {
   readonly proxyNodeBackground: number;
   readonly selectionTonal: number;
   readonly dashSeriesSecondary: number;
-  readonly dashAddableBackground: number;
   readonly dashStatusDecoration: number;
   readonly dashStatusIdleDecoration: number;
   readonly profileExpiryTonal: number;
@@ -44,6 +43,11 @@ export const DEFAULT_APPEARANCE_SEED: number = 0xFF007AFF;
 
 export function appearanceHex(color: number): string {
   return '#' + (color & RGB_MASK).toString(16).padStart(6, '0').toUpperCase();
+}
+
+/** 同色全透明，用作渐隐的终点：Color.Transparent 是透明黑，渐变中段会发灰。 */
+export function appearanceFade(color: number): string {
+  return '#00' + appearanceHex(color).slice(1);
 }
 
 export function parseAppearanceHex(value: string): number | undefined {
@@ -239,7 +243,6 @@ export function appearancePalette(seed: number, dark: boolean, pureBlack: boolea
     proxyNodeBackground: oklab((dark ? 0.300 : 0.955) - shift, a, b),
     selectionTonal: withAlpha(brand, SELECTION_TONAL_ALPHA),
     dashSeriesSecondary: blend(card, brand, 0.45),
-    dashAddableBackground: oklab((dark ? 0.240 : 0.971) - shift, a, b),
     dashStatusDecoration: blend(inset, brand, dark ? 0.22 : 0.18),
     dashStatusIdleDecoration: inset,
     profileExpiryTonal: withAlpha(brand, PROFILE_TONAL_ALPHA),

@@ -22,8 +22,10 @@ const logic = await import(logicUrl);
 const listUrl = await sourceModule('../../entry/src/main/ets/components/KeyedListSource.ets',
   `const DataOperationType = { ADD: 'add', DELETE: 'delete', CHANGE: 'change', EXCHANGE: 'exchange' };\n`);
 const proxyList = await import(listUrl);
+const regionUrl = await sourceModule('../../entry/src/main/ets/components/NodeRegion.ets');
 const viewUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyView.ets',
   `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
+  `import { nodeRegionCode } from ${JSON.stringify(regionUrl)};\n` +
   `import { isProxyGroup, proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(clientUrl)};\n` +
   `import { canTestProxy, proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup } from ${JSON.stringify(logicUrl)};\n`);
 const view = await import(viewUrl);
@@ -305,8 +307,10 @@ test('真实视图展开和快速反向保留组身份，向LazyForEach发送局
   assert.deepEqual(rowEvents, [[{ type: 'add', index: 0, count: 2 }]]);
   assert.deepEqual(groupEvents, []);
   const firstRow = group.rows.getData(0);
+  const firstItems = group.rowItems;
   source.replace(rebuild(['Main']));
   assert.equal(group.rows.getData(0), firstRow);
+  assert.equal(group.rowItems, firstItems);
   assert.equal(rowEvents.length, 1);
   source.replace(rebuild([]));
   source.replace(rebuild(['Main']));
@@ -350,18 +354,21 @@ test('千节点折叠只绘制可见窗口并保留滚动锚点，组尾补齐�
   group.reveal.firstRow = 120;
   group.reveal.crop = 15;
   group.reveal.anchorOffset = 320;
-  group.reveal.begin(rows, 94, 500, true);
+  const extents = rows.map(() => 94);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 7);
   assert.equal(group.reveal.rows[0], rows[120]);
   assert.equal(group.reveal.rows.at(-1), rows[126]);
   assert.equal(group.reveal.fullExtent, 7 * 94 - 15);
-  assert.equal(group.reveal.anchorOffset + group.reveal.firstRow * group.reveal.rowExtent + group.reveal.crop,
+  assert.equal(group.reveal.anchorOffset + group.reveal.skipped + group.reveal.crop,
     320 + 120 * 94 + 15);
   group.reveal.firstRow = 499;
   group.reveal.crop = 0;
-  group.reveal.begin(rows, 94, 500, true);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 1);
-  assert.equal(group.reveal.fullExtent, 96);
+  assert.equal(group.reveal.fullExtent, 94);
+  group.reveal.seek(extents, 120 * 94 + 15);
+  assert.deepEqual([group.reveal.firstRow, group.reveal.crop], [120, 15]);
   assert.equal(group.rows.totalCount(), 500);
 });
 
@@ -483,8 +490,9 @@ test('订阅删当前组后回退有效组；规则/直连导航与搜索独立'
   assert.equal(logic.proxyGroupNames(state).includes('Hidden'), false);
   assert.deepEqual(logic.validProxyView({ expanded: ['Main', 'deleted'], currentGroup: 'deleted' }, ['Main', 'Auto'], 'rule'),
     { expanded: ['Main'], currentGroup: 'Main' });
+  const ruled = logic.proxyGroupNames(state);
   state.mode = 'direct';
-  assert.deepEqual(logic.proxyGroupNames(state), []);
+  assert.deepEqual(logic.proxyGroupNames(state), ruled);
 });
 
 test('网格布局及千节点排序保持完整稳定', () => {
@@ -916,7 +924,7 @@ async function controllerConsumer(fixtureUrl) {
     `import { http } from ${JSON.stringify(fixtureUrl)};\nimport { call } from ${JSON.stringify(request)};\n`));
 }
 
-test('实际Controller首页摘要保留自动组第二同名实例历史及可见组图标', async () => {
+test('实际Controller首页摘要保留自动组第二同名实例历史，只列可见组', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
   const pending = controller.getMainGroup('/fixture');
@@ -941,8 +949,31 @@ test('实际Controller首页摘要保留自动组第二同名实例历史及可�
       { id: 'first', name: 'Shared' }, { id: 'second', name: 'Shared' }
     ] }, actual: { Auto: 'second' }
   }));
-  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', delay: 123, retired: false,
-    groups: ['Auto'], groupIcons: { Auto: 'https://example.org/auto.svg' } });
+  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
+    groups: ['Auto'] });
+});
+
+test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
+  const harness = await consumerHarness();
+  const controller = await controllerConsumer(harness.fixtureUrl);
+  const pending = controller.getGroupRows('/fixture');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, '{"mode":"rule"}');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, JSON.stringify({
+    proxies: { GLOBAL: { id: 'global', name: 'GLOBAL' }, Auto: { id: 'auto', name: 'Auto' } },
+    nodes: {
+      global: { name: 'GLOBAL', type: 'Selector' },
+      auto: { name: 'Auto', type: 'URLTest' },
+      node: { name: 'Node', type: 'Trojan', history: [], extra: {
+        'https://a.example/204': { history: [{ delay: 300, time: '2026-01-02T10:00:00.5+08:00' }] },
+        'https://b.example/204': { history: [{ delay: 120, time: '2026-01-02T10:00:01+08:00' }] }
+      } }
+    },
+    members: { GLOBAL: [{ id: 'auto', name: 'Auto' }], Auto: [{ id: 'node', name: 'Node' }] },
+    actual: { Auto: 'node' }
+  }));
+  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', delay: 120 }]);
 });
 
 function retiredActualWireGraph() {
@@ -1376,5 +1407,31 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
   await drainConsumers();
   assert.equal(module.reads, initialReads + 1);
   assert.ok(browser.groups.find(group => group.name === 'Main').nodes.some(node => node.id === 'Delta SG'));
+  browser.suspend();
+});
+
+test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  const initialReads = module.reads;
+  const loadedStyle = browser.appearance.style;
+
+  // 切走再切回且上下文未变：先复用缓存视图，不同步在转场首帧拉起刷新。
+  browser.configure({ ...input, visible: false });
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(module.reads, initialReads);
+
+  // 未等延迟到期就离开页签时取消待执行的刷新。
+  browser.configure({ ...input, visible: false });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads);
+
+  // 再次切回并等待延迟到期后自动补刷，且样式未变时保留原对象引用。
+  browser.configure({ ...input, visible: true });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads + 1);
+  assert.equal(browser.appearance.style, loadedStyle);
   browser.suspend();
 });

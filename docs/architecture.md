@@ -100,6 +100,7 @@ sequenceDiagram
 | 应用更新设置和临时 HAP | UI 的 `app-update` preferences 与缓存 | UI、系统下载服务 | UI |
 | 应用主题（深浅色、色板、导航及字体） | UI 的 `appearance` preferences | UI | UI；不进入 VPN 进程 |
 | 运行时状态（节点选择、连接、流量、正在运行的配置） | 内核内存 | 内核 | UI，经 controller |
+| `traffic-usage.json`（最近 8 天按小时的流量用量） | 应用沙箱 | Go 内核（[ADR-0048](adr/0048-hourly-traffic-usage-in-core.md)） | 首页流量使用卡：离线读文件，在线订阅 `/arkclash/usage` |
 | 连接 recent/live 与 DNS 诊断历史 | 内核与 UI 内存，不落盘 | 内核观察 hook 写入有界历史，应用级接收端维持采集 | 对应工具页，经独立诊断 WebSocket |
 
 Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/update` 和独立 `/arkclash/geo/events` 最新值快照流。离线只读文件信息和编辑设置，页面可见且本次 boot 转发就绪后才订阅、下载；隐藏不取消内核任务。下载串行、可取消，文件与 reader/cache 原子切换，不重建 TUN。归属与 bundle 保护见 [ADR-0015](adr/0015-geo-resource-management.md)。
@@ -120,7 +121,7 @@ Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/
 
 图标集经文件或 URL 导入。VPN 转发就绪时通过 `/arkclash/profiles/icon-set-download` 按当前规则下载清单。代理组的图标地址写入配置草稿的 `icon` 字段，由现有的代理页和仪表盘显示。见 [ADR-0027](adr/0027-icon-set-library.md)。
 
-`/arkclash/diagnostics/capture` 是随 UI 接收端存活的应用级采集通道，不传记录；仪表盘「连接统计」卡片可见时订阅轻量的 `/arkclash/diagnostics/stats`，仅推送活跃连接、最近请求和 DNS 查询三项计数（至多 1Hz、无变化不发帧，不触发连接流量采样）。连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。连接首帧 live 基线不算 recent；FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md)。
+`/arkclash/diagnostics/capture` 是随 UI 接收端存活的应用级采集通道，不传记录；仪表盘「连接统计」卡片可见时订阅轻量的 `/arkclash/diagnostics/stats`，只推送计数：活跃连接、最近请求、DNS 查询、拨号失败、缓存命中的 DNS 记录，以及请求和查询的累计值（至多 1Hz、无变化不发帧，不触发连接流量采样）。走势图由界面按流量推送的节奏对累计值取差，离页期间的增量不入图。连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。连接首帧 live 基线不算 recent；FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md)。
 
 关闭连接使用 `POST /arkclash/diagnostics/connections/close`，清理全部网络 DNS 缓存/传输使用 `POST /arkclash/diagnostics/dns/clear-cache`（不清 FakeIP 或诊断历史）。动作和页面流均以 bootId/configRevision 保护，旧代次动作在核心事务内拒绝；成功热切换退休旧数据会话与历史，不关闭绑定 bootId 的采集通道。普通 VPN 断开保留同代次历史。秒级增量及有界 reset 不经过允许丢事件的通用事件通道。
 
@@ -164,6 +165,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 | `core/internal/probe/` | L4 子系统 | 按当前规则执行出口与服务探测、4 槽并发控制、正文窗口扫描与跨源重定向隔离（依赖 `ctrl`、`ruletunnel`） |
 | `core/internal/subfetch/` | L4 子系统 | 经内核规则下载、age 订阅解密、分享链接订阅（含 Base64）转 Clash 配置与后台 `rule-provider` 预取（依赖 `proxylink`、`ruletunnel`） |
 | `core/internal/diagnostics/` | L4 子系统 | 应用级连接/DNS/日志有界采集、日志脱敏格式化、诊断 WebSocket 流、仪表盘轻量统计与动作事务（依赖 `ctrl`） |
+| `core/internal/usage/` | L4 子系统 | 按小时累计经内核的流量、低频落盘与用量快照推送（依赖 `ctrl`，[ADR-0048](adr/0048-hourly-traffic-usage-in-core.md)） |
 | `core/internal/geo/` | L4 子系统 | Geo 磁盘设置契约、串行可取消调度、候选校验/安全热换与最新快照推送（依赖 `backup`、`ctrl`、`ruletunnel`） |
 | `core/internal/backup/` | L5 基础层 | ZIP 备份、原子目录交换与 WebDAV 客户端（零 mihomo 依赖，`CGO_ENABLED=0`） |
 | `core/internal/script/` | L5 基础层 | QuickJS 配置覆写脚本沙箱与执行限额（零 mihomo 依赖） |
@@ -175,7 +177,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 
 TUN 由 `core/internal/engine/tun.go` 单独持有，不走配置文件，所以热切换不重建它。detached 启动和热切换在 `executor.ApplyConfig` 前屏蔽业务入口；连接时只恢复入口，不重新应用整个配置或重建 resolver。controller 只随完整宿主生命周期启停（[ADR-0010](adr/0010-hot-switch-reload-in-vpn.md)、[ADR-0017](adr/0017-core-ready-without-vpn.md)）。
 
-内核的零根 `.go` 文件、`ohos` 标签隔离、Cgo 边界、`cmd/` 与 `internal/*` 5 层单向无环 DAG 白名单、零 mihomo 隔离边界、全包 `init()` / `//export` / 包级变量白名单与核心锁仅限 `core/internal/engine/engine.go` 访问由 `scripts/ci/check-core-arch/main.go`（附 `main_test.go` 负向单测）在 `make lint CHECKS=go` 中强制校验；全内核锁序严格单向为 `lifecycle -> eng.mu -> {providers.mu, geo.mu, diag.mu -> collector.mu -> statsMu}`。宿主回归与竞态检测直接在 `core/` 原地通过 `make test TESTS=core` 与 `CORE_RACE=1` 运行（[ADR-0040](adr/0040-core-build-tags-and-host-tests.md)、[ADR-0041](adr/0041-core-internal-deep-modules.md)、[ADR-0042](adr/0042-core-engine-and-reload-tx.md)、[ADR-0044](adr/0044-core-cmd-and-five-layer-internal-dag.md)）。
+内核的零根 `.go` 文件、`ohos` 标签隔离、Cgo 边界、`cmd/` 与 `internal/*` 5 层单向无环 DAG 白名单、零 mihomo 隔离边界、全包 `init()` / `//export` / 包级变量白名单与核心锁仅限 `core/internal/engine/engine.go` 访问由 `scripts/ci/check-core-arch/main.go`（附 `main_test.go` 负向单测）在 `make lint CHECKS=go` 中强制校验；全内核锁序严格单向为 `lifecycle -> eng.mu -> {providers.mu, geo.mu, usage.mu, diag.mu -> collector.mu -> statsMu}`。宿主回归与竞态检测直接在 `core/` 原地通过 `make test TESTS=core` 与 `CORE_RACE=1` 运行（[ADR-0040](adr/0040-core-build-tags-and-host-tests.md)、[ADR-0041](adr/0041-core-internal-deep-modules.md)、[ADR-0042](adr/0042-core-engine-and-reload-tx.md)、[ADR-0044](adr/0044-core-cmd-and-five-layer-internal-dag.md)）。
 
 ## 构建产物
 

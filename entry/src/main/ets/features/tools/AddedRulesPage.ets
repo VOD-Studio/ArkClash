@@ -1,10 +1,16 @@
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
-import { AddedRule, AddedRulesSettings, ProfileAddedRules, profileAddedRules, addedRuleText, emptyAddedRules, newAddedRule, readAddedRules,
-  namedExits, saveAddedRules, validAddedRule, validExitName } from '../../client/AddedRules';
+import { pasteboard } from '@kit.BasicServicesKit';
+import {
+  AddedRule, AddedRulesSettings, ProfileAddedRules, profileAddedRules, addedRuleFromTarget, addedRuleText,
+  emptyAddedRules, newAddedRule, parseAddedRuleLines, readAddedRules, namedExits, saveAddedRules,
+  validAddedRule, validExitName
+} from '../../client/AddedRules';
 import { readRuleSets, RuleSetItem } from '../../client/RuleSets';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
@@ -13,6 +19,35 @@ import { AddedRuleDeleteSheet, RULE_DELETE_PREVIEW_LIMIT, RuleDeletePreview } fr
 import { AddedRulePresets } from './AddedRulePresets';
 import { AddedRulesEmpty } from './AddedRulesEmpty';
 import { ProfileRuleOptions } from './ProfileRuleOptions';
+import { SymbolIcon } from '../../components/SymbolIcon';
+
+function ruleBadgeText(kind: string): string {
+  switch (kind) {
+    case 'DOMAIN-SUFFIX': return '后缀';
+    case 'DOMAIN': return '域名';
+    case 'DOMAIN-KEYWORD': return '词';
+    case 'DOMAIN-REGEX': return '正则';
+    case 'DOMAIN-WILDCARD': return '通配';
+    case 'GEOSITE':
+    case 'GEOIP':
+    case 'SRC-GEOIP': return 'GEO';
+    case 'IP-CIDR':
+    case 'IP-CIDR6':
+    case 'IP-SUFFIX':
+    case 'SRC-IP-CIDR':
+    case 'SRC-IP-SUFFIX': return 'IP';
+    case 'IP-ASN':
+    case 'SRC-IP-ASN': return 'ASN';
+    case 'RULE-SET': return '规则集';
+    case 'DST-PORT':
+    case 'SRC-PORT':
+    case 'IN-PORT': return '端口';
+    case 'AND':
+    case 'OR':
+    case 'NOT': return '逻辑';
+    default: return '规则';
+  }
+}
 
 class AddedRuleListItem {
   readonly key: string;
@@ -34,6 +69,7 @@ export struct AddedRulesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = true;
   @Param profileId: string = '';
+  @Param initialTarget: string = '';
   @Event onGlobalRules: () => void = (): void => {};
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private settings: AddedRulesSettings = cachedAddedRules ?? emptyAddedRules();
@@ -51,6 +87,7 @@ export struct AddedRulesPage {
   @Local private draft?: AddedRuleDraft;
   @Local private editingExisting: boolean = false;
   @Local private editShown: boolean = false;
+  @Local private editFromSource: string = '';
   @Local private presetsShown: boolean = false;
   @Local private presetExisting: string[] = [];
   @Local private deleteShown: boolean = false;
@@ -59,7 +96,11 @@ export struct AddedRulesPage {
   @Local private discardRequested: boolean = false;
   @Local private editIssue: ResourceStr = '';
   @Local private ruleSets: RuleSetItem[] = cachedAddedRuleSets ?? [];
+  @Local private actionRule?: AddedRule;
+  @Local private actionLabel: string = '';
+  @Local private actionSheetShown: boolean = false;
   private shown: boolean = false;
+  private initialConsumed: boolean = false;
   private rows: KeyedListSource<AddedRuleListItem> = new KeyedListSource<AddedRuleListItem>();
 
   aboutToAppear(): void {
@@ -100,6 +141,7 @@ export struct AddedRulesPage {
       }
       this.refreshRows();
       this.loadFailed = false;
+      this.openInitialTargetIfNeeded();
     } catch (_error) {
       if (!silent) {
         this.loadFailed = true;
@@ -141,15 +183,115 @@ export struct AddedRulesPage {
     }
   }
 
+  private openInitialTargetIfNeeded(): void {
+    const target = this.initialTarget.trim();
+    if (this.initialConsumed || target === '' || this.loading || this.loadFailed || this.saving) {
+      return;
+    }
+    this.initialConsumed = true;
+    this.editingExisting = false;
+    this.editFromSource = target;
+    this.draft = new AddedRuleDraft(addedRuleFromTarget(target));
+    this.editIssue = '';
+    this.discardRequested = false;
+    this.editShown = true;
+  }
+
   private openEdit(rule?: AddedRule): void {
     if (this.saving || this.loading || this.loadFailed) {
       return;
     }
     this.editingExisting = rule !== undefined;
-    this.draft = new AddedRuleDraft(rule ?? newAddedRule());
+    this.editFromSource = '';
+    this.draft = new AddedRuleDraft(rule ?? newAddedRule('DOMAIN-SUFFIX'));
     this.editIssue = '';
     this.discardRequested = false;
     this.editShown = true;
+  }
+
+  private openRuleActions(rule: AddedRule, label: string): void {
+    if (this.selecting || this.saving) {
+      return;
+    }
+    this.actionRule = rule;
+    this.actionLabel = label;
+    this.actionSheetShown = true;
+  }
+
+  private async copyRuleText(text: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast($r('app.string.added_rules_copied'));
+    } catch (_error) {
+      this.toast($r('app.string.dash_copy_failed'));
+    }
+  }
+
+  private async copyAllRules(): Promise<void> {
+    const lines = this.rules().map((rule: AddedRule): string => {
+      const label = rule.kind === 'RULE-SET' ?
+        this.ruleSets.find((item: RuleSetItem): boolean => item.id === rule.payload)?.name ?? rule.payload :
+        rule.payload;
+      return addedRuleText(rule, label);
+    });
+    if (lines.length === 0) {
+      return;
+    }
+    await this.copyRuleText(lines.join('\n'));
+  }
+
+  private async importFromClipboard(): Promise<void> {
+    if (this.saving || this.loading || this.loadFailed) {
+      return;
+    }
+    try {
+      const data = await pasteboard.getSystemPasteboard().getData();
+      const text = data.getPrimaryText();
+      const parsed = parseAddedRuleLines(text);
+      if (parsed.length === 0) {
+        this.toast($r('app.string.added_rules_import_empty'));
+        return;
+      }
+      const existing = new Set<string>(this.rules().map((item: AddedRule): string => addedRuleText(item)));
+      const unique = parsed.filter((rule: AddedRule): boolean => !existing.has(addedRuleText(rule)));
+      if (unique.length === 0) {
+        this.toast($r('app.string.added_rules_import_duplicate'));
+        return;
+      }
+      await this.commit(unique.concat(this.rules()));
+    } catch (_error) {
+      this.toast($r('app.string.added_rules_import_empty'));
+    }
+  }
+
+  private moveRuleToTop(rule: AddedRule): void {
+    const list = this.rules().slice();
+    const index = list.findIndex((item: AddedRule): boolean => item.id === rule.id);
+    if (index <= 0) {
+      return;
+    }
+    const moved = list.splice(index, 1)[0];
+    list.unshift(moved);
+    this.commit(list, true);
+  }
+
+  private handleRuleAction(key: string): void {
+    const rule = this.actionRule;
+    const label = this.actionLabel;
+    this.actionSheetShown = false;
+    if (rule === undefined) {
+      return;
+    }
+    if (key === 'edit') {
+      this.openEdit(rule);
+    } else if (key === 'copy') {
+      this.copyRuleText(addedRuleText(rule, label));
+    } else if (key === 'top') {
+      this.moveRuleToTop(rule);
+    } else if (key === 'delete') {
+      this.commit(this.rules().filter((item: AddedRule): boolean => item.id !== rule.id));
+    }
   }
 
   private openPresets(): void {
@@ -370,6 +512,44 @@ export struct AddedRulesPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.added_rules_search_hint'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.loadFailed,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { if (this.searchShown) { this.toggleSearch(); } },
+      onQuery: (text: string): void => { this.query = text; this.refreshRows(); }
+    })
+  }
+
+  @Builder
+  MoreMenu() {
+    Menu() {
+      MenuItem({ content: $r('app.string.added_rules_presets') })
+        .onClick((): void => this.openPresets())
+      MenuItem({ content: $r('app.string.added_rules_import_clipboard') })
+        .onClick((): void => { this.importFromClipboard(); })
+      if (this.rules().length > 0) {
+        MenuItem({ content: $r('app.string.added_rules_copy_all') })
+          .onClick((): void => { this.copyAllRules(); })
+        MenuItem({ content: $r('app.string.added_rules_select') })
+          .onClick((): void => { this.selecting = true; })
+      }
+    }
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.selecting) {
@@ -380,16 +560,16 @@ export struct AddedRulesPage {
         AddedRuleHeaderButton({ icon: $r('sys.symbol.trash'), label: $r('app.string.action_delete'),
           available: !this.saving && this.selectedVisible().length > 0, onPress: (): void => this.openDelete() })
       } else {
-        AddedRuleHeaderButton({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
-          available: !this.loading && !this.loadFailed, onPress: (): void => this.toggleSearch() })
-        if (this.rules().length > 0) {
-          AddedRuleHeaderButton({ icon: $r('sys.symbol.checkmark'), label: $r('app.string.added_rules_select'),
-            available: !this.saving, onPress: (): void => { this.selecting = true; } })
-        }
-        AddedRuleHeaderButton({ icon: $r('sys.symbol.bolt'), label: $r('app.string.added_rules_presets'),
-          available: !this.loading && !this.loadFailed && !this.saving, onPress: (): void => this.openPresets() })
         AddedRuleHeaderButton({ icon: $r('sys.symbol.plus'), label: $r('app.string.action_add'),
           available: !this.loading && !this.loadFailed && !this.saving, onPress: (): void => this.openEdit() })
+        Button({ type: ButtonType.Circle }) {
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.action_more'))
+        .enabled(!this.loading && !this.loadFailed && !this.saving)
+        .bindMenu(this.MoreMenu)
       }
     }
     .height('100%')
@@ -405,7 +585,8 @@ export struct AddedRulesPage {
           AddedRuleRow({
             rule: item.rule, payloadLabel: item.label, first: item.key === this.firstId, last: item.key === this.lastId,
             selecting: this.selecting, selected: this.selectedIds.includes(item.key),
-            onTap: (): void => this.toggleRow(item.rule)
+            onTap: (): void => this.toggleRow(item.rule),
+            onLongPress: (): void => this.openRuleActions(item.rule, item.label)
           })
         }
       }, (item: AddedRuleListItem): string => item.key)
@@ -414,13 +595,35 @@ export struct AddedRulesPage {
     }
     .width('100%')
     .layoutWeight(1)
-    .enabled(!this.saving)
     .scrollBar(BarState.Off)
     .cachedCount(2, true)
     .clipContent(ContentClipMode.SAFE_AREA)
     .contentStartOffset(12)
     .contentEndOffset(24)
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+  }
+
+  @Builder
+  RuleActionSheet() {
+    if (this.actionRule !== undefined) {
+      ObjectActionSheet({
+        header: {
+          badgeText: ruleBadgeText(this.actionRule.kind),
+          badgeTint: 'brand',
+          title: this.actionLabel,
+          subtitle: `${this.actionRule.kind} → ${this.actionRule.target === 'MATCH' ? 'MATCH-TARGET' : this.actionRule.target}`
+        } as SheetObjectHeader,
+        actions: [
+          { key: 'edit', label: $r('app.string.action_edit'), icon: $r('sys.symbol.square_and_pencil') },
+          { key: 'copy', label: $r('app.string.added_rules_copy_one'), icon: $r('sys.symbol.rectangle_on_rectangle') },
+          { key: 'top', label: $r('app.string.added_rules_move_top'), icon: $r('sys.symbol.arrow_up') }
+        ] as SheetActionItem[],
+        dangerActions: [
+          { key: 'delete', label: $r('app.string.action_delete'), icon: $r('sys.symbol.trash'), danger: true }
+        ] as SheetActionItem[],
+        onAction: (key: string): void => this.handleRuleAction(key)
+      })
+    }
   }
 
   @Builder
@@ -438,6 +641,7 @@ export struct AddedRulesPage {
       AddedRuleEditor({
         draft: this.draft, editing: this.editingExisting, saving: this.saving, issue: this.editIssue,
         discardRequested: this.discardRequested, ruleSets: this.ruleSets, motion: !this.reduceMotion,
+        fromSource: this.editFromSource,
         knownExits: namedExits(this.settings.rules.concat(this.standard().rules)),
         onSave: (): void => this.saveDraft(), onChange: (): void => { this.editIssue = ''; },
         onCancel: (): void => this.requestCloseEditor((): void => { this.editShown = false; }),
@@ -461,12 +665,6 @@ export struct AddedRulesPage {
         ruleSets: this.ruleSets, saving: this.saving, onGlobalRules: (): void => this.onGlobalRules(),
         onChange: (next: ProfileAddedRules): void => { this.commit(next.rules, false, next); } })
         .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
-    }
-    if (this.searchShown) {
-      TextInput({ text: this.query, placeholder: $r('app.string.added_rules_search_hint') })
-        .height(40)
-        .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((value: string): void => this.updateSearch(value))
     }
   }
 
@@ -494,7 +692,7 @@ export struct AddedRulesPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; if (!this.saving) { this.load(); } },
       pageHidden: (): void => { this.shown = false; },
@@ -503,24 +701,32 @@ export struct AddedRulesPage {
       Stack() {
         this.Content()
         Column()
-          // 编辑、快捷操作、删除三个抽屉的标题区由内容自己绘制，不用系统标题和关闭按钮。
-          // 编辑和删除抽屉高度跟随内容；预设列表超过一屏，直接用大尺寸，按钮固定在底部。
+          // 规则编辑采用底部全屏大抽屉，预设列表同样用大尺寸；删除与对象动作表随内容自适应。
           .bindSheet($$this.editShown, this.EditorSheet, {
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
-            // 键盘弹起时整个抽屉抬到键盘上方并压缩高度，保存按钮滚动可达，不被键盘挡住。
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void =>
               this.requestCloseEditor((): void => action.dismiss())
           })
         Column()
+          .bindSheet($$this.actionSheetShown, this.RuleActionSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+            backgroundColor: this.appStyle.palette.pageBackground
+          })
+        Column()
           .bindSheet($$this.presetsShown, this.PresetsSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           })
         Column()
           .bindSheet($$this.deleteShown, this.DeleteSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
@@ -541,7 +747,7 @@ struct AddedRuleHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION)
     .systemMaterial(this.appStyle.headerMaterial())
@@ -562,46 +768,92 @@ struct AddedRuleRow {
   @Param selecting: boolean = false;
   @Param selected: boolean = false;
   @Event onTap: () => void = () => {};
+  @Event onLongPress: () => void = () => {};
 
   private targetColor(): ResourceColor {
     if (this.rule.target === 'DIRECT' || this.rule.target === 'COMPATIBLE') {
-      return $r('app.color.status_connected');
+      return $r('app.color.success_foreground');
     }
-    return this.rule.target.startsWith('REJECT') ? $r('app.color.status_error') : $r('sys.color.font_secondary');
+    if (this.rule.target.startsWith('REJECT')) {
+      return $r('app.color.status_error');
+    }
+    return this.appStyle.palette.brand;
+  }
+
+  private targetBg(): ResourceColor {
+    if (this.rule.target === 'DIRECT' || this.rule.target === 'COMPATIBLE') {
+      return $r('app.color.success_soft');
+    }
+    if (this.rule.target.startsWith('REJECT')) {
+      return $r('app.color.error_soft');
+    }
+    return this.appStyle.palette.brandSoft;
   }
 
   build() {
     Column() {
       Row({ space: 12 }) {
         if (this.selecting) {
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark') : $r('sys.symbol.circle'))
-            .fontSize(18)
-            .fontColor([this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary')])
+          SymbolIcon({ symbol: this.selected ? $r('sys.symbol.checkmark') : $r('sys.symbol.circle'), iconSize: 18, iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary') })
             .width(24)
+        } else {
+          Stack() {
+            Text(ruleBadgeText(this.rule.kind))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(11)
+              .fontWeight(600)
+              .fontColor(this.appStyle.palette.brand)
+              .maxLines(1)
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(12)
+          .backgroundColor(this.appStyle.palette.brandSoft)
+          .flexShrink(0)
         }
         Column({ space: 2 }) {
-          Text(this.rule.kind).fontFamily('monospace').fontSize(15).fontColor($r('sys.color.font_primary'))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.payloadLabel).fontFamily('monospace').fontSize(12).fontColor($r('sys.color.font_secondary'))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.payloadLabel)
+            .fontFamily('monospace')
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.rule.kind)
+            .fontFamily('monospace')
+            .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         Text(this.rule.target === 'MATCH' ? 'MATCH-TARGET' : this.rule.target)
-          .fontFamily('monospace').fontSize(14).fontColor(this.targetColor())
-          .constraintSize({ maxWidth: '50%' }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontFamily('monospace')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.targetColor())
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .borderRadius(8)
+          .backgroundColor(this.targetBg())
+          .constraintSize({ maxWidth: '42%' })
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .width('100%').constraintSize({ minHeight: 52 })
-      .padding({ left: 16, right: 16, top: 7, bottom: 7 })
+      .width('100%')
+      .constraintSize({ minHeight: 62 })
+      .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+      .alignItems(VerticalAlign.Center)
       if (!this.last) {
-        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+        Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
       }
     }
     .width('100%')
-    .borderRadius({ topLeft: this.first ? 24 : 0, topRight: this.first ? 24 : 0,
-      bottomLeft: this.last ? 24 : 0, bottomRight: this.last ? 24 : 0 })
+    .borderRadius({ topLeft: this.first ? 20 : 0, topRight: this.first ? 20 : 0,
+      bottomLeft: this.last ? 20 : 0, bottomRight: this.last ? 20 : 0 })
     .backgroundColor(this.selected ? this.appStyle.palette.tileBackground : this.appStyle.palette.cardBackground)
     .accessibilitySelected(this.selected)
     .onClick((): void => this.onTap())
+    .gesture(LongPressGesture().onAction((): void => { this.onLongPress(); }))
   }
 }

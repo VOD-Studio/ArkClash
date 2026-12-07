@@ -17,9 +17,10 @@ export struct SettingsSection {
         Text(this.heading)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
-          .fontWeight(FontWeight.Medium)
+          .lineHeight(18)
+          .fontWeight(600)
           .fontColor($r('sys.color.font_secondary'))
-          .padding({ left: 16, right: 16 })
+          .padding({ left: 4, right: 4 })
       }
       Column() {
         this.rows()

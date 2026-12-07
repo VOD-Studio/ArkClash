@@ -47,7 +47,7 @@ const profiles = {
 function dataFixture(formKit = {}) {
   const state = {
     instance: { secret: 'fixture', instance: 'one' }, status: { ...running }, receipt: false,
-    allow: false, preference: true, port: 7890, address: '192.0.2.10',
+    allow: false, preference: true, port: 7890, address: '192.0.2.10', bearer: 'wifi',
     sockets: [], timers: new Map(), lanReads: 0, revisionsRead: [], hostPresent: true, processQueries: 0
   };
   const runtime = {
@@ -91,10 +91,7 @@ function dataFixture(formKit = {}) {
     } } },
     '../client/Controller': controller, '../client/CoreClient': core, '../client/ControllerSocket': { ControllerSocket },
     '../components/Format': format, '../features/home/HomeRunControls': controls,
-    '../features/home/LanAddress': { async lanAddress(localOnly) {
-      assert.equal(localOnly, true);
-      return state.address;
-    } },
+    '../client/LanAddress': { async lanNetwork() { return { address: state.address, bearer: state.bearer }; } },
     '../shared/profiles/Store': { ...profiles, async readListAsync() {
       await state.profileReadGate;
       return profiles.readListAsync();
@@ -188,6 +185,10 @@ test('局域网端点要求实时共享、开放的入站、有效端口和本�
   state.port = 0;
   assert.deepEqual(await read(), ['waiting', '']);
   state.port = 7890;
+  state.bearer = 'cellular';
+  assert.deepEqual(await read(), ['waiting', '']);
+  state.bearer = 'ethernet';
+  assert.deepEqual(await read(), ['on', '192.0.2.10:7890']);
   state.address = '';
   assert.deepEqual(await read(), ['waiting', '']);
   assert.equal(state.sockets.length, 0);

@@ -11,6 +11,7 @@ import { ProfileEdit, ProfileStore } from './Profiles';
 import { ProfileAgeKeyField } from './ProfileAgeKeyField';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
 import { YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 export function confirmProfileEditorDismiss(context: UIContext, draft: ProfileDraft | undefined,
   dismiss: () => void): void {
@@ -259,14 +260,13 @@ export struct ProfileEditor {
   @Builder
   SourceActions() {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      SymbolGlyph($r('sys.symbol.line_3_horizontal'))
-        .fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
     .accessibilityText($r('app.string.proxy_filter_insert')).enabled(!this.validating)
     .onClick((): void => { this.openSourceTool('filter'); })
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      SymbolGlyph($r('sys.symbol.picture')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: $r('sys.symbol.picture'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
     .accessibilityText($r('app.string.icon_set_choose_icon')).enabled(!this.validating)
@@ -412,7 +412,7 @@ export struct ProfileEditor {
             if (this.loadingSource) {
               LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
             } else {
-              SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.font_secondary')])
+              SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_secondary') })
             }
           }
           .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -426,6 +426,7 @@ export struct ProfileEditor {
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 24, bottom: 16 })
         .width('100%')
         .bindSheet($$this.sourceShown, this.SourceEditor(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillDismiss: (action: DismissSheetAction): void => this.closeSource((): void => action.dismiss())
         })

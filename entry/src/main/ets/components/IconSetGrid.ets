@@ -3,6 +3,7 @@ import { AppearanceState, appAppearance } from './AppearanceState';
 import { EmptyState } from './EmptyState';
 import { ListSource } from './ListSource';
 import { PAGE_GUTTER } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 class IconSetGridEntry {
   key: string;
@@ -26,7 +27,7 @@ export struct IconSetThumbnail {
   build() {
     Stack() {
       if (this.failed || this.source === '') {
-        SymbolGlyph($r('sys.symbol.picture')).fontSize(this.edge * 0.56).fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.picture'), iconSize: this.edge * 0.56, iconColor: $r('sys.color.font_tertiary') })
       } else {
         Image(this.source).objectFit(ImageFit.Contain).width(this.edge).height(this.edge)
           .sourceSize({ width: 160, height: 160 })
@@ -53,7 +54,7 @@ struct IconSetCell {
       }.justifyContent(FlexAlign.Center).width(56).height(56).borderRadius(14)
         .backgroundColor(this.picked ? this.appStyle.palette.selectionTonal : this.appStyle.palette.surfaceBlock)
       if (this.picked) {
-        SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(15).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.checkmark_circle_fill'), iconSize: 15, iconColor: this.appStyle.palette.brand })
       }
     }.width(56).height(56)
   }
@@ -108,7 +109,8 @@ export struct IconSetGrid {
 
   private measure(width: number): void {
     if (Number.isFinite(width) && width > 0) {
-      const count = Math.max(2, Math.floor((width - PAGE_GUTTER * 2) / 76));
+      // 390vp 窄屏下显示 5 列，宽屏自动增加列数。
+      const count = Math.max(3, Math.floor((width - PAGE_GUTTER * 2) / 68));
       this.columns = '1fr '.repeat(count).trim();
     }
   }

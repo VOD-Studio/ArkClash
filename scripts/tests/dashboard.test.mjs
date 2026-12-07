@@ -329,13 +329,39 @@ try {
   const freshContext = await makeContext('fresh');
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'mode', 'profile', 'groups']);
+  assert.deepEqual(plain(fresh.cards),
+    ['services', 'exit', 'lan', 'groups', 'profile', 'vpn', 'connections', 'memory']);
+  assert.equal(layout.dashboardCardHalf('exit'), false);
+  assert.equal(layout.dashboardCardHalf('lan'), false);
+  assert.equal(layout.dashboardCardHalf('profile'), true);
+  assert.equal(layout.dashboardCardHalf('vpn'), true);
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
-  await fresh.commit({ cards: ['speed', 'groups'] }, fresh.revision);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'groups']);
-  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 2)), ['speed', 'groups', 'status']);
+  // 首屏固定的速率与出站模式不再是卡片，旧的状态卡改为出口卡，也允许移除。
+  await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), ['exit', 'groups']);
+  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['groups', 'exit']);
+  // 拖动排序的落位推算：半宽卡并排取较高行高，被整行卡隔开时各占一行。
+  const heights = new Map([['profile', 100], ['vpn', 80], ['groups', 200]]);
+  const slots = layout.dashboardSlots(['profile', 'vpn', 'groups'], heights, 312, 12);
+  assert.deepEqual(plain(slots.get('vpn')), { x: 162, y: 0, width: 150, height: 100 });
+  assert.deepEqual(plain(slots.get('groups')), { x: 0, y: 112, width: 312, height: 200 });
+  assert.equal(layout.dashboardSlots(['profile', 'groups', 'vpn'], heights, 312, 12).get('vpn').y, 324);
+  const drop = (x, y) => plain(layout.dashboardDropOrder(['profile', 'vpn', 'groups'], 'groups', x, y,
+    heights, 312, 12, 6));
+  assert.deepEqual(drop(156, 212), ['profile', 'vpn', 'groups']);
+  assert.deepEqual(drop(156, 90), ['groups', 'profile', 'vpn']);
+  assert.deepEqual(plain(layout.dashboardDropOrder(['profile', 'vpn'], 'profile', 237, 50, heights, 312, 12, 6)),
+    ['vpn', 'profile']);
+  // 整行卡越过落单的半宽卡：自身落位不变，按手偏移的方向换位。
+  const lone = new Map([['profile', 100], ['services', 120], ['vpn', 100]]);
+  const across = (y) => plain(layout.dashboardDropOrder(['profile', 'services', 'vpn'], 'services', 156, y,
+    lone, 312, 12, 6));
+  assert.deepEqual(across(180), ['profile', 'services', 'vpn']);
+  assert.deepEqual(across(215), ['profile', 'vpn', 'services']);
+  await fresh.commit({ cards: [] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), []);
 
   const legacyIds = ['google', 'youtube', 'github', 'telegram', 'x', 'instagram', 'netflix', 'spotify', 'wikipedia',
     'reddit', 'discord', 'tiktok', 'chatgpt', 'claude', 'gemini', 'perplexity', 'deepseek', 'poe', 'huggingface',
@@ -366,18 +392,18 @@ try {
   const external = JSON.parse(await fs.readFile(documentPath, 'utf8'));
   external.revision++; external.futureField = { keep: true };
   await fs.writeFile(documentPath, JSON.stringify(external));
-  await assert.rejects(reopened.commit({ cards: ['status', 'memory'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'memory'] }, reopened.revision));
   assert.equal(reopened.failure, 'conflict'); assert.equal(reopened.hasDraft, true);
   await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   assert.deepEqual(JSON.parse(await fs.readFile(documentPath, 'utf8')).futureField, { keep: true });
   const stable = await fs.readFile(documentPath, 'utf8');
   failRename = true;
-  await assert.rejects(reopened.commit({ cards: ['status', 'services'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'services'] }, reopened.revision));
   assert.equal(await fs.readFile(documentPath, 'utf8'), stable);
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   failRename = false; await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'services']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'services']);
   const retained = await fs.readFile(documentPath, 'utf8');
   failRename = true;
   const unsaved = reopened.commit({ hideIp: false }, reopened.revision);

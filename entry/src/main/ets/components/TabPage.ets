@@ -8,11 +8,13 @@ import {
   FLOATING_BAR_INSET, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SECTION_GAP, immersiveTitleStyle,
   TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 // 单帧滚动超过这个距离（vp）才算换了方向，过滤手指的细微抖动。
 const DIRECTION_THRESHOLD = 2;
 
 interface TabPageHeaderState {
+  epoch: number;
   title: ResourceStr;
   menus: HdsNavigationMenuItemOptions[];
   customTitle: boolean;
@@ -34,13 +36,27 @@ export struct TabPage {
   @Param listLanes: number = 1;
   @Param listGutter: number = 0;
   @Param contentOwnsScroll: boolean = false;
+  // 正文左右留白；首页的卡片面板要铺满整宽，由页面自己留白。
+  @Param gutter: number = PAGE_GUTTER;
   @Param customTitle: boolean = false;
   @BuilderParam titleContent: () => void = emptyContent;
   @BuilderParam headerAction: () => void = emptyContent;
+  // 紧跟标题的附加内容（如首页的实时速率），标题过长时先截断标题。
+  @BuilderParam titleAccessory: () => void = emptyContent;
   @BuilderParam content: () => void = emptyContent;
   // 滚动方向变化时回调：true = 往下看内容（页签栏该收起），false = 往回滚或回到顶部。
   @Event onScrollDirection: (down: boolean) => void = () => {};
+  // 普通滚动模式下每次滚动后的纵向偏移，供首屏视差等跟手效果使用。
+  @Event onScrollOffset: (offset: number) => void = (_offset: number): void => {};
+  // 主题色变化会触发 ThemeControl.setDefaultTheme，HDS 标题栏里自绘的标题内容随之被丢弃（首页的标题和按钮消失）。
+  // 换一个新的内容对象重新设一次，标题栏才会把它重新挂上。
+  @Local private headerEpoch: number = 0;
   private down: boolean = false;
+
+  @Monitor('appStyle.palette')
+  repaintHeader(): void {
+    setTimeout((): void => { this.headerEpoch++; }, 0);
+  }
 
   private scrollDirection(offset: number, source: ScrollSource): void {
     if (source === ScrollSource.EDGE_EFFECT) {
@@ -64,11 +80,11 @@ export struct TabPage {
   }
 
   private headerContent(title: ResourceStr, menus: HdsNavigationMenuItemOptions[],
-    customTitle: boolean): TitleBarContentOptions {
+    customTitle: boolean, epoch: number): TitleBarContentOptions {
     // 在 titleBar 的观察边界读取状态；旧 stackBuilder 只在延后执行时读取，未订阅参数更新。
     return {
       stackBuilderContent: {
-        builder: (): void => this.Header({ title: title, menus: menus, customTitle: customTitle }),
+        builder: (): void => this.Header({ epoch: epoch, title: title, menus: menus, customTitle: customTitle }),
         updated: true
       }
     };
@@ -88,14 +104,15 @@ export struct TabPage {
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        this.titleAccessory()
+        Blank()
           .layoutWeight(1)
         this.headerAction()
         Repeat($$.menus).each((menu: RepeatItem<HdsNavigationMenuItemOptions>): void => {
           Button({ type: ButtonType.Circle }) {
             if (menu.item.content?.icon !== undefined) {
-              SymbolGlyph(menu.item.content.icon as Resource)
-                .fontSize(HEADER_ICON_SIZE)
-                .fontColor([$r('sys.color.icon_primary')])
+              SymbolIcon({ symbol: menu.item.content.icon as Resource, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
             }
           }
           .attributeModifier(HEADER_ACTION)
@@ -138,8 +155,8 @@ export struct TabPage {
         }
         .width('100%')
         .padding({
-          left: PAGE_GUTTER,
-          right: PAGE_GUTTER,
+          left: this.gutter,
+          right: this.gutter,
           top: this.topInset + TAB_HEADER_HEIGHT,
           bottom: (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
         })
@@ -152,6 +169,7 @@ export struct TabPage {
       .onWillScroll((_x: number, y: number, _state: ScrollState, source: ScrollSource) => {
         this.scrollDirection(y, source);
       })
+      .onDidScroll((): void => { this.onScrollOffset(this.scroller.currentOffset().yOffset); })
       }
     }
     .titleBar({
@@ -159,7 +177,7 @@ export struct TabPage {
       // 窗口是沉浸式布局，标题栏要自己让开状态栏。
       avoidLayoutSafeArea: true,
       style: immersiveTitleStyle(this.appStyle.glass),
-      content: this.headerContent(this.title, this.menus, this.customTitle)
+      content: this.headerContent(this.title, this.menus, this.customTitle, this.headerEpoch)
     })
     // 内容铺进状态栏，从状态栏和标题栏下面滚过；标题栏自己让开状态栏（avoidLayoutSafeArea）。
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])

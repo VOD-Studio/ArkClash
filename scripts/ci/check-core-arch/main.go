@@ -35,6 +35,7 @@ const (
 	diagnosticsPkg    = internalPrefix + "diagnostics"
 	geoPkg            = internalPrefix + "geo"
 	configPkg         = internalPrefix + "config"
+	usagePkg          = internalPrefix + "usage"
 	platformPkg       = internalPrefix + "platform"
 	enginePkg         = internalPrefix + "engine"
 	apiPkg            = internalPrefix + "api"
@@ -81,10 +82,11 @@ var (
 		probePkg:       {ctrlPkg, ruletunnelPkg},
 		subfetchPkg:    {proxylinkPkg, ruletunnelPkg},
 		diagnosticsPkg: {ctrlPkg},
+		usagePkg:       {ctrlPkg},
 		geoPkg:         {backupPkg, ctrlPkg, ruletunnelPkg},
 		configPkg:      {backupPkg, geoPkg, proxylinkPkg, rulesetPkg, ruletunnelPkg, scriptPkg},
 		// L2 核心引擎（唯一持有 core.mu / lifecycle）
-		enginePkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, geoPkg, providersPkg, ruletunnelPkg},
+		enginePkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, geoPkg, providersPkg, ruletunnelPkg, usagePkg},
 		// L1 控制面路由装配
 		apiPkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, enginePkg, geoPkg, probePkg, providersPkg, subfetchPkg},
 	}

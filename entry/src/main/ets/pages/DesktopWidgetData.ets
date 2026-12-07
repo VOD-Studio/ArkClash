@@ -4,9 +4,9 @@ import { preferences } from '@kit.ArkData';
 import { getAllowLan, getProxyPort, RuntimeStatus } from '../client/Controller';
 import { probeCore } from '../client/CoreClient';
 import { ControllerSocket } from '../client/ControllerSocket';
+import { lanNetwork } from '../client/LanAddress';
 import { formatBytes, formatDateTime } from '../components/Format';
 import { homeRuntimeAppearsStarted } from '../features/home/HomeRunControls';
-import { lanAddress } from '../features/home/LanAddress';
 import { findProfile, readListAsync, withProfileDataLock } from '../shared/profiles/Store';
 import { readRuntime, readRuntimeInstance, runtimeMayBeActive, wasRuntimeStopped } from '../shared/Runtime';
 
@@ -77,9 +77,9 @@ async function readSharing(context: common.Context, data: WidgetSnapshot, status
   data.canShare = 'yes';
   if (allow && status?.listenersOpen && status.forward === 'running') {
     const port = await getProxyPort(context.filesDir);
-    const address = port > 0 ? await lanAddress(true) : '';
-    if (address) {
-      data.endpoint = `${address}:${port}`;
+    const network = port > 0 ? await lanNetwork() : undefined;
+    if (network && (network.bearer === 'wifi' || network.bearer === 'ethernet') && network.address) {
+      data.endpoint = `${network.address}:${port}`;
       data.lan = 'on';
     }
   }

@@ -20,6 +20,7 @@ import { ProfileQrShare } from './ProfileQrShare';
 import { ProfileBatchResult, ProfileItem, ProfileStore } from './Profiles';
 import { ProfileResults } from './ProfileResults';
 import { ProfileSortSheet } from './ProfileSortSheet';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 type ProfileAddChoice = 'file' | 'link' | 'custom' | 'camera' | 'photo';
 
@@ -32,7 +33,6 @@ export struct ProfilesPage {
   @Event onRuntimePreview: (profile: string, name: string) => void = (_profile: string, _name: string): void => {};
   @Event onScrollDirection: (down: boolean) => void = (): void => {};
   @Param topInset: number = 0;
-  @Param pickerMode: boolean = false;
   @Param visible: boolean = true;
   @Local detailShown: boolean = false;
   @Local detailItem: ProfileItem | undefined = undefined;
@@ -308,23 +308,10 @@ export struct ProfilesPage {
 
   @Builder
   Content() {
-    if (this.pickerMode) {
-      List({ scroller: this.scroller, space: 8 }) {
-        this.ProfileList()
-      }
-      .width('100%').height('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-      .contentStartOffset(8).contentEndOffset(24)
-      .lanes(this.profileColumns, 8)
-      .cachedCount(2)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
-    } else {
-      TabPage({ title: $r('app.string.tab_profiles'), topInset: this.topInset, scroller: this.scroller,
-        listMode: true, listSpacing: 8, listLanes: this.profileColumns, listGutter: 8,
-        menus: this.menus(), onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
-        content: (): void => this.ProfileList() })
-    }
+    TabPage({ title: $r('app.string.tab_profiles'), topInset: this.topInset, scroller: this.scroller,
+      listMode: true, listSpacing: 8, listLanes: this.profileColumns, listGutter: 8,
+      menus: this.menus(), onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
+      content: (): void => this.ProfileList() })
   }
 
   @Builder
@@ -358,9 +345,9 @@ export struct ProfilesPage {
               onCopy: (): void => { this.copyLink(item.url); }, onExport: (): void => { this.export(item); },
               onShare: (): void => { this.qrShareSource = item.url; this.qrShareShown = true; },
               onUpdate: (): void => { this.update(item); },
-              extensionAvailable: !this.pickerMode && item.type !== 'custom',
+              extensionAvailable: item.type !== 'custom',
               onExtension: (): void => this.onExtension(item.id),
-              runtimePreviewAvailable: !this.pickerMode,
+              runtimePreviewAvailable: true,
               onRuntimePreview: (): void => this.onRuntimePreview(item.id, item.name),
               onDetails: (): void => { this.detailItem = item; this.detailShown = true; } })
           }
@@ -386,7 +373,7 @@ export struct ProfilesPage {
   AddOption(label: Resource, icon: Resource, choice: ProfileAddChoice) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        SymbolGlyph(icon).fontSize(24).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: icon, iconSize: 24, iconColor: $r('sys.color.font_primary') })
         Text(label).fontFamily(this.appStyle.fontFamily).fontSize(17).fontColor($r('sys.color.font_primary')).layoutWeight(1)
       }
       .width('100%')
@@ -432,7 +419,7 @@ export struct ProfilesPage {
   DetailSheet() {
     if (this.detailItem !== undefined) {
       ProfileDetails({ store: this.store, item: this.detailItem,
-        runtimePreviewAvailable: !this.pickerMode,
+        runtimePreviewAvailable: true,
         onRuntimePreview: (): void => {
           const item = this.detailItem;
           this.detailShown = false;
@@ -460,6 +447,7 @@ export struct ProfilesPage {
           Column() { this.Content() }
             .width('100%').height('100%')
             .bindSheet($$this.editShown, this.EditSheet(), {
+              scrollSizeMode: ScrollSizeMode.CONTINUOUS,
               height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
               onWillDismiss: (action: DismissSheetAction): void => {
                 if (this.customDraft !== undefined) {
@@ -469,15 +457,16 @@ export struct ProfilesPage {
               onDisappear: (): void => { this.draft = undefined; this.customDraft = undefined; } })
           }
           .width('100%').height('100%')
-          .bindSheet($$this.detailShown, this.DetailSheet(), { title: { title: $r('app.string.profile_details_title') },
+          .bindSheet($$this.detailShown, this.DetailSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_details_title') },
             height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
         }
         .width('100%').height('100%')
         .bindSheet($$this.sortShown, this.SortSheet(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false })
       }
       .width('100%').height('100%')
-      .bindSheet($$this.resultShown, this.ResultSheet(), { title: { title: $r('app.string.action_update_all') },
+      .bindSheet($$this.resultShown, this.ResultSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.action_update_all') },
         height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
     }
     .width('100%').height('100%')
@@ -486,6 +475,7 @@ export struct ProfilesPage {
     })
     .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number): void => this.clockVisible(visible && ratio > 0))
     .bindSheet($$this.addShown, this.AddSheet(), {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.addSource = ''; },
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.adding) { action.dismiss(); } } })
@@ -497,6 +487,7 @@ export struct ProfilesPage {
         Column() { this.PageSheets() }
           .width('100%').height('100%')
           .bindSheet($$this.qrShareShown, this.ShareSheet(), {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.profile_qr_share') }, height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
             onDisappear: (): void => { this.qrShareSource = ''; }
@@ -504,6 +495,7 @@ export struct ProfilesPage {
       }
       .width('100%').height('100%')
       .bindSheet($$this.addMenuShown, this.AddMenu(), {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.action_add') },
         height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
         systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
@@ -512,6 +504,7 @@ export struct ProfilesPage {
     }
     .width('100%').height('100%')
     .bindSheet($$this.removeShown, this.RemoveSheet(), {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false, enableOutsideInteractive: false,
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.removing) { action.dismiss(); } },

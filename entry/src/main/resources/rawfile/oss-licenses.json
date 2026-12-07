@@ -1,0 +1,82 @@
+[
+  {
+    "name": "mihomo (Clash Meta)",
+    "license": "GPL-3.0",
+    "url": "https://github.com/MetaCubeX/mihomo"
+  },
+  {
+    "name": "gVisor",
+    "license": "Apache-2.0",
+    "url": "https://github.com/google/gvisor"
+  },
+  {
+    "name": "quickjs-ng",
+    "license": "MIT",
+    "url": "https://github.com/quickjs-ng/quickjs"
+  },
+  {
+    "name": "CodeMirror 6",
+    "license": "MIT",
+    "url": "https://codemirror.net"
+  },
+  {
+    "name": "github.com/dlclark/regexp2",
+    "license": "v1.12.0",
+    "url": "https://github.com/dlclark/regexp2"
+  },
+  {
+    "name": "github.com/gobwas/ws",
+    "license": "v1.4.0",
+    "url": "https://github.com/gobwas/ws"
+  },
+  {
+    "name": "github.com/klauspost/compress",
+    "license": "v1.20.2",
+    "url": "https://github.com/klauspost/compress"
+  },
+  {
+    "name": "github.com/metacubex/age",
+    "license": "v0.0.0-20260603010618-28d156b4ea78",
+    "url": "https://github.com/metacubex/age"
+  },
+  {
+    "name": "github.com/metacubex/chi",
+    "license": "v0.1.1",
+    "url": "https://github.com/metacubex/chi"
+  },
+  {
+    "name": "github.com/metacubex/http",
+    "license": "v0.1.8",
+    "url": "https://github.com/metacubex/http"
+  },
+  {
+    "name": "github.com/metacubex/tailscale",
+    "license": "v0.0.0-20260821153257-ff0ecd818181",
+    "url": "https://github.com/metacubex/tailscale"
+  },
+  {
+    "name": "github.com/miekg/dns",
+    "license": "v1.1.63",
+    "url": "https://github.com/miekg/dns"
+  },
+  {
+    "name": "github.com/oschwald/maxminddb-golang",
+    "license": "v1.12.0",
+    "url": "https://github.com/oschwald/maxminddb-golang"
+  },
+  {
+    "name": "go.yaml.in/yaml/v3",
+    "license": "v3.0.5",
+    "url": "https://go.yaml.in/yaml/v3"
+  },
+  {
+    "name": "golang.org/x/sys",
+    "license": "v0.48.0",
+    "url": "https://golang.org/x/sys"
+  },
+  {
+    "name": "google.golang.org/protobuf",
+    "license": "v1.34.2",
+    "url": "https://google.golang.org/protobuf"
+  }
+]

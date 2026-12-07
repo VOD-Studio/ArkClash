@@ -12,7 +12,15 @@ export type DnsOverrideValue = boolean | number | string | string[] | DnsPolicyR
 
 export interface DnsOverrideSettings {
   revision: string;
+  enabled?: boolean;
   entries: Record<string, DnsOverrideValue>;
+}
+
+export function isDnsOverrideEnabled(settings: DnsOverrideSettings): boolean {
+  if (settings.enabled !== undefined) {
+    return settings.enabled;
+  }
+  return Object.keys(settings.entries).length > 0;
 }
 
 const DNS_TOGGLES = ['ipv6', 'use-hosts', 'use-system-hosts', 'respect-rules', 'prefer-h3', 'fallback-lazy-query',
@@ -180,7 +188,9 @@ function validEntry(key: string, entry: DnsOverrideValue): boolean {
 
 function checked(settings: DnsOverrideSettings): DnsOverrideSettings {
   if (settings === null || typeof settings !== 'object' || typeof settings.revision !== 'string' ||
-    settings.revision === '' || settings.revision.length > 80 || settings.entries === null ||
+    settings.revision === '' || settings.revision.length > 80 ||
+    (settings.enabled !== undefined && typeof settings.enabled !== 'boolean') ||
+    settings.entries === null ||
     typeof settings.entries !== 'object' || Array.isArray(settings.entries)) {
     throw new Error('dns_override_invalid');
   }
@@ -202,7 +212,10 @@ export function readDnsOverrides(filesDir: string): Promise<DnsOverrideSettings>
 }
 
 export function saveDnsOverrides(context: common.UIAbilityContext, expectedRevision: string,
-  entries: Record<string, DnsOverrideValue>): Promise<DnsOverrideSettings> {
-  return saveProfileSettings<DnsOverrideSettings>(context, storage, expectedRevision,
-    { revision: newId('dns.'), entries: entries });
+  entries: Record<string, DnsOverrideValue>, enabled?: boolean): Promise<DnsOverrideSettings> {
+  const payload: DnsOverrideSettings = { revision: newId('dns.'), entries: entries };
+  if (enabled !== undefined) {
+    payload.enabled = enabled;
+  }
+  return saveProfileSettings<DnsOverrideSettings>(context, storage, expectedRevision, payload);
 }

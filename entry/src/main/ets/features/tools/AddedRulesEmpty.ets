@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { EmptyAction, EmptyKind, IllustratedEmpty } from '../../components/IllustratedEmpty';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 /**
  * 附加规则页的占位：空列表时是一叠规则卡插画、一句说明和「添加规则」「快捷操作」两个入口；
@@ -25,7 +26,7 @@ export struct AddedRulesEmpty {
   FrontContent() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.arrow_triangle_divide')).fontSize(18).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.arrow_triangle_divide'), iconSize: 18, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)

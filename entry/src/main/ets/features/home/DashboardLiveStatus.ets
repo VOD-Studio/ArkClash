@@ -8,6 +8,7 @@ import { formatBytes } from '../../components/Format';
 import { ListRow } from '../../components/ListRow';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { GeoResourceStatus } from '../../shared/GeoResources';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct DashboardLiveStatus {
@@ -132,10 +133,16 @@ export struct DashboardLiveStatus {
     return this.resources.filter((item: GeoResourceStatus): boolean => item.outcome === 'failed');
   }
 
+  // 有资源任务或可用更新时标题栏才多出这个入口；内核启动瞬间的未就绪不算，避免冷启动时闪现。
+  @Computed
+  get noticeCount(): number {
+    return this.downloads.length + this.failures.length +
+      (this.updates.release?.available || this.updates.release?.galleryUpdate ? 1 : 0);
+  }
+
   @Computed
   get statusCount(): number {
-    return this.downloads.length + this.failures.length + (this.conn.coreReady ? 0 : 1) +
-      (this.updates.release?.available || this.updates.release?.galleryUpdate ? 1 : 0);
+    return this.noticeCount + (this.conn.coreReady ? 0 : 1);
   }
 
   private coreLabel(): ResourceStr {
@@ -182,7 +189,7 @@ export struct DashboardLiveStatus {
         Text(item.phase === 'queued' ? $r('app.string.geo_queued') : (item.totalBytes ?? 0) > 0 ?
           $r('app.string.live_status_bytes_total', formatBytes(item.receivedBytes ?? 0), formatBytes(item.totalBytes ?? 0)) :
           $r('app.string.live_status_bytes_received', formatBytes(item.receivedBytes ?? 0)))
-          .fontSize(13).fontColor($r('sys.color.font_secondary'))
+          .fontSize(13).fontColor($r('sys.color.font_secondary')).fontFeature('"tnum" on')
       }.width('100%')
       if (item.phase === 'updating' && (item.totalBytes ?? 0) > 0) {
         Progress({ value: Math.min(item.receivedBytes ?? 0, item.totalBytes ?? 0), total: item.totalBytes })
@@ -255,11 +262,9 @@ export struct DashboardLiveStatus {
   build() {
     Button({ type: ButtonType.Circle }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        SymbolGlyph(this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
+        SymbolIcon({ symbol: this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
           !this.conn.coreReady ? $r('sys.symbol.exclamationmark_circle') :
-          this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'))
-          .fontSize(HEADER_ICON_SIZE)
-          .fontColor([this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary')])
+          this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'), iconSize: HEADER_ICON_SIZE, iconColor: this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary') })
         if (this.statusCount > 0) {
           Text(this.statusCount.toString()).fontSize(9).fontWeight(600)
             .fontColor(this.appStyle.palette.onBrand).backgroundColor(this.appStyle.palette.brand)
@@ -269,10 +274,13 @@ export struct DashboardLiveStatus {
     }
     .attributeModifier(HEADER_ACTION)
     .systemMaterial(this.appStyle.headerMaterial())
+    // 抽屉打开期间保持挂载，通知清零时抽屉不会被连带关掉。
+    .visibility(this.noticeCount > 0 || this.expanded ? Visibility.Visible : Visibility.None)
     .accessibilityText(this.statusCount > 0 ? $r('app.string.live_status_count', this.statusCount) :
       $r('app.string.live_status_title'))
     .onClick((): void => { this.expanded = true; })
     .bindSheet($$this.expanded, this.StatusSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       title: { title: $r('app.string.live_status_title') }, height: SheetSize.LARGE, showClose: true,
       systemMaterial: this.appStyle.sheetMaterial(),
       onDisappear: (): void => {

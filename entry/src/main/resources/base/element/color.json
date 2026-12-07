@@ -13,6 +13,10 @@
       "value": "#16A34A"
     },
     {
+      "name": "mask_rim_failed",
+      "value": "#66E5484D"
+    },
+    {
       "name": "status_error",
       "value": "#E5484D"
     },
@@ -46,7 +50,7 @@
     },
     {
       "name": "dash_remove_background",
-      "value": "#FFDAD6"
+      "value": "#80858F"
     },
     {
       "name": "success_foreground",

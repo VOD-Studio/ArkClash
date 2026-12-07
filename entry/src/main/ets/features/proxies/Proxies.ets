@@ -11,7 +11,14 @@ import { ProxyAppearance } from './ProxyAppearance';
 import { ProxyViewPatch } from './ProxyPreferences';
 import { ProxySelectionSession } from './ProxySelection';
 import { ProxyTestSession } from './ProxyTests';
-import { applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeView } from './ProxyView';
+import {
+  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView
+} from './ProxyView';
+
+// 定位到的节点高亮这么久后自己褪去。
+const LOCATE_PULSE_MS = 1200;
+// 切回已缓存的代理页签时，等页签滑动转场结束后再发起后台刷新与事件订阅，避免占用转场主线程。
+const TAB_RETURN_REFRESH_DELAY_MS = 260;
 
 
 @ObservedV2
@@ -27,18 +34,18 @@ export class ProxyBrowser {
   @Trace online: boolean = false;
   @Trace offlineWritable: boolean = false;
   @Trace totalGroups: number = 0;
-  @Trace groupIndex: number = 0;
   readonly source: KeyedListSource<ProxyGroupView> = new KeyedListSource<ProxyGroupView>();
   readonly listOffsets: Map<string, number> = new Map<string, number>();
-  readonly tabOffsets: Map<string, number> = new Map<string, number>();
   @Trace appearance: ProxyAppearance = new ProxyAppearance((): void => this.rebuild());
   private input?: ProxyBrowserInput;
   private snapshot?: ProxySnapshot;
   private located: ProxyNodeView | undefined = undefined;
+  private locateTimer: number = -1;
   private view: ProxyViewState = { expanded: [], currentGroup: '' };
   private preferencesLoaded: boolean = false;
   private availableWidth: number = 360;
   private refreshSequence: number = 0;
+  private refreshTimer: number = -1;
   private contextEpoch: number = 0;
   private snapshotEpoch: number = -1;
   private loginRequest?: RuntimeProxyTarget;
@@ -46,7 +53,8 @@ export class ProxyBrowser {
   private selection: ProxySelectionSession = new ProxySelectionSession((): void => {
     this.mutation++;
     this.rebuild();
-  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); });
+  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); },
+    (clearPin: boolean, groupType: string): void => this.announceSelection(clearPin, groupType));
   private tests: ProxyTestSession = new ProxyTestSession((rebuild: boolean): void => {
     if (rebuild) {
       this.rebuild();
@@ -102,7 +110,7 @@ export class ProxyBrowser {
     }
     if (changedProfile) {
       this.snapshot = undefined;
-      this.located = undefined;
+      this.clearLocated();
       this.groups = [];
       this.source.replace([]);
       this.totalGroups = 0;
@@ -113,6 +121,7 @@ export class ProxyBrowser {
       this.loadError = false;
       this.stale = false;
     }
+    this.cancelDeferredRefresh();
     this.selection.unobserve();
     this.events.stop();
     if (!input.visible) {
@@ -123,6 +132,22 @@ export class ProxyBrowser {
     }
     this.selection.observe((): ProxySnapshot | undefined =>
       this.snapshotEpoch === this.contextEpoch ? this.snapshot : undefined);
+    const returningTab = previous?.visible === false && !changedContext && !changedTestUrl && !input.picker &&
+      this.snapshot !== undefined && previous?.mode === input.mode &&
+      previous?.summary === input.summary && previous?.ready === input.ready;
+    if (returningTab) {
+      this.refreshTimer = setTimeout((): void => {
+        this.refreshTimer = -1;
+        if (this.input?.visible !== true) {
+          return;
+        }
+        if (this.input.online) {
+          this.events.start(this.input.context.filesDir);
+        }
+        this.refresh();
+      }, TAB_RETURN_REFRESH_DELAY_MS);
+      return;
+    }
     if (input.online) {
       this.events.start(input.context.filesDir);
     }
@@ -134,7 +159,16 @@ export class ProxyBrowser {
     }
   }
 
+  private cancelDeferredRefresh(): void {
+    if (this.refreshTimer !== -1) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = -1;
+    }
+  }
+
   suspend(): void {
+    this.cancelDeferredRefresh();
+    this.clearLocated();
     this.refreshSequence++;
     this.loginRequest = undefined;
     this.selection.unobserve();
@@ -147,9 +181,13 @@ export class ProxyBrowser {
   }
 
   async refresh(): Promise<void> {
+    this.cancelDeferredRefresh();
     const input = this.input;
     if (input === undefined || !input.visible || input.profile === '') {
       return;
+    }
+    if (input.online) {
+      this.events.start(input.context.filesDir);
     }
     const sequence = ++this.refreshSequence;
     const mutation = this.mutation;
@@ -247,21 +285,23 @@ export class ProxyBrowser {
     this.rebuild();
   }
 
-  setCurrentGroup(name: string): void {
-    if (this.view.currentGroup === name || this.snapshot === undefined || !proxyGroupNames(this.snapshot).includes(name)) {
-      return;
-    }
-    this.view = { expanded: this.view.expanded, currentGroup: name };
-    this.persistView(undefined, name);
-    this.rebuild();
-  }
-
   choose(group: string, node: string): void {
     this.select(group, node, false);
   }
 
   clearPin(group: string): void {
     this.select(group, '', true);
+  }
+
+  // 选择已经存下，但要说明什么时候起作用；自动类型的组另报首选的变化。
+  private announceSelection(clearPin: boolean, groupType: string): void {
+    if (!connection.connected) {
+      this.notice = 'savedForConnect';
+    } else if (this.input?.mode === 'direct') {
+      this.notice = 'savedForRule';
+    } else if (groupType !== 'Selector') {
+      this.notice = clearPin ? 'unpinned' : 'pinned';
+    }
   }
 
   private beginAction(): void {
@@ -347,15 +387,28 @@ export class ProxyBrowser {
       this.notice = 'filtered';
       return undefined;
     }
-    if (this.located !== undefined) {
-      this.located.located = false;
-    }
-    this.located = group.nodes[index];
-    this.located.located = true;
+    this.clearLocated();
+    const card = group.nodes[index];
+    card.located = true;
+    this.located = card;
+    this.locateTimer = setTimeout((): void => this.clearLocated(), LOCATE_PULSE_MS);
     if (!group.expanded && this.input?.picker !== true) {
       this.toggleGroup(groupName);
     }
-    return { groupIndex: groupIndex, rowIndex: Math.floor(index / proxyColumnCount(this.availableWidth, this.style.layout)) };
+    const rowIndex = this.groups[groupIndex].rows.values()
+      .findIndex((row: ProxyNodeRow): boolean => row.nodes.includes(card));
+    return { groupIndex: groupIndex, rowIndex: Math.max(0, rowIndex) };
+  }
+
+  private clearLocated(): void {
+    if (this.locateTimer !== -1) {
+      clearTimeout(this.locateTimer);
+      this.locateTimer = -1;
+    }
+    if (this.located !== undefined) {
+      this.located.located = false;
+      this.located = undefined;
+    }
   }
 
   changeStyle(style: ProxyStyle): void {
@@ -436,8 +489,6 @@ export class ProxyBrowser {
       defaultTestUrl: this.defaultTestUrl()
     });
     this.currentGroup = this.groups.some((group: ProxyGroupView): boolean => group.name === this.view.currentGroup) ?
-      this.view.currentGroup : this.groups[0]?.name ?? '';
-    this.groupIndex = Math.max(0, this.groups.findIndex((group: ProxyGroupView): boolean => group.name === this.currentGroup));
-    this.source.replace(this.groups);
+      this.view.currentGroup : this.groups[0]?.name ?? '';    this.source.replace(this.groups);
   }
 }

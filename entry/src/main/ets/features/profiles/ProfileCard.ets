@@ -1,9 +1,10 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { menuIcon } from '../../components/MenuIcon';
 import { formatBytes, formatDate } from '../../components/Format';
 import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem } from './ProfileModels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 @ReusableV2
@@ -28,11 +29,6 @@ export struct ProfileCard {
   @Param runtimePreviewAvailable: boolean = false;
   @Event onRuntimePreview: () => void = (): void => {};
   @Event onDetails: () => void = (): void => {};
-  private editIcon: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.pencil_line'));
-  private updateIcon: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise'));
-  private moreIcon: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.ellipsis_circle'));
-  private removeIcon: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.trash'))
-    .fontColor([$r('app.color.status_error')]);
   private contextMenuOpen: boolean = false;
 
   private used(): number { return (this.item.state.usage?.upload ?? 0) + (this.item.state.usage?.download ?? 0); }
@@ -104,16 +100,16 @@ export struct ProfileCard {
   @Builder
   MoreMenu() {
     Menu() {
-      MenuItem({ content: $r('app.string.action_edit'), symbolStartIcon: this.editIcon })
+      MenuItem({ content: $r('app.string.action_edit'), startIcon: menuIcon($r('sys.symbol.pencil_line')) })
         .enabled(!this.item.updating)
         .onClick((): void => this.onEdit())
       if (this.item.isSubscription) {
-        MenuItem({ content: $r('app.string.action_update'), symbolStartIcon: this.updateIcon })
+        MenuItem({ content: $r('app.string.action_update'), startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
           .enabled(!this.item.updating)
           .onClick((): void => this.onUpdate())
       }
-      MenuItem({ content: $r('app.string.action_more'), symbolStartIcon: this.moreIcon, builder: this.DetailsMenu })
-      MenuItem({ content: $r('app.string.action_delete'), symbolStartIcon: this.removeIcon })
+      MenuItem({ content: $r('app.string.action_more'), startIcon: menuIcon($r('sys.symbol.ellipsis_circle')), builder: this.DetailsMenu })
+      MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
         .contentFontColor($r('app.color.status_error'))
         .enabled(this.removable && !this.item.updating)
         .onClick((): void => this.onRemove())
@@ -174,9 +170,7 @@ export struct ProfileCard {
       }
       if (this.selected) {
         Row() {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(18)
-            .fontColor([this.appStyle.palette.onBrand])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: 18, iconColor: this.appStyle.palette.onBrand })
         }
         .width(24)
         .height(24)

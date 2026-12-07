@@ -2,8 +2,10 @@ import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { documentFileName, pickDocumentFile } from '../../client/DocumentPicker';
 import { fetchIconSet } from '../../client/IconSetDownloads';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { IconSetGrid, IconSetThumbnail } from '../../components/IconSetGrid';
@@ -11,6 +13,7 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { IconSetSnapshot, ProfileIconSet } from '../../shared/profiles/IconSetModel';
 import { commitIconSets, emptyIconSets, importIconSetFile, readIconSets } from '../../shared/profiles/IconSets';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 class IconSetRowItem {
   readonly key: string;
@@ -34,6 +37,13 @@ export struct IconSetsPage {
   @Local private loadFailed: boolean = false;
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
+  @Local private searchShown: boolean = false;
+  @Local private query: string = '';
+  @Local private visibleCount: number = 0;
+  @Local private firstId: string = '';
+  @Local private lastId: string = '';
+  @Local private actionSet?: ProfileIconSet;
+  @Local private actionSheetShown: boolean = false;
   @Local private sheetShown: boolean = false;
   @Local private deleting: boolean = false;
   @Local private current?: ProfileIconSet;
@@ -57,8 +67,61 @@ export struct IconSetsPage {
   private publish(snapshot: IconSetSnapshot): void {
     cachedIconSets = snapshot;
     this.snapshot = snapshot;
-    this.rows.replace(snapshot.sets.map((set: ProfileIconSet): IconSetRowItem => new IconSetRowItem(set)));
+    this.refreshRows();
     if (snapshot.sets.length < 2) { this.sorting = false; }
+  }
+
+  private refreshRows(): void {
+    const keyword = this.query.trim().toLowerCase();
+    const filtered = keyword === '' ? this.snapshot.sets : this.snapshot.sets.filter((set: ProfileIconSet): boolean =>
+      set.name.toLowerCase().includes(keyword) || set.url.toLowerCase().includes(keyword));
+    this.visibleCount = filtered.length;
+    this.firstId = filtered[0]?.id ?? '';
+    this.lastId = filtered[filtered.length - 1]?.id ?? '';
+    this.rows.replace(filtered.map((set: ProfileIconSet): IconSetRowItem => new IconSetRowItem(set)));
+  }
+
+  private async syncAllRemote(): Promise<void> {
+    if (this.busy) { return; }
+    const remotes = this.snapshot.sets.filter((set: ProfileIconSet): boolean => set.url !== '');
+    if (remotes.length === 0) {
+      this.toast($r('app.string.ext_no_remote_to_sync'));
+      return;
+    }
+    this.busy = true;
+    try {
+      for (const set of remotes) {
+        const latest = this.snapshot.sets.find((entry: ProfileIconSet): boolean => entry.id === set.id);
+        if (latest === undefined || latest.url === '') { continue; }
+        this.publish(await fetchIconSet(this.context(), this.snapshot, latest.url, latest.name, latest.id));
+      }
+      this.toast($r('app.string.rule_set_synced'));
+    } catch (error) {
+      this.toast(this.errorText(error as Error));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private openRowActions(set: ProfileIconSet): void {
+    if (this.sorting || this.busy) { return; }
+    this.actionSet = set;
+    this.actionSheetShown = true;
+  }
+
+  private handleRowAction(key: string): void {
+    const set = this.actionSet;
+    this.actionSheetShown = false;
+    if (set === undefined) { return; }
+    if (key === 'preview') {
+      this.onPreview(set.id);
+    } else if (key === 'sync') {
+      this.sync(set);
+    } else if (key === 'options') {
+      this.open(set);
+    } else if (key === 'delete') {
+      this.open(set, true);
+    }
   }
 
   private async load(): Promise<void> {
@@ -207,28 +270,96 @@ export struct IconSetsPage {
   }
 
   @Builder
+  MoreMenu() {
+    Menu() {
+      if (this.snapshot.sets.some((set: ProfileIconSet): boolean => set.url !== '')) {
+        MenuItem({ content: $r('app.string.ext_sync_all') })
+          .onClick((): void => { this.syncAllRemote(); })
+      }
+      if (this.snapshot.sets.length > 1 && this.query.trim() === '') {
+        MenuItem({ content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort') })
+          .onClick((): void => { this.sorting = !this.sorting; })
+      }
+    }
+  }
+
+  @Builder
+  SearchHeading() {
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.ext_search_hint'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.loadFailed && !this.sorting,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.searchShown = false; this.query = ''; this.refreshRows(); },
+      onQuery: (text: string): void => { this.query = text; this.refreshRows(); }
+    })
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      if (this.snapshot.sets.length > 1) {
+      if (this.sorting) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
-            .fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
         .enabled(!this.busy && !this.loading && !this.loadFailed)
-        .accessibilityText($r('app.string.profile_sort')).onClick((): void => { this.sorting = !this.sorting; })
-      }
-      Button({ type: ButtonType.Circle }) {
-        if (this.busy && !this.sheetShown) {
-          LoadingProgress().width(22).height(22).color(this.appStyle.palette.brand)
-        } else {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        .accessibilityText($r('app.string.action_done')).onClick((): void => { this.sorting = false; })
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          if (this.busy && !this.sheetShown) {
+            LoadingProgress().width(22).height(22).color(this.appStyle.palette.brand)
+          } else {
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+          }
+        }
+        .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
+        .enabled(!this.busy && !this.loading && !this.loadFailed)
+        .accessibilityText($r('app.string.action_add')).bindMenu(this.AddMenu)
+        if (this.snapshot.sets.length > 0) {
+          Button({ type: ButtonType.Circle }) {
+            SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+          }
+          .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
+          .enabled(!this.busy && !this.loading && !this.loadFailed)
+          .accessibilityText($r('app.string.action_more')).bindMenu(this.MoreMenu)
         }
       }
-      .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-      .enabled(!this.busy && !this.loading && !this.loadFailed && !this.sorting)
-      .accessibilityText($r('app.string.action_add')).bindMenu(this.AddMenu)
     }.height('100%').alignItems(VerticalAlign.Center).padding({ right: PAGE_GUTTER })
+  }
+
+  @Builder
+  RowActionSheet() {
+    if (this.actionSet !== undefined) {
+      ObjectActionSheet({
+        header: {
+          badgeIcon: $r('sys.symbol.picture'),
+          badgeTint: this.actionSet.url !== '' ? 'brand' : 'neutral',
+          title: this.actionSet.name,
+          subtitle: `${this.actionSet.icons.length}`
+        } as SheetObjectHeader,
+        actions: this.actionSet.url !== '' ? [
+          { key: 'preview', label: $r('app.string.icon_sets_title'), icon: $r('sys.symbol.picture') },
+          { key: 'sync', label: $r('app.string.rule_set_sync'), icon: $r('sys.symbol.arrow_2_circlepath') },
+          { key: 'options', label: $r('app.string.network_options'), icon: $r('sys.symbol.slider_horizontal_2') }
+        ] as SheetActionItem[] : [
+          { key: 'preview', label: $r('app.string.icon_sets_title'), icon: $r('sys.symbol.picture') },
+          { key: 'options', label: $r('app.string.network_options'), icon: $r('sys.symbol.slider_horizontal_2') }
+        ] as SheetActionItem[],
+        dangerActions: [
+          { key: 'delete', label: $r('app.string.action_delete'), icon: $r('sys.symbol.trash'), danger: true }
+        ] as SheetActionItem[],
+        onAction: (key: string): void => this.handleRowAction(key)
+      })
+    }
   }
 
   @Builder
@@ -236,14 +367,15 @@ export struct IconSetsPage {
     List({ space: 1 }) {
       LazyForEach(this.rows, (row: IconSetRowItem) => {
         ListItem() {
-          IconSetRow({ item: row.set, first: this.snapshot.sets[0]?.id === row.key,
-            last: this.snapshot.sets[this.snapshot.sets.length - 1]?.id === row.key, sorting: this.sorting,
+          IconSetRow({ item: row.set, first: this.firstId === row.key,
+            last: this.lastId === row.key, sorting: this.sorting,
             onPreview: (): void => this.onPreview(row.key), onOptions: (): void => this.open(row.set),
-            onDelete: (): void => this.open(row.set, true), onSync: (): void => this.sync(row.set) })
+            onDelete: (): void => this.open(row.set, true), onSync: (): void => this.sync(row.set),
+            onLongPress: (): void => this.openRowActions(row.set) })
         }
       }, (row: IconSetRowItem): string => row.key)
-        .onMove(this.sorting && !this.busy ? (from: number, to: number): void => this.move(from, to) : undefined)
-    }.width('100%').height('100%').enabled(!this.busy).scrollBar(BarState.Off)
+        .onMove(this.sorting && !this.busy && this.query.trim() === '' ? (from: number, to: number): void => this.move(from, to) : undefined)
+    }.width('100%').height('100%').scrollBar(BarState.Off)
       .cachedCount(2, true).contentStartOffset(12).contentEndOffset(24)
       .clipContent(ContentClipMode.SAFE_AREA)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
@@ -288,34 +420,50 @@ export struct IconSetsPage {
           }
         }.width('100%')
       }
-    }.width('100%').enabled(!this.busy)
+    }.width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 14, bottom: 24 })
   }
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; this.load(); },
       pageHidden: (): void => { this.shown = false; },
-      handleBack: (): boolean => this.back()
+      handleBack: (): boolean => {
+        if (this.searchShown) {
+          this.searchShown = false;
+          this.query = '';
+          this.refreshRows();
+          return true;
+        }
+        return this.back();
+      }
     }) {
       Stack() {
         if (this.loading) {
           LoadingProgress().width(30).height(30).color(this.appStyle.palette.brand)
-        } else if (this.loadFailed || this.snapshot.sets.length === 0) {
+        } else if (this.loadFailed || this.visibleCount === 0) {
           EmptyState({ icon: $r('sys.symbol.picture'),
-            title: this.loadFailed ? $r('app.string.icon_set_error') : $r('app.string.icon_sets_empty'),
+            title: this.loadFailed ? $r('app.string.icon_set_error') :
+              this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.icon_sets_empty'),
             actionLabel: this.loadFailed ? $r('app.string.action_retry') : '',
             onAction: (): void => { this.load(); } })
         } else {
           this.SetList()
         }
         Column().bindSheet($$this.sheetShown, this.Sheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.deleting ? $r('app.string.action_delete') : this.current !== undefined ?
             $r('app.string.network_options') : $r('app.string.script_import_url') },
           height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onWillDismiss: (action: DismissSheetAction): void => this.close((): void => action.dismiss())
+        })
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          backgroundColor: this.appStyle.palette.pageBackground
         })
       }.width('100%').height('100%')
     }
@@ -334,6 +482,7 @@ struct IconSetRow {
   @Event onOptions: () => void = () => {};
   @Event onDelete: () => void = () => {};
   @Event onSync: () => void = () => {};
+  @Event onLongPress: () => void = () => {};
 
   @Builder
   RowMenu() {
@@ -369,20 +518,21 @@ struct IconSetRow {
     Row({ space: 4 }) {
       if (this.sorting) {
         Row() { this.Label() }.layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
       } else {
         Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
           this.Label()
         }.height(62).layoutWeight(1).padding(0).backgroundColor(Color.Transparent)
           .onClick((): void => this.onPreview())
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
         }.width(40).height(40).accessibilityText($r('app.string.action_more')).bindMenu(this.RowMenu)
       }
     }.width('100%').height(64).padding({ left: 16, right: 8 })
       .backgroundColor(this.appStyle.palette.cardBackground)
-      .borderRadius({ topLeft: this.first ? 22 : 0, topRight: this.first ? 22 : 0,
-        bottomLeft: this.last ? 22 : 0, bottomRight: this.last ? 22 : 0 })
+      .borderRadius({ topLeft: this.first ? 20 : 0, topRight: this.first ? 20 : 0,
+        bottomLeft: this.last ? 20 : 0, bottomRight: this.last ? 20 : 0 })
+      .gesture(LongPressGesture().onAction((): void => { this.onLongPress(); }))
   }
 }
 

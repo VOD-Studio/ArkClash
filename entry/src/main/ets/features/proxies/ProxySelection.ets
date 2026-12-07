@@ -14,11 +14,14 @@ export class ProxySelectionSession {
   private onChange: () => void;
   private onNotice: (notice: string) => void;
   private onReload: () => void;
+  private onSettled: (clearPin: boolean, groupType: string) => void;
 
-  constructor(onChange: () => void, onNotice: (notice: string) => void, onReload: () => void) {
+  constructor(onChange: () => void, onNotice: (notice: string) => void, onReload: () => void,
+    onSettled: (clearPin: boolean, groupType: string) => void = (_clearPin: boolean, _groupType: string): void => {}) {
     this.onChange = onChange;
     this.onNotice = onNotice;
     this.onReload = onReload;
+    this.onSettled = onSettled;
   }
 
   observe(current: () => ProxySnapshot | undefined): void {
@@ -120,6 +123,10 @@ export class ProxySelectionSession {
         }
         if (this.pending.get(groupName)?.operationId === command.operationId) {
           this.apply(current, { command: command, result: result, identity: identity });
+        }
+        // 广播可能已经先一步应用了结果；只要没有更新的操作顶上来，就是本次选择落定了。
+        if (!this.pending.has(groupName) && !result.cleanupFailed) {
+          this.onSettled(command.clearPin, group.type);
         }
         this.onReload();
       }).catch((error: Error): void => {

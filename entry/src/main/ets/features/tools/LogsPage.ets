@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { LengthMetrics, UIUtils } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Connection, connection } from '../../client/Connection';
 import { ControllerSocket, ControllerSocketState } from '../../client/ControllerSocket';
@@ -8,18 +7,18 @@ import {
   clearDiagnosticLogs, diagnosticHeader, DiagnosticState, exportDiagnostics, LogFrame, LogRecord, logStream, LOG_LIMIT,
   redactLogRecord
 } from '../../client/Logs';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppGlyph } from '../../components/AppGlyph';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollControls } from '../../components/ScrollControls';
 import { ScrollDestination } from '../../components/ScrollDestination';
-import {
-  COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE,
-  PAGE_GUTTER, SHEET_HEADER_HEIGHT
-} from '../../components/Theme';
+import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
   AppEvent, clearEventLog, CoreCrashReport, EVENT_READ_LIMIT, flushEventLog, readCoreCrashes, readEventLog,
   redactAppEvent, redactDiagnosticLines, sanitizeDiagnosticText
@@ -29,16 +28,16 @@ import { LatestPill } from './LatestPill';
 import { appEventRecords } from './LogEvents';
 import { LogHistory, LogListRow } from './LogHistory';
 import { logCopyText, logLevelLabel, logSummaryLabel } from './LogLabels';
-import { logLevelInk, logLevelSurface, LogRecordDetails, LogRecordItem } from './LogRecordView';
+import { logLevelLetter, LogRecordDetails, LogRecordItem } from './LogRecordView';
 import { RecordActionMenu, RecordMenuOption, RecordMenuState } from './RecordFilters';
 import { RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport } from './RecordList';
+import { menuIcon } from '../../components/MenuIcon';
 
-const LOG_FILTER_LEVELS: string[] = ['error', 'warning', 'info', 'debug'];
-const LOG_MORE_MENU_WIDTH = 240;
+const LOG_SEGMENT_LEVELS: string[] = ['', 'error', 'warning', 'info'];
+const LOG_MORE_MENU_WIDTH = 236;
 const LOG_GAP_TOAST_COOLDOWN_MS = 15000;
 // 连接状态连续变化时合并为一次重读，单次最多读 6 个 64 KiB 文件。
 const EVENT_RELOAD_DELAY_MS = 400;
-type LogMenuLevel = 'root' | 'level';
 // core = 内核实时日志（经 controller），events = 落盘运行事件（内核未运行时也可读）。
 type LogView = 'core' | 'events';
 
@@ -52,14 +51,6 @@ interface CachedLogsState {
 let cachedLogsState: CachedLogsState | undefined = undefined;
 // 本进程内记住用户上次手动选的视图；没选过时按内核是否就绪决定。
 let chosenLogView: LogView | undefined = undefined;
-
-function logMenuLevelTransition(offsetX: number): TransitionEffect {
-  return TransitionEffect.asymmetric(
-    TransitionEffect.opacity(0).combine(TransitionEffect.translate({ x: offsetX }))
-      .animation({ delay: 60, duration: 150, curve: Curve.EaseOut }),
-    TransitionEffect.opacity(0).animation({ duration: 60, curve: Curve.EaseOut })
-  );
-}
 
 function cloneGeneralSettings(saved: GeneralSettings): GeneralSettings {
   return {
@@ -84,6 +75,7 @@ function cloneGeneralSettings(saved: GeneralSettings): GeneralSettings {
 export struct LogsPage {
   @Param foreground: boolean = false;
   @Param reduceMotion: boolean = true;
+  @Param initialView: string = '';
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
   @Local private settings: GeneralSettingsState = generalSettingsState;
@@ -92,11 +84,7 @@ export struct LogsPage {
   @Local private searchShown: boolean = false;
   @Local private query: string = '';
   @Local private levelFilters: string[] = [];
-  @Local private draftLevels: string[] = [];
-  @Local private levelCounts: Record<string, number> = {};
-  @Local private filtering: boolean = false;
-  @Local private moreShown: boolean = false;
-  @Local private moreLevel: LogMenuLevel = 'root';
+  @Local private expandedKeys: string[] = [];
   @Local private paused: boolean = false;
   @Local private pending: number = 0;
   @Local private animatedBatch: number = 0;
@@ -105,6 +93,8 @@ export struct LogsPage {
   @Local private isUpdatingSettings: boolean = false;
   @Local private detailsShown: boolean = false;
   @Local private selected?: LogListRow;
+  @Local private actionsShown: boolean = false;
+  @Local private actionRow?: LogListRow;
   @Local private shownCount: number = 0;
   @Local private recordCount: number = 0;
   @Local private logView: LogView = 'core';
@@ -120,7 +110,6 @@ export struct LogsPage {
   private eventRedaction: boolean = false;
   // 内核日志行按哪种开关状态显示。切换后重新订阅，从内核环形缓冲的快照按新状态重建列表。
   private coreRedaction: boolean = false;
-  private exportAfterMore: boolean = false;
   private seenDropped: number = -1;
   private gapToastAt: number = 0;
   private readonly labels: Map<number, string> = new Map<number, string>();
@@ -130,16 +119,8 @@ export struct LogsPage {
   private readonly viewport: RecordListViewport = new RecordListViewport();
   private readonly arrivalTransition: TransitionEffect = recordListTransition(-8);
   private readonly emptyTransition: TransitionEffect = recordListTransition();
-  private readonly moreTransition: TransitionEffect = TransitionEffect.asymmetric(
-    TransitionEffect.scale({ x: 0.86, y: 0.86, centerX: '90%', centerY: 0 })
-      .combine(TransitionEffect.opacity(0)).animation({ duration: 210, curve: Curve.EaseOut }),
-    TransitionEffect.scale({ x: 0.94, y: 0.94, centerX: '90%', centerY: 0 })
-      .combine(TransitionEffect.opacity(0)).animation({ duration: 140, curve: Curve.EaseIn })
-  );
-  private readonly rootTransition: TransitionEffect = logMenuLevelTransition(-16);
-  private readonly submenuTransition: TransitionEffect = logMenuLevelTransition(16);
   private detailOpen: boolean = false;
-  private filterOpen: boolean = false;
+  private actionOpen: boolean = false;
   private followingBeforeDetail: boolean = false;
   private readonly rows: KeyedListSource<LogListRow> = new KeyedListSource<LogListRow>();
 
@@ -148,8 +129,12 @@ export struct LogsPage {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       this.settings.load(context).catch((): void => {});
     }
-    this.logView = chosenLogView ??
-      (this.conn.coreReady && (!this.settings.loaded || this.settings.saved.captureLogs) ? 'core' : 'events');
+    if (this.initialView === 'events' || this.initialView === 'core') {
+      this.logView = this.initialView as LogView;
+    } else {
+      this.logView = chosenLogView ??
+        (this.conn.coreReady && (!this.settings.loaded || this.settings.saved.captureLogs) ? 'core' : 'events');
+    }
     if (this.settings.saved.captureLogs && this.conn.coreReady && this.conn.bootId !== '' &&
       cachedLogsState !== undefined && cachedLogsState.bootId === this.conn.bootId &&
       cachedLogsState.redacted === (this.settings.saved.redactLogs === true) && cachedLogsState.records.length > 0) {
@@ -329,8 +314,8 @@ export struct LogsPage {
   }
 
   private openViewMenu(): void {
-    if (!this.active || this.moreShown || this.filtering || this.filterOpen || this.detailsShown || this.detailOpen ||
-      this.menuState.shown) {
+    if (!this.active || this.detailsShown || this.detailOpen || this.actionsShown ||
+      this.actionOpen || this.menuState.shown) {
       return;
     }
     const choices: RecordMenuOption[] = [
@@ -351,6 +336,7 @@ export struct LogsPage {
     }
     this.logView = next;
     this.paused = false;
+    this.expandedKeys = [];
     this.history.setFollowing(true);
     this.eventHistory.setFollowing(true);
     this.refreshRows(false, true);
@@ -358,11 +344,10 @@ export struct LogsPage {
   }
 
   private dismissOverlays(): void {
-    this.exportAfterMore = false;
-    this.moreShown = false;
-    this.filtering = false;
     this.detailsShown = false;
     this.selected = undefined;
+    this.actionsShown = false;
+    this.actionRow = undefined;
   }
 
   private stop(): void {
@@ -462,66 +447,105 @@ export struct LogsPage {
     this.setPaused(false);
   }
 
+  private segmentIndex(): number {
+    if (this.levelFilters.length !== 1) { return 0; }
+    const idx = LOG_SEGMENT_LEVELS.indexOf(this.levelFilters[0]);
+    return idx >= 0 ? idx : 0;
+  }
+
+  private segmentOptions(): CapsuleSegOption[] {
+    return [
+      { key: 'all', label: $r('app.string.records_only_all') },
+      { key: 'error', label: $r('app.string.general_log_error') },
+      { key: 'warning', label: $r('app.string.general_log_warning') },
+      { key: 'info', label: $r('app.string.general_log_info') }
+    ];
+  }
+
+  private selectSegment(index: number): void {
+    const level = LOG_SEGMENT_LEVELS[index] ?? '';
+    this.levelFilters = level === '' ? [] : [level];
+    this.refreshRows(false, true);
+  }
+
   private toggleLevelFilter(level: string): void {
-    if (this.levelFilters.includes(level)) {
-      this.levelFilters = this.levelFilters.filter((item: string): boolean => item !== level);
+    if (this.levelFilters.length === 1 && this.levelFilters[0] === level) {
+      this.levelFilters = [];
+    } else if (LOG_SEGMENT_LEVELS.includes(level)) {
+      this.levelFilters = [level];
     } else {
-      this.levelFilters = LOG_FILTER_LEVELS.filter((item: string): boolean =>
-        item === level || this.levelFilters.includes(item));
+      this.levelFilters = [level];
     }
     this.refreshRows(false, true);
   }
 
-  private openFilterSheet(): void {
-    if (!this.active || this.filtering || this.filterOpen || this.detailsShown || this.detailOpen || this.moreShown) {
-      return;
-    }
-    this.draftLevels = this.levelFilters.slice();
-    this.levelCounts = this.currentHistory().levelCounts();
-    this.filtering = true;
-  }
-
-  private toggleDraftLevel(level: string): void {
-    if (this.draftLevels.includes(level)) {
-      this.draftLevels = this.draftLevels.filter((item: string): boolean => item !== level);
+  private toggleExpandRow(row: LogListRow): void {
+    if (!this.active) { return; }
+    const exists = this.expandedKeys.includes(row.key);
+    const apply = (): void => {
+      this.expandedKeys = exists ?
+        this.expandedKeys.filter((item: string): boolean => item !== row.key) :
+        [...this.expandedKeys, row.key];
+    };
+    if (!this.reduceMotion) {
+      this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, apply);
     } else {
-      this.draftLevels = LOG_FILTER_LEVELS.filter((item: string): boolean =>
-        item === level || this.draftLevels.includes(item));
+      apply();
     }
   }
 
-  private applyFilterSheet(): void {
-    this.levelFilters = this.draftLevels.slice();
-    this.filtering = false;
-    this.refreshRows(false, true);
-  }
-
-  private openMore(): void {
-    if (!this.active || this.moreShown || this.filtering || this.filterOpen || this.detailsShown || this.detailOpen) {
+  private openRowActions(row: LogListRow): void {
+    if (!this.active || this.detailsShown || this.detailOpen || this.actionsShown || this.actionOpen) {
       return;
     }
-    this.moreLevel = 'root';
-    this.moreShown = true;
+    this.actionRow = row;
+    this.actionsShown = true;
   }
 
-  private dismissMore(): void {
-    if (!this.moreShown) { return; }
-    this.moreShown = false;
+  private logActionHeader(row: LogListRow): SheetObjectHeader {
+    const level = row.record.level;
+    const tint: 'brand' | 'error' | 'warning' | 'neutral' = level === 'error' ? 'error' :
+      (level === 'warning' ? 'warning' : (level === 'info' ? 'brand' : 'neutral'));
+    return {
+      badgeText: logLevelLetter(level),
+      badgeTint: tint,
+      title: row.record.message || row.summary,
+      subtitle: row.clock
+    };
   }
 
-  private changeMoreLevel(from: LogMenuLevel, to: LogMenuLevel): void {
-    if (!this.active || !this.moreShown || this.moreLevel !== from) { return; }
-    if (this.reduceMotion) {
-      this.moreLevel = to;
-      return;
+  private logActionItems(row: LogListRow): SheetActionItem[] {
+    const items: SheetActionItem[] = [
+      { key: 'copy', label: $r('app.string.records_log_copy_line'), icon: $r('sys.symbol.rectangle_on_rectangle') }
+    ];
+    if ((row.record.tag ?? '') !== '' || (row.record.source ?? '') !== '') {
+      items.push({ key: 'sameSource', label: $r('app.string.records_log_same_source'),
+        icon: $r('sys.symbol.magnifyingglass') });
     }
-    this.getUIContext().animateTo({ duration: 210, curve: Curve.EaseOut }, (): void => {
-      UIUtils.applySync<void>((): void => { this.moreLevel = to; });
-    });
+    items.push({ key: 'detail', label: $r('app.string.logs_detail'), icon: $r('sys.symbol.info_circle') });
+    return items;
+  }
+
+  private handleLogAction(key: string): void {
+    const row = this.actionRow;
+    this.actionsShown = false;
+    if (row === undefined) { return; }
+    if (key === 'copy') {
+      this.copyText(logCopyText(row.record, row.summary));
+    } else if (key === 'sameSource') {
+      const token = (row.record.tag ?? '') !== '' ? `[${row.record.tag}]` : (row.record.source ?? '');
+      if (token !== '') {
+        this.query = token;
+        this.searchShown = true;
+        this.refreshRows(false, true);
+      }
+    } else if (key === 'detail') {
+      this.openDetails(row);
+    }
   }
 
   private openDetails(row: LogListRow): void {
-    if (!this.active || this.filtering || this.filterOpen || this.moreShown || this.detailsShown || this.detailOpen) {
+    if (!this.active || this.detailsShown || this.detailOpen) {
       return;
     }
     this.followingBeforeDetail = !this.paused;
@@ -574,7 +598,7 @@ export struct LogsPage {
 
   // 导出会离开应用沙箱，每次由用户明确选择是否脱敏，不跟随屏幕显示的开关（ADR-0047）。
   private openExportMenu(): void {
-    if (!this.active || this.isExporting || this.menuState.shown || this.filtering || this.detailsShown) { return; }
+    if (!this.active || this.isExporting || this.menuState.shown || this.detailsShown || this.actionsShown) { return; }
     const choices: RecordMenuOption[] = [
       { key: 'redacted', title: $r('app.string.logs_export_redacted') },
       { key: 'raw', title: $r('app.string.logs_export_raw') }
@@ -701,129 +725,126 @@ export struct LogsPage {
     DestinationTitle({ titleText: this.viewTitle, selectable: true, onSelect: (): void => { this.openViewMenu(); } })
   }
 
+  private searchAvailable(): boolean {
+    return this.logView === 'events' || this.settings.saved.captureLogs;
+  }
+
   @Builder
-  MorePopup() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.moreLevel === 'root') {
-        Column() {
-          LogMenuRow({
-            title: $r('app.string.logs_level_menu'),
-            subtitle: logLevelLabel(this.settings.saved.logLevel),
-            symbolIcon: $r('sys.symbol.slider_horizontal_2'),
-            endGlyph: 'chevronForward',
-            interactive: !this.isUpdatingSettings,
-            onPress: (): void => this.changeMoreLevel('root', 'level')
-          })
-          LogMenuRow({
-            title: $r('app.string.general_capture_logs'),
-            symbolIcon: $r('sys.symbol.waveform_path_ecg_square'),
-            selected: this.settings.saved.captureLogs,
-            reduceMotion: this.reduceMotion,
-            interactive: !this.isUpdatingSettings,
-            onPress: (): void => {
-              const nextCapture = !this.settings.saved.captureLogs;
-              this.dismissMore();
-              this.updateLogSettings(nextCapture);
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度、级别条件和列表都不动。
+    HeaderSearch({
+      title: (): void => this.Header(),
+      open: this.searchAvailable() && (this.searchShown || this.query !== ''),
+      query: this.query,
+      placeholder: $r('app.string.logs_search'),
+      searchLabel: $r('app.string.logs_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.shownCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: this.searchAvailable(),
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.closeSearch(); },
+      onQuery: (text: string): void => {
+        this.query = text;
+        this.refreshRows(false, true);
+      }
+    })
+  }
+
+  private closeSearch(): void {
+    this.searchShown = false;
+    if (this.query !== '') {
+      this.query = '';
+      this.refreshRows(false, true);
+    }
+  }
+
+  // 系统返回：搜索开着时先收起搜索。
+  private closeSearchOnBack(): boolean {
+    if (!this.searchShown && this.query === '') {
+      return false;
+    }
+    this.closeSearch();
+    return true;
+  }
+
+  @Builder
+  LevelSubmenu() {
+    Menu() {
+      ForEach(GENERAL_LEVELS, (level: string) => {
+        MenuItem({ content: logLevelLabel(level) })
+          .selected(this.settings.saved.logLevel === level)
+          .selectIcon(true)
+          .enabled(!this.isUpdatingSettings)
+          .onClick((): void => {
+            if (this.settings.saved.logLevel !== level) {
+              this.updateLogSettings(this.settings.saved.captureLogs, level);
             }
           })
-          LogMenuRow({
-            title: $r('app.string.logs_redact'),
-            symbolIcon: $r('sys.symbol.eye_slash'),
-            selected: this.settings.saved.redactLogs === true,
-            reduceMotion: this.reduceMotion,
-            interactive: !this.isUpdatingSettings,
-            onPress: (): void => {
-              const nextRedact = this.settings.saved.redactLogs !== true;
-              this.dismissMore();
-              this.updateLogSettings(this.settings.saved.captureLogs, undefined, nextRedact);
-            }
-          })
-          Divider().color(this.appStyle.palette.divider).margin({ left: 12, right: 12, top: 4, bottom: 4 })
-          LogMenuRow({
-            title: $r('app.string.logs_clear'),
-            symbolIcon: $r('sys.symbol.trash'),
-            interactive: this.canClear,
-            onPress: (): void => {
-              this.dismissMore();
-              this.clearCoreLogs();
-            }
-          })
-          LogMenuRow({
-            title: $r('app.string.logs_export_diagnostics'),
-            symbolIcon: $r('sys.symbol.arrow_down_to_line'),
-            interactive: !this.isExporting,
-            onPress: (): void => {
-              // 选择面板要等弹出菜单完全收起后再打开，见 docs/agents/ui.md「操作反馈」。
-              this.exportAfterMore = true;
-              this.dismissMore();
-            }
-          })
-        }
-        .width('100%')
-        .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.rootTransition)
-      } else {
-        Column() {
-          LogMenuRow({
-            title: $r('app.string.logs_level_menu'),
-            symbolIcon: $r('sys.symbol.slider_horizontal_2'),
-            endGlyph: 'chevronUp',
-            onPress: (): void => this.changeMoreLevel('level', 'root')
-          })
-          ForEach(GENERAL_LEVELS, (level: string) => {
-            LogMenuRow({
-              title: logLevelLabel(level),
-              selected: this.settings.saved.logLevel === level,
-              reduceMotion: this.reduceMotion,
-              interactive: !this.isUpdatingSettings,
-              onPress: (): void => {
-                this.dismissMore();
-                if (this.settings.saved.logLevel !== level) {
-                  this.updateLogSettings(this.settings.saved.captureLogs, level);
-                }
-              }
-            })
-          }, (level: string): string => level)
-        }
-        .width('100%')
-        .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.submenuTransition)
+      }, (level: string): string => level)
+    }
+    .font({ size: 15, weight: FontWeight.Normal })
+  }
+
+  @Builder
+  MoreMenu() {
+    Menu() {
+      MenuItem({
+        content: this.paused ? $r('app.string.records_log_resume') : $r('app.string.records_log_pause'),
+        startIcon: menuIcon(this.paused ? $r('sys.symbol.play') : $r('sys.symbol.pause'))
+      })
+        .onClick((): void => { this.setPaused(!this.paused); })
+      MenuItem({
+        content: $r('app.string.logs_level_menu'),
+        labelInfo: logLevelLabel(this.settings.saved.logLevel),
+        startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
+        builder: this.LevelSubmenu
+      })
+      MenuItem({
+        content: $r('app.string.general_capture_logs'),
+        startIcon: menuIcon($r('sys.symbol.waveform_path_ecg_square'))
+      })
+        .selected(this.settings.saved.captureLogs)
+        .selectIcon(true)
+        .enabled(!this.isUpdatingSettings)
+        .onClick((): void => { this.updateLogSettings(!this.settings.saved.captureLogs); })
+      MenuItem({
+        content: $r('app.string.logs_redact'),
+        startIcon: menuIcon($r('sys.symbol.eye_slash'))
+      })
+        .selected(this.settings.saved.redactLogs === true)
+        .selectIcon(true)
+        .enabled(!this.isUpdatingSettings)
+        .onClick((): void => {
+          this.updateLogSettings(this.settings.saved.captureLogs, undefined, this.settings.saved.redactLogs !== true);
+        })
+      MenuItem({
+        content: $r('app.string.logs_export_diagnostics'),
+        startIcon: menuIcon($r('sys.symbol.arrow_down_to_line'))
+      })
+        .enabled(!this.isExporting)
+        .onClick((): void => { this.openExportMenu(); })
+      MenuItemGroup() {
+        MenuItem({
+          content: $r('app.string.logs_clear'),
+          startIcon: menuIcon($r('sys.symbol.trash'), true)
+        })
+          .contentFontColor($r('app.color.status_error'))
+          .enabled(this.canClear)
+          .onClick((): void => { this.clearCoreLogs(); })
       }
     }
+    .font({ size: 15, weight: FontWeight.Normal })
     .width(LOG_MORE_MENU_WIDTH)
-    .padding(8)
-    .clip(true)
+    .subMenuExpandingMode(SubMenuExpandingMode.EMBEDDED_EXPAND)
   }
 
   @Builder
   Actions() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({
-          name: 'search',
-          iconSize: HEADER_ICON_SIZE,
-          iconColor: this.searchShown || this.query !== '' ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
-        })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.logs_search'))
-      .id('logs-search')
-      .onClick((): void => {
-        if (this.searchShown && this.query !== '') {
-          this.query = '';
-          this.refreshRows(false, true);
-        }
-        this.searchShown = !this.searchShown;
-      })
-      Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
-          .fontSize(HEADER_ICON_SIZE)
-          .fontColor([this.hasFilters ? this.appStyle.palette.brand : $r('sys.color.icon_primary')])
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.logs_filter'))
-      .id('logs-filter')
-      .onClick((): void => { this.openFilterSheet(); })
       Button({ type: ButtonType.Circle }) {
         AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
       }
@@ -831,96 +852,11 @@ export struct LogsPage {
       .systemMaterial(this.appStyle.headerMaterial())
       .accessibilityText($r('app.string.diagnostics_more'))
       .id('logs-more')
-      .onClick((): void => { this.openMore(); })
-      .bindPopup(this.moreShown, {
-        builder: this.MorePopup, placement: Placement.BottomRight, enableArrow: false, autoCancel: true,
-        focusable: true, mask: true, targetSpace: 8, width: LOG_MORE_MENU_WIDTH, radius: 24,
-        popupColor: this.appStyle.palette.cardBackground, systemMaterial: this.appStyle.sheetMaterial(),
-        transition: this.reduceMotion ? TransitionEffect.IDENTITY : this.moreTransition,
-        onStateChange: (event: PopupStateChangeParam): void => {
-          if (event.isVisible) { return; }
-          this.dismissMore();
-          if (this.exportAfterMore) {
-            this.exportAfterMore = false;
-            this.openExportMenu();
-          }
-        }
-      })
+      .bindMenu(this.MoreMenu)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ right: PAGE_GUTTER })
-  }
-
-  @Builder
-  FilterSheet() {
-    Column() {
-      Row({ space: 12 }) {
-        Text($r('app.string.logs_level_filter_title'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(COMPACT_TITLE_SIZE)
-          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
-          .fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-        Button({ type: ButtonType.Circle }) {
-          AppGlyph({ name: 'close', iconSize: 18 })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .backgroundColor(this.appStyle.palette.surfaceBlock)
-        .accessibilityText($r('app.string.diagnostics_cancel'))
-        .onClick((): void => { this.filtering = false; })
-      }
-      .width('100%')
-      .constraintSize({ minHeight: SHEET_HEADER_HEIGHT })
-      .padding({ left: 4 })
-
-      Column({ space: 10 }) {
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(4) } }) {
-          ForEach(LOG_FILTER_LEVELS, (level: string): void => {
-            LogFilterChoice({
-              level: level,
-              count: this.levelCounts[level] ?? 0,
-              chosen: this.draftLevels.includes(level),
-              reduceMotion: this.reduceMotion,
-              onPress: (): void => this.toggleDraftLevel(level)
-            })
-          }, (level: string): string => level)
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-      .backgroundColor(this.appStyle.palette.cardBackground)
-      .borderRadius(22)
-      .margin({ top: 4 })
-
-      Row({ space: 12 }) {
-        Button($r('app.string.theme_reset'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
-          .fontWeight(500)
-          .fontColor($r('sys.color.font_primary'))
-          .backgroundColor(this.appStyle.palette.surfaceBlock)
-          .constraintSize({ minHeight: 48 })
-          .layoutWeight(1)
-          .enabled(this.draftLevels.length > 0)
-          .onClick((): void => { this.draftLevels = []; })
-        Button($r('app.string.diagnostics_apply_filters'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
-          .fontWeight(600)
-          .fontColor(this.appStyle.palette.onBrand)
-          .backgroundColor(this.appStyle.palette.brand)
-          .constraintSize({ minHeight: 48 })
-          .layoutWeight(2)
-          .onClick((): void => this.applyFilterSheet())
-      }
-      .width('100%')
-      .padding({ top: 16, bottom: 16 })
-    }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 8 })
   }
 
   @Builder
@@ -936,61 +872,30 @@ export struct LogsPage {
   }
 
   @Builder
-  LevelFilterChips() {
-    Scroll() {
-      Row({ space: 8 }) {
-        ForEach(this.levelFilters, (level: string) => {
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 6 }) {
-              Text($r('app.string.logs_filter'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
-                .flexShrink(0)
-              Text(logLevelLabel(level))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(logLevelInk(level, this.appStyle.palette.brand))
-                .maxLines(1)
-                .flexShrink(1)
-              AppGlyph({ name: 'close', iconSize: 12, iconColor: $r('sys.color.icon_secondary') })
-                .flexShrink(0)
-            }
-            .padding({ left: 12, right: 10, top: 7, bottom: 7 })
-          }
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 0.5, color: this.appStyle.palette.divider })
-          .accessibilityText(uiResourceText(this.getUIContext(), logLevelLabel(level)))
-          .onClick((): void => this.toggleLevelFilter(level))
-        }, (level: string): string => level)
-      }
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 8 })
+  ActionSheetContent() {
+    if (this.actionRow !== undefined) {
+      ObjectActionSheet({
+        header: this.logActionHeader(this.actionRow),
+        actions: this.logActionItems(this.actionRow),
+        onAction: (key: string): void => { this.handleLogAction(key); }
+      })
     }
-    .width('100%')
-    .align(Alignment.Start)
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
   }
 
   @Builder
   LogControls() {
-    Column() {
-      if ((this.logView === 'events' || this.settings.saved.captureLogs) && (this.searchShown || this.query !== '')) {
-        Search({ value: this.query, placeholder: $r('app.string.logs_search') })
-          .textFont({ size: 16, family: this.appStyle.fontFamily })
-          .placeholderFont({ size: 16, family: this.appStyle.fontFamily })
-          .accessibilityText($r('app.string.logs_search'))
-          .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 6 })
-          .onChange((text: string): void => {
-            this.query = text;
-            this.refreshRows(false, true);
-          })
+    Column({ space: 6 }) {
+      Row() {
+        CapsuleSeg({
+          options: this.segmentOptions(),
+          selectedIndex: this.segmentIndex(),
+          reduceMotion: this.reduceMotion,
+          onSelect: (index: number): void => { this.selectSegment(index); }
+        })
       }
-      if (this.hasFilters) {
-        this.LevelFilterChips()
-      }
+      .width('100%')
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 4 })
+
       if (this.logView === 'core' && this.settings.saved.captureLogs && this.recordCount > 0 &&
         (!this.conn.coreReady || this.streamState === 'failed' || this.streamState === 'retrying')) {
         Row({ space: 8 }) {
@@ -1007,7 +912,7 @@ export struct LogsPage {
           }
         }
         .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 6 })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 2, bottom: 4 })
       }
     }
     .width('100%')
@@ -1016,8 +921,9 @@ export struct LogsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.Header(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.Actions(),
+      handleBack: (): boolean => this.closeSearchOnBack(),
       pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.sync(); },
       pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.sync(); }
     }) {
@@ -1029,7 +935,10 @@ export struct LogsPage {
                 LogRecordItem({
                   row: row,
                   active: this.active,
-                  onOpen: (): void => this.openDetails(row),
+                  expanded: this.expandedKeys.includes(row.key),
+                  reduceMotion: this.reduceMotion,
+                  onOpen: (): void => this.toggleExpandRow(row),
+                  onActions: (): void => this.openRowActions(row),
                   onFilterLevel: (level: string): void => this.toggleLevelFilter(level)
                 })
               }
@@ -1093,126 +1002,23 @@ export struct LogsPage {
         .width('100%')
 
         RecordActionMenu({ menuState: this.menuState })
-        Column().bindSheet($$this.filtering, this.FilterSheet, {
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+        Column().bindSheet($$this.actionsShown, this.ActionSheetContent, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),
-          onWillAppear: (): void => { this.filterOpen = true; },
-          onDisappear: (): void => { this.filterOpen = false; }
+          showClose: false,
+          onWillAppear: (): void => { this.actionOpen = true; },
+          onDisappear: (): void => { this.actionOpen = false; this.actionRow = undefined; }
         })
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
           title: { title: $r('app.string.logs_detail') },
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE], systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => this.closeDetails()
         })
       }
     }
-  }
-}
-
-@ComponentV2
-struct LogMenuRow {
-  @Local private appStyle: AppearanceState = appAppearance;
-  @Param @Require title: ResourceStr;
-  @Param subtitle: ResourceStr = '';
-  @Param symbolIcon?: Resource = undefined;
-  @Param endGlyph: string = '';
-  @Param selected: boolean = false;
-  @Param interactive: boolean = true;
-  @Param reduceMotion: boolean = true;
-  @Event onPress: () => void = () => {};
-
-  build() {
-    Button() {
-      Row({ space: 10 }) {
-        if (this.symbolIcon !== undefined) {
-          SymbolGlyph(this.symbolIcon)
-            .fontSize(20)
-            .fontColor([this.interactive ? $r('sys.color.icon_primary') : $r('sys.color.icon_tertiary')])
-        }
-        Text(this.title)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontColor(this.interactive ? $r('sys.color.font_primary') : $r('sys.color.font_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        if (this.subtitle !== '') {
-          Text(this.subtitle)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-        }
-        if (this.endGlyph !== '') {
-          AppGlyph({ name: this.endGlyph, iconSize: 16, iconColor: $r('sys.color.icon_secondary') })
-        } else if (this.selected) {
-          AppGlyph({ name: 'check', iconSize: 16, iconColor: this.appStyle.palette.brand })
-        }
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 44 })
-    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .borderRadius(16)
-    .buttonStyle(ButtonStyleMode.NORMAL)
-    .backgroundColor(this.selected ? this.appStyle.palette.selectionTonal : Color.Transparent)
-    .animation({ duration: this.reduceMotion ? 0 : 160, curve: Curve.EaseOut })
-    .enabled(this.interactive)
-    .accessibilityText(uiResourceText(this.getUIContext(), this.title))
-    .accessibilitySelected(this.selected)
-    .onClick((): void => { this.onPress(); })
-  }
-}
-
-@ComponentV2
-struct LogFilterChoice {
-  @Param @Require level: string;
-  @Param count: number = 0;
-  @Param chosen: boolean = false;
-  @Param reduceMotion: boolean = true;
-  @Event onPress: () => void = () => {};
-  @Local private appStyle: AppearanceState = appAppearance;
-
-  build() {
-    Button({ type: ButtonType.Capsule }) {
-      Row({ space: 6 }) {
-        Stack() {
-          AppGlyph({ name: 'check', iconSize: 10, iconColor: this.appStyle.palette.onBrand })
-            .opacity(this.chosen ? 1 : 0)
-            .scale({ x: this.chosen ? 1 : 0.55, y: this.chosen ? 1 : 0.55 })
-            .animation({ duration: this.reduceMotion ? 0 : 160, curve: Curve.EaseOut })
-        }
-        .width(15)
-        .height(15)
-        .borderRadius(8)
-        .border({ width: 1, color: this.chosen ? this.appStyle.palette.brand : $r('sys.color.icon_secondary') })
-        .backgroundColor(this.chosen ? this.appStyle.palette.brand : Color.Transparent)
-        .animation({ duration: this.reduceMotion ? 0 : 160, curve: Curve.EaseOut })
-        Text(logLevelLabel(this.level))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.chosen ? logLevelInk(this.level, this.appStyle.palette.brand) : $r('sys.color.font_primary'))
-        if (this.count > 0) {
-          Text(`${this.count}`)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
-        }
-      }
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .borderRadius(16)
-      .backgroundColor(this.chosen ? logLevelSurface(this.level, this.appStyle.palette.brandSoft,
-        this.appStyle.palette.selectionTonal) : this.appStyle.palette.surfaceBlock)
-      .animation({ duration: this.reduceMotion ? 0 : 160, curve: Curve.EaseOut })
-    }
-    .constraintSize({ minHeight: 52 })
-    .padding({ top: 6, bottom: 6 })
-    .backgroundColor(Color.Transparent)
-    .accessibilityText(uiResourceText(this.getUIContext(), logLevelLabel(this.level)))
-    .accessibilitySelected(this.chosen)
-    .onClick((): void => this.onPress())
   }
 }

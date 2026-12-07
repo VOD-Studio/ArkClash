@@ -11,6 +11,7 @@ import { DETAIL_CARD_RADIUS, DetailAction, DetailChip, DetailInfoRow, DetailMete
   DetailTone } from './ProfileDetailParts';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRY_WARN_DAYS = 7;
@@ -243,7 +244,7 @@ export struct ProfileDetails {
   Hero() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph(this.typeGlyph).fontSize(26).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.typeGlyph, iconSize: 26, iconColor: this.appStyle.palette.brand })
       }
       .width(56)
       .height(56)
@@ -282,7 +283,7 @@ export struct ProfileDetails {
   @Builder
   ErrorNote() {
     Row({ space: 12 }) {
-      SymbolGlyph($r('sys.symbol.exclamationmark_triangle')).fontSize(20).fontColor([$r('app.color.status_error')])
+      SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_triangle'), iconSize: 20, iconColor: $r('app.color.status_error') })
       Text(describeError(this.item.state.error ?? 'network'))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(14)
@@ -350,7 +351,7 @@ export struct ProfileDetails {
         .margin({ top: 14 })
       Row({ space: 14 }) {
         Row({ space: 3 }) {
-          SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(12).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.arrow_up'), iconSize: 12, iconColor: $r('sys.color.font_secondary') })
           Text(formatBytes(this.upload))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
@@ -361,7 +362,7 @@ export struct ProfileDetails {
         .accessibilityGroup(true)
         .accessibilityText($r('app.string.profile_detail_upload', formatBytes(this.upload)))
         Row({ space: 3 }) {
-          SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(12).fontColor([$r('sys.color.font_secondary')])
+          SymbolIcon({ symbol: $r('sys.symbol.arrow_down'), iconSize: 12, iconColor: $r('sys.color.font_secondary') })
           Text(formatBytes(this.download))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12)
@@ -414,7 +415,7 @@ export struct ProfileDetails {
   @Builder
   LinkRow() {
     Row({ space: 12 }) {
-      SymbolGlyph($r('sys.symbol.link')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+      SymbolIcon({ symbol: $r('sys.symbol.link'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
       Text($r('app.string.profile_detail_link'))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(15)
@@ -431,10 +432,7 @@ export struct ProfileDetails {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      SymbolGlyph(this.copied ? $r('sys.symbol.checkmark') : $r('sys.symbol.rectangle_on_rectangle'))
-        .fontSize(18)
-        .fontColor([this.copied ? this.appStyle.palette.brand : $r('sys.color.font_secondary')])
-        .symbolEffect(this.copyEffect, this.copyTick)
+      SymbolIcon({ symbol: this.copied ? $r('sys.symbol.checkmark') : $r('sys.symbol.rectangle_on_rectangle'), iconSize: 18, iconColor: this.copied ? this.appStyle.palette.brand : $r('sys.color.font_secondary') })
     }
     .width('100%')
     .height(52)
@@ -544,7 +542,7 @@ export struct ProfileDetails {
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onAppear((): void => { this.entered = true; })
-    .bindSheet($$this.sourceShown, this.SourcePreview(), { title: { title: this.item.name },
+    .bindSheet($$this.sourceShown, this.SourcePreview(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.item.name },
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
   }
 }

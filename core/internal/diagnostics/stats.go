@@ -19,6 +19,11 @@ type StatsFrame struct {
 	Live           int    `json:"live"`
 	Recent         int    `json:"recent"`
 	DNS            int    `json:"dns"`
+	// Opened、Queried 是本次采集以来的累计值；Recent、DNS 到历史上限后不再增长。
+	Opened    int `json:"opened"`
+	Failed    int `json:"failed"`
+	Queried   int `json:"queried"`
+	DNSCached int `json:"dnsCached"`
 }
 
 type StatsSession struct {
@@ -87,6 +92,10 @@ func (s *StatsSession) snapshot() StatsFrame {
 		Live:           int(s.connections.liveAtomic.Load()),
 		Recent:         int(s.connections.recentAtomic.Load()),
 		DNS:            int(s.dns.dnsAtomic.Load()),
+		Opened:         int(s.connections.openedAtomic.Load()),
+		Failed:         int(s.connections.failedAtomic.Load()),
+		Queried:        int(s.dns.queriedAtomic.Load()),
+		DNSCached:      int(s.dns.dnsCachedAtomic.Load()),
 	}
 }
 

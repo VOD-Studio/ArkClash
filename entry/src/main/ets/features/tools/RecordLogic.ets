@@ -4,6 +4,41 @@ export type RequestFeed = 'live' | 'recent';
 export type RecordGrouping = 'none' | 'host' | 'rule' | 'exit';
 export type RecordView = 'requests' | 'connections' | 'dns';
 export type RecordFacets = Record<string, string[]>;
+export type ConnectionExitKind = 'proxy' | 'direct' | 'reject';
+
+export function connectionExitKind(record: DiagnosticConnection): ConnectionExitKind {
+  const leaf = (record.chains.length > 0 ? record.chains[0] : '').trim().toUpperCase();
+  if (leaf === 'REJECT' || leaf === 'REJECT-DROP' || leaf === 'PASS') {
+    return 'reject';
+  }
+  if (leaf === 'DIRECT') {
+    return 'direct';
+  }
+  if (leaf === '') {
+    return record.rule.trim().toUpperCase() === 'REJECT' ? 'reject' : 'direct';
+  }
+  return 'proxy';
+}
+
+export function connectionIsRejected(record: DiagnosticConnection): boolean {
+  return connectionExitKind(record) === 'reject';
+}
+
+export function recordHostOrIp(record: DiagnosticConnection): string {
+  return record.metadata.host || record.metadata.destinationIP || record.metadata.remoteDestination;
+}
+
+export function recordDomainSuggestion(target: string): string {
+  const clean = target.trim().replace(/^\[|\]$/g, '').split(':')[0];
+  if (clean === '' || /^\d+(?:\.\d+){3}$/.test(clean) || clean.includes(':')) {
+    return clean;
+  }
+  const parts = clean.split('.').filter((part: string): boolean => part !== '');
+  if (parts.length <= 2) {
+    return clean;
+  }
+  return parts.slice(-2).join('.');
+}
 
 export function recordFacetsAfterToggle(facets: RecordFacets, field: string, option: string): RecordFacets {
   const next: RecordFacets = {};
@@ -51,9 +86,28 @@ export function diagnosticEndpoint(address: string, port: string): string {
   return port === '' ? host : `${host}:${port}`;
 }
 
+// 列表里的目标：默认的 80 / 443 端口不写，其余端口保留（设计稿里只有 stun.l.google.com:19302 这类带端口）。
+export function recordTargetText(address: string, port: string): string {
+  return port === '80' || port === '443' ? diagnosticEndpoint(address, '') : diagnosticEndpoint(address, port);
+}
+
 export function connectionRule(record: DiagnosticConnection): string {
   return record.rulePayload === '' ? record.rule :
     (record.rule === '' ? record.rulePayload : `${record.rule}(${record.rulePayload})`);
+}
+
+// 把内核的驼峰规则名写成配置里的样子：RuleSet → RULE-SET，GeoSite → GEOSITE。
+function ruleTypeLabel(rule: string): string {
+  const compact = rule.toUpperCase();
+  if (compact === 'GEOSITE' || compact === 'GEOIP') { return compact; }
+  return rule.replace(new RegExp('([a-z0-9])([A-Z])', 'g'), '$1-$2').toUpperCase();
+}
+
+// 记录行第二行的规则文字：「RULE-SET • ai」，没有规则时只写类型。
+export function connectionRuleLine(record: DiagnosticConnection): string {
+  if (record.rule === '') { return record.rulePayload; }
+  const type = ruleTypeLabel(record.rule);
+  return record.rulePayload === '' ? type : `${type} • ${record.rulePayload}`;
 }
 
 function queryTerms(query: string): string[] {
@@ -79,6 +133,12 @@ function connectionFacet(record: DiagnosticConnection, field: string): string[] 
   }
   if (field === 'rule') {
     return [record.rule];
+  }
+  if (field === 'route') {
+    return [connectionExitKind(record)];
+  }
+  if (field === 'status') {
+    return [connectionIsRejected(record) ? 'failed' : 'ok'];
   }
   return field === 'proxy' ? record.chains : [];
 }

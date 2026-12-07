@@ -9,6 +9,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { configScriptError } from './ScriptMessages';
 import { YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct ProfileRuntimePreviewPage {
@@ -112,7 +113,7 @@ export struct ProfileRuntimePreviewPage {
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
       }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
         .accessibilityText($r('app.string.action_retry'))
         .enabled(!this.loading && !this.startingCore)

@@ -1,6 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { HEADER_ACTION } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 // 抽屉、空状态共用的视觉部件和动效参数，版式与取值见 docs/agents/ui-patterns.md。
 export const SHEET_CARD_RADIUS = 20;
@@ -55,7 +56,7 @@ export struct SheetHeader {
   build() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph(this.icon).fontSize(24).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.icon, iconSize: 24, iconColor: this.appStyle.palette.brand })
       }
       .width(48)
       .height(48)
@@ -83,7 +84,7 @@ export struct SheetHeader {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.xmark')).fontSize(20).fontColor([$r('sys.color.icon_primary')])
+        SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
       }
       .attributeModifier(HEADER_ACTION)
       .systemMaterial(this.appStyle.headerMaterial())
@@ -175,9 +176,7 @@ export struct NoteCard {
 
   build() {
     Row({ space: 10 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(18)
-        .fontColor([this.error ? $r('app.color.status_error') : $r('sys.color.font_secondary')])
+      SymbolIcon({ symbol: this.icon, iconSize: 18, iconColor: this.error ? $r('app.color.status_error') : $r('sys.color.font_secondary') })
       Text(this.text)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(14)
@@ -219,7 +218,7 @@ export struct ChoiceChip {
   build() {
     Row({ space: 7 }) {
       if (this.icon !== undefined) {
-        SymbolGlyph(this.icon).fontSize(14).fontColor([this.ink()])
+        SymbolIcon({ symbol: this.icon, iconSize: 14, iconColor: this.ink() })
       } else {
         // 用背景色画圆点：Circle 的 fill 不参与属性动画，选中切换时会跳色。
         Row()

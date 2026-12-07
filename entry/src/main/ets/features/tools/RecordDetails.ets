@@ -1,17 +1,28 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DiagnosticConnection, DiagnosticDnsRecord } from '../../client/Diagnostics';
-import { AppGlyph } from '../../components/AppGlyph';
-import { formatBytes } from '../../components/Format';
+import { formatSpeed } from '../../components/Format';
 import { uiResourceText } from '../../components/ResourceText';
-import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, PAGE_GUTTER } from '../../components/Theme';
-import { connectionRule, ConnectionRecordView, diagnosticEndpoint } from './RecordLogic';
-import { recordColumnTitle, recordFacetText, recordInitiatorText } from './RecordLabels';
+import { PAGE_GUTTER } from '../../components/Theme';
+import {
+  connectionExitKind, connectionIsRejected, connectionRuleLine, ConnectionRecordView, diagnosticEndpoint, recordHostOrIp
+} from './RecordLogic';
+import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface RecordDetailField {
   key: string;
   title: ResourceStr;
   text: ResourceStr;
   copyText: string;
+  danger?: boolean;
+  mono?: boolean;
+}
+
+interface DetailActionItem {
+  key: string;
+  label: ResourceStr;
+  icon: Resource;
+  danger?: boolean;
 }
 
 function appendRecordDetail(fields: RecordDetailField[], key: string, text: string): void {
@@ -20,287 +31,449 @@ function appendRecordDetail(fields: RecordDetailField[], key: string, text: stri
   }
 }
 
-function connectionCreationTime(start: string): string {
-  const date = new Date(start);
-  if (!Number.isFinite(date.getTime())) { return start; }
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day} ${date.toTimeString().slice(0, 8)}`;
+function localSource(address: string): boolean {
+  return address === '' || address.startsWith('127.') || address.startsWith('198.18.') || address === '::1';
 }
 
-function connectionBasicFields(record: DiagnosticConnection): RecordDetailField[] {
+function connectionRouteFields(record: DiagnosticConnection): RecordDetailField[] {
   const fields: RecordDetailField[] = [];
-  const start = connectionCreationTime(record.start);
-  fields.push({ key: 'creationTime', title: $r('app.string.diagnostics_creation_time'), text: start, copyText: start });
-  if (record.metadata.network !== '') {
-    fields.push({ key: 'network', title: $r('app.string.diagnostics_network_type'),
-      text: record.metadata.network, copyText: record.metadata.network });
+  appendRecordDetail(fields, 'rule', connectionRuleLine(record));
+  const kind = connectionExitKind(record);
+  if (kind === 'proxy') {
+    const chain = record.chains.slice().reverse().join(' → ');
+    fields.push({ key: 'exit', title: recordColumnTitle('exit'), text: chain, copyText: chain });
+  } else {
+    const label: ResourceStr = kind === 'direct' ? $r('app.string.records_exit_direct') : $r('app.string.records_exit_reject');
+    fields.push({ key: 'exit', title: recordColumnTitle('exit'), text: label, copyText: '' });
   }
-  appendRecordDetail(fields, 'rule', connectionRule(record));
-  appendRecordDetail(fields, 'upload', formatBytes(record.upload));
-  appendRecordDetail(fields, 'download', formatBytes(record.download));
   return fields;
 }
 
-function connectionAddressFields(record: DiagnosticConnection): RecordDetailField[] {
-  const fields: RecordDetailField[] = [];
+function connectionTargetFields(record: DiagnosticConnection): RecordDetailField[] {
   const metadata = record.metadata;
-  appendRecordDetail(fields, 'host', metadata.host);
-  appendRecordDetail(fields, 'source', diagnosticEndpoint(metadata.sourceIP, metadata.sourcePort));
-  appendRecordDetail(fields, 'destination', diagnosticEndpoint(metadata.destinationIP, metadata.destinationPort));
-  appendRecordDetail(fields, 'destinationGeoIP', metadata.destinationGeoIP.join(' '));
-  appendRecordDetail(fields, 'destinationIPASN', metadata.destinationIPASN);
-  appendRecordDetail(fields, 'remoteDestination', metadata.remoteDestination);
-  return fields;
-}
-
-function connectionProxyFields(record: DiagnosticConnection): RecordDetailField[] {
   const fields: RecordDetailField[] = [];
-  appendRecordDetail(fields, 'specialProxy', record.metadata.specialProxy);
-  appendRecordDetail(fields, 'specialRules', record.metadata.specialRules);
-  appendRecordDetail(fields, 'dnsMode', record.metadata.dnsMode);
+  const destination = diagnosticEndpoint(metadata.destinationIP, metadata.destinationPort);
+  fields.push({
+    key: 'destination', title: $r('app.string.records_detail_address'), text: destination === '' ? '—' : destination,
+    copyText: destination, mono: true
+  });
+  const geo = [metadata.destinationGeoIP.join(' '), metadata.destinationIPASN]
+    .filter((part: string): boolean => part.trim() !== '')
+    .join(' · ');
+  fields.push({ key: 'geo', title: $r('app.string.records_detail_location'), text: geo === '' ? '—' : geo, copyText: geo });
+  const source = localSource(metadata.sourceIP) ? '' : diagnosticEndpoint(metadata.sourceIP, metadata.sourcePort);
+  fields.push({
+    key: 'source', title: $r('app.string.diagnostics_source'),
+    text: source === '' ? $r('app.string.records_source_local') : source, copyText: source, mono: source !== ''
+  });
   return fields;
 }
 
-@Extend(Text)
-function connectionDetailLabel() {
-  .fontSize(17)
-  .lineHeight(22)
-  .fontColor($r('sys.color.font_primary'))
-  .constraintSize({ maxWidth: '45%' })
+function dnsResultFields(record: DiagnosticDnsRecord): RecordDetailField[] {
+  const fields: RecordDetailField[] = [];
+  const shown = record.answers.length > 0 ? record.answers.join('\n') : '—';
+  fields.push({
+    key: 'answers', title: $r('app.string.records_detail_answer'), text: shown, copyText: record.answers.join('\n'),
+    mono: record.answers.length > 0
+  });
+  if (record.error !== '') {
+    fields.push({ key: 'error', title: recordColumnTitle('error'), text: record.error, copyText: record.error, danger: true });
+  }
+  appendRecordDetail(fields, 'type', record.type);
+  if (record.rcode !== '') {
+    fields.push({
+      key: 'rcode', title: recordColumnTitle('rcode'), text: record.rcode, copyText: record.rcode,
+      danger: record.rcode !== 'NOERROR'
+    });
+  }
+  return fields;
 }
 
-@Extend(Row)
-function connectionDetailRow() {
-  .width('100%')
-  .constraintSize({ minHeight: 56 })
-  .alignItems(VerticalAlign.Center)
-  .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+function dnsQueryFields(record: DiagnosticDnsRecord): RecordDetailField[] {
+  const fields: RecordDetailField[] = [];
+  fields.push({
+    key: 'upstream', title: recordColumnTitle('upstream'), text: record.upstream === '' ? '—' : record.upstream,
+    copyText: record.upstream
+  });
+  fields.push({
+    key: 'elapsed', title: recordColumnTitle('elapsed'), text: `${record.delay} ms`, copyText: `${record.delay} ms`,
+    danger: record.error !== ''
+  });
+  fields.push({
+    key: 'initiator', title: $r('app.string.records_detail_initiator'), text: recordInitiatorText(record.initiator),
+    copyText: record.initiator
+  });
+  return fields;
 }
 
+// 抽屉标题区：20/26 的主标题加 13/18 的副标题。
 @ComponentV2
-struct ConnectionDetailSection {
+struct DetailHeader {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param titleText: ResourceStr = '';
-  @Param fields: RecordDetailField[] = [];
-  @Param chains: string[] | undefined = undefined;
-  @Event onCopy: (text: string) => void = () => {};
+  @Param subtitle: ResourceStr = '';
 
   build() {
     Column() {
       Text(this.titleText)
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(17)
-        .lineHeight(22)
+        .fontSize(20)
+        .lineHeight(26)
         .fontWeight(600)
-        .fontColor($r('sys.color.font_secondary'))
+        .fontColor($r('sys.color.font_primary'))
+        .wordBreak(WordBreak.BREAK_ALL)
         .width('100%')
-        .constraintSize({ minHeight: 32 })
-        .padding({ left: 16, right: 16 })
-        .margin({ top: 19, bottom: 6 })
-      Column() {
-        ForEach(this.fields, (field: RecordDetailField, index: number) => {
-          if (index > 0) {
-            Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 14 })
-          }
-          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-            Row({ space: 20 }) {
-              Text(field.title).fontFamily(this.appStyle.fontFamily).connectionDetailLabel()
-              Text(field.text)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(15)
-                .lineHeight(20)
-                .fontColor($r('sys.color.font_secondary'))
-                .textAlign(TextAlign.End)
-                .wordBreak(WordBreak.BREAK_WORD)
-                .layoutWeight(1)
-            }
-            .connectionDetailRow()
-          }
+      if (this.subtitle !== '') {
+        Text(this.subtitle)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .lineHeight(18)
+          .fontColor($r('sys.color.font_secondary'))
+          .fontFeature('"tnum" on')
           .width('100%')
-          .padding(0)
-          .onClick((): void => { this.onCopy(field.copyText); })
-        }, (field: RecordDetailField): string => field.key)
-        if (this.chains !== undefined) {
-          if (this.fields.length > 0) {
-            Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 14 })
-          }
-          Row({ space: 20 }) {
-            Text($r('app.string.diagnostics_chains')).fontFamily(this.appStyle.fontFamily).connectionDetailLabel()
-            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
-              ForEach(this.chains, (hop: string, index: number) => {
-                Row({ space: 6 }) {
-                  if (index > 0) {
-                    Text('→').fontFamily(this.appStyle.fontFamily).fontSize(12).fontColor($r('sys.color.font_secondary'))
-                  }
-                  Text(hop)
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(11)
-                    .lineHeight(13)
-                    .fontWeight(600)
-                    .fontColor($r('sys.color.font_secondary'))
-                    .wordBreak(WordBreak.BREAK_WORD)
-                    .flexShrink(1)
-                    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-                    .borderRadius(8)
-                    .backgroundColor(this.appStyle.palette.surfaceBlock)
-                }
-                .constraintSize({ maxWidth: '100%' })
-                .margin({ left: 6, top: 2, bottom: 2 })
-              }, (hop: string, index: number): string => `${index}:${hop}`)
-            }
-            .layoutWeight(1)
-          }
-          .connectionDetailRow()
-        }
       }
-      .width('100%')
-      .backgroundColor(this.appStyle.palette.cardBackground)
-      .borderRadius(24)
-      .clip(true)
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ top: 10, bottom: 12 })
   }
 }
 
-function dnsDetailFields(record: DiagnosticDnsRecord): RecordDetailField[] {
-  const fields: RecordDetailField[] = [];
-  appendRecordDetail(fields, 'time', record.time);
-  appendRecordDetail(fields, 'domain', record.domain);
-  appendRecordDetail(fields, 'type', record.type);
-  fields.push({ key: 'initiator', title: recordColumnTitle('initiator'),
-    text: recordInitiatorText(record.initiator), copyText: record.initiator });
-  fields.push({ key: 'cache', title: recordColumnTitle('cache'),
-    text: recordFacetText('cache', record.cached ? 'true' : 'false'), copyText: record.cached ? 'true' : 'false' });
-  appendRecordDetail(fields, 'rcode', record.rcode);
-  appendRecordDetail(fields, 'error', record.error);
-  appendRecordDetail(fields, 'answers', record.answers.join('\n'));
-  fields.push({ key: 'upstream', title: recordColumnTitle('upstream'),
-    text: record.upstream === '' ? '—' : record.upstream, copyText: record.upstream });
-  appendRecordDetail(fields, 'elapsed', `${record.delay} ms`);
-  return fields;
+@ComponentV2
+struct DetailLabel {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param text: ResourceStr = '';
+  @Param first: boolean = false;
+
+  build() {
+    Text(this.text)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(13)
+      .lineHeight(18)
+      .fontWeight(600)
+      .fontColor($r('sys.color.font_secondary'))
+      .width('100%')
+      .padding({ left: 4, right: 4, top: this.first ? 4 : 16, bottom: 8 })
+  }
 }
 
+// 键值卡：左 76 宽的灰色名，右侧 15/20 的值，行间一条细线。
 @ComponentV2
-struct RecordDetailValues {
+struct DetailKvSection {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param fields: RecordDetailField[] = [];
-  @Param interruptions: number = 0;
-  @Param dropped: number = 0;
-  @Param evicted: number = 0;
   @Event onCopy: (text: string) => void = () => {};
 
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Text($r('app.string.diagnostics_details'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(COMPACT_TITLE_SIZE).lineHeight(COMPACT_TITLE_LINE_HEIGHT).fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-        Column() {
-          ForEach(this.fields, (field: RecordDetailField) => {
-            Row({ space: 12 }) {
-              Column({ space: 6 }) {
-                Text(field.title).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('sys.color.font_secondary'))
-                Text(field.text).fontFamily(this.appStyle.fontFamily).fontSize(16).fontColor($r('sys.color.font_primary'))
-                  .wordBreak(WordBreak.BREAK_ALL)
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              if (field.copyText !== '') {
-                Button({ type: ButtonType.Circle }) {
-                  AppGlyph({ name: 'copy', iconSize: 18 })
-                }
-                .width(40).height(40).buttonStyle(ButtonStyleMode.NORMAL)
-                .accessibilityText($r('app.string.diagnostics_copy_value'))
-                .accessibilityDescription(uiResourceText(this.getUIContext(), field.title))
-                .onClick((): void => { this.onCopy(field.copyText); })
-              }
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
-            .padding(16)
-          }, (field: RecordDetailField): string => field.key)
+    Column() {
+      ForEach(this.fields, (field: RecordDetailField, index: number) => {
+        if (index > 0) {
+          Divider().color(this.appStyle.palette.divider).strokeWidth(0.5)
         }
-        .width('100%').borderRadius(22).backgroundColor(this.appStyle.palette.cardBackground)
-        Text($r('app.string.diagnostics_collect_hint')).fontFamily(this.appStyle.fontFamily).fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-        if (this.interruptions > 0 || this.dropped > 0 || this.evicted > 0) {
-          Text($r('app.string.diagnostics_gap', this.interruptions, this.dropped, this.evicted))
+        Row({ space: 12 }) {
+          Text(field.title)
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13).fontColor($r('sys.color.font_secondary'))
+            .fontSize(13)
+            .lineHeight(20)
+            .fontColor($r('sys.color.font_secondary'))
+            .width(76)
+          Text(field.text)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(15)
+            .lineHeight(20)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(field.danger === true ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+            .fontFeature('"tnum" on')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .layoutWeight(1)
         }
-      }
-      .width('100%').alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 24, bottom: 32 })
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .onClick((): void => {
+          if (field.copyText !== '') {
+            this.onCopy(field.copyText);
+          }
+        })
+      }, (field: RecordDetailField): string => field.key)
     }
-    .width('100%').height('100%')
+    .width('100%')
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
+    .clip(true)
+  }
+}
+
+// 两个速率格：下载 / 上传。
+@ComponentV2
+struct DetailRates {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param download: string = '';
+  @Param upload: string = '';
+
+  @Builder
+  Tile(label: ResourceStr, value: string) {
+    Column() {
+      Text(label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12.5)
+        .fontColor($r('sys.color.font_secondary'))
+      Text(value)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(20)
+        .lineHeight(26)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_primary'))
+        .fontFeature('"tnum" on')
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(12)
+  }
+
+  build() {
+    Row({ space: 8 }) {
+      this.Tile($r('app.string.diagnostics_download'), this.download)
+      this.Tile($r('app.string.diagnostics_upload'), this.upload)
+    }
+    .width('100%')
+    .padding({ bottom: 4 })
+  }
+}
+
+// 动作卡：每行 56 高，24 的图标，分隔线从文字左缘起。
+@ComponentV2
+struct DetailActionCard {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param items: DetailActionItem[] = [];
+  @Event onTrigger: (key: string) => void = () => {};
+
+  build() {
+    Column() {
+      ForEach(this.items, (item: DetailActionItem, index: number) => {
+        if (index > 0) {
+          Divider().color(this.appStyle.palette.divider).strokeWidth(0.5).margin({ left: 54 })
+        }
+        Row({ space: 14 }) {
+          SymbolIcon({ symbol: item.icon, iconSize: 24, iconColor: item.danger === true ? $r('app.color.status_error') : $r('sys.color.icon_secondary') })
+          Text(item.label)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontColor(item.danger === true ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 16, right: 16 })
+        .accessibilityText(uiResourceText(this.getUIContext(), item.label))
+        .onClick((): void => { this.onTrigger(item.key); })
+      }, (item: DetailActionItem): string => item.key)
+    }
+    .width('100%')
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
+    .clip(true)
   }
 }
 
 @ComponentV2
 export struct ConnectionRecordDetails {
-  @Param @Once record: ConnectionRecordView | undefined = undefined;
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param record: ConnectionRecordView | undefined = undefined;
+  @Param live: boolean = true;
+  @Param canClose: boolean = false;
   @Event onCopy: (text: string) => void = () => {};
+  @Event onAddRule: (target: string) => void = () => {};
+  @Event onRuleTest: (target: string) => void = () => {};
+  @Event onCloseConnection: () => void = () => {};
 
   @Computed
-  get basicFields(): RecordDetailField[] {
-    return this.record === undefined ? [] : connectionBasicFields(this.record.connection);
+  get routeFields(): RecordDetailField[] {
+    return this.record === undefined ? [] : connectionRouteFields(this.record.connection);
   }
 
   @Computed
-  get addressFields(): RecordDetailField[] {
-    return this.record === undefined ? [] : connectionAddressFields(this.record.connection);
+  get targetFields(): RecordDetailField[] {
+    return this.record === undefined ? [] : connectionTargetFields(this.record.connection);
   }
 
-  @Computed
-  get proxyFields(): RecordDetailField[] {
-    return this.record === undefined ? [] : connectionProxyFields(this.record.connection);
+  private targetHost(): string {
+    return this.record === undefined ? '' : recordHostOrIp(this.record.connection);
   }
 
-  @Computed
-  get chains(): string[] {
-    return this.record?.connection.chains.slice().reverse() ?? [];
+  // 副标题：实时连接写「TCP · 3 分 12 秒」，历史请求写发起时刻。
+  private headerSubtitle(): string {
+    if (this.record === undefined) { return ''; }
+    const proto = this.record.connection.metadata.network.toUpperCase();
+    if (this.live) {
+      const dur = uiResourceText(this.getUIContext(), recordDurationText(this.record.duration));
+      return proto !== '' ? `${proto} · ${dur}` : dur;
+    }
+    return recordClock(this.record.connection.start);
+  }
+
+  private quickActions(): DetailActionItem[] {
+    return [
+      { key: 'rule', label: $r('app.string.records_action_add_rule'), icon: $r('sys.symbol.list_bullet') },
+      { key: 'test', label: $r('app.string.records_action_test_address'), icon: $r('sys.symbol.scope') }
+    ];
+  }
+
+  private closeActions(): DetailActionItem[] {
+    return [
+      { key: 'close', label: $r('app.string.diagnostics_close_one'), icon: $r('sys.symbol.xmark'), danger: true }
+    ];
   }
 
   build() {
     Scroll() {
       Column() {
         if (this.record !== undefined) {
-          ConnectionDetailSection({ titleText: $r('app.string.diagnostics_basic_info'), fields: this.basicFields,
-            onCopy: (text: string): void => { this.onCopy(text); } })
-          if (this.addressFields.length > 0) {
-            ConnectionDetailSection({ titleText: $r('app.string.diagnostics_address'), fields: this.addressFields,
-              onCopy: (text: string): void => { this.onCopy(text); } })
+          DetailHeader({
+            titleText: this.targetHost() || $r('app.string.diagnostics_unknown'),
+            subtitle: this.headerSubtitle()
+          })
+
+          if (this.live) {
+            DetailRates({
+              download: formatSpeed(this.record.downloadSpeed),
+              upload: formatSpeed(this.record.uploadSpeed)
+            })
           }
-          ConnectionDetailSection({ titleText: $r('app.string.tab_proxies'), fields: this.proxyFields,
-            chains: this.chains, onCopy: (text: string): void => { this.onCopy(text); } })
+
+          if (!this.live && connectionIsRejected(this.record.connection)) {
+            DetailLabel({ text: $r('app.string.records_detail_failure'), first: true })
+            DetailKvSection({
+              fields: [{
+                key: 'reject',
+                title: $r('app.string.records_detail_reason'),
+                text: $r('app.string.records_rejected_by_rule'),
+                copyText: '',
+                danger: true
+              }],
+              onCopy: (text: string): void => { this.onCopy(text); }
+            })
+          }
+
+          DetailLabel({ text: $r('app.string.records_detail_route'), first: this.live ? false : !connectionIsRejected(this.record.connection) })
+          DetailKvSection({
+            fields: this.routeFields,
+            onCopy: (text: string): void => { this.onCopy(text); }
+          })
+
+          DetailLabel({ text: $r('app.string.diagnostics_target') })
+          DetailKvSection({
+            fields: this.targetFields,
+            onCopy: (text: string): void => { this.onCopy(text); }
+          })
+
+          if (this.targetHost() !== '') {
+            DetailActionCard({
+              items: this.quickActions(),
+              onTrigger: (key: string): void => {
+                const target = this.targetHost();
+                if (key === 'rule') { this.onAddRule(target); }
+                else if (key === 'test') { this.onRuleTest(target); }
+              }
+            })
+              .margin({ top: 12 })
+          }
+
+          if (this.live && this.canClose) {
+            DetailActionCard({
+              items: this.closeActions(),
+              onTrigger: (_key: string): void => { this.onCloseConnection(); }
+            })
+              .margin({ top: 12 })
+          }
         }
       }
       .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 20 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 34 })
     }
     .width('100%')
-    .height('100%')
+    .constraintSize({ maxHeight: 700 })
     .align(Alignment.TopStart)
+    .scrollBar(BarState.Off)
   }
 }
 
 @ComponentV2
 export struct DnsRecordDetails {
+  @Local private appStyle: AppearanceState = appAppearance;
   @Param record: DiagnosticDnsRecord | undefined = undefined;
   @Param interruptions: number = 0;
   @Param dropped: number = 0;
   @Param evicted: number = 0;
   @Event onCopy: (text: string) => void = () => {};
+  @Event onAddRule: (target: string) => void = () => {};
+  @Event onRuleTest: (target: string) => void = () => {};
 
   @Computed
-  get fields(): RecordDetailField[] {
-    return this.record === undefined ? [] : dnsDetailFields(this.record);
+  get resultFields(): RecordDetailField[] {
+    return this.record === undefined ? [] : dnsResultFields(this.record);
+  }
+
+  @Computed
+  get queryFields(): RecordDetailField[] {
+    return this.record === undefined ? [] : dnsQueryFields(this.record);
+  }
+
+  private quickActions(): DetailActionItem[] {
+    return [
+      { key: 'rule', label: $r('app.string.records_action_add_rule'), icon: $r('sys.symbol.list_bullet') },
+      { key: 'test', label: $r('app.string.records_action_test_address'), icon: $r('sys.symbol.scope') }
+    ];
   }
 
   build() {
-    RecordDetailValues({ fields: this.fields, interruptions: this.interruptions,
-      dropped: this.dropped, evicted: this.evicted, onCopy: (text: string): void => { this.onCopy(text); } })
+    Scroll() {
+      Column() {
+        if (this.record !== undefined) {
+          DetailHeader({ titleText: this.record.domain, subtitle: recordClock(this.record.time) })
+
+          DetailLabel({ text: $r('app.string.diagnostics_result'), first: true })
+          DetailKvSection({
+            fields: this.resultFields,
+            onCopy: (text: string): void => { this.onCopy(text); }
+          })
+
+          DetailLabel({ text: $r('app.string.records_detail_query') })
+          DetailKvSection({
+            fields: this.queryFields,
+            onCopy: (text: string): void => { this.onCopy(text); }
+          })
+
+          if (this.record.domain !== '') {
+            DetailActionCard({
+              items: this.quickActions(),
+              onTrigger: (key: string): void => {
+                if (this.record === undefined) { return; }
+                if (key === 'rule') { this.onAddRule(this.record.domain); }
+                else if (key === 'test') { this.onRuleTest(this.record.domain); }
+              }
+            })
+              .margin({ top: 12 })
+          }
+
+          if (this.interruptions > 0 || this.dropped > 0 || this.evicted > 0) {
+            Text($r('app.string.diagnostics_gap', this.interruptions, this.dropped, this.evicted))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .margin({ top: 12 })
+          }
+        }
+      }
+      .width('100%')
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 34 })
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 700 })
+    .align(Alignment.TopStart)
+    .scrollBar(BarState.Off)
   }
 }

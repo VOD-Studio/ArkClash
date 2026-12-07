@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { decodeProxyLinks, encodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
@@ -16,6 +17,7 @@ import { buildProxyLinkEdit, commitLocalProxies, readLocalProxies, readProxyLink
   from '../../shared/profiles/LocalProxyStore';
 import { LocalProxyEditor } from './LocalProxyEditor';
 import { proxyIssue } from './LocalProxyLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 @ReusableV2
@@ -32,18 +34,30 @@ struct LocalProxyRow {
   @Event onIssue: () => void = () => {};
 
   build() {
-    Row({ space: 8 }) {
+    Row({ space: 12 }) {
+      Stack() {
+        Text(localProxyType(this.proxy).slice(0, 3).toUpperCase() || 'PX')
+          .fontFamily('monospace')
+          .fontSize(11)
+          .fontWeight(600)
+          .fontColor(this.appStyle.palette.brand)
+          .maxLines(1)
+      }
+      .width(40)
+      .height(40)
+      .borderRadius(12)
+      .backgroundColor(this.appStyle.palette.brandSoft)
+      .flexShrink(0)
       Column({ space: 3 }) {
         Text(localProxyName(this.proxy) || '–').fontSize(16).fontColor($r('sys.color.font_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(localProxyType(this.proxy)).fontSize(13).fontColor($r('sys.color.font_secondary')).maxLines(1)
-      }.width('100%').height(60).layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
+      }.width('100%').height(62).layoutWeight(1).alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
         .accessibilityLevel('yes').accessibilityText(localProxyName(this.proxy)).onClick((): void => this.onOpen())
       if (this.issue !== '') {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.exclamationmark_circle')).fontSize(20)
-            .fontColor([this.issue === 'local_proxy_core_unavailable' ? $r('sys.color.font_secondary') :
-              $r('app.color.status_error')])
+          SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_circle'), iconSize: 20, iconColor: this.issue === 'local_proxy_core_unavailable' ? $r('sys.color.font_secondary') :
+              $r('app.color.status_error') })
         }.width(36).height(36).backgroundColor(Color.Transparent).accessibilityText(proxyIssue(this.issue))
           .onClick((): void => this.onIssue())
       }
@@ -67,7 +81,7 @@ struct LocalProxyHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
       .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
   }
@@ -349,15 +363,6 @@ export struct LocalProxiesPage {
   @Builder
   Header() {
     Row({ space: HEADER_GAP }) {
-      LocalProxyHeaderButton({
-        icon: this.search ? $r('sys.symbol.xmark') : $r('sys.symbol.magnifyingglass'),
-        label: this.search ? $r('app.string.proxy_search_close') : $r('app.string.proxy_search'),
-        available: !this.loading && !this.failed && !this.busy,
-        onPress: (): void => {
-          this.search = !this.search;
-          if (!this.search) { this.query = ''; this.showRows(); }
-        }
-      })
       if (this.selected.length > 0) {
         LocalProxyHeaderButton({ icon: $r('sys.symbol.checkmark'), label: $r('app.string.added_rules_select_all'),
           available: !this.busy && this.visible.length > 0, onPress: (): void => this.selectVisible() })
@@ -371,7 +376,7 @@ export struct LocalProxiesPage {
           if (this.busy) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
-            SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }
         }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
           .enabled(!this.loading && !this.failed && !this.busy)
@@ -469,17 +474,29 @@ export struct LocalProxiesPage {
   }
 
   @Builder
-  SearchControl() {
-    if (this.search) {
-      TextInput({ text: this.query, placeholder: $r('app.string.local_proxy_search') })
-        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((text: string): void => { this.query = text; this.showRows(); })
-    }
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.Title(),
+      open: this.search,
+      query: this.query,
+      placeholder: $r('app.string.local_proxy_search'),
+      searchLabel: $r('app.string.proxy_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visible.length : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.failed && !this.busy,
+      onOpen: (): void => { this.search = true; },
+      onClose: (): void => { this.search = false; this.query = ''; this.showRows(); },
+      onQuery: (text: string): void => { this.query = text; this.showRows(); }
+    })
   }
 
   build() {
     ScrollDestination({
-      heading: (): void => this.Title(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.Header(),
       pageShown: (): void => { this.shown = true; this.refresh(); },
       pageHidden: (): void => { this.shown = false; this.generation++; },
@@ -490,7 +507,7 @@ export struct LocalProxiesPage {
       }
     }) {
       Stack() {
-        ScrollControls({ controls: (): void => this.SearchControl() }) {
+        ScrollControls({ controls: (): void => {} }) {
           if (this.loading) {
             Column() { LoadingProgress().width(28).height(28).color(this.appStyle.palette.brand) }
               .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
@@ -504,17 +521,20 @@ export struct LocalProxiesPage {
           } else { this.Rows() }
         }
         Column().bindSheet($$this.editShown, this.EditorSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.editorProxy === undefined ? $r('app.string.local_proxy_add') :
             $r('app.string.local_proxy_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => { this.editorDismiss++; }
         })
         Column().bindSheet($$this.deleteShown, this.DeleteSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: $r('app.string.action_delete') }, height: SheetSize.FIT_CONTENT, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
         })
         Column().bindSheet($$this.linksShown, this.LinksSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: $r('app.string.local_proxy_quick_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => this.closeLinks()

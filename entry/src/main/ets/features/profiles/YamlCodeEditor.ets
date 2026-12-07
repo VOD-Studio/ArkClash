@@ -8,6 +8,7 @@ import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { EditorViewport } from './EditorViewport';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const YAML_EDITOR_TEXT_PREFIX = 'arkclash-yaml:';
 const YAML_TRANSFER_CHUNK = 131072;
@@ -338,7 +339,7 @@ export struct YamlCodeEditor {
   @Builder
   ToolbarAction($$: YamlEditorToolbarAction) {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph($$.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: $$.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
       .accessibilityText($$.label).enabled($$.available).onClick((): void => $$.invoke())
   }
@@ -389,7 +390,7 @@ export struct YamlCodeEditor {
       this.ToolbarAction({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
         available: this.ready && this.editorEnabled, invoke: (): void => this.command('search') })
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
       }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
         .accessibilityText($r('app.string.action_more')).enabled(this.ready && this.editorEnabled)
         .bindMenu(this.EditorMenu)

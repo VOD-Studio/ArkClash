@@ -7,6 +7,7 @@ import { ChoiceChip, ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, Seconda
   SETTLE_SPRING, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET, SHEET_TILE_SIZE,
   SheetHeader } from '../../components/SheetParts';
 import { ruleTargetTone } from './AddedRuleTone';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ObservedV2
 export class AddedRuleDraft {
@@ -118,6 +119,20 @@ const BUILTIN_TARGET_CHOICES: TargetChoice[] = ADDED_RULE_TARGETS.map((target: s
   new TargetChoice('builtin', target, target === 'MATCH' ? 'MATCH-TARGET' : target));
 const NEW_EXIT_CHOICE: TargetChoice = new TargetChoice('new', '', $r('app.string.added_rules_exit_new'));
 
+interface QuickRuleKind {
+  kind: string;
+  label: Resource;
+}
+
+// 常用类型快捷切换（依 ADR-0019 不提供 PROCESS-NAME，以 RULE-SET 替代）；完整 28 种类型仍在下方菜单可选。
+const QUICK_RULE_KINDS: QuickRuleKind[] = [
+  { kind: 'DOMAIN-SUFFIX', label: $r('app.string.rule_kind_suffix') },
+  { kind: 'DOMAIN', label: $r('app.string.rule_kind_domain') },
+  { kind: 'DOMAIN-KEYWORD', label: $r('app.string.rule_kind_keyword') },
+  { kind: 'IP-CIDR', label: $r('app.string.rule_kind_ip') },
+  { kind: 'RULE-SET', label: $r('app.string.rule_kind_ruleset') }
+];
+
 @ComponentV2
 export struct AddedRuleEditor {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -128,6 +143,7 @@ export struct AddedRuleEditor {
   @Param issue: ResourceStr = '';
   @Param ruleSets: RuleSetItem[] = [];
   @Param knownExits: string[] = [];
+  @Param fromSource: string = '';
   @Param motion: boolean = true;
   @Event onSave: () => void = () => {};
   @Event onCancel: () => void = () => {};
@@ -254,17 +270,15 @@ export struct AddedRuleEditor {
   @Builder
   Tile(icon: Resource) {
     Stack() {
-      SymbolGlyph(icon).fontSize(20).fontColor([this.appStyle.palette.brand])
+      SymbolIcon({ symbol: icon, iconSize: 24, iconColor: this.appStyle.palette.brand })
     }
     .width(SHEET_TILE_SIZE)
     .height(SHEET_TILE_SIZE)
-    .borderRadius(SHEET_TILE_SIZE / 2)
-    .backgroundColor(this.appStyle.palette.brandSoft)
   }
 
   @Builder
   Chevron() {
-    SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(14).fontColor([$r('sys.color.icon_secondary')])
+    SymbolIcon({ symbol: $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
   }
 
   @Builder
@@ -301,15 +315,10 @@ export struct AddedRuleEditor {
       Row({ space: 12 }) {
         // 图标随类型分组切换。@Builder 按值传参不会随状态刷新，这里直接读 groupIndex。
         Stack() {
-          SymbolGlyph(KIND_GROUPS[this.groupIndex].icon)
-            .fontSize(20)
-            .fontColor([this.appStyle.palette.brand])
-            .symbolEffect(this.iconSwap, this.motion ? this.groupIndex : 0)
+          SymbolIcon({ symbol: KIND_GROUPS[this.groupIndex].icon, iconSize: 24, iconColor: this.appStyle.palette.brand })
         }
         .width(SHEET_TILE_SIZE)
         .height(SHEET_TILE_SIZE)
-        .borderRadius(SHEET_TILE_SIZE / 2)
-        .backgroundColor(this.appStyle.palette.brandSoft)
         Column({ space: 2 }) {
           this.Caption($r('app.string.added_rules_type'))
           Text(this.draft.kind)
@@ -407,9 +416,47 @@ export struct AddedRuleEditor {
     }
   }
 
+  private previewLine(): string {
+    const payload = this.draft.kind === 'RULE-SET' ?
+      (this.ruleSetName !== '' ? this.ruleSetName : '…') :
+      (this.draft.payloadText.trim() !== '' ? this.draft.payloadText.trim() : '…');
+    const target = this.draft.customExit ? `[${this.draft.target.trim() || '…'}]` :
+      (this.draft.target === 'MATCH' ? 'MATCH-TARGET' : this.draft.target);
+    const params = addedRuleHasParams(this.draft.kind);
+    return `${this.draft.kind},${payload},${target}` +
+      (params && this.draft.noResolve ? ',no-resolve' : '') +
+      (params && this.draft.source ? ',src' : '');
+  }
+
+  @Builder
+  QuickKindStrip() {
+    List({ space: 8 }) {
+      ForEach(QUICK_RULE_KINDS, (item: QuickRuleKind) => {
+        ListItem() {
+          ChoiceChip({
+            label: item.label,
+            selected: this.draft.kind === item.kind,
+            tone: 'brand',
+            motion: this.motion,
+            onTap: (): void => this.pickKind(item.kind)
+          })
+        }
+      }, (item: QuickRuleKind): string => item.kind)
+    }
+    .listDirection(Axis.Horizontal)
+    .width('100%')
+    .height(36)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .contentStartOffset(16)
+    .contentEndOffset(16)
+    .margin({ top: 12, bottom: 4 })
+  }
+
   @Builder
   MatchCard() {
     Column() {
+      this.QuickKindStrip()
       this.KindRow()
       Divider().color(this.appStyle.palette.divider).margin({ left: SHEET_TEXT_INSET, right: 16 })
       this.PayloadRow()
@@ -424,7 +471,7 @@ export struct AddedRuleEditor {
   TargetCard() {
     Column({ space: 12 }) {
       Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.arrow_triangle_divide')).fontSize(16).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.arrow_triangle_divide'), iconSize: 16, iconColor: this.appStyle.palette.brand })
         this.Caption($r('app.string.added_rules_target'))
       }
       .padding({ left: 16, right: 16 })
@@ -557,20 +604,17 @@ export struct AddedRuleEditor {
         .animation(enterMotion(this.motion, 0))
         Column() { this.MatchCard() }
           .width('100%')
-          .enabled(!this.saving)
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(enterMotion(this.motion, 1))
         Column() { this.TargetCard() }
           .width('100%')
-          .enabled(!this.saving)
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(enterMotion(this.motion, 2))
         if (addedRuleHasParams(this.draft.kind)) {
           Column() { this.ParamsCard() }
             .width('100%')
-            .enabled(!this.saving)
             .opacity(this.entered ? 1 : 0)
             .translate({ y: this.entered ? 0 : ENTER_OFFSET })
             .animation(enterMotion(this.motion, 3))
@@ -583,6 +627,23 @@ export struct AddedRuleEditor {
           .width('100%')
           .transition(sectionTransition(this.motion))
         }
+        Column({ space: 4 }) {
+          Text($r('app.string.added_rules_write_preview', this.previewLine()))
+            .fontFamily('monospace')
+            .fontSize(12)
+            .lineHeight(18)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+          if (this.fromSource !== '') {
+            Text($r('app.string.added_rules_from_source', this.fromSource))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({ left: 8, right: 8 })
         Column() { this.Actions() }
           .width('100%')
           .margin({ top: 4 })
