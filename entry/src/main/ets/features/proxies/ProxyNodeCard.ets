@@ -151,7 +151,7 @@ export struct ProxyNodeCard {
           }
           .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
         }
-        .height(15 * this.env.textScale)
+        .height(16 * this.env.textScale)
         .width('100%')
         .alignItems(VerticalAlign.Center)
         .hitTestBehavior(HitTestMode.None)

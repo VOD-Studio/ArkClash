@@ -2,6 +2,26 @@ import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
 import { NODE_BADGE, NODE_BADGE_VIEW } from './LeafShape';
 
+const LEAF_COORD: RegExp = new RegExp('\\d+(?:\\.\\d+)?', 'g');
+const LEAF_PATH_CACHE: Map<number, string> = new Map();
+
+// ArkUI 的 Shape.viewPort 在动态改宽高后不会重算路径缩放矩阵，按像素直接缩放 Path 指令并缓存。
+function scaledLeafCommands(px: number): string {
+  const key = Math.round(px * 100);
+  const cached = LEAF_PATH_CACHE.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const scale = px / NODE_BADGE_VIEW;
+  const scaled = NODE_BADGE.replace(LEAF_COORD, (raw: string): string =>
+    `${Math.round(parseFloat(raw) * scale * 100) / 100}`);
+  if (LEAF_PATH_CACHE.size >= 16) {
+    LEAF_PATH_CACHE.clear();
+  }
+  LEAF_PATH_CACHE.set(key, scaled);
+  return scaled;
+}
+
 /** 四叶徽章：浅色四叶底上放两位地区码或一个图标，首页卡片和代理页共用。 */
 @ComponentV2
 export struct LeafBadge {
@@ -21,33 +41,33 @@ export struct LeafBadge {
     return this.active || this.plain ? this.appStyle.palette.brand : $r('sys.color.font_secondary');
   }
 
+  private badgeCommands(): string {
+    return scaledLeafCommands(this.getUIContext().vp2px(this.leafSize));
+  }
+
   build() {
     Stack() {
       if (this.ghost) {
-        Shape() {
-          Path().commands(NODE_BADGE)
-            .fillOpacity(0)
-            .stroke($r('sys.color.font_tertiary'))
-            .strokeWidth(1.2)
-            .strokeDashArray([3, 3])
-            .strokeOpacity(0.7)
-        }
-        .viewPort({ x: '0px', y: '0px', width: `${NODE_BADGE_VIEW}px`, height: `${NODE_BADGE_VIEW}px` })
-        .width(this.leafSize)
-        .height(this.leafSize)
+        Path()
+          .width(this.leafSize)
+          .height(this.leafSize)
+          .commands(this.badgeCommands())
+          .fill(Color.Transparent)
+          .stroke($r('sys.color.font_tertiary'))
+          .strokeWidth(1.2 * this.leafSize / NODE_BADGE_VIEW)
+          .strokeDashArray([3, 3])
+          .strokeOpacity(0.7)
         SymbolGlyph($r('sys.symbol.worldclock'))
           .fontSize(this.leafSize * 0.42)
           .fontColor([$r('sys.color.font_tertiary')])
           .opacity(0.8)
       } else if (!this.plain) {
-        Shape() {
-          Path().commands(NODE_BADGE)
-            .fill(this.active ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
-            .strokeWidth(0)
-        }
-        .viewPort({ x: '0px', y: '0px', width: `${NODE_BADGE_VIEW}px`, height: `${NODE_BADGE_VIEW}px` })
-        .width(this.leafSize)
-        .height(this.leafSize)
+        Path()
+          .width(this.leafSize)
+          .height(this.leafSize)
+          .commands(this.badgeCommands())
+          .fill(this.active ? this.appStyle.palette.brandSoft : this.appStyle.palette.track)
+          .strokeWidth(0)
       }
       if (this.ghost) {
         // 占位只画轮廓和小地球。
