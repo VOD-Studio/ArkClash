@@ -1,0 +1,63 @@
+name: 构建内核
+description: 使用公开 OpenHarmony NDK 交叉编译转发内核与独立备份库并上传 artifact，纯 UI 变更可按源码哈希复用缓存
+inputs:
+  fresh:
+    description: 不用缓存，重新下载工具链并干净编译（发版与每周维护用）
+    default: "false"
+  lint:
+    description: 同时运行 make lint CHECKS=go（gofmt、Go 架构门禁与 go vet）
+    default: "true"
+  retention-days:
+    description: libclash artifact 保留天数
+    default: "7"
+runs:
+  using: composite
+  steps:
+    - id: libs
+      if: inputs.fresh != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          entry/libs/arm64-v8a/libclash.so
+          entry/libs/arm64-v8a/libarkstore_impl.so
+        key: core-libs-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile') }}
+    - if: steps.libs.outputs.cache-hit != 'true' || inputs.lint == 'true'
+      uses: ./.github/actions/setup-core-toolchain
+      with:
+        fresh: ${{ inputs.fresh }}
+    - if: steps.libs.outputs.cache-hit != 'true'
+      shell: bash
+      run: make core
+    - if: inputs.lint == 'true'
+      shell: bash
+      run: make lint CHECKS=go
+    - name: 摘要
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.libs.outputs.cache-hit }}
+      run: |
+        go_ver="$(tr -d '[:space:]' < .go-version)"
+        mihomo_ver="$(awk '$1 == "github.com/metacubex/mihomo" { print $2; exit }' core/go.mod)"
+        source_label="重新编译"
+        if [[ "$CACHE_HIT" == "true" ]]; then
+          source_label="命中缓存"
+        fi
+        {
+          echo "### 内核"
+          echo
+          echo "| 项 | 值 |"
+          echo "|---|---|"
+          echo "| 来源 | ${source_label} |"
+          echo "| Go | go${go_ver} |"
+          echo "| mihomo | ${mihomo_ver} |"
+          echo "| libclash.so | $(du -h entry/libs/arm64-v8a/libclash.so | cut -f1) |"
+          echo "| libarkstore_impl.so | $(du -h entry/libs/arm64-v8a/libarkstore_impl.so | cut -f1) |"
+        } >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: libclash
+        path: |
+          entry/libs/arm64-v8a/libclash.so
+          entry/libs/arm64-v8a/libarkstore_impl.so
+        retention-days: ${{ fromJSON(inputs.retention-days) }}
+        if-no-files-found: error

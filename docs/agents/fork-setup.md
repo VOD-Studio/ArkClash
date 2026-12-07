@@ -57,10 +57,9 @@ make hap
 2. agent 校验文件（`shasum -a 256`，和用户给的值对比），建私有仓库并上传（`docs/ci.md` 里的命令）。仓库名和是否新建，先问用户。
 3. **【人工】** 新建只读这个私有仓库的 fine-grained token，交给 agent 或者自己执行 `gh secret set HARMONYOS_TOOLS_TOKEN`，再执行一次 `gh secret set HARMONYOS_TOOLS_TOKEN --app dependabot`。
 4. agent 设置 `HARMONYOS_TOOLS_REPO`、`HARMONYOS_TOOLS_TAG` 两个变量。
-5. 可选：用户同意后，agent 执行 `scripts/ci/export-signing-bundle.sh | gh secret set HARMONYOS_SIGNING_BUNDLE`。输出里有私钥，只能直接管道过去，不能打印或写进文件。
-6. Fork 的 Geo 数据锁文件指向上游仓库的镜像，可以直接用；想要自己的镜像，运行 `make geodata-update`。
-7. 推送一个分支、开 PR，用 `gh run watch` 看 CI 跑完。
-- **完成标准**：PR 上「CI 通过」是绿的，HAP 任务的 artifact 里有未签名的 HAP（配置了签名时还有签名包）。
+5. Fork 的 Geo 数据锁文件指向上游仓库的镜像，可以直接用；想要自己的镜像，运行 `make geodata-update`。
+6. 推送一个分支、开 PR，用 `gh run watch` 看 CI 跑完。
+- **完成标准**：PR 上「CI 通过」是绿的，HAP 任务的 artifact 里有未签名的 HAP（通用包与平板/PC 专用包）。
 
 ## 6. 发版与仓库设置（可选）
 

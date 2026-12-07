@@ -8,10 +8,10 @@
 
 ### 安装已签名 HAP
 
-维护者发布的 `ArkClash-<版本>-debug-signed.hap` 仅适用于其调试 Profile 中已登记的设备。自行签名的 HAP 也可通过 `hdc` 安装。
+Release 仅提供未签名包，按下一节完成签名后即可通过 `hdc` 安装。
 
 1. 在设备上开启开发者模式和 USB 调试，用数据线连接电脑并同意调试授权。运行 `hdc list targets` 确认设备已连接。
-2. 在电脑的下载目录运行 `hdc install -r "ArkClash-<版本>-debug-signed.hap"`，将 `<版本>` 换成发布版本号。自行签名时，填入签名输出文件的路径。
+2. 在电脑的下载目录运行 `hdc install -r "ArkClash-<版本>-signed.hap"`，将文件名替换为签名后的输出路径。
 
 如果已解压同版本源码，也可将签名包保存为 `dist/ArkClash-<版本>-release-signed.hap`（平板/PC 专用包为 `dist/ArkClash-<版本>-release-tablet-pc-signed.hap`），在项目根目录运行 `make install MODE=release`（或附加 `VARIANT=tablet-pc`）。
 

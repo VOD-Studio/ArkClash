@@ -16,9 +16,7 @@
 | 文件 | 适用于 |
 |---|---|
 | `ArkClash-<版本>-unsigned.hap` | 手机 / 通用：用匹配包名、证书和设备的调试 Profile（含 `USE_FRAUD_APP_PICKER`）签名后安装 |
-| `ArkClash-<版本>-debug-signed.hap` | 手机 / 通用：仅限维护者调试 Profile 中登记的设备 |
 | `ArkClash-<版本>-tablet-pc-unsigned.hap` | 平板 / PC（`2in1`）：不含 `phone` 声明与受限 ACL，免受限权限即可自行签名安装 |
-| `ArkClash-<版本>-tablet-pc-debug-signed.hap` | 平板 / PC（`2in1`）：仅限维护者调试 Profile 中登记的设备 |
 
 下载后可用同一版本的 `SHA256SUMS` 校验文件。[发布包签名与安装](docs/usage.md#安装发布包)
 

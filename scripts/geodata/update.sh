@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 把上游最新的 Geo 数据镜像到本仓库的 geodata 预发布，并重写 geodata.lock。
-# 用法：scripts/geodata/update.sh，GH_TOKEN 需要本仓库的 contents: write。每周由 scheduled.yml 运行。
+# 用法：scripts/geodata/update.sh，GH_TOKEN 需要本仓库的 contents: write。每周由 maintenance.yml 运行。
 #
 # 为什么要镜像：上游 meta-rules-dat 的 latest Release 和 release 分支每天都被覆盖，
 # 没有可以长期引用的版本。构建只认锁文件里的哈希，同一个提交任何时候构建出来都一样。

@@ -2,7 +2,7 @@
 """检查提交信息是否符合 docs/agents/git.md 的中文 Conventional Commits 规则。
 
 用 merge commit 或 rebase 合并时，release-please 读分支上的每个提交；squash 合并时读 PR 标题。
-CI 两样都查：快速检查查每个提交，pr-title.yml 查 PR 标题。
+CI 两样都查：ci.yml 的快速检查会同时检查每个提交与 PR 标题。
 
 用法：
   check-commits.py <git 范围>          检查范围内的每个提交，如 origin/main..HEAD
