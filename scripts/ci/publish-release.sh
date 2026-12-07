@@ -36,6 +36,14 @@ case "$STEP" in
         --output "$notes_file"
       gh release edit "$TAG" --notes-file "$notes_file"
     fi
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+      is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo false)"
+      release_url="$(gh release view "$TAG" --json url --jq .url 2>/dev/null || true)"
+      if [[ "$is_draft" == "true" ]]; then
+        printf '### Draft Release 已就绪\n\n已上传未签名安装包与校验和至草稿 [%s](%s)，预览更新日志确认无误后点击 **Publish release** 即可正式公开并打 tag。\n' \
+          "$TAG" "$release_url" >> "$GITHUB_STEP_SUMMARY"
+      fi
+    fi
     ;;
   *)
     echo "用法：$0 prepare|upload <tag>" >&2

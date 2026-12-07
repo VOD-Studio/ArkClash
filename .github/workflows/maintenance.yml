@@ -1,6 +1,7 @@
 name: Maintenance
 
 # 每周定时维护与安全扫描：镜像上游 Geo 数据、依赖漏洞报告、CodeQL 分析与无缓存全量构建。
+# 与发版不同，这里同时开启 fresh-tools 与 fresh-build，定期验证上游 NDK / CLT / Geo 下载地址未失效。
 on:
   schedule:
     - cron: "0 2 * * 1" # 每周一 10:00（北京时间）
@@ -73,10 +74,10 @@ jobs:
         with:
           category: /language:go
 
-  core:
-    name: 无缓存构建内核
+  fresh-build:
+    name: 无缓存全量构建
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     permissions:
       contents: read
     steps:
@@ -85,35 +86,27 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/build-core
         with:
-          fresh: "true"
+          fresh-tools: "true"
+          fresh-build: "true"
           lint: "true"
+          upload-artifact: ${{ vars.HARMONYOS_TOOLS_REPO == '' && 'true' || 'false' }}
           retention-days: "7"
-
-  hap:
-    name: 无缓存打包 HAP
-    needs: core
-    if: vars.HARMONYOS_TOOLS_REPO != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/build-hap
+      - if: vars.HARMONYOS_TOOLS_REPO != ''
+        uses: ./.github/actions/build-hap
         with:
           repo: ${{ vars.HARMONYOS_TOOLS_REPO }}
           tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
           token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
           mode: debug
           lint: "true"
-          fresh: "true"
+          download-artifact: "false"
+          fresh-tools: "true"
+          fresh-build: "true"
           retention-days: "7"
 
   report:
     name: 失败时开 Issue
-    needs: [geodata, codeql, core, hap]
+    needs: [geodata, codeql, fresh-build]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -131,5 +124,5 @@ jobs:
             gh issue comment "$existing" -R "$REPO" --body "又失败了一次：${RUN_URL}"
           else
             gh issue create -R "$REPO" --title "$title" --label bug --label needs-triage \
-              --body "每周维护任务失败：${RUN_URL}。逐个看失败的任务：Geo 数据更新、CodeQL 分析、无缓存构建（内核、HAP）。修好后关闭这个 issue。"
+              --body "每周维护任务失败：${RUN_URL}。逐个看失败的任务：Geo 数据更新、CodeQL 分析、无缓存全量构建（内核、HAP）。修好后关闭这个 issue。"
           fi

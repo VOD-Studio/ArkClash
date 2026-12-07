@@ -18,13 +18,16 @@
 1. **9 个 workflow 精简为 4 个 + 2 个 composite actions**：
    - 将 `core.yml`、`hap.yml` 下沉为 `.github/actions/build-core` 与 `.github/actions/build-hap`。
    - `ci.yml`（`CI`）：合并原 `pr-title.yml`（转为快速检查中的非阻断 warning）与 `website.yml` 的 PR 预检；`pull_request` 仅监听 `opened`、`reopened`、`synchronize`，不再监听 `edited`；保持 `CI 通过` 汇总检查名不变，兼容现有 `main 保护` ruleset。
-   - `release.yml`（`Release`）：合并原 `release-please.yml` 与 `release.yml`，补齐 `publish` 任务按目标 tag checkout 的约束。
+   - `release.yml`（`Release`）：合并原 `release-please.yml` 与 `release.yml`，**改为默认手动发版 + Draft Release**——普通 PR 合并到 `main` 不再触发；手动 `Run workflow (action=prepare)` 才创建/更新发版 PR；合并发版 PR 改动 `.release-please-manifest.json` 后自动构建并生成 **Draft Release**（`release-please-config.json` 开启 `"draft": true`），预览确认后手动点击 Publish 公开并打 tag。
    - `pages.yml`（`Pages`）：仅负责 `main` 命中官网/文档路径或手动触发时的 GitHub Pages 部署。
    - `maintenance.yml`（`Maintenance`）：合并原 `scheduled.yml` 与 `codeql.yml` 的每周定时任务；`vuln` 在存量漏洞（#8）修复前使用 `continue-on-error: true`，不把整条定时运行标红。
 2. **细粒度变更检测、缓存与单测接入**：
    - `scripts/ci/changes.py` 输出 `core` / `ui` / `build` / `website` / `deps`，同时识别 merge commit 与 squash 合并的 `release-please` 提交。
-   - `build-core` 按 `.go-version`、`core/**`、`scripts/core/**`、`scripts/env.sh`、`Makefile` 哈希缓存 `libclash.so` 与 `libarkstore_impl.so`（发版与每周维护 `fresh=true` 不读写缓存）。
-   - `build-hap` 缓存 `~/.ohpm` / `oh_modules`，通过 `scripts/ci/ohpm-install.sh` 退避重试，同一次构建仅执行一遍依赖安装与脚本编辑器打包（`SKIP_PREP=1`、`SKIP_OHPM=1`），并在 `ui=true` 时执行客户端/界面宿主单测；`checks` 每次执行 `scripts/tests/ci.test.mjs`。
+   - `build-core` 与 `build-hap` 支持分层缓存与两档干净开关（`fresh-tools` / `fresh-build`）：
+     - 内部 PR / `main` / 发版 / 每周维护单机连续执行 `build-core`（`upload-artifact: false`）与 `build-hap`（`download-artifact: false`），免去 73 MB `libclash` artifact 跨 job 倒手与额外 runner 启动；`setup-harmonyos-tools` 在可用磁盘低于 18 GB 时自动清理预装 Android/.NET/GHC；外部 fork PR 仍走独立的只读无 secret `core` 任务。
+     - `build-core` 缓存 `.so` 产物、`.toolchain/go*-ohos-arm64` + `quickjs*` 补丁工具链与 `~/.cache/go-build` 增量编译缓存；`build-hap` 缓存 Geo、`ohpm`（锁文件精确命中时跳过联网，未命中时由 `scripts/ci/ohpm-install.sh` 退避重试）、`script-editor` 打包产物与 `hvigor`/`entry/.cxx` 增量输出；`website` 与 `pages.yml` 缓存 `~/.bun/install/cache`。
+     - 发版使用 `fresh-tools: false` + `fresh-build: true`（复用经 SHA-256 校验的 NDK/CLT 下载缓存，编译产物 100% 干净重编）；每周维护保持双 `true`，持续验证上游下载地址可用性。
+     - `build-hap` 单次执行依赖安装与脚本编辑器打包（`SKIP_PREP=1`、`SKIP_OHPM=1`），并在 `ui=true` 时运行 14 个客户端/界面宿主单测；`checks` 每次执行 `scripts/tests/ci.test.mjs`。
 3. **移除 CI 调试签名包（`debug-signed.hap`）**：
    - 删除 `scripts/ci/setup-signing.sh`、`scripts/ci/export-signing-bundle.sh` 及全部 workflow 中的 `HARMONYOS_SIGNING_BUNDLE` 注入。
    - CI 与 GitHub Release 仅产出未签名包（`ArkClash-<版本>-unsigned.hap`、`ArkClash-<版本>-tablet-pc-unsigned.hap`）、`SHA256SUMS` 与来源证明。

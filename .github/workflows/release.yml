@@ -1,33 +1,45 @@
 name: Release
 
-# 发版与产物补传（ADR-0006、ADR-0052）：
-#   - push main：release-please 维护发版 PR；合并发版 PR 创建 tag 后自动无缓存构建未签名 HAP 并发布。
-#   - workflow_dispatch：在对应 tag 上手动补传，或勾选 dry-run 在任意分支演练构建与校验和。
-# 仅产出未签名包（通用版与平板/PC 专用版），不再生成 debug-signed.hap。
+# 默认手动发版与 Draft Release 流程（ADR-0006、ADR-0052）：
+#   1. 平时合并普通 PR 到 main 不会触发本 workflow，避免每次合码都刷机器人 PR 与额外 CI。
+#   2. 准备发版时手动 Run workflow（action=prepare），创建/更新发版 PR 并触发其 CI；
+#      可在发版 PR 中可选补充 docs/releases/v<版本>.md 纯文本商店文案。
+#   3. 合并发版 PR 会改动 .release-please-manifest.json，自动触发干净构建（复用经 SHA-256 校验的
+#      NDK/CLT 工具链缓存，不复用编译产物缓存），上传未签名 HAP、SHA256SUMS、来源证明并生成
+#      Draft Release，预览确认后在页面点击「Publish release」正式公开。
+#   4. 补传已有 tag：Use workflow from 选该 tag，Run workflow（action=publish，填 tag）。
+#   5. 演练构建：任意分支 Run workflow（action=dry-run，填 tag），只构建不上传。
 on:
   push:
     branches: [main]
+    paths:
+      - ".release-please-manifest.json"
   workflow_dispatch:
     inputs:
+      action:
+        description: prepare=创建/更新发版 PR，publish=补传已有 tag，dry-run=仅演练构建
+        type: choice
+        default: prepare
+        options:
+          - prepare
+          - publish
+          - dry-run
       tag:
-        description: 要补传或演练的 Release tag，如 v0.7.0
-        required: true
+        description: 仅 publish / dry-run 需要填写，如 v0.7.0
+        required: false
         type: string
-      dry-run:
-        description: 只构建并生成校验和，不上传、不生成来源证明
-        type: boolean
-        default: false
+        default: ""
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || 'main' }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && inputs.tag || 'main' }}
   cancel-in-progress: false
 
 jobs:
   release-please:
-    name: 维护发版 PR
-    if: github.event_name == 'push'
+    name: 维护发版 PR / 创建草稿
+    if: github.event_name == 'push' || inputs.action == 'prepare'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -67,86 +79,80 @@ jobs:
 
   # 补传时必须在 tag 本身上运行（「Use workflow from」选该 tag），保证脚本与代码同源。
   check:
-    name: 检查触发方式
-    if: github.event_name == 'workflow_dispatch'
+    name: 检查触发参数
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'prepare'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
       - env:
+          ACTION: ${{ inputs.action }}
           REF: ${{ github.ref }}
           TAG: ${{ inputs.tag }}
-          DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          if [[ "$DRY_RUN" != "true" && "$REF" != "refs/tags/$TAG" ]]; then
+          if [[ -z "$TAG" ]]; then
+            echo "::error::action=${ACTION} 时必须填写 tag（例如 v0.7.0）"
+            exit 1
+          fi
+          if [[ "$ACTION" == "publish" && "$REF" != "refs/tags/$TAG" ]]; then
             echo "::error::补传 ${TAG} 时，「Use workflow from」要选 ${TAG} 本身（现在是 ${REF}）"
             exit 1
           fi
 
-  core:
-    name: 构建内核
+  # 构建任务全程只读；同机执行 core + hap 免 73 MB 倒手；复用经 SHA-256 校验的 NDK/CLT 缓存，但编译产物 100% 干净重编。
+  build:
+    name: 干净构建发布包
     needs: [release-please, check]
     if: >-
       ${{ !cancelled() && (
-        (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true') ||
-        (github.event_name == 'workflow_dispatch' && needs.check.result == 'success')
+        (needs.release-please.result == 'success' && needs.release-please.outputs.release_created == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && needs.check.result == 'success')
       ) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
+      # Draft Release 尚未在仓库创建 refs/tags/vX.Y.Z，直接检出触发提交 github.sha（即发版合并提交或选中的 tag）。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.release-please.outputs.tag_name }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/build-core
         with:
-          fresh: "true"
+          fresh-tools: "false"
+          fresh-build: "true"
           lint: "true"
-          retention-days: "7"
-
-  hap:
-    name: 打包发布 HAP
-    needs: [release-please, core]
-    # 上游分支有跳过任务，必须显式覆盖隐式 success()。
-    if: ${{ !cancelled() && needs.core.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.release-please.outputs.tag_name }}
-          persist-credentials: false
+          upload-artifact: "false"
       - uses: ./.github/actions/build-hap
         with:
           repo: ${{ vars.HARMONYOS_TOOLS_REPO }}
           tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
           token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
           mode: release
+          download-artifact: "false"
+          fresh-tools: "false"
+          fresh-build: "true"
           retention-days: "30"
-          fresh: "true"
 
   publish:
-    name: 发布
-    needs: [release-please, hap]
-    if: ${{ !cancelled() && needs.hap.result == 'success' }}
+    name: 上传到 Release
+    needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # 只有发布任务有写权限，构建任务全程只读。
+    # 只有发布任务拥有写权限。
     permissions:
       contents: write
       id-token: write
       attestations: write
     env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && inputs.tag || needs.release-please.outputs.tag_name }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'dry-run' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.release-please.outputs.tag_name }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

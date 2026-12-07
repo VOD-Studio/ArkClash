@@ -24,18 +24,19 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 
 | workflow | 什么时候跑 | 做什么 |
 |---|---|---|
-| `ci.yml`（`CI`） | PR（`opened` / `reopened` / `synchronize`，不监听 `edited`）、合并到 `main`、机器人手动触发 | 细粒度分层检查、客户端与内核宿主测试、未签名 HAP 构建与官网 PR 预检，最后由「CI 通过」汇总 |
-| `release.yml`（`Release`） | 合并到 `main`，或手动补传 / `dry-run` | `release-please` 维护发版 PR 并触发其 CI；合并发版 PR 打 tag 后无缓存构建未签名 HAP、生成双层更新说明、校验和与来源证明 |
-| `pages.yml`（`Pages`） | 合并到 `main`（命中官网/文档路径）、手动触发 | 用 Bun 同步文档、执行 `astro check`、构建并部署到 GitHub Pages |
-| `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Go、依赖漏洞报告（`continue-on-error`）、无缓存完整构建；核心任务失败时开 issue |
+| `ci.yml`（`CI`） | PR（`opened` / `reopened` / `synchronize`，不监听 `edited`）、合并到 `main`、机器人手动触发 | 细粒度分层检查、内核宿主测试、同机免 artifact 倒手的内核与未签名 HAP 构建及官网 PR 预检，最后由「CI 通过」汇总 |
+| `release.yml`（`Release`） | 默认手动触发（`workflow_dispatch`）；仅合并发版 PR 改动 `.release-please-manifest.json` 时自动触发 | `action=prepare` 手动开/更新发版 PR 并触发其 CI；合并发版 PR 后复用校验过的 NDK/CLT 缓存、干净重编未签名 HAP，生成双层更新说明、校验和、来源证明与 **Draft Release** |
+| `pages.yml`（`Pages`） | 合并到 `main`（命中官网/文档路径）、手动触发 | 缓存 Bun 依赖，同步文档、执行 `astro check`、构建并部署到 GitHub Pages |
+| `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Go、依赖漏洞报告（`continue-on-error`）、全无缓存（`fresh-tools` + `fresh-build`）完整构建；核心任务失败时开 issue |
 
 ### ci.yml 的分层
 
 ```
 变更范围 ─┬─ 快速检查（含提交规范、ci.test.mjs、PR 标题提示）─┐
           ├─ 内核宿主测试（core=true）────────────────────────┤
-          ├─ 内核（build=true，按源码哈希缓存 .so）── HAP ────┼─ CI 通过
-          ├─ 官网校验（非 push 且 website=true）──────────────┤
+          ├─ 构建与检查 HAP（内部 PR/main 单机直通，免倒手）──┼─ CI 通过
+          ├─ 内核（无 CLT：外部 fork 或未配工具链时）─────────┤
+          ├─ 官网校验（非 push 且 website=true，含 Bun 缓存）─┤
           └─ 依赖漏洞（不计入汇总，deps=true）                │
 ```
 
@@ -44,9 +45,9 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | 变更范围 | `scripts/ci/changes.py` 输出 `core` / `ui` / `build` / `website` / `deps` | — |
 | 快速检查 | `shellcheck`、`actionlint`、`zizmor`、ArkTS 分层规则、`ci.test.mjs`；PR 另查提交信息格式，并对不符合规范的 PR 标题发出非阻断 warning | — |
 | 内核宿主测试 | `make test TESTS=core`（全量宿主回归、mihomo 白盒回归与 Linux TUN fd 回归）与 `CORE_RACE=1` 竞态回归 | `core=false`（纯 UI、文档或发版提交） |
-| 内核 | `.github/actions/build-core`：按 `.go-version`、`core/**`、`scripts/core/**`、`scripts/env.sh`、`Makefile` 哈希缓存 `libclash.so` 与 `libarkstore_impl.so`；未命中时 `make core`，`core=true` 时运行 `make lint CHECKS=go` | `build=false` |
-| HAP | `.github/actions/build-hap`：缓存 `ohpm`（带 3 次退避重试），单次安装依赖与构建 `script-editor`，`codelinter`，`ui=true` 时跑客户端/界面宿主单测，打包 `default` 与 `tablet-pc` **未签名** HAP，校验内容和体积 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
-| 官网校验 | `bun install --frozen-lockfile`、`bun run check`、`bun run build` | `push` 事件（由 `pages.yml` 部署）或 `website=false` |
+| 构建与检查 HAP | 单机连续执行 `build-core`（缓存 `.so`、`.toolchain` 补丁 Go/QuickJS 与 `~/.cache/go-build`）+ `build-hap`（缓存 Geo、`ohpm` 精确命中跳过联网、`script-editor` 产物、`hvigor`/`entry/.cxx`；`codelinter`；`ui=true` 跑 14 个宿主单测；打包 `default` 与 `tablet-pc` **未签名** HAP 并校验体积），省去 73 MB artifact 倒手 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
+| 内核（无 CLT） | 仅使用公开 OpenHarmony NDK 执行 `build-core` 并上传 `libclash` artifact，不接触私有 secret | `build=false`，或已由「构建与检查 HAP」覆盖 |
+| 官网校验 | 缓存 `~/.bun/install/cache`，执行 `bun install --frozen-lockfile`、`bun run check`、`bun run build` | `push` 事件（由 `pages.yml` 部署）或 `website=false` |
 | 依赖漏洞 | `govulncheck`（`continue-on-error: true`），只报告代码真正调用到的漏洞 | 非 PR 或 `deps=false` |
 | CI 通过 | 汇总以上（依赖漏洞除外）：有失败或取消就失败，跳过不算失败 | — |
 
@@ -146,17 +147,20 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 - **Go**：改 `.go-version`，本机 `make core` 确认 `scripts/core/patches/go/` 下的补丁能打上，再按 `docs/agents/platform-pitfalls.md` 第 1 条在真机上复查。
 - **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、govulncheck 的版本在 `scripts/lint.sh`。GitHub Actions 的版本由 dependabot 更新。
 
-## 发版与更新说明
+## 发版与更新说明（默认手动触发 + Draft Release）
 
-1. 功能和修复按 Conventional Commits 合并到 `main`。
-2. `release-please` 自动开（或更新）发版 PR，里面是新版本号、`AppScope/app.json5` 的 `versionName` 和 `CHANGELOG.md`，并触发它的 `CI`。`feat` 升次版本号，`fix` 和 `perf` 升修订号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
+1. 平时按 Conventional Commits 将功能与修复合并到 `main`。**普通 PR 合并不会触发 `Release`**，也不会产生常驻机器人 PR 或额外 CI。
+2. 准备发版时，在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并自动触发它的 `CI`。`feat` 升次版本号，`fix` 和 `perf` 升修订号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
 3. （可选）合入发版 PR 前，在 `docs/releases/v<版本>.md` 写入面向用户的纯文本商店级更新说明（见 `docs/releases/README.md`，不使用表情）。
-4. 审核后合并发版 PR。`release.yml` 从 tag 无缓存干净构建一次 release 模式的未签名包并上传到 Release：
-   - `ArkClash-<版本>-unsigned.hap`：手机/通用未签名包，用自己的华为账号签名后安装（需要 `USE_FRAUD_APP_PICKER` 受限权限）。
-   - `ArkClash-<版本>-tablet-pc-unsigned.hap`：平板与 PC（`2in1`）专用未签名包，不含 `phone` 声明与受限 ACL，免申请受限权限即可自行签名。
-   - `SHA256SUMS`，以及两个安装包的来源证明。
-   - 发布说明由 `scripts/ci/format-release-notes.py` 自动排版为双层结构：顶部为纯文本「新增功能 / 体验优化 / 问题修复」（优先采用 `docs/releases/v<版本>.md`，否则自动去除英文 scope、commit SHA 链接与内部项），底部以 `<details>` 折叠保留原始技术变更与校验命令。
-5. 某次上传失败时，在 Actions 里手动运行 `Release` 补传：「Use workflow from」选这个 tag 本身，再填同一个 tag。这样 workflow、action、脚本和代码都来自同一个提交；选错了会直接报错。勾选 `dry-run` 时可以在任意分支上运行，只构建不上传，用来测试发版流程。
+4. 审核并合并发版 PR。该提交改动了 `.release-please-manifest.json`，自动触发 `release.yml`：
+   - 构建任务复用经 SHA-256 校验的 NDK / CLT 工具链下载缓存（`fresh-tools: false`），但**不复用任何编译产物缓存**（`fresh-build: true`），同机干净构建一次 release 模式的未签名包；
+   - 生成 **Draft Release**（`draft: true`），上传 `ArkClash-<版本>-unsigned.hap`、`ArkClash-<版本>-tablet-pc-unsigned.hap`、`SHA256SUMS` 与来源证明；
+   - 发布说明由 `scripts/ci/format-release-notes.py` 自动排版为双层结构：顶部为纯文本「新增功能 / 体验优化 / 问题修复」（优先采用 `docs/releases/v<版本>.md`，否则自动去除英文 scope、commit SHA 链接与内部项），底部以 `<details>` 折叠保留原始技术变更与校验命令；
+   - 维护者在 GitHub Releases 页面预览草稿确认无误后，点击 **Publish release** 正式公开并创建 `v<版本>` tag。
+5. 补传或演练：
+   - 已有正式 tag 补传：Actions → `Release` →「Use workflow from」选该 tag 本身，`action = publish`，填入同一个 `tag`。
+   - 草稿上传中途失败：直接在该次 `Release` 运行上点击 **Re-run failed jobs**。
+   - 流程演练：任意分支选择 `action = dry-run` 并填 `tag`，只构建和生成校验和，不上传。
 
 `versionCode` 在构建时由 `versionName` 算出（见 `hvigorfile.ts`），不用手动改。
 

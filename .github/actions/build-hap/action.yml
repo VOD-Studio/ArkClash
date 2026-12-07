@@ -1,5 +1,5 @@
 name: 构建未签名 HAP
-description: 准备 Command Line Tools、Geo 数据与 ohpm 依赖，按需执行 codelinter 与宿主单测，打包 default 与 tablet-pc 未签名 HAP 并校验体积
+description: 准备 Command Line Tools、Geo 数据、ohpm 与脚本编辑器产物缓存，按需执行 codelinter 与宿主单测，打包 default 与 tablet-pc 未签名 HAP 并校验体积
 inputs:
   repo:
     description: 存放 Command Line Tools 的私有仓库（owner/name）
@@ -17,16 +17,22 @@ inputs:
     description: 是否运行 codelinter
     default: "false"
   run-tests:
-    description: 是否运行客户端/UI 宿主单测（scripts/tests/*.test.mjs，不含 core.test.mjs）
+    description: 是否运行客户端/UI 宿主单测（scripts/tests/*.test.mjs，不含 core 与 ci）
     default: "false"
+  download-artifact:
+    description: 是否从上游 job 下载 libclash artifact（同机紧接 build-core 时设为 false）
+    default: "true"
   retention-days:
     description: HAP artifact 保留天数
     default: "7"
   save-baseline:
     description: 是否将本次体积写为 main 基线供 PR 对比
     default: "false"
-  fresh:
-    description: 不用缓存（发版与每周维护用）
+  fresh-tools:
+    description: 不读写 Command Line Tools 下载缓存（每周无缓存验证用；发版可复用已 SHA-256 校验的缓存）
+    default: "false"
+  fresh-build:
+    description: 不读写 Geo、ohpm、script-editor、hvigor/.cxx 与体积基线缓存（发版与每周验证用）
     default: "false"
 runs:
   using: composite
@@ -40,7 +46,8 @@ runs:
           echo "::error::没有 HARMONYOS_TOOLS_TOKEN。dependabot 的 PR 读不到 Actions secrets，要在 Dependabot secrets 里另配一份，见 docs/ci.md"
           exit 1
         fi
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    - if: inputs.download-artifact == 'true'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: libclash
         path: entry/libs/arm64-v8a
@@ -49,17 +56,18 @@ runs:
         repo: ${{ inputs.repo }}
         tag: ${{ inputs.tag }}
         token: ${{ inputs.token }}
-        fresh: ${{ inputs.fresh }}
-    # Geo 数据按 geodata.lock 的哈希缓存，锁文件不变就不重新下载。
-    - if: inputs.fresh != 'true'
+        fresh: ${{ inputs.fresh-tools }}
+    # Geo 数据按 geodata.lock 的哈希缓存，make geodata 仍会校验本地 sha256。
+    - if: inputs.fresh-build != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: entry/src/main/resources/rawfile/geo
         key: geodata-${{ hashFiles('geodata.lock') }}
     - shell: bash
       run: make geodata
-    # 缓存 ohpm 依赖，降低 ohpm.openharmony.cn 偶发 503 导致的失败率。
-    - if: inputs.fresh != 'true'
+    # 精确命中锁文件哈希时直接跳过联网安装，规避 ohpm.openharmony.cn 偶发 503。
+    - id: ohpm-cache
+      if: inputs.fresh-build != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -67,11 +75,34 @@ runs:
           oh_modules
           entry/oh_modules
         key: ohpm-${{ runner.os }}-${{ hashFiles('oh-package.json5', 'oh-package-lock.json5', 'entry/oh-package.json5') }}
-    - name: 准备依赖与脚本编辑器
+    - name: 安装 ohpm 依赖
+      if: steps.ohpm-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: |
-        scripts/ci/ohpm-install.sh
-        bash scripts/script-editor/build.sh
+      run: scripts/ci/ohpm-install.sh
+    # 离线脚本编辑器极少变动，命中哈希时跳过 npm ci 与 esbuild。
+    - id: editor-cache
+      if: inputs.fresh-build != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          entry/src/main/resources/rawfile/script-editor/editor.js
+          entry/src/main/resources/rawfile/script-editor/third-party.txt
+        key: script-editor-${{ hashFiles('scripts/script-editor/**') }}
+    - name: 构建脚本编辑器
+      if: steps.editor-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/script-editor/build.sh
+    # 缓存 hvigor 插件与 C++ NAPI（entry/.cxx）增量输出，加速二次构建。
+    - if: inputs.fresh-build != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.hvigor
+          .hvigor
+          entry/.cxx
+        key: hvigor-${{ runner.os }}-${{ inputs.mode }}-${{ hashFiles('hvigor/**', 'hvigorfile.ts', 'entry/hvigorfile.ts', 'entry/src/main/cpp/**', 'build-profile.json5', 'oh-package-lock.json5') }}
+        restore-keys: |
+          hvigor-${{ runner.os }}-${{ inputs.mode }}-
     - if: inputs.lint == 'true'
       shell: bash
       run: make lint CHECKS=arkts
@@ -98,7 +129,7 @@ runs:
         make hap MODE="$MODE"
         make hap MODE="$MODE" VARIANT=tablet-pc
     # 上一次 main 构建的体积，用来在摘要里显示增减。干净构建不读缓存。
-    - if: inputs.fresh != 'true'
+    - if: inputs.fresh-build != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ci/hap-sizes.json

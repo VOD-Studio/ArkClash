@@ -11,7 +11,7 @@ inputs:
     description: 能读这个私有仓库的 token
     required: true
   fresh:
-    description: 不读写缓存，重新下载并校验（每周的无缓存构建和发版用）
+    description: 不读写缓存，重新下载并校验（每周无缓存验证用；发版可复用已通过 SHA-256 校验的工具链缓存）
     default: "false"
 runs:
   using: composite
@@ -21,6 +21,15 @@ runs:
       env:
         TAG: ${{ inputs.tag }}
       run: echo "path=$RUNNER_TOOL_CACHE/harmonyos-tools/$TAG" >> "$GITHUB_OUTPUT"
+    # 同机连续构建内核与 HAP 时可用空间偏紧；低于 18 GB 时先清理预装的 Android / .NET / GHC。
+    - name: 检查并释放磁盘空间
+      shell: bash
+      run: |
+        avail_gb="$(df -BG --output=avail "$RUNNER_TOOL_CACHE" | tail -1 | tr -dc '0-9')"
+        if [[ "${avail_gb:-0}" -lt 18 ]]; then
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        fi
+        df -h "$RUNNER_TOOL_CACHE"
     - id: cache
       if: inputs.fresh != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -28,10 +37,6 @@ runs:
         path: ${{ steps.dir.outputs.path }}
         # 带上下载脚本的哈希：脚本（比如裁剪逻辑）一改，缓存自动重建。
         key: harmonyos-tools-${{ runner.os }}-${{ inputs.tag }}-${{ hashFiles('scripts/ci/fetch-harmonyos-tools.sh') }}
-    # 下载加解压峰值约 10GB，先清掉官方镜像里用不到的 Android SDK、.NET、Haskell。
-    - if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc && df -h "$RUNNER_TOOL_CACHE"
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
