@@ -23,8 +23,8 @@ export class AppearanceSettings {
   swatches: number[];
   style: AppearanceColorStyle = 'vivid';
   floating: boolean = true;
-  // 悬浮页签栏旁的连接按钮（迷你栏）。关闭后只在首页眼罩上连接和断开。
-  runButton: boolean = true;
+  // 悬浮页签栏旁的连接按钮（迷你栏）。默认关闭，关闭后只在首页眼罩上连接和断开。
+  runButton: boolean = false;
   motion: AppearanceMotion = 'slide';
   glass: AppearanceGlass = 'standard';
   font: string = '';
@@ -79,7 +79,7 @@ function decodeAppearance(text: string): AppearanceSettings {
   }
   config.pureBlack = raw['pureBlack'] === true;
   config.floating = raw['floating'] !== false;
-  config.runButton = raw['runButton'] !== false;
+  config.runButton = raw['runButton'] === true;
   config.motion = raw['motion'] === 'fade' ? 'fade' : 'slide';
   const glass = raw['glass'];
   if (glass === 'none' || glass === 'ultra') { config.glass = glass as AppearanceGlass; }
@@ -129,7 +129,7 @@ export class AppearanceState {
   @Trace dark: boolean = false;
   @Trace fontFamily: string = '';
   @Trace floating: boolean = true;
-  @Trace runButton: boolean = true;
+  @Trace runButton: boolean = false;
   @Trace motion: AppearanceMotion = 'slide';
   @Trace glass: AppearanceGlass = 'standard';
   @Trace systemSeed: number = DEFAULT_APPEARANCE_SEED;

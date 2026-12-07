@@ -181,3 +181,41 @@ test('tinted changes surface hue, soft changes accent, and monochrome removes hu
     assert.equal((color >>> 8) & 255, color & 255);
   }
 });
+
+test('runButton defaults to false and preserves explicit true when decoding saved appearance', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  assert.equal(state.runButton, false);
+  assert.equal(state.config.runButton, false);
+
+  const loadWith = async (storedJson) => {
+    const prefs = {
+      cached: storedJson, stored: storedJson,
+      async get() { return this.cached; },
+      async put(_key, value) { this.cached = value; },
+      async flush() { this.stored = this.cached; }
+    };
+    const { AppearanceState } = loadComponent('AppearanceState', {
+      './AppearancePalette': palette,
+      '@kit.AbilityKit': { ConfigurationConstant: { ColorMode: {
+        COLOR_MODE_DARK: 0, COLOR_MODE_LIGHT: 1, COLOR_MODE_NOT_SET: -1
+      } } },
+      '@kit.ArkData': { preferences: { getPreferences: async () => prefs } },
+      '@kit.ArkUI': {
+        uiAppearance: { getFontScale: () => 1, getDarkMode: () => 1, DarkMode: { ALWAYS_DARK: 0 } },
+        ThemeControl: { setDefaultTheme() {} },
+        uiMaterial: { ImmersiveMaterial: class {}, ImmersiveStyle: {} }
+      },
+      '@kit.LocalizationKit': {
+        resourceManager: { getSysResourceManager: () => ({ getColorByNameSync: () => palette.DEFAULT_APPEARANCE_SEED }) }
+      },
+      '@kit.PerformanceAnalysisKit': { hilog: { warn() {}, error() {} } }
+    });
+    const next = new AppearanceState();
+    await next.load({ config: {}, setColorMode() {} });
+    return next;
+  };
+
+  assert.equal((await loadWith(JSON.stringify({ floating: true }))).runButton, false);
+  assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: true }))).runButton, true);
+  assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: false }))).runButton, false);
+});
