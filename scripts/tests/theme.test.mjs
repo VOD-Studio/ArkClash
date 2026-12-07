@@ -36,7 +36,6 @@ async function appearanceFixture(flush, system = { dark: false }) {
     '@kit.ArkData': { preferences: { getPreferences: async () => prefs } },
     '@kit.ArkUI': {
       uiAppearance: { getFontScale: () => 1, getDarkMode: () => system.dark ? 0 : 1, DarkMode: { ALWAYS_DARK: 0 } },
-      ThemeControl: { setDefaultTheme() {} },
       uiMaterial: { ImmersiveMaterial: class {}, ImmersiveStyle: {} }
     },
     '@kit.LocalizationKit': {

@@ -653,6 +653,14 @@ struct Index {
   }
 
   build() {
+    // 动态换色走界面主题作用域，弹出的菜单可从宿主节点继承主题。
+    WithTheme({ theme: this.appStyle.componentTheme }) {
+      this.PageContent()
+    }
+  }
+
+  @Builder
+  PageContent() {
     // 窗口是沉浸式布局（EntryAbility）：背景和 Tabs 铺满整个窗口，悬浮栏的 barBottomMargin
     // 从屏幕底边算起；各页签用 TabPage 让开状态栏，内容从标题栏下面滚过去。
     Stack() {

@@ -624,6 +624,7 @@ export struct RuleSetsPage {
           Text($r('app.string.added_rules_unsaved')).fontSize(14).fontColor($r('sys.color.font_secondary'))
           Row({ space: 12 }) {
             Button($r('app.string.added_rules_resume')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
+              .fontColor(this.appStyle.palette.brand)
               .onClick((): void => { this.confirmDiscard = false; })
             Button($r('app.string.added_rules_discard')).role(ButtonRole.ERROR).layoutWeight(1)
               .onClick((): void => { this.sheetShown = false; })
@@ -631,6 +632,7 @@ export struct RuleSetsPage {
         } else if (this.sheetMode !== 'preview') {
           Row({ space: 12 }) {
             Button($r('app.string.action_cancel')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
+              .fontColor(this.appStyle.palette.brand)
               .onClick((): void => this.closeSheet((): void => { this.sheetShown = false; }))
             if (this.sheetMode === 'delete') {
               Button($r('app.string.action_delete')).role(ButtonRole.ERROR).layoutWeight(1)

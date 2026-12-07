@@ -1,6 +1,6 @@
 import { common, Configuration, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
-import { ThemeControl, uiAppearance, uiMaterial } from '@kit.ArkUI';
+import { CustomTheme, uiAppearance, uiMaterial } from '@kit.ArkUI';
 import { resourceManager } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppearanceColorStyle, AppearancePalette, appearancePalette, DEFAULT_APPEARANCE_SEED } from './AppearancePalette';
@@ -249,6 +249,16 @@ export class AppearanceState {
 
   get seed(): number { return this.config.seed || this.systemSeed; }
 
+  get componentTheme(): CustomTheme {
+    const palette = this.palette;
+    return { colors: {
+      brand: palette.brand, fontOnPrimary: palette.onBrand, compBackgroundEmphasize: palette.brand,
+      interactiveActive: palette.brand, iconEmphasize: palette.brand, fontEmphasize: palette.brand,
+      // 原生菜单的正文和辅助文字跟随系统深浅色。
+      fontPrimary: $r('sys.color.font_primary'), fontSecondary: $r('sys.color.font_secondary')
+    } };
+  }
+
   get isDark(): boolean {
     return resolvesDark(this.config.mode, this.dark);
   }
@@ -311,12 +321,7 @@ export class AppearanceState {
     this.lastDark = dark;
     this.lastPure = pure;
     this.lastStyle = config.style;
-    const palette = appearancePalette(seed, dark, pure, config.style);
-    this.palette = palette;
-    ThemeControl.setDefaultTheme({ colors: {
-      brand: palette.brand, fontOnPrimary: palette.onBrand, compBackgroundEmphasize: palette.brand,
-      interactiveActive: palette.brand, iconEmphasize: palette.brand, fontEmphasize: palette.brand
-    } });
+    this.palette = appearancePalette(seed, dark, pure, config.style);
   }
 }
 

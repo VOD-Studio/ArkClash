@@ -14,7 +14,6 @@ import { SymbolIcon } from './SymbolIcon';
 const DIRECTION_THRESHOLD = 2;
 
 interface TabPageHeaderState {
-  epoch: number;
   title: ResourceStr;
   menus: HdsNavigationMenuItemOptions[];
   customTitle: boolean;
@@ -48,15 +47,7 @@ export struct TabPage {
   @Event onScrollDirection: (down: boolean) => void = () => {};
   // 普通滚动模式下每次滚动后的纵向偏移，供首屏视差等跟手效果使用。
   @Event onScrollOffset: (offset: number) => void = (_offset: number): void => {};
-  // 主题色变化会触发 ThemeControl.setDefaultTheme，HDS 标题栏里自绘的标题内容随之被丢弃（首页的标题和按钮消失）。
-  // 换一个新的内容对象重新设一次，标题栏才会把它重新挂上。
-  @Local private headerEpoch: number = 0;
   private down: boolean = false;
-
-  @Monitor('appStyle.palette')
-  repaintHeader(): void {
-    setTimeout((): void => { this.headerEpoch++; }, 0);
-  }
 
   private scrollDirection(offset: number, source: ScrollSource): void {
     if (source === ScrollSource.EDGE_EFFECT) {
@@ -80,11 +71,11 @@ export struct TabPage {
   }
 
   private headerContent(title: ResourceStr, menus: HdsNavigationMenuItemOptions[],
-    customTitle: boolean, epoch: number): TitleBarContentOptions {
+    customTitle: boolean): TitleBarContentOptions {
     // 在 titleBar 的观察边界读取状态；旧 stackBuilder 只在延后执行时读取，未订阅参数更新。
     return {
       stackBuilderContent: {
-        builder: (): void => this.Header({ epoch: epoch, title: title, menus: menus, customTitle: customTitle }),
+        builder: (): void => this.Header({ title: title, menus: menus, customTitle: customTitle }),
         updated: true
       }
     };
@@ -177,7 +168,7 @@ export struct TabPage {
       // 窗口是沉浸式布局，标题栏要自己让开状态栏。
       avoidLayoutSafeArea: true,
       style: immersiveTitleStyle(this.appStyle.glass),
-      content: this.headerContent(this.title, this.menus, this.customTitle, this.headerEpoch)
+      content: this.headerContent(this.title, this.menus, this.customTitle)
     })
     // 内容铺进状态栏，从状态栏和标题栏下面滚过；标题栏自己让开状态栏（avoidLayoutSafeArea）。
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
