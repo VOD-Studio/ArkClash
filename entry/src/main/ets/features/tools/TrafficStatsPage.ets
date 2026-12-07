@@ -15,6 +15,11 @@ import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const TRAFFIC_RANGES: TrafficRange[] = ['today', 'week', 'month'];
+const RANGE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'today', label: $r('app.string.traffic_range_today') },
+  { key: 'week', label: $r('app.string.traffic_range_week') },
+  { key: 'month', label: $r('app.string.traffic_range_month') }
+];
 const BAR_MAX_HEIGHT = 96;
 const BAR_MIN_HEIGHT = 6;
 
@@ -71,28 +76,17 @@ export struct TrafficStatsPage {
     this.usage.observe(context.filesDir, true, this.conn.coreReady, this.conn.bootId, 'traffic-stats');
   }
 
-  private currentRange(): TrafficRange {
-    return TRAFFIC_RANGES[this.rangeIndex] ?? 'today';
+  @Computed
+  get activeReport(): TrafficRangeReport {
+    // 同时读取 usage.revision 与 rangeIndex，确保推送与切换分段都会触发重算。
+    const revision = this.usage.revision;
+    const range = TRAFFIC_RANGES[this.rangeIndex] ?? 'today';
+    return revision >= 0 ? this.usage.report(range) : this.usage.report(range);
   }
 
-  private currentReport(): TrafficRangeReport {
-    // 依赖 usage.revision 触发重算。
-    const _rev = this.usage.revision;
-    if (_rev < 0) {
-      return this.usage.report(this.currentRange());
-    }
-    return this.usage.report(this.currentRange());
-  }
-
-  private rangeOptions(): CapsuleSegOption[] {
-    return [
-      { key: 'today', label: $r('app.string.traffic_range_today') },
-      { key: 'week', label: $r('app.string.traffic_range_week') },
-      { key: 'month', label: $r('app.string.traffic_range_month') }
-    ];
-  }
-
-  private activeBarIndex(bars: TrafficBarPoint[]): number {
+  @Computed
+  get activeBarIdx(): number {
+    const bars = this.activeReport.bars;
     if (this.selectedBar >= 0 && this.selectedBar < bars.length) {
       return this.selectedBar;
     }
@@ -107,11 +101,30 @@ export struct TrafficStatsPage {
     return Math.max(0, best);
   }
 
-  private maxBarValue(bars: TrafficBarPoint[]): number {
+  @Computed
+  get activeBar(): TrafficBarPoint | undefined {
+    const bars = this.activeReport.bars;
+    return bars.length > 0 ? bars[this.activeBarIdx] : undefined;
+  }
+
+  @Computed
+  get maxBarTotal(): number {
     let maxVal = 0;
-    for (const bar of bars) {
+    for (const bar of this.activeReport.bars) {
       if (bar.total > maxVal) {
         maxVal = bar.total;
+      }
+    }
+    return maxVal;
+  }
+
+  @Computed
+  get maxOutboundTotal(): number {
+    let maxVal = 0;
+    for (const item of this.activeReport.outbounds) {
+      const total = item.upload + item.download;
+      if (total > maxVal) {
+        maxVal = total;
       }
     }
     return maxVal;
@@ -130,17 +143,6 @@ export struct TrafficStatsPage {
       return '0%';
     }
     return `${Math.max(4, Math.min(100, Math.round((total / maxVal) * 100)))}%`;
-  }
-
-  private maxNamedTotal(items: TrafficNamedUsage[]): number {
-    let maxVal = 0;
-    for (const item of items) {
-      const total = item.upload + item.download;
-      if (total > maxVal) {
-        maxVal = total;
-      }
-    }
-    return maxVal;
   }
 
   private toast(message: ResourceStr): void {
@@ -205,7 +207,7 @@ export struct TrafficStatsPage {
   }
 
   @Builder
-  private SummaryCard(report: TrafficRangeReport) {
+  private SummaryCard() {
     Column({ space: 18 }) {
       Row({ space: 12 }) {
         Column({ space: 4 }) {
@@ -213,7 +215,7 @@ export struct TrafficStatsPage {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .fontColor($r('sys.color.font_secondary'))
-          Text(formatBytes(report.download))
+          Text(formatBytes(this.activeReport.download))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(26)
             .fontWeight(600)
@@ -228,7 +230,7 @@ export struct TrafficStatsPage {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .fontColor($r('sys.color.font_secondary'))
-          Text(formatBytes(report.upload))
+          Text(formatBytes(this.activeReport.upload))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(26)
             .fontWeight(600)
@@ -243,50 +245,50 @@ export struct TrafficStatsPage {
       // 交互式柱状图：点选任意柱条查看对应时段的下载/上传细分。
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          ForEach(report.bars, (bar: TrafficBarPoint, index: number) => {
+          Repeat<TrafficBarPoint>(this.activeReport.bars).each((ri: RepeatItem<TrafficBarPoint>): void => {
             Column({ space: 8 }) {
               Stack({ alignContent: Alignment.Bottom }) {
                 Row()
                   .width('100%')
                   .constraintSize({ maxWidth: 32 })
-                  .height(this.barHeight(bar, this.maxBarValue(report.bars)))
+                  .height(this.barHeight(ri.item, this.maxBarTotal))
                   .borderRadius(8)
-                  .backgroundColor(this.activeBarIndex(report.bars) === index ?
+                  .backgroundColor(this.activeBarIdx === ri.index ?
                     this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
                   .animation(this.reduceMotion ? { duration: 0 } : { duration: 180, curve: Curve.EaseOut })
               }
               .width('100%')
               .height(BAR_MAX_HEIGHT)
-              Text(bar.label)
+              Text(ri.item.label)
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(12)
-                .fontWeight(this.activeBarIndex(report.bars) === index ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(this.activeBarIndex(report.bars) === index ?
+                .fontWeight(this.activeBarIdx === ri.index ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(this.activeBarIdx === ri.index ?
                   $r('sys.color.font_primary') : $r('sys.color.font_tertiary'))
                 .fontFeature('"tnum" on')
                 .maxLines(1)
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Center)
-            .onClick((): void => { this.selectedBar = index; })
-          }, (bar: TrafficBarPoint): string => bar.key)
+            .onClick((): void => { this.selectedBar = ri.index; })
+          }).key((bar: TrafficBarPoint): string => bar.key)
         }
         .width('100%')
         .alignItems(VerticalAlign.Bottom)
 
-        if (report.bars.length > 0) {
+        if (this.activeBar !== undefined) {
           Row({ space: 8 }) {
-            Text(report.bars[this.activeBarIndex(report.bars)].label)
+            Text(this.activeBar?.label ?? '')
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('sys.color.font_secondary'))
-            Text(`↓ ${formatBytes(report.bars[this.activeBarIndex(report.bars)].download)}`)
+            Text(`↓ ${formatBytes(this.activeBar?.download ?? 0)}`)
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
               .fontColor(this.appStyle.palette.brand)
               .fontFeature('"tnum" on')
-            Text(`↑ ${formatBytes(report.bars[this.activeBarIndex(report.bars)].upload)}`)
+            Text(`↑ ${formatBytes(this.activeBar?.upload ?? 0)}`)
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
               .fontColor($r('app.color.upload'))
@@ -304,7 +306,7 @@ export struct TrafficStatsPage {
   }
 
   @Builder
-  private OutboundSection(report: TrafficRangeReport) {
+  private OutboundSection() {
     Column({ space: 8 }) {
       Row() {
         Text($r('app.string.traffic_by_outbound'))
@@ -313,7 +315,7 @@ export struct TrafficStatsPage {
           .fontWeight(600)
           .fontColor($r('sys.color.font_secondary'))
           .layoutWeight(1)
-        Text($r('app.string.traffic_total_note', formatBytes(report.total)))
+        Text($r('app.string.traffic_total_note', formatBytes(this.activeReport.total)))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
           .fontColor($r('sys.color.font_tertiary'))
@@ -323,7 +325,7 @@ export struct TrafficStatsPage {
       .padding({ left: 4, right: 4 })
 
       Column() {
-        if (report.outbounds.length === 0) {
+        if (this.activeReport.outbounds.length === 0) {
           Text($r('app.string.traffic_breakdown_empty'))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(14)
@@ -331,19 +333,19 @@ export struct TrafficStatsPage {
             .width('100%')
             .padding({ left: 16, right: 16, top: 18, bottom: 18 })
         } else {
-          ForEach(report.outbounds, (item: TrafficNamedUsage, index: number) => {
-            if (index > 0) {
-              Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
-            }
-            Column({ space: 6 }) {
+          Repeat<TrafficNamedUsage>(this.activeReport.outbounds).each((ri: RepeatItem<TrafficNamedUsage>): void => {
+            Column() {
+              if (ri.index > 0) {
+                Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
+              }
               Row({ space: 12 }) {
                 Stack() {
-                  if (isDirectOutbound(item.name)) {
+                  if (isDirectOutbound(ri.item.name)) {
                     SymbolIcon({ symbol: $r('sys.symbol.arrow_left_arrow_right'), iconSize: 18, iconColor: $r('sys.color.icon_secondary') })
-                  } else if (isRejectOutbound(item.name)) {
+                  } else if (isRejectOutbound(ri.item.name)) {
                     SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_circle'), iconSize: 18, iconColor: $r('app.color.status_error') })
                   } else {
-                    Text(outboundBadgeText(item.name))
+                    Text(outboundBadgeText(ri.item.name))
                       .fontFamily(this.appStyle.fontFamily)
                       .fontSize(13)
                       .fontWeight(600)
@@ -353,13 +355,13 @@ export struct TrafficStatsPage {
                 .width(38)
                 .height(38)
                 .borderRadius(10)
-                .backgroundColor(isRejectOutbound(item.name) ? $r('app.color.error_soft') :
-                  (isDirectOutbound(item.name) ? this.appStyle.palette.surfaceBlock : this.appStyle.palette.brandSoft))
+                .backgroundColor(isRejectOutbound(ri.item.name) ? $r('app.color.error_soft') :
+                  (isDirectOutbound(ri.item.name) ? this.appStyle.palette.surfaceBlock : this.appStyle.palette.brandSoft))
 
                 Column({ space: 5 }) {
                   Row({ space: 8 }) {
-                    Text(isDirectOutbound(item.name) ? $r('app.string.records_exit_direct') :
-                      (isRejectOutbound(item.name) ? $r('app.string.records_exit_reject') : item.name))
+                    Text(isDirectOutbound(ri.item.name) ? $r('app.string.records_exit_direct') :
+                      (isRejectOutbound(ri.item.name) ? $r('app.string.records_exit_reject') : ri.item.name))
                       .fontFamily(this.appStyle.fontFamily)
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
@@ -367,7 +369,7 @@ export struct TrafficStatsPage {
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
-                    Text(formatBytes(item.upload + item.download))
+                    Text(formatBytes(ri.item.upload + ri.item.download))
                       .fontFamily(this.appStyle.fontFamily)
                       .fontSize(14)
                       .fontColor($r('sys.color.font_secondary'))
@@ -382,10 +384,10 @@ export struct TrafficStatsPage {
                       .borderRadius(2)
                       .backgroundColor(this.appStyle.palette.surfaceBlock)
                     Row()
-                      .width(this.outboundMeterPercent(item, this.maxNamedTotal(report.outbounds)))
+                      .width(this.outboundMeterPercent(ri.item, this.maxOutboundTotal))
                       .height(4)
                       .borderRadius(2)
-                      .backgroundColor(isRejectOutbound(item.name) ? $r('app.color.status_error') :
+                      .backgroundColor(isRejectOutbound(ri.item.name) ? $r('app.color.status_error') :
                         this.appStyle.palette.brand)
                   }
                   .width('100%')
@@ -394,11 +396,11 @@ export struct TrafficStatsPage {
                 .layoutWeight(1)
               }
               .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
               .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          }, (item: TrafficNamedUsage): string => item.name)
+          }).key((item: TrafficNamedUsage): string => item.name)
         }
       }
       .width('100%')
@@ -410,9 +412,9 @@ export struct TrafficStatsPage {
   }
 
   @Builder
-  private DomainSection(report: TrafficRangeReport) {
+  private DomainSection() {
     SettingsSection({ heading: $r('app.string.traffic_by_domain') }) {
-      if (report.domains.length === 0) {
+      if (this.activeReport.domains.length === 0) {
         Text($r('app.string.traffic_breakdown_empty'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
@@ -420,51 +422,54 @@ export struct TrafficStatsPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 18, bottom: 18 })
       } else {
-        ForEach(report.domains, (item: TrafficNamedUsage, index: number) => {
-          if (index > 0) {
-            Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
-          }
-          Row({ space: 12 }) {
-            Stack() {
-              Text(item.name.charAt(0).toUpperCase())
+        Repeat<TrafficNamedUsage>(this.activeReport.domains).each((ri: RepeatItem<TrafficNamedUsage>): void => {
+          Column() {
+            if (ri.index > 0) {
+              Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
+            }
+            Row({ space: 12 }) {
+              Stack() {
+                Text(ri.item.name.charAt(0).toUpperCase())
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(14)
+                  .fontWeight(600)
+                  .fontColor(this.appStyle.palette.brand)
+              }
+              .width(38)
+              .height(38)
+              .borderRadius(10)
+              .backgroundColor(this.appStyle.palette.brandSoft)
+
+              Text(ri.item.name)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+
+              Text(formatBytes(ri.item.upload + ri.item.download))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(14)
-                .fontWeight(600)
-                .fontColor(this.appStyle.palette.brand)
+                .fontColor($r('sys.color.font_secondary'))
+                .fontFeature('"tnum" on')
             }
-            .width(38)
-            .height(38)
-            .borderRadius(10)
-            .backgroundColor(this.appStyle.palette.brandSoft)
-
-            Text(item.name)
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('sys.color.font_primary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-
-            Text(formatBytes(item.upload + item.download))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(14)
-              .fontColor($r('sys.color.font_secondary'))
-              .fontFeature('"tnum" on')
+            .width('100%')
+            .constraintSize({ minHeight: 58 })
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .alignItems(VerticalAlign.Center)
+            .onClick((): void => {
+              this.actionDomain = ri.item.name;
+              this.actionShown = true;
+            })
+            .gesture(LongPressGesture({ repeat: false }).onAction((): void => {
+              this.actionDomain = ri.item.name;
+              this.actionShown = true;
+            }))
           }
           .width('100%')
-          .constraintSize({ minHeight: 58 })
-          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-          .alignItems(VerticalAlign.Center)
-          .onClick((): void => {
-            this.actionDomain = item.name;
-            this.actionShown = true;
-          })
-          .gesture(LongPressGesture({ repeat: false }).onAction((): void => {
-            this.actionDomain = item.name;
-            this.actionShown = true;
-          }))
-        }, (item: TrafficNamedUsage): string => item.name)
+        }).key((item: TrafficNamedUsage): string => item.name)
       }
     }
   }
@@ -484,7 +489,7 @@ export struct TrafficStatsPage {
       Scroll() {
         Column({ space: 20 }) {
           CapsuleSeg({
-            options: this.rangeOptions(),
+            options: RANGE_OPTIONS,
             selectedIndex: this.rangeIndex,
             reduceMotion: this.reduceMotion,
             onSelect: (index: number): void => {
@@ -493,27 +498,27 @@ export struct TrafficStatsPage {
             }
           })
 
-          this.SummaryCard(this.currentReport())
-          this.OutboundSection(this.currentReport())
-          this.DomainSection(this.currentReport())
-
-          Column().bindSheet($$this.actionShown, this.ActionSheetContent, {
-            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT,
-            preferType: SheetType.BOTTOM,
-            systemMaterial: this.appStyle.sheetMaterial(),
-            showClose: false,
-            onDisappear: (): void => { this.actionDomain = ''; }
-          })
+          this.SummaryCard()
+          this.OutboundSection()
+          this.DomainSection()
         }
         .width('100%')
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8, bottom: 28 })
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
+      .bindSheet($$this.actionShown, this.ActionSheetContent, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        showClose: false,
+        onDisappear: (): void => { this.actionDomain = ''; }
+      })
     }
   }
 }
