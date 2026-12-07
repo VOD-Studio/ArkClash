@@ -330,7 +330,7 @@ try {
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
   assert.deepEqual(plain(fresh.cards),
-    ['services', 'exit', 'lan', 'groups', 'profile', 'vpn', 'connections', 'memory']);
+    ['mode', 'services', 'exit', 'lan', 'groups', 'profile', 'vpn', 'connections', 'memory']);
   assert.equal(layout.dashboardCardHalf('exit'), false);
   assert.equal(layout.dashboardCardHalf('lan'), false);
   assert.equal(layout.dashboardCardHalf('profile'), true);
@@ -338,10 +338,10 @@ try {
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
-  // 首屏固定的速率与出站模式不再是卡片，旧的状态卡改为出口卡，也允许移除。
+  // 旧的速率卡丢弃、状态卡改为出口卡，出站模式卡保留。
   await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
-  assert.deepEqual(plain(fresh.cards), ['exit', 'groups']);
-  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['groups', 'exit']);
+  assert.deepEqual(plain(fresh.cards), ['exit', 'mode', 'groups']);
+  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['mode', 'exit', 'groups']);
   // 拖动排序的落位推算：半宽卡并排取较高行高，被整行卡隔开时各占一行。
   const heights = new Map([['profile', 100], ['vpn', 80], ['groups', 200]]);
   const slots = layout.dashboardSlots(['profile', 'vpn', 'groups'], heights, 312, 12);
@@ -371,7 +371,7 @@ try {
   const legacyContext = await makeContext('legacy');
   const migrated = new DashboardSettings(); await migrated.load(legacyContext);
   assert.equal(migrated.ready, true);
-  assert.deepEqual(plain(migrated.cards), plain(layout.LEGACY_DASHBOARD_CARDS));
+  assert.deepEqual(plain(migrated.cards), ['mode', ...layout.LEGACY_DASHBOARD_CARDS]);
   assert.deepEqual(plain(migrated.services.slice(0, oldSlots.length).map((slot) => slot.id)), legacyIds);
   assert.equal(migrated.services.find((slot) => slot.id === 'youtube').visible, false);
   assert.equal(migrated.services.find((slot) => slot.id === 'future-id').legacy, true);

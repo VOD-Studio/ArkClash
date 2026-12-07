@@ -123,11 +123,13 @@ function loadConsumer(relative, bindings, modules = new Map()) {
   }).outputText;
   vm.runInNewContext(code, {
     Date: Clock, Promise, Error, JSON, Number, Math, Set, Map,
+    canIUse: () => false,
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
       if (name in bindings) { return bindings[name]; }
       if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
+      if (name === '@kit.ConnectivityKit') { return { wifiManager: {} }; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
     },
