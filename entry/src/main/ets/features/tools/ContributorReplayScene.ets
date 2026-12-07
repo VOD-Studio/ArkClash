@@ -498,8 +498,11 @@ export class ReplayScene {
     this.imageBrush.setAntiAlias(true);
     this.fillBrush.setColor(255, 255, 255, 255);
     this.fillBrush.setAntiAlias(true);
+    // 单位半径的偏蓝径向渐变：画的时候平移 + 缩放到目标位置与大小，避免叠圆带来的一圈圈色带。
     this.glowBrush.setColor(170, 210, 255, 255);
     this.glowBrush.setAntiAlias(true);
+    this.glowBrush.setShaderEffect(drawing.ShaderEffect.createRadialGradient({ x: 0, y: 0 }, 1,
+      [0x8CAAD2FF, 0x40AAD2FF, 0x00AAD2FF], drawing.TileMode.CLAMP, [0, 0.55, 1]));
     this.solidPen.setColor(255, 255, 255, 255);
     this.solidPen.setAntiAlias(true);
     this.dashedPen.setColor(255, 255, 255, 255);
@@ -1536,16 +1539,21 @@ export class ReplayScene {
     const k = t / 1100;
     const inv = 1 - k;
     const eased = 1 - inv * inv * inv;
-    const base = 0.9 * inv;
     const radius = 210 * vu * (0.4 + 1.9 * eased);
-    for (let layer = 0; layer < 5; layer++) {
-      const a = Math.round(base * 0.1 * 255);
-      if (a > 0) {
-        this.glowBrush.setAlpha(a);
-        canvas.attachBrush(this.glowBrush);
-        canvas.drawCircle(cx, cy, radius * (1 - layer * 0.18));
-      }
+    const a = Math.round(0.85 * inv * 255);
+    if (a > 0) {
+      this.drawSoftGlow(canvas, cx, cy, radius, a);
     }
+  }
+
+  private drawSoftGlow(canvas: drawing.Canvas, x: number, y: number, radius: number, alpha: number): void {
+    this.glowBrush.setAlpha(alpha);
+    canvas.attachBrush(this.glowBrush);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(radius, radius);
+    canvas.drawCircle(0, 0, 1);
+    canvas.restore();
     canvas.detachBrush();
   }
 
@@ -1588,15 +1596,11 @@ export class ReplayScene {
       // 弹出时身后漾开一团渐隐的柔光（叠几层半透明实心圆近似渐变）。
       if (progress < 1) {
         const inv = 1 - progress;
-        const glowAlpha = 0.5 * inv * inv * alpha;
+        const glowAlpha = 0.9 * inv * inv * alpha;
         const glowR = r * (1.5 + 1.1 * progress);
-        for (let k = 0; k < 3; k++) {
-          const a = Math.round(glowAlpha * 0.4 * 255);
-          if (a > 0) {
-            this.glowBrush.setAlpha(a);
-            canvas.attachBrush(this.glowBrush);
-            canvas.drawCircle(x, y, glowR * (1 - k * 0.3));
-          }
+        const a = Math.round(glowAlpha * 255);
+        if (a > 0) {
+          this.drawSoftGlow(canvas, x, y, glowR, a);
         }
         lastImgAlpha = -1;
       }
