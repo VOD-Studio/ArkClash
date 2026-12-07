@@ -23,6 +23,11 @@ const SPRING_DAMPING = 7.5;
 // 288 个轮廓点按空间相位聚成 12 个静态 Path，每帧从 288 次 arc 降为最多 12 次 drawPath。
 const GHOST_BUCKETS = 12;
 // 登场弹出：回弹曲线系数与浮起距离（设计单位）。
+// 头像放完自己的方块后的淡出时长。
+const AVATAR_FADE_MS = 360;
+// 落位冲击：自己顺来向滑过头的初速度、邻居被顶开的初速度（设计单位 / 秒）。
+const LAND_SLIDE = 110;
+const LAND_BUMP = 60;
 const POP_C1 = 1.2;
 const POP_C3 = 2.2;
 const LIFT_UNIT = 22;
@@ -52,14 +57,6 @@ function parseRegionColors(): Int32Array {
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : (v > hi ? hi : v);
-}
-
-function easeInOut(u: number): number {
-  if (u < 0.5) {
-    return 4 * u * u * u;
-  }
-  const t = -2 * u + 2;
-  return 1 - t * t * t * 0.5;
 }
 
 function createEmptyRgba(width: number, height: number): image.PixelMap | undefined {
@@ -156,6 +153,7 @@ export class ReplayScene {
   private readonly personCount: number;
   private readonly personArriveAt: Float64Array;
   private readonly personArriveDoneAt: Float64Array;
+  private readonly personFirstLaunchAt: Float64Array;
   private readonly personLeaveAt: Float64Array;
   private readonly personAngle: Float64Array;
   private readonly personRadiusX: Float32Array;
@@ -177,8 +175,6 @@ export class ReplayScene {
   private readonly tileLandSorted: Float64Array;
   private readonly tileArc: Float32Array;
   private readonly tilePhase3: Float32Array;
-  private readonly tileJitterX: Float32Array;
-  private readonly tileJitterY: Float32Array;
   private readonly tileSweepBase: Float32Array;
   private readonly tileBaseSrc: common2D.Rect[];
   private readonly tileWhiteSrc: common2D.Rect[];
@@ -252,6 +248,8 @@ export class ReplayScene {
   private velocityX: Float32Array;
   private velocityY: Float32Array;
   private glow: Float32Array;
+  // 1 表示这块的余晖是落位闪光，衰减要快；手指划过会把它改回 0
+  private glowFast: Uint8Array;
   private motionActive: boolean = false;
   private hasDisplacement: boolean = false;
   private landedSeen: number = 0;
@@ -270,6 +268,8 @@ export class ReplayScene {
     this.personCount = people;
     this.personArriveAt = new Float64Array(people);
     this.personArriveDoneAt = new Float64Array(people);
+    this.personFirstLaunchAt = new Float64Array(people);
+    this.personFirstLaunchAt.fill(Number.POSITIVE_INFINITY);
     this.personLeaveAt = new Float64Array(people);
     this.personAngle = new Float64Array(people);
     this.personRadiusX = new Float32Array(people);
@@ -282,16 +282,10 @@ export class ReplayScene {
     this.sourceBuilt = new Uint8Array(people);
     this.avatarDrawScale = new Float32Array(people);
 
-    let maxFade = model.assembleAt + 600;
     for (let i = 0; i < people; i++) {
       const entry: ReplayPerson = model.people[i];
-      const leaveAt = model.assembleAt + (people > 1 ? 700 * i / (people - 1) : 0);
       this.personArriveAt[i] = entry.arriveAt;
       this.personArriveDoneAt[i] = entry.arriveAt + FLY_MS;
-      this.personLeaveAt[i] = leaveAt;
-      if (leaveAt + 600 > maxFade) {
-        maxFade = leaveAt + 600;
-      }
       this.personAngle[i] = entry.angle;
       this.personRadiusX[i] = entry.radiusX;
       this.personRadiusY[i] = entry.radiusY;
@@ -304,8 +298,6 @@ export class ReplayScene {
       this.avatarSprites.push(undefined);
       this.labelSprites.push(undefined);
     }
-    this.maxAvatarFadeEnd = maxFade;
-
     const n = model.tiles.length;
     this.tileCount = n;
     this.tilePerson = new Int32Array(n);
@@ -316,8 +308,6 @@ export class ReplayScene {
     this.tileLandSorted = new Float64Array(n);
     this.tileArc = new Float32Array(n);
     this.tilePhase3 = new Float32Array(n);
-    this.tileJitterX = new Float32Array(n);
-    this.tileJitterY = new Float32Array(n);
     this.tileSweepBase = new Float32Array(n);
     this.tileBaseSrc = [];
     this.tileWhiteSrc = [];
@@ -344,12 +334,16 @@ export class ReplayScene {
       this.tileIx[i] = tile.ix;
       this.tileIy[i] = tile.iy;
       this.tileLaunchAt[i] = tile.launchAt;
+      if (tile.launchAt < this.personFirstLaunchAt[tile.personIndex]) {
+        this.personFirstLaunchAt[tile.personIndex] = tile.launchAt;
+      }
+      if (tile.launchAt > this.personLeaveAt[tile.personIndex]) {
+        this.personLeaveAt[tile.personIndex] = tile.launchAt;
+      }
       this.tileLandAt[i] = land;
       this.tileLandSorted[i] = land;
       this.tileArc[i] = tile.arc;
       this.tilePhase3[i] = tile.phase * 3;
-      this.tileJitterX[i] = tile.jitterX;
-      this.tileJitterY[i] = tile.jitterY;
       this.tileSweepBase[i] = tile.ix * ICON_SCALE * 0.8 + tile.iy * ICON_SCALE * 0.6;
       if (land < minLand) { minLand = land; }
       if (tile.ix < minIx) { minIx = tile.ix; }
@@ -357,6 +351,17 @@ export class ReplayScene {
       if (tile.iy < minIy) { minIy = tile.iy; }
       if (tile.iy > maxIy) { maxIy = tile.iy; }
     }
+    // 头像在自己最后一块方块出发后淡出
+    let maxFade = model.assembleAt + 600;
+    for (let i = 0; i < people; i++) {
+      if (this.personLeaveAt[i] === 0) {
+        this.personLeaveAt[i] = model.assembleAt;
+        this.personFirstLaunchAt[i] = model.assembleAt;
+      }
+      this.personLeaveAt[i] += TILE_FLIGHT_MS * 0.2;
+      maxFade = Math.max(maxFade, this.personLeaveAt[i] + AVATAR_FADE_MS);
+    }
+    this.maxAvatarFadeEnd = maxFade;
     this.tileLandSorted.sort();
     this.firstLandAt = n > 0 ? minLand : Number.POSITIVE_INFINITY;
     this.minIx = n > 0 ? minIx : 0;
@@ -443,6 +448,7 @@ export class ReplayScene {
     this.velocityX = new Float32Array(n);
     this.velocityY = new Float32Array(n);
     this.glow = new Float32Array(n);
+    this.glowFast = new Uint8Array(n);
     this.avatarX = new Float64Array(people);
     this.avatarY = new Float64Array(people);
     this.avatarSlotX = new Float64Array(people);
@@ -869,6 +875,7 @@ export class ReplayScene {
     this.velocityX.fill(0);
     this.velocityY.fill(0);
     this.glow.fill(0);
+    this.glowFast.fill(0);
     this.motionActive = false;
     this.hasDisplacement = false;
   }
@@ -909,6 +916,7 @@ export class ReplayScene {
         this.playing = false;
       }
       this.collectCues(this.lastElapsed, this.elapsed, cues);
+      this.kickLandings(this.lastElapsed, this.elapsed);
     }
     this.lastElapsed = this.elapsed;
     const target = this.selected >= 0 ? 1 : 0;
@@ -921,6 +929,59 @@ export class ReplayScene {
     }
     this.stepTiles(dt);
     return cues;
+  }
+
+  /** 方块落位：亮一下头像脸，顺着来向冲过头一点再弹回，顺带把落点周围已落位的邻居轻轻顶开。 */
+  private kickLandings(from: number, to: number): void {
+    if (this.reduceMotion || to <= from || to < this.firstLandAt) {
+      return;
+    }
+    const unit = this.unit;
+    const su = ICON_SCALE * this.viewUnit();
+    const cx = this.iconCenterX();
+    const cy = this.iconCenterY();
+    const nearSq = 46 * unit * 46 * unit;
+    let prepared = false;
+    for (let i = 0; i < this.tileCount; i++) {
+      const land = this.tileLandAt[i];
+      if (!(from < land && to >= land)) {
+        continue;
+      }
+      if (!prepared) {
+        this.computeAvatars();
+        prepared = true;
+      }
+      const owner = this.tilePerson[i];
+      const tx = cx + this.tileIx[i] * su;
+      const ty = cy + this.tileIy[i] * su;
+      const ox = this.avatarSlotX[owner];
+      const oy = this.avatarSlotY[owner];
+      const dx = tx - ox;
+      const dy = ty - oy;
+      const k = this.tileArc[i];
+      const gx = tx - (ox + dx * 0.68 - dy * k * 0.45);
+      const gy = ty - (oy + dy * 0.68 + dx * k * 0.45);
+      const gl = Math.sqrt(gx * gx + gy * gy) || 1;
+      this.velocityX[i] += gx / gl * LAND_SLIDE * unit;
+      this.velocityY[i] += gy / gl * LAND_SLIDE * unit;
+      this.glow[i] = 1;
+      this.glowFast[i] = 1;
+      for (let j = 0; j < this.tileCount; j++) {
+        if (j === i || to < this.tileLandAt[j]) {
+          continue;
+        }
+        const nx = cx + this.tileIx[j] * su - tx;
+        const ny = cy + this.tileIy[j] * su - ty;
+        const dSq = nx * nx + ny * ny;
+        if (dSq < nearSq && dSq > 0.01) {
+          const d = Math.sqrt(dSq);
+          const w = 1 - d / (46 * unit);
+          this.velocityX[j] += nx / d * LAND_BUMP * unit * w;
+          this.velocityY[j] += ny / d * LAND_BUMP * unit * w;
+        }
+      }
+      this.motionActive = true;
+    }
   }
 
   private collectCues(from: number, to: number, out: ReplayCueEvent[]): void {
@@ -974,6 +1035,7 @@ export class ReplayScene {
     const radiusSq = radius * radius;
     const invRadius = radius > 0 ? 1 / radius : 0;
     const decay = Math.exp(-dt * 1.6);
+    const decayFast = Math.exp(-dt * 5);
     const pointerOn = this.pointerOn;
     const px = this.pointerX;
     const py = this.pointerY;
@@ -1013,6 +1075,7 @@ export class ReplayScene {
           vy += (ny * 1500 * w + pvy * w) * dt;
           if (u > g) {
             g = u;
+            this.glowFast[i] = 0;
           }
         }
       }
@@ -1037,9 +1100,10 @@ export class ReplayScene {
         this.velocityY[i] = vy;
       }
       if (g > 0) {
-        g *= decay;
+        g *= this.glowFast[i] === 1 ? decayFast : decay;
         if (g < 0.004) {
           g = 0;
+          this.glowFast[i] = 0;
         } else {
           anyMotion = true;
         }
@@ -1266,7 +1330,7 @@ export class ReplayScene {
       if (progress <= 0) {
         continue;
       }
-      const rawFade = 1 - clamp((el - this.personLeaveAt[i]) / 600, 0, 1);
+      const rawFade = 1 - clamp((el - this.personLeaveAt[i]) / AVATAR_FADE_MS, 0, 1);
       if (rawFade <= 0.01) {
         continue;
       }
@@ -1278,7 +1342,13 @@ export class ReplayScene {
       if (alphaByte <= 0) {
         continue;
       }
-      const r = this.personSize[i] * vu * (0.3 + 0.7 * this.avatarPop[i]) * (1 - 0.25 * (1 - rawFade)) * 0.5;
+      // 拆分开始后，头像随自己的方块被一块块取走而均匀缩小，放完淡出。
+      let left = 1;
+      if (el >= this.model.assembleAt) {
+        const first = this.personFirstLaunchAt[i];
+        left = 1 - clamp((el - first) / Math.max(1, this.personLeaveAt[i] - TILE_FLIGHT_MS * 0.2 - first), 0, 1);
+      }
+      const r = this.personSize[i] * vu * (0.3 + 0.7 * this.avatarPop[i]) * (1 - 0.5 * (1 - rawFade)) * (0.5 + 0.5 * left) * 0.5;
 
       // 弹出时身后漾开一团渐隐的柔光（叠几层半透明实心圆近似渐变）。
       if (progress < 1) {
@@ -1515,17 +1585,26 @@ export class ReplayScene {
       let alpha = 1;
       const flying = progress < 1;
       if (flying) {
-        const e = easeInOut(progress);
-        const ox = this.avatarSlotX[owner] + this.tileJitterX[i] * vu;
-        const oy = this.avatarSlotY[owner] + this.tileJitterY[i] * vu;
+        // 三次贝塞尔：控制点沿飞行方向前 1/3、2/3 处各向同一侧偏一点，所有方块弧线同向，整体是一道整齐的幕。
+        const e = (1 - Math.cos(Math.PI * progress)) * 0.5;
+        const ox = this.avatarSlotX[owner];
+        const oy = this.avatarSlotY[owner];
         const dx = tx - ox;
         const dy = ty - oy;
-        const len = Math.sqrt(dx * dx + dy * dy) || 1;
-        const bend = Math.sin(Math.PI * e) * this.tileArc[i] * vu / len;
-        x = ox + dx * e - dy * bend;
-        y = oy + dy * e + dx * bend;
-        scale = 0.3 + 0.7 * e;
-        alpha = progress < 0.2 ? progress * 5 : 1;
+        const k = this.tileArc[i];
+        const c1x = ox + dx * 0.33 - dy * k;
+        const c1y = oy + dy * 0.33 + dx * k;
+        const c2x = ox + dx * 0.68 - dy * k * 0.45;
+        const c2y = oy + dy * 0.68 + dx * k * 0.45;
+        const v = 1 - e;
+        const b0 = v * v * v;
+        const b1 = 3 * v * v * e;
+        const b2 = 3 * v * e * e;
+        const b3 = e * e * e;
+        x = b0 * ox + b1 * c1x + b2 * c2x + b3 * tx;
+        y = b0 * oy + b1 * c1y + b2 * c2y + b3 * ty;
+        scale = 0.85 + 0.15 * e;
+        alpha = progress < 0.11 ? progress * 9 : 1;
       } else {
         x += this.offsetX[i];
         y += this.offsetY[i];
@@ -1557,14 +1636,12 @@ export class ReplayScene {
       }
       if (!flying) {
         scale *= 1 + 0.38 * pop + (mine ? 0.2 : 0);
-      } else if (mine) {
-        scale *= 1.2;
       }
       if (sel >= 0 && !mine) {
         alpha *= 0.28;
       }
       const radius = baseRadius * scale + ringW;
-      const useWhite = flying || mine;
+      const useWhite = mine;
       const alphaByte = Math.round(alpha * 255);
       if (alphaByte >= 255) {
         dst.left = x - radius;

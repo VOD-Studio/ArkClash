@@ -36,7 +36,12 @@ const ICON_CENTER_Y = 256;
 
 export const START_DELAY_MS = 900;
 export const FLY_MS = 800;
-export const TILE_FLIGHT_MS = 1100;
+export const TILE_FLIGHT_MS = 900;
+// 方块飞行弧线的弯曲度（相对飞行距离），所有方块同向同幅，画面才整齐。
+const TILE_CURL = 0.16;
+// 方块出发的起始延迟与扫过整个图标的时长。
+const SWEEP_START_MS = 500;
+const SWEEP_SPAN_MS = 1500;
 // 图标相对设计画布（390 宽）的缩放。
 export const ICON_SCALE = 0.9;
 // 设计画布尺寸，所有布局坐标按它给，画布实际尺寸按宽度等比放缩。
@@ -69,10 +74,9 @@ export interface ReplayTile {
   iy: number;
   region: number;
   launchAt: number;
+  // 飞行弧线的弯曲度，相对飞行距离
   arc: number;
   phase: number;
-  jitterX: number;
-  jitterY: number;
 }
 
 export interface ReplayDot {
@@ -190,6 +194,15 @@ export class ReplayModel {
     // 方块：人少时间距大、头像看得清；人多时更密，每人至少一块
     const gap = count <= 40 ? 24 : 19;
     const kept = thinPoints(gap);
+    // 出发顺序按方块在图标里的位置沿左上到右下扫过去（和落地后的扫光同一方向）
+    let keyMin = Number.POSITIVE_INFINITY;
+    let keyMax = Number.NEGATIVE_INFINITY;
+    for (const pt of kept) {
+      const key = pt[0] * 0.8 + pt[1] * 0.6;
+      keyMin = Math.min(keyMin, key);
+      keyMax = Math.max(keyMax, key);
+    }
+    const keySpan = Math.max(1, keyMax - keyMin);
     this.tileSize = Math.round(gap * ICON_SCALE * 0.78 * 10) / 10;
     const counts = allocateTiles(list.map((p: ContributorPerson): number => personWeight(p)), kept.length);
     const next = rng(20261206);
@@ -206,7 +219,8 @@ export class ReplayModel {
       entry.tileCount = counts[i];
       for (let c = 0; c < counts[i]; c++) {
         const pt = kept[order[cursor++]];
-        const launchAt = this.assembleAt + (count > 1 ? 700 * i / (count - 1) : 0) + next() * 800;
+        const sweepKey = (pt[0] * 0.8 + pt[1] * 0.6 - keyMin) / keySpan;
+        const launchAt = this.assembleAt + SWEEP_START_MS + SWEEP_SPAN_MS * sweepKey + next() * 30;
         latest = Math.max(latest, launchAt);
         this.tiles.push({
           personIndex: i,
@@ -214,10 +228,8 @@ export class ReplayModel {
           iy: pt[1] - ICON_CENTER_Y,
           region: pt[2],
           launchAt: launchAt,
-          arc: (next() - 0.5) * 150,
-          phase: next() * TAU,
-          jitterX: (next() - 0.5) * 18,
-          jitterY: (next() - 0.5) * 18
+          arc: TILE_CURL,
+          phase: next() * TAU
         });
       }
     });
