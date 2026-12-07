@@ -152,6 +152,12 @@ export class Connection {
     // 历史连接标记不能证明当前隧道存在；首帧只恢复用户偏好。
   }
 
+  restoreForWidget(context: common.UIAbilityContext): void {
+    if (this.prefs === undefined) {
+      this.restore(context);
+    }
+  }
+
   async setAutoConnect(enabled: boolean): Promise<void> {
     this.prefs?.putSync(PREF_AUTO_CONNECT, enabled);
     await this.prefs?.flush();

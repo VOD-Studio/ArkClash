@@ -59,6 +59,7 @@ import { IconSetPreviewPage, IconSetsPage } from '../features/tools/IconSetsPage
 import { AppIcon } from '../components/AppIcon';
 import { WindowInsets, windowInsets } from '../components/WindowInsets';
 import { DashboardTab } from './DashboardTab';
+import lazy { syncDesktopWidgets } from './DesktopWidgets';
 
 enum Tab {
   Home,
@@ -214,6 +215,11 @@ struct Index {
 
   private activeProfile(): ProfileItem | undefined {
     return this.profiles.active();
+  }
+
+  @Monitor('conn.state', 'conn.hostState', 'conn.allowLan', 'conn.configRevision', 'conn.forward', 'profiles.current')
+  updateDesktopForms(): void {
+    syncDesktopWidgets(this.context);
   }
 
 

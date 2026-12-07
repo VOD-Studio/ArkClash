@@ -1,0 +1,58 @@
+{
+  "forms": [
+    {
+      "name": "QuickWidget",
+      "displayName": "$string:widget_quick_name",
+      "description": "$string:widget_quick_description",
+      "src": "./ets/pages/widgets/QuickWidget.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "isDynamic": true,
+      "isDefault": true,
+      "colorMode": "auto",
+      "enableBlurBackground": true,
+      "updateEnabled": false,
+      "defaultDimension": "2*2",
+      "supportDimensions": ["2*2"]
+    },
+    {
+      "name": "LanWidget",
+      "displayName": "$string:lan_proxy",
+      "description": "$string:widget_lan_description",
+      "src": "./ets/pages/widgets/LanWidget.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "isDynamic": true,
+      "isDefault": false,
+      "colorMode": "auto",
+      "enableBlurBackground": true,
+      "updateEnabled": false,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*4"]
+    },
+    {
+      "name": "TrafficWidget",
+      "displayName": "$string:widget_traffic_name",
+      "description": "$string:widget_traffic_description",
+      "src": "./ets/pages/widgets/TrafficWidget.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "isDynamic": true,
+      "isDefault": false,
+      "colorMode": "auto",
+      "enableBlurBackground": true,
+      "updateEnabled": false,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*4"]
+    }
+  ]
+}
