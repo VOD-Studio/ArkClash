@@ -93,7 +93,7 @@ struct RuleTestStepItem {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .padding({ left: 18.75, bottom: this.isLast ? 0 : 14 })
-        .border({ width: { left: this.isLast ? 0 : 1.5 }, color: this.appStyle.palette.divider })
+        .border({ width: { left: 1.5 }, color: this.isLast ? Color.Transparent : this.appStyle.palette.divider })
       }
       .width('100%')
       .padding({ left: 5.25 })
