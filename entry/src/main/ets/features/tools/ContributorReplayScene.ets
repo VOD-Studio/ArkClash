@@ -22,6 +22,15 @@ const SPRING_STIFFNESS = 90;
 const SPRING_DAMPING = 7.5;
 // 288 个轮廓点按空间相位聚成 12 个静态 Path，每帧从 288 次 arc 降为最多 12 次 drawPath。
 const GHOST_BUCKETS = 12;
+// 头像互相挤开的力度、手指推开头像的半径与力度、拖起时的放大倍数与手指上方的避让（设计单位）。
+const AVATAR_PUSH_RADIUS = 110;
+const AVATAR_PUSH_FORCE = 3000;
+const AVATAR_BUMP_FORCE = 1400;
+const AVATAR_DRAG_SCALE = 1.22;
+const AVATAR_DRAG_LIFT = 26;
+// 名字气泡的设计尺寸。
+const BUBBLE_WIDTH_UNIT = 150;
+const BUBBLE_HEIGHT_UNIT = 40;
 // 登场弹出：回弹曲线系数与浮起距离（设计单位）。
 // 头像放完自己的方块后的淡出时长。
 const AVATAR_FADE_MS = 360;
@@ -243,6 +252,25 @@ export class ReplayScene {
   private avatarEase: Float64Array;
   // 登场弹出的回弹曲线值（过冲后回到 1）
   private avatarPop: Float64Array;
+  // 登场阶段头像被手指推开、被拖起、互相挤开的偏移与速度
+  private avatarOffX: Float32Array;
+  private avatarOffY: Float32Array;
+  private avatarVelX: Float32Array;
+  private avatarVelY: Float32Array;
+  private avatarMotion: boolean = false;
+  // 被拖起的人（-1 没有）与手指位置
+  private dragPerson: number = -1;
+  private dragX: number = 0;
+  private dragY: number = 0;
+  // 点头像弹一下的起始时刻（clock 秒）
+  private bumpAt: Float64Array;
+  // 读名字 / 预览：高亮这个人的方块但不开名片、不动镜头；-1 无
+  preview: number = -1;
+  private readPerson: number = -1;
+  private readX: number = 0;
+  private readY: number = 0;
+  private bubbleSprites: Array<image.PixelMap | undefined> = [];
+  private bubbleKey: number = 0;
   private offsetX: Float32Array;
   private offsetY: Float32Array;
   private velocityX: Float32Array;
@@ -456,6 +484,15 @@ export class ReplayScene {
     this.avatarProgress = new Float64Array(people);
     this.avatarEase = new Float64Array(people);
     this.avatarPop = new Float64Array(people);
+    this.avatarOffX = new Float32Array(people);
+    this.avatarOffY = new Float32Array(people);
+    this.avatarVelX = new Float32Array(people);
+    this.avatarVelY = new Float32Array(people);
+    this.bumpAt = new Float64Array(people);
+    this.bumpAt.fill(-9);
+    for (let i = 0; i < people; i++) {
+      this.bubbleSprites.push(undefined);
+    }
 
     this.imageBrush.setColor(255, 255, 255, 255);
     this.imageBrush.setAntiAlias(true);
@@ -787,6 +824,10 @@ export class ReplayScene {
       this.avatarSprites[i] = undefined;
     }
     this.releaseLabels();
+    for (let i = 0; i < this.bubbleSprites.length; i++) {
+      releasePixelMap(this.bubbleSprites[i]);
+      this.bubbleSprites[i] = undefined;
+    }
     releasePixelMap(this.mosaicCache);
     this.mosaicCache = undefined;
     this.monogramCanvas = undefined;
@@ -834,9 +875,20 @@ export class ReplayScene {
     return this.camera;
   }
 
+  private lastBump(): number {
+    let latest = -9;
+    for (let i = 0; i < this.personCount; i++) {
+      if (this.bumpAt[i] > latest) {
+        latest = this.bumpAt[i];
+      }
+    }
+    return latest;
+  }
+
   /** 是否仍有需要持续推进的视觉变化；减弱动态且静止时可停掉帧循环省电。 */
   needsAnimation(): boolean {
-    if (this.playing || this.scrubbing || this.pointerOn || this.dragging || this.motionActive) {
+    if (this.playing || this.scrubbing || this.pointerOn || this.dragging || this.motionActive || this.avatarMotion ||
+      this.dragPerson >= 0 || this.readPerson >= 0 || this.clock - this.lastBump() < 1.2) {
       return true;
     }
     const targetCamera = this.selected >= 0 ? 1 : 0;
@@ -880,7 +932,17 @@ export class ReplayScene {
     this.hasDisplacement = false;
   }
 
+  private clearAvatarMotion(): void {
+    this.avatarOffX.fill(0);
+    this.avatarOffY.fill(0);
+    this.avatarVelX.fill(0);
+    this.avatarVelY.fill(0);
+    this.avatarMotion = false;
+    this.dragPerson = -1;
+  }
+
   seek(ms: number): void {
+    this.clearAvatarMotion();
     this.elapsed = clamp(ms, 0, this.model.endAt + 1);
     this.lastElapsed = this.elapsed;
     this.selected = -1;
@@ -891,6 +953,7 @@ export class ReplayScene {
   }
 
   restart(): void {
+    this.clearAvatarMotion();
     this.elapsed = 0;
     this.lastElapsed = 0;
     this.playing = true;
@@ -928,6 +991,7 @@ export class ReplayScene {
       this.camera += camDiff * (blend > 1 ? 1 : blend);
     }
     this.stepTiles(dt);
+    this.stepAvatars(dt);
     return cues;
   }
 
@@ -1018,6 +1082,103 @@ export class ReplayScene {
 
   private viewUnit(): number {
     return this.unit * (1 - 0.14 * this.camera);
+  }
+
+  /** 登场阶段头像是一个个软球：被手指推开、被拖起、靠太近互相挤开，松手后弹回原位。 */
+  private stepAvatars(dt: number): void {
+    const live = this.elapsed < this.model.assembleAt + 700 && !this.reduceMotion;
+    if (!live) {
+      if (this.avatarMotion) {
+        this.avatarOffX.fill(0);
+        this.avatarOffY.fill(0);
+        this.avatarVelX.fill(0);
+        this.avatarVelY.fill(0);
+        this.avatarMotion = false;
+      }
+      return;
+    }
+    if (!this.avatarMotion && !this.pointerOn && this.dragPerson < 0) {
+      return;
+    }
+    this.computeAvatars();
+    const unit = this.unit;
+    const vu = this.viewUnit();
+    const pushR = AVATAR_PUSH_RADIUS * unit;
+    let any = false;
+    for (let i = 0; i < this.personCount; i++) {
+      if (this.avatarProgress[i] < 1) {
+        this.avatarOffX[i] = 0;
+        this.avatarOffY[i] = 0;
+        this.avatarVelX[i] = 0;
+        this.avatarVelY[i] = 0;
+        continue;
+      }
+      let ox = this.avatarOffX[i];
+      let oy = this.avatarOffY[i];
+      let vx = this.avatarVelX[i];
+      let vy = this.avatarVelY[i];
+      const sx = this.avatarSlotX[i];
+      const sy = this.avatarSlotY[i];
+      if (i === this.dragPerson) {
+        const tx = this.dragX - sx;
+        const ty = this.dragY - AVATAR_DRAG_LIFT * vu - sy;
+        vx += (-300 * (ox - tx) - 26 * vx) * dt;
+        vy += (-300 * (oy - ty) - 26 * vy) * dt;
+        ox += vx * dt;
+        oy += vy * dt;
+        this.avatarOffX[i] = ox;
+        this.avatarOffY[i] = oy;
+        this.avatarVelX[i] = vx;
+        this.avatarVelY[i] = vy;
+        any = true;
+        continue;
+      }
+      if (this.pointerOn && this.dragPerson < 0) {
+        const dx = sx + ox - this.pointerX;
+        const dy = sy + oy - this.pointerY;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < pushR) {
+          const w = 1 - d / pushR;
+          const nx = d > 0.1 ? dx / d : 0;
+          const ny = d > 0.1 ? dy / d : 1;
+          vx += (nx * AVATAR_PUSH_FORCE * unit * w + this.pointerVX * 0.6 * w) * dt;
+          vy += (ny * AVATAR_PUSH_FORCE * unit * w + this.pointerVY * 0.6 * w) * dt;
+        }
+      }
+      // 靠得比两个半径加 8 还近就互相推开，被推的再去推别人，一碰带起一片。
+      for (let j = 0; j < this.personCount; j++) {
+        if (j === i || this.avatarProgress[j] < 1) {
+          continue;
+        }
+        const dx = sx + ox - (this.avatarSlotX[j] + this.avatarOffX[j]);
+        const dy = sy + oy - (this.avatarSlotY[j] + this.avatarOffY[j]);
+        const gap = (this.personSize[i] + this.personSize[j]) * 0.5 * vu + 8 * unit;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < gap * gap && dSq > 0.01) {
+          const d = Math.sqrt(dSq);
+          const w = 1 - d / gap;
+          vx += dx / d * AVATAR_BUMP_FORCE * unit * w * dt;
+          vy += dy / d * AVATAR_BUMP_FORCE * unit * w * dt;
+        }
+      }
+      vx += (-55 * ox - 6 * vx) * dt;
+      vy += (-55 * oy - 6 * vy) * dt;
+      ox += vx * dt;
+      oy += vy * dt;
+      if (Math.abs(ox) < 0.05 && Math.abs(oy) < 0.05 && Math.abs(vx) < 0.5 && Math.abs(vy) < 0.5) {
+        ox = 0;
+        oy = 0;
+        vx = 0;
+        vy = 0;
+      } else {
+        any = true;
+      }
+      this.avatarOffX[i] = ox;
+      this.avatarOffY[i] = oy;
+      this.avatarVelX[i] = vx;
+      this.avatarVelY[i] = vy;
+    }
+    this.avatarMotion = any;
   }
 
   private stepTiles(dt: number): void {
@@ -1121,8 +1282,9 @@ export class ReplayScene {
   }
 
   // ---------- 手势 ----------
-  pointerDown(x: number, y: number): void {
-    this.pointerOn = this.elapsed >= this.model.assembleAt;
+  /** 按下；登场阶段按在头像上就是把它拿起来，返回被拿起的人（没有返回 -1）。 */
+  pointerDown(x: number, y: number): number {
+    this.pointerOn = true;
     this.pointerX = x;
     this.pointerY = y;
     this.pointerVX = 0;
@@ -1130,6 +1292,18 @@ export class ReplayScene {
     this.downX = x;
     this.downY = y;
     this.dragging = false;
+    this.dragPerson = -1;
+    if (this.elapsed < this.model.assembleAt) {
+      const hit = this.hitAvatar(x, y);
+      if (hit >= 0) {
+        this.dragPerson = hit;
+        this.dragX = x;
+        this.dragY = y;
+        this.bumpAt[hit] = this.clock;
+        return hit;
+      }
+    }
+    return -1;
   }
 
   pointerMove(x: number, y: number, deltaMs: number): void {
@@ -1143,17 +1317,85 @@ export class ReplayScene {
     this.pointerVY = clamp((y - this.pointerY) / dt, -2500, 2500);
     this.pointerX = x;
     this.pointerY = y;
+    this.dragX = x;
+    this.dragY = y;
   }
 
-  /** 抬手：没拖动就是点按，返回点中的人（没点中返回 -1）；拖动过返回 -2。 */
+  /** 抬手：没拖动就是点按，返回点中的人（没点中返回 -1）；拖动过返回 -2。拖起的头像松手弹回，顺势甩出会带惯性。 */
   pointerUp(): number {
     const moved = this.dragging;
+    const held = this.dragPerson;
+    if (held >= 0 && moved) {
+      this.avatarVelX[held] += clamp(this.pointerVX, -1500, 1500) * 0.3;
+      this.avatarVelY[held] += clamp(this.pointerVY, -1500, 1500) * 0.3;
+    }
+    this.dragPerson = -1;
     this.pointerOn = false;
     this.dragging = false;
     if (moved) {
       return -2;
     }
+    if (held >= 0) {
+      return held;
+    }
     return this.hitPerson(this.downX, this.downY);
+  }
+
+  /** 拼完后按住某一块进入读名字：名字气泡跟着手指，高亮这个人所有的块；返回这个人（没按在块上返回 -1）。 */
+  beginRead(): number {
+    if (this.elapsed < this.model.landedAt) {
+      return -1;
+    }
+    const hit = this.hitPerson(this.downX, this.downY);
+    if (hit < 0) {
+      return -1;
+    }
+    this.pointerOn = false;
+    this.readPerson = hit;
+    this.preview = hit;
+    this.readX = this.pointerX;
+    this.readY = this.pointerY;
+    return hit;
+  }
+
+  /** 读名字时手指移动：划到另一个人返回新的人，否则返回 -1。 */
+  readMove(x: number, y: number): number {
+    this.readX = x;
+    this.readY = y;
+    const hit = this.hitPerson(x, y);
+    if (hit >= 0 && hit !== this.readPerson) {
+      this.readPerson = hit;
+      this.preview = hit;
+      return hit;
+    }
+    return -1;
+  }
+
+  endRead(): void {
+    this.readPerson = -1;
+    this.preview = -1;
+    this.dragging = false;
+  }
+
+  isReading(): boolean {
+    return this.readPerson >= 0;
+  }
+
+  /** 登场阶段命中某位已弹出的头像。 */
+  private hitAvatar(x: number, y: number): number {
+    this.computeAvatars();
+    const vu = this.viewUnit();
+    for (let i = this.personCount - 1; i >= 0; i--) {
+      if (this.avatarProgress[i] >= 1) {
+        const hitR = this.personSize[i] * vu * 0.5 + 10;
+        const dx = this.avatarX[i] - x;
+        const dy = this.avatarY[i] - y;
+        if (dx * dx + dy * dy < hitR * hitR) {
+          return i;
+        }
+      }
+    }
+    return -1;
   }
 
   private hitPerson(x: number, y: number): number {
@@ -1177,18 +1419,7 @@ export class ReplayScene {
       return best;
     }
     if (this.elapsed < model.assembleAt) {
-      this.computeAvatars();
-      const vu = this.viewUnit();
-      for (let i = 0; i < this.personCount; i++) {
-        if (this.avatarProgress[i] >= 1) {
-          const hitR = this.personSize[i] * vu * 0.5 + 10;
-          const dx = this.avatarX[i] - x;
-          const dy = this.avatarY[i] - y;
-          if (dx * dx + dy * dy < hitR * hitR) {
-            return i;
-          }
-        }
-      }
+      return this.hitAvatar(x, y);
     }
     return -1;
   }
@@ -1212,9 +1443,8 @@ export class ReplayScene {
       this.avatarProgress[i] = progress;
       this.avatarEase[i] = e;
       this.avatarPop[i] = 1 - POP_C3 * inv * inv * inv + POP_C1 * inv * inv;
-      this.avatarX[i] = cx + rx * Math.cos(theta);
-      this.avatarY[i] = cy + ry * Math.sin(theta) + LIFT_UNIT * vu * (1 - e);
-      this.avatarSlotX[i] = cx + rx * Math.cos(theta);
+      this.avatarX[i] = cx + rx * Math.cos(theta) + this.avatarOffX[i];
+      this.avatarY[i] = cy + ry * Math.sin(theta) + LIFT_UNIT * vu * (1 - e) + this.avatarOffY[i];
       this.avatarSlotX[i] = cx + rx * Math.cos(theta);
       this.avatarSlotY[i] = cy + ry * Math.sin(theta);
     }
@@ -1270,6 +1500,7 @@ export class ReplayScene {
     if (el >= model.landedAt && el <= model.landedAt + 1320) {
       this.drawWaves(canvas, cx, cy, vu);
     }
+    this.drawBubble(canvas, vu);
 
     canvas.detachBrush();
     canvas.detachPen();
@@ -1348,7 +1579,11 @@ export class ReplayScene {
         const first = this.personFirstLaunchAt[i];
         left = 1 - clamp((el - first) / Math.max(1, this.personLeaveAt[i] - TILE_FLIGHT_MS * 0.2 - first), 0, 1);
       }
-      const r = this.personSize[i] * vu * (0.3 + 0.7 * this.avatarPop[i]) * (1 - 0.5 * (1 - rawFade)) * (0.5 + 0.5 * left) * 0.5;
+      const bumpT = this.clock - this.bumpAt[i];
+      const bump = bumpT < 1.2 ? 0.4 * Math.exp(-5 * bumpT) * Math.cos(15 * bumpT) : 0;
+      const lift = i === this.dragPerson ? AVATAR_DRAG_SCALE : 1;
+      const r = this.personSize[i] * vu * (0.3 + 0.7 * this.avatarPop[i]) * (1 - 0.5 * (1 - rawFade)) * (0.5 + 0.5 * left) *
+        (1 + bump) * lift * 0.5;
 
       // 弹出时身后漾开一团渐隐的柔光（叠几层半透明实心圆近似渐变）。
       if (progress < 1) {
@@ -1415,6 +1650,90 @@ export class ReplayScene {
     canvas.detachBrush();
   }
 
+  /** 拖起头像或读名字时的名字气泡：拖起时贴在头像上方，读名字时跟着手指。 */
+  private drawBubble(canvas: drawing.Canvas, vu: number): void {
+    let person = -1;
+    let anchorX = 0;
+    let top = 0;
+    const h = BUBBLE_HEIGHT_UNIT * this.unit;
+    if (this.dragPerson >= 0) {
+      person = this.dragPerson;
+      anchorX = this.avatarX[person];
+      top = this.avatarY[person] - this.personSize[person] * vu * AVATAR_DRAG_SCALE * 0.5 - 10 * this.unit - h;
+    } else if (this.readPerson >= 0) {
+      person = this.readPerson;
+      anchorX = clamp(this.readX, 70 * this.unit, this.width - 70 * this.unit);
+      top = this.readY - 76 * this.unit;
+    }
+    if (person < 0) {
+      return;
+    }
+    const sprite = this.ensureBubble(person);
+    if (sprite === undefined) {
+      return;
+    }
+    const halfW = BUBBLE_WIDTH_UNIT * this.unit * 0.5;
+    const dst = this.tmpDstRect;
+    dst.left = anchorX - halfW;
+    dst.top = top;
+    dst.right = anchorX + halfW;
+    dst.bottom = top + h;
+    this.imageBrush.setAlpha(255);
+    canvas.attachBrush(this.imageBrush);
+    canvas.drawImageRect(sprite, dst, LINEAR_SAMPLING);
+    canvas.detachBrush();
+  }
+
+  /** 名字气泡位图（白底圆角、蓝字：名字 + 贡献总数），第一次用到才画。 */
+  private ensureBubble(person: number): image.PixelMap | undefined {
+    const scale = this.unit * this.density;
+    if (scale <= 0) {
+      return undefined;
+    }
+    if (Math.abs(this.bubbleKey - scale) > scale * 0.005) {
+      for (let i = 0; i < this.bubbleSprites.length; i++) {
+        releasePixelMap(this.bubbleSprites[i]);
+        this.bubbleSprites[i] = undefined;
+      }
+      this.bubbleKey = scale;
+    }
+    const cached = this.bubbleSprites[person];
+    if (cached !== undefined) {
+      return cached;
+    }
+    const wPx = Math.max(2, Math.ceil(BUBBLE_WIDTH_UNIT * scale));
+    const hPx = Math.max(2, Math.ceil(BUBBLE_HEIGHT_UNIT * scale));
+    const off = new OffscreenCanvas(wPx, hPx, LengthMetricsUnit.PX);
+    const c = off.getContext('2d', this.monogramSettings);
+    c.clearRect(0, 0, wPx, hPx);
+    const radius = hPx * 0.4;
+    const inset = 4 * scale;
+    const pillW = wPx - inset * 2;
+    const pillH = hPx - inset * 2;
+    c.fillStyle = '#FFFFFF';
+    c.beginPath();
+    c.moveTo(inset + radius, inset);
+    c.arcTo(inset + pillW, inset, inset + pillW, inset + pillH, radius);
+    c.arcTo(inset + pillW, inset + pillH, inset, inset + pillH, radius);
+    c.arcTo(inset, inset + pillH, inset, inset, radius);
+    c.arcTo(inset, inset, inset + pillW, inset, radius);
+    c.closePath();
+    c.fill();
+    const family = this.fontFamily !== '' ? this.fontFamily : 'sans-serif';
+    const entry = this.model.people[person];
+    c.textAlign = 'center';
+    c.textBaseline = 'top';
+    c.fillStyle = '#0A3FB0';
+    c.font = `600 ${13 * scale}px ${family}`;
+    c.fillText(entry.person.name, wPx / 2, inset + 3 * scale, pillW - 16 * scale);
+    c.fillStyle = '#5B6574';
+    c.font = `400 ${11 * scale}px ${family}`;
+    c.fillText(`${entry.person.codeCount + entry.person.issueCount}`, wPx / 2, inset + 18 * scale, pillW - 16 * scale);
+    const pm = c.getPixelMap(0, 0, wPx, hPx);
+    this.bubbleSprites[person] = pm;
+    return pm;
+  }
+
   private drawOverlays(canvas: drawing.Canvas, atlas: image.PixelMap, count: number): void {
     const dst = this.tmpDstRect;
     let lastAlpha = -1;
@@ -1456,7 +1775,7 @@ export class ReplayScene {
     const baseRadius = model.tileSize * 0.5 * vu;
     const ringW = RING_WIDTH * vu;
     const dst = this.tmpDstRect;
-    const sel = this.selected;
+    const sel = this.selected >= 0 ? this.selected : this.preview;
     const shimmerOn = !this.reduceMotion;
     const clock11 = this.clock * 1.1;
     const invUnit = 1 / this.unit;

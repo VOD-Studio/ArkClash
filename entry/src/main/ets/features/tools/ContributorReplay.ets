@@ -18,6 +18,8 @@ import { ReplaySound } from './ContributorReplaySound';
 let soundPreferred: boolean = true;
 
 // 不锁定 min=120，兼顾 120Hz 满帧与 Code Linter 的高负载帧率约束。
+// 按住画布多久进入读名字。
+const READ_HOLD_MS = 300;
 const HIGH_FRAME_RATE: ExpectedFrameRateRange = { min: 60, max: 120, expected: 120 };
 const CLOCK_SYNC_MS = 50;
 const SHEET_HIDDEN_OFFSET = 420;
@@ -186,6 +188,11 @@ export struct ContributorReplay {
   private sound: ReplaySound = new ReplaySound();
   private bedSlot: number = -1;
   private lastScrubTickAt: number = 0;
+  // 按住画布 0.3 秒进入「读名字」：计时器、是否已进入、按下位置
+  private readTimer: number = -1;
+  private readActive: boolean = false;
+  private touchDownX: number = 0;
+  private touchDownY: number = 0;
   @Local private canvasWidth: number = 0;
   @Local private canvasHeight: number = 0;
   @Local private touched: boolean = false;
@@ -273,6 +280,7 @@ export struct ContributorReplay {
 
   aboutToDisappear(): void {
     this.alive = false;
+    this.disarmRead();
     this.mounted = false;
     this.releaseFrameAnimator();
     this.sound.release();
@@ -501,6 +509,41 @@ export struct ContributorReplay {
         this.clock.value = value;
       }
     }
+  }
+
+  private armRead(): void {
+    this.disarmRead();
+    this.readTimer = setTimeout((): void => {
+      this.readTimer = -1;
+      const scene = this.scene;
+      if (scene === undefined || !this.alive) {
+        return;
+      }
+      const person = scene.beginRead();
+      if (person >= 0) {
+        this.readActive = true;
+        this.pingPerson(person);
+        this.wakeFrames();
+      }
+    }, READ_HOLD_MS);
+  }
+
+  private disarmRead(): void {
+    if (this.readTimer >= 0) {
+      clearTimeout(this.readTimer);
+      this.readTimer = -1;
+    }
+  }
+
+  // 头像条按住预览：他的方块在图标里亮起，松手恢复；点一下才是选中。
+  private previewPerson(person: ContributorPerson, on: boolean): void {
+    const scene = this.scene;
+    const model = this.model;
+    if (scene === undefined || model === undefined) {
+      return;
+    }
+    scene.preview = on ? model.people.findIndex((entry: ReplayPerson): boolean => entry.person.key === person.key) : -1;
+    this.wakeFrames();
   }
 
   // ---------- 选中与详情卡 ----------
@@ -806,6 +849,13 @@ export struct ContributorReplay {
               .width(56)
               .textAlign(TextAlign.Center)
           }
+          .onTouch((event: TouchEvent): void => {
+            if (event.type === TouchType.Down) {
+              this.previewPerson(person, true);
+            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+              this.previewPerson(person, false);
+            }
+          })
           .onClick((): void => {
             const model = this.model;
             if (model !== undefined) {
@@ -1048,10 +1098,29 @@ export struct ContributorReplay {
           }
           const touch = event.touches[0];
           if (event.type === TouchType.Down) {
-            scene.pointerDown(touch.x, touch.y);
+            const picked = scene.pointerDown(touch.x, touch.y);
+            if (picked >= 0) {
+              this.pingPerson(picked);
+            }
+            this.touchDownX = touch.x;
+            this.touchDownY = touch.y;
+            this.armRead();
             this.lastTouchMs = Date.now();
             this.wakeFrames();
           } else if (event.type === TouchType.Move) {
+            if (this.readActive) {
+              const next = scene.readMove(touch.x, touch.y);
+              if (next >= 0) {
+                this.pingPerson(next);
+              }
+              this.wakeFrames();
+              return;
+            }
+            const dx = touch.x - this.touchDownX;
+            const dy = touch.y - this.touchDownY;
+            if (dx * dx + dy * dy > 64) {
+              this.disarmRead();
+            }
             const now = Date.now();
             const deltaMs = this.lastTouchMs > 0 && now > this.lastTouchMs ?
               Math.min(50, now - this.lastTouchMs) : 8.3;
@@ -1062,6 +1131,14 @@ export struct ContributorReplay {
             }
           } else if (event.type === TouchType.Up) {
             this.lastTouchMs = 0;
+            this.disarmRead();
+            if (this.readActive) {
+              this.readActive = false;
+              scene.endRead();
+              scene.pointerUp();
+              this.wakeFrames();
+              return;
+            }
             const hit = scene.pointerUp();
             if (hit >= 0) {
               this.select(hit);
@@ -1072,6 +1149,11 @@ export struct ContributorReplay {
             }
           } else if (event.type === TouchType.Cancel) {
             this.lastTouchMs = 0;
+            this.disarmRead();
+            if (this.readActive) {
+              this.readActive = false;
+              scene.endRead();
+            }
             scene.pointerUp();
             this.wakeFrames();
           }
