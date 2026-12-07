@@ -29,6 +29,8 @@ export const REGION_TINT: number[] = [0, 0.16, 0.3, 0.4];
 
 const TAU = Math.PI * 2;
 const GOLD_ANGLE = 2.39996;
+// 螺旋纵向拉长的倍数
+const SPIRAL_STRETCH = 1.25;
 const ICON_CENTER_X = 253;
 const ICON_CENTER_Y = 256;
 
@@ -49,7 +51,7 @@ export interface ReplayPerson {
   index: number;
   // 登场时刻：头像落位的时间点是 arriveAt + FLY_MS。
   arriveAt: number;
-  // 登场环上的位置：椭圆参数角、半径，galaxy 为 true 的是外圈小点。
+  // 登场位置：黄金角螺旋上的参数角与半径（先加入的靠中心），galaxy 为 true 的是外围小点。
   angle: number;
   radiusX: number;
   radiusY: number;
@@ -176,7 +178,7 @@ export class ReplayModel {
     list.forEach((person: ContributorPerson, i: number): void => {
       const arriveAt = START_DELAY_MS + (count > 1 ? span * Math.pow(i / (count - 1), 0.92) : 0);
       this.people.push({
-        person: person, index: i, arriveAt: arriveAt, angle: 0, radiusX: 168, radiusY: 212, galaxy: false,
+        person: person, index: i, arriveAt: arriveAt, angle: 0, radiusX: 0, radiusY: 0, galaxy: false,
         size: 40, labelLevel: 1, tileCount: 0
       });
     });
@@ -226,6 +228,7 @@ export class ReplayModel {
     this.endAt = this.landedAt + 1700;
   }
 
+  // 登场排布：黄金角螺旋散成一簇，先加入的靠近中心、后加入的往外长；纵向略拉长贴合竖屏。不排圆圈。
   private layoutRing(byWeight: number[], maxWeight: number): void {
     const count = this.people.length;
     if (this.mode === 'many') {
@@ -233,18 +236,19 @@ export class ReplayModel {
       const top: ReplayPerson[] = this.people.filter((p: ReplayPerson): boolean => topSet.has(p.index));
       const rest: ReplayPerson[] = this.people.filter((p: ReplayPerson): boolean => !topSet.has(p.index));
       top.forEach((entry: ReplayPerson, k: number): void => {
-        entry.angle = -Math.PI / 2 + TAU * k / top.length;
-        entry.radiusX = 158;
-        entry.radiusY = 206;
+        const f = Math.sqrt((k + 0.5) / top.length) * 128;
+        entry.angle = k * GOLD_ANGLE;
+        entry.radiusX = f;
+        entry.radiusY = f * SPIRAL_STRETCH;
         entry.size = 36;
         entry.labelLevel = byWeight.indexOf(entry.index) < 3 ? 1 : 0;
         this.clockOrder.push(entry.index);
       });
       rest.forEach((entry: ReplayPerson, j: number): void => {
-        const spread = 1 + 0.2 * Math.sqrt(j / rest.length);
-        entry.angle = j * GOLD_ANGLE;
-        entry.radiusX = 172 * spread - 4;
-        entry.radiusY = 226 * spread;
+        const f = 56 + 134 * Math.sqrt((j + 0.5) / rest.length);
+        entry.angle = j * GOLD_ANGLE + 1;
+        entry.radiusX = f;
+        entry.radiusY = f * SPIRAL_STRETCH;
         entry.galaxy = true;
         entry.size = Math.round(9 + 5 * Math.sqrt(personWeight(entry.person) / maxWeight));
         entry.labelLevel = 0;
@@ -252,8 +256,12 @@ export class ReplayModel {
       });
       return;
     }
+    const reach = this.mode === 'few' ? 150 : 178;
     this.people.forEach((entry: ReplayPerson, k: number): void => {
-      entry.angle = -Math.PI / 2 + TAU * k / count;
+      const f = count === 1 ? 0 : Math.sqrt((k + 0.5) / count) * reach;
+      entry.angle = k * GOLD_ANGLE - 0.6;
+      entry.radiusX = f;
+      entry.radiusY = f * SPIRAL_STRETCH;
       const ratio = Math.sqrt(personWeight(entry.person) / maxWeight);
       if (this.mode === 'solo') {
         entry.size = 88;

@@ -22,7 +22,10 @@ const SPRING_STIFFNESS = 90;
 const SPRING_DAMPING = 7.5;
 // 288 个轮廓点按空间相位聚成 12 个静态 Path，每帧从 288 次 arc 降为最多 12 次 drawPath。
 const GHOST_BUCKETS = 12;
-const WAVE_DELAYS: number[] = [0, 220];
+// 登场弹出：回弹曲线系数与浮起距离（设计单位）。
+const POP_C1 = 1.2;
+const POP_C3 = 2.2;
+const LIFT_UNIT = 22;
 const MAX_CACHE_PX = 4096;
 const LABEL_WIDTH_UNIT = 98;
 const LABEL_HEIGHT_SMALL_UNIT = 18;
@@ -230,6 +233,7 @@ export class ReplayScene {
   // 复用的绘图工具与矩形，保证热路径零堆分配。
   private readonly imageBrush: drawing.Brush = new drawing.Brush();
   private readonly fillBrush: drawing.Brush = new drawing.Brush();
+  private readonly glowBrush: drawing.Brush = new drawing.Brush();
   private readonly solidPen: drawing.Pen = new drawing.Pen();
   private readonly dashedPen: drawing.Pen = new drawing.Pen();
   private readonly tmpDstRect: common2D.Rect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -241,6 +245,8 @@ export class ReplayScene {
   private avatarSlotY: Float64Array;
   private avatarProgress: Float64Array;
   private avatarEase: Float64Array;
+  // 登场弹出的回弹曲线值（过冲后回到 1）
+  private avatarPop: Float64Array;
   private offsetX: Float32Array;
   private offsetY: Float32Array;
   private velocityX: Float32Array;
@@ -289,7 +295,7 @@ export class ReplayScene {
       this.personAngle[i] = entry.angle;
       this.personRadiusX[i] = entry.radiusX;
       this.personRadiusY[i] = entry.radiusY;
-      this.personRotFactor[i] = entry.galaxy ? 0.35 : 1;
+      this.personRotFactor[i] = 1;
       this.personSize[i] = entry.size;
       this.personLabelLevel[i] = entry.labelLevel;
       this.personHasCode[i] = entry.person.codeCount > 0 ? 1 : 0;
@@ -443,11 +449,14 @@ export class ReplayScene {
     this.avatarSlotY = new Float64Array(people);
     this.avatarProgress = new Float64Array(people);
     this.avatarEase = new Float64Array(people);
+    this.avatarPop = new Float64Array(people);
 
     this.imageBrush.setColor(255, 255, 255, 255);
     this.imageBrush.setAntiAlias(true);
     this.fillBrush.setColor(255, 255, 255, 255);
     this.fillBrush.setAntiAlias(true);
+    this.glowBrush.setColor(170, 210, 255, 255);
+    this.glowBrush.setAntiAlias(true);
     this.solidPen.setColor(255, 255, 255, 255);
     this.solidPen.setAntiAlias(true);
     this.dashedPen.setColor(255, 255, 255, 255);
@@ -1133,15 +1142,15 @@ export class ReplayScene {
       const progress = raw <= 0 ? 0 : (raw >= 1 ? 1 : raw);
       const inv = 1 - progress;
       const e = 1 - inv * inv * inv;
-      const spread = 1 + (1 - e) * 1.5;
       const theta = this.personAngle[i] + this.personRotFactor[i] * rot;
-      const a = theta + (1 - e) * 0.9;
       const rx = vu * this.personRadiusX[i];
       const ry = vu * this.personRadiusY[i];
       this.avatarProgress[i] = progress;
       this.avatarEase[i] = e;
-      this.avatarX[i] = cx + rx * spread * Math.cos(a);
-      this.avatarY[i] = cy + ry * spread * Math.sin(a);
+      this.avatarPop[i] = 1 - POP_C3 * inv * inv * inv + POP_C1 * inv * inv;
+      this.avatarX[i] = cx + rx * Math.cos(theta);
+      this.avatarY[i] = cy + ry * Math.sin(theta) + LIFT_UNIT * vu * (1 - e);
+      this.avatarSlotX[i] = cx + rx * Math.cos(theta);
       this.avatarSlotX[i] = cx + rx * Math.cos(theta);
       this.avatarSlotY[i] = cy + ry * Math.sin(theta);
     }
@@ -1223,33 +1232,31 @@ export class ReplayScene {
     canvas.restore();
   }
 
+  /** 拼完那一刻一团偏蓝的柔光从图标中心漾开（不画圆环）。 */
   private drawWaves(canvas: drawing.Canvas, cx: number, cy: number, vu: number): void {
-    const landedAt = this.model.landedAt;
-    const pen = this.solidPen;
-    pen.setStrokeWidth(2);
-    for (let w = 0; w < WAVE_DELAYS.length; w++) {
-      const t = this.elapsed - landedAt - WAVE_DELAYS[w];
-      if (t < 0 || t > 1100) {
-        continue;
-      }
-      const k = t / 1100;
-      const inv = 1 - k;
-      const eased = 1 - inv * inv * inv;
-      const alpha = Math.round(0.8 * inv * 255);
-      if (alpha <= 0) {
-        continue;
-      }
-      pen.setAlpha(alpha);
-      canvas.attachPen(pen);
-      canvas.drawCircle(cx, cy, 150 * vu * (0.5 + 2.6 * eased));
+    const t = this.elapsed - this.model.landedAt;
+    if (t < 0 || t > 1100) {
+      return;
     }
-    canvas.detachPen();
+    const k = t / 1100;
+    const inv = 1 - k;
+    const eased = 1 - inv * inv * inv;
+    const base = 0.9 * inv;
+    const radius = 210 * vu * (0.4 + 1.9 * eased);
+    for (let layer = 0; layer < 5; layer++) {
+      const a = Math.round(base * 0.1 * 255);
+      if (a > 0) {
+        this.glowBrush.setAlpha(a);
+        canvas.attachBrush(this.glowBrush);
+        canvas.drawCircle(cx, cy, radius * (1 - layer * 0.18));
+      }
+    }
+    canvas.detachBrush();
   }
 
   private drawAvatars(canvas: drawing.Canvas, cx: number, cy: number, vu: number): void {
     this.ensureLabels();
     const el = this.elapsed;
-    const rot = this.ringRotation;
     const sel = this.selected;
     const dst = this.tmpDstRect;
     let lastImgAlpha = -1;
@@ -1263,7 +1270,6 @@ export class ReplayScene {
       if (rawFade <= 0.01) {
         continue;
       }
-      const ease = this.avatarEase[i];
       const x = this.avatarX[i];
       const y = this.avatarY[i];
       const dim = sel >= 0 && sel !== i ? 0.3 : 1;
@@ -1272,23 +1278,19 @@ export class ReplayScene {
       if (alphaByte <= 0) {
         continue;
       }
-      const r = this.personSize[i] * vu * (0.35 + 0.65 * ease) * (1 - 0.25 * (1 - rawFade)) * 0.5;
+      const r = this.personSize[i] * vu * (0.3 + 0.7 * this.avatarPop[i]) * (1 - 0.25 * (1 - rawFade)) * 0.5;
 
-      // 飞行时的彗尾。
+      // 弹出时身后漾开一团渐隐的柔光（叠几层半透明实心圆近似渐变）。
       if (progress < 1) {
-        const theta = this.personAngle[i] + this.personRotFactor[i] * rot;
-        const rx = vu * this.personRadiusX[i];
-        const ry = vu * this.personRadiusY[i];
-        for (let k = 1; k <= 3; k++) {
-          const e = ease - k * 0.07;
-          const ek = e > 0 ? e : 0;
-          const spread = 1 + (1 - ek) * 1.5;
-          const a = theta + (1 - ek) * 0.9;
-          const tailAlpha = Math.round((0.4 - k * 0.1) * alpha * 255);
-          if (tailAlpha > 0) {
-            this.fillBrush.setAlpha(tailAlpha);
-            canvas.attachBrush(this.fillBrush);
-            canvas.drawCircle(cx + rx * spread * Math.cos(a), cy + ry * spread * Math.sin(a), r * (0.5 - k * 0.1));
+        const inv = 1 - progress;
+        const glowAlpha = 0.5 * inv * inv * alpha;
+        const glowR = r * (1.5 + 1.1 * progress);
+        for (let k = 0; k < 3; k++) {
+          const a = Math.round(glowAlpha * 0.4 * 255);
+          if (a > 0) {
+            this.glowBrush.setAlpha(a);
+            canvas.attachBrush(this.glowBrush);
+            canvas.drawCircle(x, y, glowR * (1 - k * 0.3));
           }
         }
         lastImgAlpha = -1;
@@ -1310,28 +1312,14 @@ export class ReplayScene {
       }
 
       // 仅选中态补画加粗外圈；默认 2vp 白圈（实线/虚线）已烘焙进 avatarSprites。
-      const since = el - this.personArriveDoneAt[i];
-      const hasRipple = since > 0 && since < 620 && this.playing;
-      if (sel === i || hasRipple) {
+      if (sel === i) {
         canvas.detachBrush();
         lastImgAlpha = -1;
         const pen = this.personHasCode[i] === 1 ? this.solidPen : this.dashedPen;
-        if (sel === i) {
-          pen.setStrokeWidth(3);
-          pen.setAlpha(alphaByte);
-          canvas.attachPen(pen);
-          canvas.drawCircle(x, y, r);
-        }
-        if (hasRipple) {
-          const k = since / 620;
-          const rippleAlpha = Math.round(0.9 * (1 - k) * alpha * 255);
-          if (rippleAlpha > 0) {
-            pen.setStrokeWidth(2);
-            pen.setAlpha(rippleAlpha);
-            canvas.attachPen(pen);
-            canvas.drawCircle(x, y, r * (1 + 1.1 * k));
-          }
-        }
+        pen.setStrokeWidth(3);
+        pen.setAlpha(alphaByte);
+        canvas.attachPen(pen);
+        canvas.drawCircle(x, y, r);
         canvas.detachPen();
       }
 

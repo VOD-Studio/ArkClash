@@ -181,18 +181,11 @@ export struct ContributorReplay {
   @Local private isPlaying: boolean = true;
   private clock: ReplayClock = new ReplayClock();
   private lastClockAtMs: number = 0;
-  // 光晕阶段：-1 未启动 / 0 登场聚亮 / 1 拼合绽放 / 2 成品呼吸
-  private haloStage: number = -1;
-  private haloGeneration: number = 0;
-  private lastHaloBucket: number = -1;
-  private lastSweepCycle: number = -1;
   private mounted: boolean = false;
   @Local private soundOn: boolean = false;
   private sound: ReplaySound = new ReplaySound();
   private bedSlot: number = -1;
   private lastScrubTickAt: number = 0;
-  @Local private haloScale: number = 0.5;
-  @Local private haloOpacity: number = 0.15;
   @Local private canvasWidth: number = 0;
   @Local private canvasHeight: number = 0;
   @Local private touched: boolean = false;
@@ -265,11 +258,6 @@ export struct ContributorReplay {
     this.nodeController.renderNode.scene = scene;
     this.isPlaying = scene.playing;
     this.touched = focus >= 0;
-    if (startAt >= model.assembleAt) {
-      this.haloOpacity = 1;
-      this.haloScale = 1;
-      this.haloStage = 2;
-    }
     this.clock.value = startAt;
     this.syncAvatars();
     if (focus >= 0) {
@@ -286,7 +274,6 @@ export struct ContributorReplay {
   aboutToDisappear(): void {
     this.alive = false;
     this.mounted = false;
-    ++this.haloGeneration;
     this.releaseFrameAnimator();
     this.sound.release();
     this.nodeController.dispose();
@@ -514,116 +501,6 @@ export struct ContributorReplay {
         this.clock.value = value;
       }
     }
-    this.syncHalo(phase, scene, model);
-  }
-
-  // 光晕全程用有限时长 animateTo + expectedFrameRateRange(120) 驱动：
-  // 登场阶段轻柔聚亮，拼合阶段延续到 endAt，成品周期扫光轻微呼吸；同时让 LTPO HGM 在无触控段保持 120Hz。
-  private syncHalo(phase: number, scene: ReplayScene, model: ReplayModel): void {
-    if (!this.mounted) {
-      return;
-    }
-    if (this.reduceMotion) {
-      const target = phase >= 1 ? 1 : 0;
-      if (this.haloStage !== target) {
-        this.haloStage = target;
-        this.haloOpacity = target === 1 ? 1 : 0.15;
-        this.haloScale = target === 1 ? 1 : 0.5;
-      }
-      return;
-    }
-    const ui = this.getUIContext();
-    if (phase === 0) {
-      if (scene.playing && !scene.scrubbing) {
-        const bucket = Math.floor(scene.elapsed / 750);
-        if (this.haloStage !== 0 || bucket !== this.lastHaloBucket) {
-          this.haloStage = 0;
-          this.lastHaloBucket = bucket;
-          ++this.haloGeneration;
-          const progress = model.assembleAt > 0 ? Math.max(0, Math.min(1, (scene.elapsed + 750) / model.assembleAt)) : 1;
-          const baseScale = 0.5 + 0.14 * progress;
-          const targetScale = (bucket % 2 === 0) ? baseScale + 0.04 : baseScale;
-          const targetOpacity = 0.15 + 0.15 * progress + ((bucket % 2 === 0) ? 0.03 : 0);
-          ui.animateTo({
-            duration: 780,
-            curve: Curve.EaseInOut,
-            expectedFrameRateRange: HIGH_FRAME_RATE
-          }, (): void => {
-            this.haloOpacity = targetOpacity;
-            this.haloScale = targetScale;
-          });
-        }
-      } else if (this.haloStage !== -1) {
-        this.haloStage = -1;
-        this.lastHaloBucket = -1;
-        ++this.haloGeneration;
-        const progress = model.assembleAt > 0 ? Math.max(0, Math.min(1, scene.elapsed / model.assembleAt)) : 0;
-        ui.animateTo({ duration: 0 }, (): void => {
-          this.haloOpacity = 0.15 + 0.15 * progress;
-          this.haloScale = 0.5 + 0.14 * progress;
-        });
-      }
-      return;
-    }
-    this.lastHaloBucket = -1;
-    if (scene.elapsed < model.endAt) {
-      if (this.haloStage !== 1) {
-        this.haloStage = 1;
-        ++this.haloGeneration;
-        const remaining = Math.max(2200, Math.round(model.endAt - scene.elapsed));
-        ui.animateTo({
-          duration: remaining,
-          curve: Curve.EaseOut,
-          expectedFrameRateRange: HIGH_FRAME_RATE
-        }, (): void => {
-          this.haloOpacity = 1;
-          this.haloScale = 1;
-        });
-      }
-      return;
-    }
-    if (this.haloStage !== 2) {
-      this.haloStage = 2;
-      this.lastSweepCycle = -1;
-      if (this.haloOpacity < 1) {
-        ui.animateTo({ duration: 300, curve: Curve.EaseOut, expectedFrameRateRange: HIGH_FRAME_RATE }, (): void => {
-          this.haloOpacity = 1;
-          this.haloScale = 1;
-        });
-      }
-    }
-    const sweepCycle = scene.idleSweepCycle();
-    if (sweepCycle >= 0 && sweepCycle !== this.lastSweepCycle) {
-      this.lastSweepCycle = sweepCycle;
-      this.pulseHalo(1.03, 650);
-    }
-  }
-
-  private pulseHalo(peakScale: number, halfMs: number): void {
-    if (!this.mounted || this.reduceMotion || this.haloStage !== 2) {
-      return;
-    }
-    const gen = ++this.haloGeneration;
-    const ui = this.getUIContext();
-    ui.animateTo({
-      duration: halfMs,
-      curve: Curve.EaseInOut,
-      expectedFrameRateRange: HIGH_FRAME_RATE,
-      onFinish: (): void => {
-        if (!this.alive || !this.mounted || this.haloGeneration !== gen) {
-          return;
-        }
-        ui.animateTo({
-          duration: halfMs,
-          curve: Curve.EaseInOut,
-          expectedFrameRateRange: HIGH_FRAME_RATE
-        }, (): void => {
-          this.haloScale = 1;
-        });
-      }
-    }, (): void => {
-      this.haloScale = peakScale;
-    });
   }
 
   // ---------- 选中与详情卡 ----------
@@ -1154,20 +1031,6 @@ export struct ContributorReplay {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width(520)
-        .height(520)
-        .borderRadius(260)
-        .radialGradient({
-          center: ['50%', '50%'],
-          radius: '50%',
-          colors: [['#57FFFFFF', 0], ['#24A0C8FF', 0.55], ['#00A0C8FF', 1]]
-        })
-        .position({ x: this.canvasWidth / 2 - 260, y: this.canvasHeight * 0.46 - 260 })
-        .scale({ x: this.haloScale, y: this.haloScale })
-        .opacity(this.haloOpacity)
-        .hitTestBehavior(HitTestMode.None)
-
       NodeContainer(this.nodeController)
         .width('100%')
         .height('100%')
@@ -1205,9 +1068,6 @@ export struct ContributorReplay {
             } else if (hit === -1 && scene.selected >= 0) {
               this.select(scene.selected);
             } else {
-              if (hit === -2 && scene.isSpringActive()) {
-                this.pulseHalo(1.02, 500);
-              }
               this.wakeFrames();
             }
           } else if (event.type === TouchType.Cancel) {
