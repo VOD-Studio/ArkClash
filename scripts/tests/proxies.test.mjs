@@ -712,10 +712,10 @@ test('在线provider同名节点保留真实协议、历史和嵌套测速归属
   session.cancel();
 });
 
-async function readConsumerGraph(harness, graph) {
+async function readConsumerGraph(harness, graph, summary) {
   const status = { running: true, profile: 'one', bootId: 'fixture', revision: 1, configRevision: 1,
     tunAttached: false, vpnCreated: false, forward: 'stopped' };
-  const pending = harness.client.readOnlineProxies('/fixture', 'one', undefined);
+  const pending = harness.client.readOnlineProxies('/fixture', 'one', summary);
   await drainConsumers();
   harness.native.commands.shift().resolve(JSON.stringify(status));
   await drainConsumers();
@@ -729,6 +729,21 @@ async function readConsumerGraph(harness, graph) {
     tunAttached: true, vpnCreated: true, forward: 'running' }));
   return await pending;
 }
+
+test('在线节点页按生效配置排序，旧内核快照沿用原配置摘要', async () => {
+  const harness = await consumerHarness();
+  const names = ['Alpha', 'GLOBAL', 'Script', 'Zed'];
+  const graph = {
+    proxies: Object.fromEntries(names.map(name => [name, { id: name, name, selectable: true }])),
+    nodes: Object.fromEntries(names.map(name => [name, { name, type: 'Selector' }])),
+    members: {}, actual: {}
+  };
+  const summary = { groups: [{ name: 'Alpha' }, { name: 'Zed' }] };
+  const live = await readConsumerGraph(harness, { ...graph, groups: ['GLOBAL', 'Zed', 'Script', 'Alpha'] }, summary);
+  assert.deepEqual(logic.proxyGroupNames(live), ['Zed', 'Script', 'Alpha']);
+  const legacy = await readConsumerGraph(harness, graph, summary);
+  assert.deepEqual(logic.proxyGroupNames(legacy), ['Alpha', 'Zed', 'Script']);
+});
 
 function buildConsumerViews(current, session) {
   return view.buildProxyViews({
@@ -924,7 +939,7 @@ async function controllerConsumer(fixtureUrl) {
     `import { http } from ${JSON.stringify(fixtureUrl)};\nimport { call } from ${JSON.stringify(request)};\n`));
 }
 
-test('实际Controller首页摘要保留自动组第二同名实例历史，只列可见组', async () => {
+test('实际Controller首页摘要按运行顺序列出可见组，保留自动组第二同名实例历史', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
   const pending = controller.getMainGroup('/fixture');
@@ -936,11 +951,13 @@ test('实际Controller首页摘要保留自动组第二同名实例历史，只�
   const graph = harness.native.requests.shift();
   assert.equal(new URL(graph.url).pathname, '/arkclash/proxies');
   graph.reply(200, JSON.stringify({
+    groups: ['GLOBAL', 'Auto', 'Extra', 'Hidden'],
     proxies: { GLOBAL: { id: 'global', name: 'GLOBAL' }, Auto: { id: 'auto', name: 'Auto' },
-      Hidden: { id: 'hidden', name: 'Hidden' } },
+      Extra: { id: 'extra', name: 'Extra' }, Hidden: { id: 'hidden', name: 'Hidden' } },
     nodes: {
       global: { name: 'GLOBAL', type: 'Selector' },
       auto: { name: 'Auto', type: 'URLTest', icon: 'https://example.org/auto.svg' },
+      extra: { name: 'Extra', type: 'Selector' },
       hidden: { name: 'Hidden', type: 'Selector', hidden: true, icon: 'https://example.org/hidden.svg' },
       first: { name: 'Shared', type: 'VLESS', history: [{ delay: 55 }] },
       second: { name: 'Shared', type: 'Trojan', history: [{ delay: 123 }] }
@@ -950,7 +967,7 @@ test('实际Controller首页摘要保留自动组第二同名实例历史，只�
     ] }, actual: { Auto: 'second' }
   }));
   assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
-    groups: ['Auto'] });
+    groups: ['Auto', 'Extra'] });
 });
 
 test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {

@@ -65,6 +65,7 @@ interface ProxySummaryReference {
 }
 
 interface ProxiesResponse {
+  groups?: string[];
   proxies: Record<string, ProxySummaryReference>;
   nodes: Record<string, ProxyInfo>;
   members: Record<string, ProxySummaryReference[]>;
@@ -153,7 +154,8 @@ async function loadGroupGraph(filesDir: string): Promise<GroupGraph | undefined>
     const ref = graph.proxies[name];
     return ref !== undefined && GROUP_TYPES.includes(graph.nodes[ref.id]?.type ?? '');
   };
-  const order = graph.members['GLOBAL']?.map((ref: ProxySummaryReference): string => ref.name) ?? Object.keys(graph.proxies);
+  const order = graph.groups ?? graph.members['GLOBAL']?.map((ref: ProxySummaryReference): string => ref.name) ??
+    Object.keys(graph.proxies);
   const visible = order.filter((name: string): boolean => name !== 'GLOBAL' && isGroup(name) &&
     graph.nodes[graph.proxies[name].id].hidden !== true);
   const groups = mode === 'global' && isGroup('GLOBAL') ? ['GLOBAL', ...visible] : visible;

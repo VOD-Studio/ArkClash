@@ -30,6 +30,7 @@ interface ProxyWireNode {
 }
 
 interface ProxyWireResponse {
+  groups?: string[];
   proxies?: Record<string, ProxyMemberReference>;
   nodes?: Record<string, ProxyWireNode>;
   members?: Record<string, ProxyMemberReference[]>;
@@ -355,15 +356,12 @@ export async function readOnlineProxies(filesDir: string, profile: string,
       }
     }
   }
-  const order = summary?.groups.map((group: SummaryGroup): string => group.name) ?? [];
-  for (const name of Object.keys(nodes)) {
-    if (!order.includes(name)) {
-      order.push(name);
-    }
-  }
-  for (const name of Object.keys(nodes)) {
-    if (isProxyGroup(nodes[name].type) && !order.includes(name)) {
-      order.push(name);
+  const order = raw.groups ?? summary?.groups.map((group: SummaryGroup): string => group.name) ?? [];
+  if (raw.groups === undefined) {
+    for (const name of Object.keys(nodes)) {
+      if (isProxyGroup(nodes[name].type) && !order.includes(name)) {
+        order.push(name);
+      }
     }
   }
   const groups = order.filter((name: string): boolean => nodes[name] !== undefined && isProxyGroup(nodes[name].type));

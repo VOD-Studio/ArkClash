@@ -2,10 +2,12 @@ package engine
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/adapter/provider"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/tunnel"
@@ -19,6 +21,7 @@ type ProxyReference struct {
 }
 
 type ProxySnapshotResponse struct {
+	Groups  []string                    `json:"groups"`
 	Proxies map[string]ProxyReference   `json:"proxies"`
 	Nodes   map[string]C.Proxy          `json:"nodes"`
 	Members map[string][]ProxyReference `json:"members"`
@@ -60,14 +63,22 @@ func (e *Engine) currentProxyGraphLocked() ProxySnapshotResponse {
 	}
 	proxies := tunnel.Proxies()
 	result := ProxySnapshotResponse{
+		Groups:  make([]string, 0),
 		Proxies: make(map[string]ProxyReference, len(proxies)), Nodes: make(map[string]C.Proxy),
 		Members: make(map[string][]ProxyReference), Actual: make(map[string]string), Retired: make(map[string]bool),
 	}
 	providers := make(map[C.Proxy]string)
-	for name, provider := range tunnel.Providers() {
-		for _, node := range provider.Proxies() {
+	for name, source := range tunnel.Providers() {
+		// mihomo 在按依赖重排前把配置声明顺序存入保留 provider，自定义 GLOBAL 的成员可以是子集。
+		ordered := name == provider.ReservedName
+		for _, node := range source.Proxies() {
 			if prior, exists := providers[node]; !exists || name < prior {
 				providers[node] = name
+			}
+			if ordered {
+				if _, group := node.Adapter().(outboundgroup.ProxyGroup); group {
+					result.Groups = append(result.Groups, node.Name())
+				}
 			}
 		}
 	}
@@ -106,6 +117,9 @@ func (e *Engine) currentProxyGraphLocked() ProxySnapshotResponse {
 			members[index].Selectable = names[members[index].Name] == 1
 		}
 		result.Members[name] = members
+	}
+	if _, global := result.Members["GLOBAL"]; global && !slices.Contains(result.Groups, "GLOBAL") {
+		result.Groups = slices.Insert(result.Groups, 0, "GLOBAL")
 	}
 	// 自动组的缓存仍可能采用已被 provider 替换的实例；实际出站不能被当前成员过滤掉。
 	for name, proxy := range proxies {
