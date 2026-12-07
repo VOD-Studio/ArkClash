@@ -2,7 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { LeafBadge } from '../../components/LeafBadge';
 import { PressRipple, PressRippleState, rippleAllowed } from '../../components/PressRipple';
 import { nameMonogram } from '../../components/NameMonogram';
-import { nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 
 // 延迟分档，和设计稿一致：低于 100 为优，低于 200 为一般，其余为慢。
@@ -74,7 +74,7 @@ export struct DashboardGroupRow {
       Row({ space: 12 }) {
         LeafBadge({ code: this.leafCode(), leafSize: 36, codeSize: 11, active: this.rowContext.active })
         Column() {
-          Text(this.item.name)
+          Text(displayNodeText(this.item.name))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15)
             .lineHeight(20)
@@ -86,7 +86,7 @@ export struct DashboardGroupRow {
             .wordBreak(WordBreak.BREAK_ALL)
           // 节点名前缀的倍率提成小标签，名字只留线路和地区。
           Row({ space: 6 }) {
-            Text(this.item.node !== '' ? splitNodeTag(this.item.node).name : '—')
+            Text(this.item.node !== '' ? displayNodeText(splitNodeTag(this.item.node).name) : '—')
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12.5)
               .lineHeight(16)

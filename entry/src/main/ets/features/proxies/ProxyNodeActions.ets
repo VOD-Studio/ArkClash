@@ -1,6 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { LeafBadge } from '../../components/LeafBadge';
+import { displayNodeText } from '../../components/NodeRegion';
 import { HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
   proxyBadgeCode, proxyBadgeGlyph, proxyDelayText, proxyNodeProtocol, proxyNodeRestriction
@@ -77,7 +78,7 @@ export struct ProxyNodeActions {
         LeafBadge({ code: proxyBadgeCode(this.node.name), glyph: proxyBadgeGlyph(this.node.nested, this.node.type),
           leafSize: 40, codeSize: 12, active: false })
         Column({ space: 2 }) {
-          Text(this.node.name)
+          Text(displayNodeText(this.node.name))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(17)
             .lineHeight(23)

@@ -1,4 +1,4 @@
-import { splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { curves } from '@kit.ArkUI';
@@ -86,7 +86,7 @@ export struct ProxyGroupHeader {
           .enabled(false)
       }
       if (this.group.pinned !== '') {
-        MenuItem({ content: $r('app.string.proxy_pinned_name', this.group.pinned) })
+        MenuItem({ content: $r('app.string.proxy_pinned_name', displayNodeText(this.group.pinned)) })
           .enabled(false)
         MenuItem({ content: $r('app.string.proxy_clear_pin') })
           .enabled(this.online || this.offlineWritable)
@@ -140,7 +140,7 @@ export struct ProxyGroupHeader {
     Column() {
       // 组名与链路各占整行，折叠态的类型移到右侧延迟下方，避免把组名或出口名挤短。
       Row({ space: 6 }) {
-        Text(this.group.name)
+        Text(displayNodeText(this.group.name))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
           .lineHeight(22)
@@ -162,7 +162,7 @@ export struct ProxyGroupHeader {
           ForEach(this.chainItems(), (chain: string): void => {
             // 链路开头的「【1.5x】」前缀提成小标签，名字只留线路和地区。
             Row({ space: 6 }) {
-              Text(splitNodeTag(chain).name)
+              Text(displayNodeText(splitNodeTag(chain).name))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(12.5)
                 .lineHeight(20)

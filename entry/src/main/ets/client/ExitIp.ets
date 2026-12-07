@@ -273,7 +273,9 @@ export function flagOf(countryCode: string): string {
     return '';
   }
   const upper = countryCode.toUpperCase();
-  return String.fromCodePoint(0x1F1E6 + upper.charCodeAt(0) - 65, 0x1F1E6 + upper.charCodeAt(1) - 65);
+  // 鸿蒙中文系统字体不绘制台湾地区旗表情，展示时回退为中国国旗。
+  const normalized = upper === 'TW' ? 'CN' : upper;
+  return String.fromCodePoint(0x1F1E6 + normalized.charCodeAt(0) - 65, 0x1F1E6 + normalized.charCodeAt(1) - 65);
 }
 
 export const exitIpProbe: ExitIpProbe = new ExitIpProbe();

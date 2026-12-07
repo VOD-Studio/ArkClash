@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, splitNodeTag } from '../../components/NodeRegion';
 import { ProxyNodeView } from './ProxyView';
 
 /** 节点名，搜索时把命中的部分标成品牌色。 */
@@ -21,7 +21,7 @@ export struct ProxyNodeName {
   }
 
   private shown(): string {
-    return this.stripTag ? splitNodeTag(this.node.name).name : this.node.name;
+    return displayNodeText(this.stripTag ? splitNodeTag(this.node.name).name : this.node.name);
   }
 
   private hitStart(): number {

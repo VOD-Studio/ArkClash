@@ -7,7 +7,7 @@ import { AppGlyph } from '../components/AppGlyph';
 import { HEADER_ACTION, HEADER_ICON_SIZE } from '../components/Theme';
 import { LeafBadge } from '../components/LeafBadge';
 import { nameMonogram } from '../components/NameMonogram';
-import { nodeRegionCode, nodeRegionName, NodeNameParts, splitNodeTag } from '../components/NodeRegion';
+import { displayNodeText, nodeRegionCode, nodeRegionName, NodeNameParts, splitNodeTag } from '../components/NodeRegion';
 import { NodeTagChip } from '../components/NodeTagChip';
 import { PressRipple, PressRippleState, rippleAllowed } from '../components/PressRipple';
 import { PulseDots } from '../components/PulseDots';
@@ -172,16 +172,21 @@ export struct NodeSheet {
   private subtitle(node: ProxyNodeView): string {
     if (node.nested) {
       const type = uiResourceText(this.getUIContext(), proxyTypeLabel(node.type));
-      return [type, node.leafName].filter((part: string): boolean => part !== '').join(' · ');
+      return [type, displayNodeText(node.leafName)].filter((part: string): boolean => part !== '').join(' · ');
     }
     return [nodeRegionName(node.name), node.type].filter((part: string): boolean => part !== '').join(' · ');
+  }
+
+  private headerTitle(): ResourceStr {
+    const name = this.group()?.name ?? this.initialGroup;
+    return name !== '' ? displayNodeText(name) : $r('app.string.card_group');
   }
 
   @Builder
   Header() {
     Row({ space: 12 }) {
       Column({ space: 1 }) {
-        Text(this.group()?.name ?? (this.initialGroup !== '' ? this.initialGroup : $r('app.string.card_group')))
+        Text(this.headerTitle())
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(20)
           .lineHeight(26)
@@ -355,7 +360,7 @@ struct NodeGroupChip {
 
   build() {
     Button({ type: ButtonType.Capsule, stateEffect: true }) {
-      Text(this.name)
+      Text(displayNodeText(this.name))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(13.5)
         .fontWeight(600)
@@ -441,7 +446,7 @@ struct NodeSheetRow {
         .width(40)
         .height(40)
         Column({ space: 1 }) {
-          Text(this.nameParts().name)
+          Text(displayNodeText(this.nameParts().name))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15.5)
             .lineHeight(20)

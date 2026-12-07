@@ -14,7 +14,7 @@ import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './D
 import { MaskPower } from './DashboardHeroColors';
 import { PulseDots } from '../../components/PulseDots';
 import { DashboardMask } from './DashboardMask';
-import { NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
 import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
 import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
@@ -289,7 +289,7 @@ export struct DashboardHero {
     }
     const detail = [nodeRegionName(this.group.node), this.group.type]
       .filter((part: string): boolean => part !== '').join(' · ');
-    return detail !== '' ? detail : this.group.group;
+    return detail !== '' ? detail : displayNodeText(this.group.group);
   }
 
   private latency(): string {
@@ -362,7 +362,7 @@ export struct DashboardHero {
 
   private nodeTitle(): ResourceStr {
     const name = this.nodeName();
-    return typeof name === 'string' ? splitNodeTag(name).name : name;
+    return typeof name === 'string' ? displayNodeText(splitNodeTag(name).name) : name;
   }
 
   // 倍率标签：大于 1 偏暖（更耗流量），小于 1 偏绿，其余是中性灰。

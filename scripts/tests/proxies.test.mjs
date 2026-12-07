@@ -1452,3 +1452,14 @@ test('切回已缓存代理页签延后后台刷新，未变样式不触发重�
   assert.equal(browser.appearance.style, loadedStyle);
   browser.suspend();
 });
+
+test('台湾地区旗在展示文本中替换为中国国旗，保留地区码、长度与相邻旗帜边界', async () => {
+  const region = await import(regionUrl);
+  const raw = '🇹🇼 节点-01🇹🇼|直连';
+  const shown = region.displayNodeText(raw);
+  assert.equal(shown, '🇨🇳 节点-01🇨🇳|直连');
+  assert.equal(shown.length, raw.length);
+  assert.equal(region.nodeRegionCode(raw), 'TW');
+  assert.equal(region.displayNodeText('🇦🇹🇼🇸 跨边界不误替'), '🇦🇹🇼🇸 跨边界不误替');
+  assert.equal(region.displayNodeText('🇯🇵 东京'), '🇯🇵 东京');
+});

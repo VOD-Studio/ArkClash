@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { nodeRegionName, NodeNameParts, splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, nodeRegionName, NodeNameParts, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { LeafBadge } from '../../components/LeafBadge';
 import { uiResourceText } from '../../components/ResourceText';
@@ -180,7 +180,7 @@ export struct ProxyNodeEntry {
               if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
                 Text() {
                   Span(proxyNodeProtocol(this.node))
-                  Span(` · ${this.node.leafName}`)
+                  Span(` · ${displayNodeText(this.node.leafName)}`)
                 }
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(this.subSize())

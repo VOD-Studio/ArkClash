@@ -1,6 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { uiResourceText } from '../../components/ResourceText';
-import { splitNodeTag } from '../../components/NodeRegion';
+import { displayNodeText, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { ProxyDelay } from './ProxyDelay';
 import { proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
@@ -116,7 +116,7 @@ export struct ProxyNodeCard {
               if (this.node.nested && this.node.leafName !== '' && this.node.leafName !== this.node.name) {
                 Text() {
                   Span(proxyNodeProtocol(this.node))
-                  Span(` · ${this.node.leafName}`)
+                  Span(` · ${displayNodeText(this.node.leafName)}`)
                 }
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(11.5)

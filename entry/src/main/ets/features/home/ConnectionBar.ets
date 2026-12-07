@@ -4,6 +4,7 @@ import { connection, Connection, ConnectionState } from '../../client/Connection
 import { getMainGroup, GroupSummary } from '../../client/Controller';
 import { traffic, Traffic } from '../../client/Traffic';
 import { formatSpeed } from '../../components/Format';
+import { displayNodeText } from '../../components/NodeRegion';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
@@ -229,7 +230,7 @@ export struct ConnectionBar {
     }
     // 断开后内核可能仍在运行，第一行只在已连接时放节点名。
     if (this.conn.connected && this.group !== undefined) {
-      return this.group.node;
+      return displayNodeText(this.group.node);
     }
     switch (this.conn.state) {
       case ConnectionState.Connecting:
@@ -252,7 +253,8 @@ export struct ConnectionBar {
     }
     // 切换中第一行是状态，这一行放节点名。
     if (this.conn.busy) {
-      return lastNodeProfile === this.profileId && lastNode !== '' ? lastNode : $r('app.string.node_after_connect');
+      return lastNodeProfile === this.profileId && lastNode !== '' ? displayNodeText(lastNode) :
+        $r('app.string.node_after_connect');
     }
     if (!this.conn.connected) {
       return $r('app.string.bar_tap_to_connect');
