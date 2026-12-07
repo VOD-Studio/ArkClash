@@ -810,8 +810,10 @@ struct ConnectionRecordLine {
         this.consumed = false;
         this.pressed = true;
         this.popped = false;
-        this.lightX = event.touches[0].x;
-        this.lightY = event.touches[0].y;
+        if (event.touches.length > 0) {
+          this.lightX = event.touches[0].x;
+          this.lightY = event.touches[0].y;
+        }
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
         this.popped = false;
@@ -1051,8 +1053,10 @@ struct DnsRecordLine {
         this.consumed = false;
         this.pressed = true;
         this.popped = false;
-        this.lightX = event.touches[0].x;
-        this.lightY = event.touches[0].y;
+        if (event.touches.length > 0) {
+          this.lightX = event.touches[0].x;
+          this.lightY = event.touches[0].y;
+        }
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
         this.pressed = false;
         this.popped = false;

@@ -2154,3 +2154,64 @@ test('AppUpdate 版本比较支持预发布通道与正式版晋级判断', asyn
     assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0-beta.2'), true);
   } finally { await h.cleanup(); }
 });
+
+test('uiResourceText 按静态 id 与动态 id=-1 正确传递格式参数', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkUI': {}
+  });
+  try {
+    const { uiResourceText } = h.load('components/ResourceText.ets');
+    const calls = [];
+    const uiContext = {
+      getHostContext() {
+        return {
+          resourceManager: {
+            getStringSync(id, ...args) {
+              calls.push(['id', id, args]);
+              if (id === 101) {
+                assert.equal(args.length, 0);
+                return '更多';
+              }
+              if (id === 102) {
+                assert.deepEqual(args, [41]);
+                return `${args[0]} 秒`;
+              }
+              if (id === 103) {
+                assert.equal(typeof args[0], 'number');
+                assert.equal(typeof args[1], 'string');
+                return `${args[0]} 分 ${args[1]} 秒`;
+              }
+              throw new Error(`unexpected id ${id}`);
+            },
+            getStringByNameSync(name, ...args) {
+              calls.push(['name', name, args]);
+              return args.length > 0 ? `${name}:${args.join(',')}` : name;
+            }
+          }
+        };
+      }
+    };
+    assert.equal(uiResourceText(uiContext, 'plain'), 'plain');
+    assert.equal(uiResourceText(uiContext, { id: 101, type: 10003, params: [] }), '更多');
+    assert.equal(uiResourceText(uiContext, { id: 102, type: 10003, params: [41] }), '41 秒');
+    assert.equal(uiResourceText(uiContext, { id: 103, type: 10003, params: [3, '05'] }), '3 分 05 秒');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: ['app.string.dash_profile_hint'] }),
+      'dash_profile_hint');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: ['app.string.records_duration_min', 2, '09'] }),
+      'records_duration_min:2,09');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: [] }), '');
+    assert.equal(calls.length, 5);
+  } finally { await h.cleanup(); }
+});
+
+test('recordDurationText 对非有限时长安全回退为 0 秒', async () => {
+  const h = createToolsHarness();
+  try {
+    const { recordDurationText } = h.load('features/tools/RecordLabels.ets');
+    const fromNaN = recordDurationText(Number.NaN);
+    const fromInf = recordDurationText(Number.POSITIVE_INFINITY);
+    assert.deepEqual(fromNaN, recordDurationText(0));
+    assert.deepEqual(fromInf, recordDurationText(0));
+  } finally { await h.cleanup(); }
+});

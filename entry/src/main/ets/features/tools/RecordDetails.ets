@@ -166,36 +166,39 @@ struct DetailKvSection {
 
   build() {
     Column() {
-      ForEach(this.fields, (field: RecordDetailField, index: number) => {
-        if (index > 0) {
-          Divider().color(this.appStyle.palette.divider).strokeWidth(0.5)
-        }
-        Row({ space: 12 }) {
-          Text(field.title)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(20)
-            .fontColor($r('sys.color.font_secondary'))
-            .width(76)
-          Text(field.text)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(field.danger === true ? $r('app.color.status_error') : $r('sys.color.font_primary'))
-            .fontFeature('"tnum" on')
-            .wordBreak(WordBreak.BREAK_ALL)
-            .layoutWeight(1)
+      Repeat<RecordDetailField>(this.fields).each((ri: RepeatItem<RecordDetailField>): void => {
+        Column() {
+          if (ri.index > 0) {
+            Divider().color(this.appStyle.palette.divider).strokeWidth(0.5)
+          }
+          Row({ space: 12 }) {
+            Text(ri.item.title)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(20)
+              .fontColor($r('sys.color.font_secondary'))
+              .width(76)
+            Text(ri.item.text)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(15)
+              .lineHeight(20)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(ri.item.danger === true ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+              .fontFeature('"tnum" on')
+              .wordBreak(WordBreak.BREAK_ALL)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick((): void => {
+            if (ri.item.copyText !== '') {
+              this.onCopy(ri.item.copyText);
+            }
+          })
         }
         .width('100%')
-        .alignItems(VerticalAlign.Top)
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-        .onClick((): void => {
-          if (field.copyText !== '') {
-            this.onCopy(field.copyText);
-          }
-        })
-      }, (field: RecordDetailField): string => field.key)
+      }).key((field: RecordDetailField): string => field.key)
     }
     .width('100%')
     .backgroundColor(this.appStyle.palette.cardBackground)
@@ -206,19 +209,18 @@ struct DetailKvSection {
 
 // 两个速率格：下载 / 上传。
 @ComponentV2
-struct DetailRates {
+struct DetailRateTile {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param download: string = '';
-  @Param upload: string = '';
+  @Param label: ResourceStr = '';
+  @Param rateText: string = '';
 
-  @Builder
-  Tile(label: ResourceStr, value: string) {
+  build() {
     Column() {
-      Text(label)
+      Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(12.5)
         .fontColor($r('sys.color.font_secondary'))
-      Text(value)
+      Text(this.rateText)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(20)
         .lineHeight(26)
@@ -227,17 +229,25 @@ struct DetailRates {
         .fontFeature('"tnum" on')
         .maxLines(1)
     }
-    .layoutWeight(1)
+    .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(12)
   }
+}
+
+@ComponentV2
+struct DetailRates {
+  @Param download: string = '';
+  @Param upload: string = '';
 
   build() {
     Row({ space: 8 }) {
-      this.Tile($r('app.string.diagnostics_download'), this.download)
-      this.Tile($r('app.string.diagnostics_upload'), this.upload)
+      DetailRateTile({ label: $r('app.string.diagnostics_download'), rateText: this.download })
+        .layoutWeight(1)
+      DetailRateTile({ label: $r('app.string.diagnostics_upload'), rateText: this.upload })
+        .layoutWeight(1)
     }
     .width('100%')
     .padding({ bottom: 4 })

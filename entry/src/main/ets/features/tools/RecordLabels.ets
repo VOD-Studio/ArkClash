@@ -78,7 +78,8 @@ export function recordFacetText(field: string, value: string): ResourceStr {
 
 // 记录里的时长：41 秒、3 分 05 秒、1 时 02 分。
 export function recordDurationText(duration: number): Resource {
-  const seconds = Math.max(0, Math.floor(duration / 1000));
+  const safeDuration = Number.isFinite(duration) ? duration : 0;
+  const seconds = Math.max(0, Math.floor(safeDuration / 1000));
   const pad = (value: number): string => value < 10 ? `0${value}` : `${value}`;
   if (seconds < 60) { return $r('app.string.records_duration_sec', seconds); }
   if (seconds < 3600) { return $r('app.string.records_duration_min', Math.floor(seconds / 60), pad(seconds % 60)); }
