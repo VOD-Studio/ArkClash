@@ -12,6 +12,8 @@ export struct ProxyNodeName {
   @Param lines: number = 2;
   // 把「【1.5x】」这类前缀交给旁边的小标签，名字只留线路和地区；窄卡不显示标签时传 false，保留原名。
   @Param stripTag: boolean = true;
+  // 选中态是否将名称染成品牌色；单列行对齐首页节点抽屉，保持主文字色靠底色与徽章对勾标识。
+  @Param accentSelected: boolean = true;
 
   // 前缀被去掉的长度，搜索命中的位置要跟着前移。
   private prefix(): number {
@@ -40,7 +42,8 @@ export struct ProxyNodeName {
         .fontSize(this.textSize)
         .lineHeight(this.leading)
         .fontWeight(600)
-        .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+        .fontColor(this.accentSelected && (this.node.selected || this.node.pinned) ?
+          this.appStyle.palette.brand : $r('sys.color.font_primary'))
         .maxLines(this.lines)
         .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -55,7 +58,8 @@ export struct ProxyNodeName {
       .fontSize(this.textSize)
       .lineHeight(this.leading)
       .fontWeight(600)
-      .fontColor(this.node.selected || this.node.pinned ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+      .fontColor(this.accentSelected && (this.node.selected || this.node.pinned) ?
+        this.appStyle.palette.brand : $r('sys.color.font_primary'))
       .maxLines(this.lines)
       .wordBreak(this.lines === 1 ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD)
       .textOverflow({ overflow: TextOverflow.Ellipsis })

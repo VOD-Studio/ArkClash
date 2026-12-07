@@ -55,6 +55,7 @@ export struct ProxyNodeLine {
           ProxyNodeEntry({
             node: this.row.nodes[0],
             env: this.env,
+            cardType: this.cardType,
             iconStyle: this.iconStyle,
             onChoose: () => this.onChoose(this.row.nodes[0].id),
             onTest: () => this.onTest(this.row.nodes[0].id),

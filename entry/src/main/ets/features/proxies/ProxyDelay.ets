@@ -5,13 +5,17 @@ import { proxyDelayInk, proxyDelayText } from './ProxyLabels';
 import { ProxyLatencyChip } from './ProxyLatencyChip';
 import { ProxyListEnv, ProxyNodeView } from './ProxyView';
 
-/** 节点上的延迟读数，点它单独测这个节点。网格卡里是一行小字，单列行里是胶囊。 */
+/** 节点上的延迟读数，点它单独测这个节点。 */
 @ComponentV2
 export struct ProxyDelay {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require node: ProxyNodeView;
   @Param @Require env: ProxyListEnv;
   @Param chip: boolean = false;
+  @Param textSize: number = 11.5;
+  @Param textLeading: number = 15;
+  @Param idleDash: boolean = false;
+  @Param minTapWidth: number = 0;
   @Param restriction: ResourceStr = '';
   @Event onTest: () => void = () => {};
 
@@ -41,20 +45,28 @@ export struct ProxyDelay {
           motionEnabled: this.node.phase !== 'idle' && this.env.motionEnabled && this.env.active,
           chipHeight: 26, minimumWidth: 72
         })
-      } else if (this.node.phase !== 'idle') {
-        PulseDots({ motionEnabled: this.env.motionEnabled && this.env.active })
       } else {
-        Text(proxyDelayText(this.node.delay))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(11.5)
-          .lineHeight(15)
-          .fontWeight(600)
-          .fontFeature('"tnum" on')
-          .fontColor(proxyDelayInk(this.node.delay))
-          .maxLines(1)
+        // 用 Row 承载最小点击宽度和右对齐，避免 Text.width('100%') 在自适应 Button 内撑满 maxWidth 或裁切文本。
+        Row() {
+          if (this.node.phase !== 'idle') {
+            PulseDots({ motionEnabled: this.env.motionEnabled && this.env.active })
+          } else {
+            Text(this.idleDash && this.node.delay === 0 ? '—' : proxyDelayText(this.node.delay))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(this.textSize)
+              .lineHeight(this.textLeading)
+              .fontWeight(600)
+              .fontFeature('"tnum" on')
+              .fontColor(proxyDelayInk(this.node.delay))
+              .maxLines(1)
+          }
+        }
+        .constraintSize({ minWidth: this.minTapWidth, minHeight: this.textLeading * this.env.textScale })
+        .justifyContent(this.minTapWidth > 0 ? FlexAlign.End : FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
       }
     }
-    .constraintSize({ minHeight: 15 * this.env.textScale, maxWidth: 84 })
+    .constraintSize({ minWidth: this.minTapWidth, minHeight: this.textLeading * this.env.textScale, maxWidth: 84 })
     .padding(0)
     .borderRadius(4)
     .backgroundColor(Color.Transparent)

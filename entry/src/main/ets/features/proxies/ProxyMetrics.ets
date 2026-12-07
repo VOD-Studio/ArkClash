@@ -26,9 +26,15 @@ export function proxyCardHeight(density: ProxyDensity, scale: number): number {
   return (density === 'loose' ? 37 : 25) + 53 * scale;
 }
 
-/** 单列节点行：默认字号下 60。 */
-export function proxyEntryHeight(scale: number): number {
-  return 23 + 37 * scale;
+/** 单列节点行：默认字号下宽松 72、标准 62（对齐首页节点抽屉）、紧凑 50。 */
+export function proxyEntryHeight(density: ProxyDensity, scale: number): number {
+  if (density === 'loose') {
+    return 33 + 39 * scale;
+  }
+  if (density === 'compact') {
+    return 15 + 35 * scale;
+  }
+  return 25 + 37 * scale;
 }
 
 /** 地区小标题：默认字号下 32。 */
@@ -51,7 +57,7 @@ function proxyBodyBottom(columns: number): number {
 /** 展开分组里一行的总高，首末行带节点区的上下内边距。 */
 export function proxyRowExtent(row: ProxyNodeRow, density: ProxyDensity, scale: number): number {
   const gap = row.columns === 1 ? 0 : PROXY_ROW_GAP;
-  let extent = row.columns === 1 ? proxyEntryHeight(scale) : proxyCardHeight(density, scale) + gap;
+  let extent = row.columns === 1 ? proxyEntryHeight(density, scale) : proxyCardHeight(density, scale) + gap;
   if (row.heading !== '') {
     extent += proxyHeadingHeight(scale);
   }
