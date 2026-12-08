@@ -57,3 +57,4 @@
 | [0050](0050-system-download-in-standby.md) | 未转发时通过系统网络下载订阅 | 已采纳，待真机验收 |
 | [0051](0051-multi-mode-background-keepalive.md) | 支持通知、音频、定位、画中画四种可选后台保活方式 | 已采纳 |
 | [0052](0052-streamlined-cicd-and-release-notes.md) | 精简 CI/CD 流水线、移除 CI 调试签名包与双层发布说明 | 已采纳 |
+| [0053](0053-memory-footprint-and-isolated-source-editor.md) | 源码编辑器独立子进程隔离、内核内存约束与统一 PSS 统计 | 已采纳 |

@@ -30,7 +30,7 @@ flowchart LR
   - **内核控制面**：mihomo external-controller 承载运行查询、节点选择、测速、规则探测、流量与事件。ArkClash 路由在 `/arkclash/` 下：Go 处理运行快照、选择事务和热切换，订阅命令经 NAPI 转给 VPN 进程的 ArkTS（[ADR-0009](adr/0009-arkclash-commands-on-controller.md)）。独立进程专用的 `PUT`/`PATCH /configs`、`/restart`、`/upgrade` 保持关闭。
   - **文件通道**：`shared/Runtime.ets` 交接启动设置、错误和停止回执；`shared/profiles/Store.ets` 保存配置列表、内容、摘要及每配置节点选择。跨进程短提交持有存储锁，下载使用独立资源任务锁，不占住提交锁等待网络。
 - 配置覆写脚本与绑定保存在 `profiles/scripts.json`，由 UI 和 VPN 扩展在配置存储锁下提交。运行中的脚本和规则修订随状态推送，已保存修订通过认证的 `/arkclash/scripts/apply` 应用。订阅和普通本地配置先执行已选 QuickJS 脚本，再合并附加规则。结构化自定义配置使用自身的规则。两种路径都经 `applyOverrides` 应用平台、常规和 DNS 设置。参见 [ADR-0023](adr/0023-profile-scripts-in-vpn.md)、[ADR-0030](adr/0030-composed-overrides-and-live-status.md) 和 [ADR-0032](adr/0032-structured-custom-profile.md)。
-- UI 进程通过 `protectProcessNet()` 和应用排除名单保持直连；Go 出站由 `core/internal/platform/socket.go` 逐 socket 绑定物理网络（[ADR-0008](adr/0008-bind-core-sockets-to-physical-network.md)）。在线出口与服务检查走 `POST /arkclash/probe`，由内核按当前规则拨号，不要求订阅开放 HTTP 代理端口；停止时用 SDK 流式直连。两条路径共用 `client/ServiceRules.ets` 的 FlClash `be847366` 服务协议，不能统一用首页 HEAD 或仅凭 HTTP 状态判断服务可用性。
+- UI 进程通过 `protectProcessNet()` 和应用排除名单保持直连；Go 出站由 `core/internal/platform/socket.go` 逐 socket 绑定物理网络，使用 Network Kit 回调驱动的默认网络句柄缓存与并发槽位控制并保持 fail-closed（[ADR-0008](adr/0008-bind-core-sockets-to-physical-network.md)、[ADR-0053](adr/0053-memory-footprint-and-isolated-source-editor.md)）。在线出口与服务检查走 `POST /arkclash/probe`，由内核按当前规则拨号，不要求订阅开放 HTTP 代理端口；停止时用 SDK 流式直连。两条路径共用 `client/ServiceRules.ets` 的 FlClash `be847366` 服务协议，不能统一用首页 HEAD 或仅凭 HTTP 状态判断服务可用性。
 - 探测请求携带目标 URL、方法、正文模式、可选目标请求头/正文与重定向策略；controller 凭据不进入目标请求，跨源跳转移除目标 Authorization，并禁止 307/308 跨源重放非空正文。UI 与内核各约束四个实际执行名额，旧请求结束才释放；单步最多 10 秒、整批服务最多 60 秒，多步检查也必须保持同一 boot/revision。
 - 探测响应包含目标状态、正文片段、最终 URL、Location、响应头延迟及 boot/revision。目标 403 等状态仍放在成功的 controller 信封内，不混同 controller 的 409/429/503/504。正文按用途限制：`none` 不收集正文，`small`/`html` 保留 16/512 KiB 前缀，`json` 必须是完整的至多 64 KiB，`scan` 最多扫描 8 MiB、返回首次命中起的当前窗口（32 KiB 加 256 字节重叠），保留同窗口内优先于地区的拒绝证据，不积存整页 HTML。
 - 内核取得响应头后可立即停止无正文请求或命中的扫描。SDK 直连若没有提供状态行，则必须等 `requestInStream()` 完成才能可靠取得状态码：正文收集停止后丢弃后续块，应用累计接收超过 8 MiB 或超时即失败；该数值不是包含压缩、在途数据的网络流量上限。直连延迟保留头事件时间，没有状态行时无法严格区分中间响应头与最终响应头。
@@ -83,6 +83,7 @@ sequenceDiagram
 | `logs/ui|vpn|core.jsonl`（落盘运行事件，各 64 KiB×2 滚动）与 `logs/cleared-at` | 应用沙箱，不进备份 | 各写入方只写自己的文件：UI 进程、VPN 进程、Go 内核；清空时间点由 UI 写 | UI 日志页与诊断导出 |
 | `logs/core-crash.txt` 与 `logs/core-crash-<毫秒>.txt`（Go 崩溃原文及最近 3 份归档） | 应用沙箱，不进备份 | Go 运行时崩溃时写入；内核启动时归档并重新挂上 | UI 读运行事件时合成「内核崩溃」，诊断导出附原文 |
 | `debug-crash`（调试包一次性崩溃测试标记） | 应用沙箱 | 开发者经 `hdc file send -b` 放入 | 内核启动时读取并删除 |
+| `desktop-form-process.json`、`source-editor-process.json`（已知非核心扩展进程 `{ pid, name }` 标识） | 应用沙箱 | 桌面卡片扩展与独立源码编辑器扩展进程 | UI（`Runtime.ets` 进程取证排除项，[ADR-0053](adr/0053-memory-footprint-and-isolated-source-editor.md)） |
 | `runtime-instance.json`（当前扩展实例标识） | 应用沙箱 | VPN 进程，创建资源前 | UI、VPN 进程 |
 | `runtime-stopped.json`（当前扩展实例清理完成回执） | 应用沙箱 | VPN 进程，内核与 VPN 连接均释放后 | UI，核对 secret 与实例 |
 | `profiles/<id>.selected.json`（每配置节点选择） | 应用沙箱 | 离线 UI；在线 Go 选择事务 | UI、内核启动及热切换 |
@@ -140,7 +141,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 | `features/<功能>/` | 一个功能的状态、页面片段和组件（订阅、代理组、连接、日志、设置） | `client/`、`shared/`、`components/` |
 | `components/` | 跨功能复用的界面组件及 UI 专属外观状态，不带网络或代理业务逻辑 | `shared/` |
 | `pages/` | 路由入口，只负责把 feature 组装成页面 | 上面所有 UI 层 |
-| `entryability/` | UI 进程入口、桌面卡片提供方与卡片调用入口 | `pages/` |
+| `entryability/` | UI 进程入口、桌面卡片提供方、卡片调用入口与独立源码编辑器嵌入扩展（`SourceEditorExtensionAbility`） | `pages/` |
 | `vpn/` | VPN 进程：核心宿主、可选 TUN、Geo、核心运行期间的订阅更新与统一命令队列 | `shared/`、`libarkclash.so` |
 
 规则：
@@ -173,7 +174,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 | `core/internal/proxylink/` | L5 基础层 | 分享链接与代理配置编解码纯引擎（零磁盘、零网络） |
 | `core/internal/ruleset/` | L5 基础层 | 规则集标识校验、格式识别、MRS 编译校验与可移植性检查纯引擎 |
 | `core/internal/ruletunnel/` | L5 基础层 | 共用内核当前规则与证书信任的底层拨号与传输辅助（`DialRule`、`NewRuleTransport`） |
-| `core/internal/platform/` | L5 平台层 | `//go:build ohos` 平台钩子（`hilog`、`socket`、`system_dns`、`loopback`、`tailscale_network`）与纯 Go `tailscale_watch` 状态机，零 `internal/*` 依赖 |
+| `core/internal/platform/` | L5 平台层 | `//go:build ohos` 平台钩子（`hilog`、`memory`、`socket`、`system_dns`、`loopback`、`tailscale_network`）与纯 Go `tailscale_watch` 状态机，零 `internal/*` 依赖 |
 
 TUN 由 `core/internal/engine/tun.go` 单独持有，不走配置文件，所以热切换不重建它。detached 启动和热切换在 `executor.ApplyConfig` 前屏蔽业务入口；连接时只恢复入口，不重新应用整个配置或重建 resolver。controller 只随完整宿主生命周期启停（[ADR-0010](adr/0010-hot-switch-reload-in-vpn.md)、[ADR-0017](adr/0017-core-ready-without-vpn.md)）。
 
