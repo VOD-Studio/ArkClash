@@ -8131,6 +8131,58 @@
     {
       "name": "theme_custom_too_light",
       "value": "Too light, white text on buttons would be hard to read"
+    },
+    {
+      "name": "source_viewer_meta",
+      "value": "%1$s lines · %2$s"
+    },
+    {
+      "name": "source_viewer_empty",
+      "value": "Source file is empty"
+    },
+    {
+      "name": "source_viewer_search_hint",
+      "value": "Search in source"
+    },
+    {
+      "name": "source_viewer_search_action",
+      "value": "Search source"
+    },
+    {
+      "name": "source_viewer_search_prev",
+      "value": "Previous match"
+    },
+    {
+      "name": "source_viewer_search_next",
+      "value": "Next match"
+    },
+    {
+      "name": "source_viewer_search_clear",
+      "value": "Clear search"
+    },
+    {
+      "name": "source_viewer_line_numbers",
+      "value": "Line numbers"
+    },
+    {
+      "name": "source_viewer_font_compact",
+      "value": "Compact"
+    },
+    {
+      "name": "source_viewer_copy_short",
+      "value": "Copy"
+    },
+    {
+      "name": "source_viewer_copied_line",
+      "value": "Copied line %s"
+    },
+    {
+      "name": "source_viewer_scroll_top",
+      "value": "Back to top"
+    },
+    {
+      "name": "source_viewer_no_matches",
+      "value": "No matches"
     }
   ]
 }

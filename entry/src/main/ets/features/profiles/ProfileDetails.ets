@@ -11,6 +11,7 @@ import { DETAIL_CARD_RADIUS, DetailAction, DetailChip, DetailInfoRow, DetailMete
   DetailTone } from './ProfileDetailParts';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
+import { ProfileSourceViewer } from './ProfileSourceViewer';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -223,16 +224,12 @@ export struct ProfileDetails {
 
   @Builder
   SourcePreview() {
-    Scroll() {
-      Text(this.sourceText)
-        .fontFamily('monospace')
-        .fontSize(14)
-        .fontColor($r('sys.color.font_primary'))
-        .copyOption(CopyOptions.LocalDevice)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 24 })
-    }
-    .width('100%').height('100%').align(Alignment.TopStart)
+    ProfileSourceViewer({
+      titleText: this.titleText,
+      sourceText: this.sourceText,
+      reduceMotion: this.reduceMotion,
+      onClose: (): void => { this.sourceShown = false; }
+    })
   }
 
   @Builder
@@ -542,7 +539,14 @@ export struct ProfileDetails {
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onAppear((): void => { this.entered = true; })
-    .bindSheet($$this.sourceShown, this.SourcePreview(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.item.name },
-      height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
+    .bindSheet($$this.sourceShown, this.SourcePreview(), {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+      preferType: SheetType.BOTTOM,
+      height: SheetSize.LARGE,
+      systemMaterial: this.appStyle.sheetMaterial(),
+      showClose: false,
+      keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+      onDisappear: (): void => { this.sourceText = ''; }
+    })
   }
 }

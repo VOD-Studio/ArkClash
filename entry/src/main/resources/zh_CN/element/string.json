@@ -8111,6 +8111,58 @@
     {
       "name": "theme_custom_too_light",
       "value": "颜色太浅，按钮上的白字会看不清"
+    },
+    {
+      "name": "source_viewer_meta",
+      "value": "%1$s 行 · %2$s"
+    },
+    {
+      "name": "source_viewer_empty",
+      "value": "源文件为空"
+    },
+    {
+      "name": "source_viewer_search_hint",
+      "value": "搜索源码内容"
+    },
+    {
+      "name": "source_viewer_search_action",
+      "value": "搜索源码"
+    },
+    {
+      "name": "source_viewer_search_prev",
+      "value": "上一个匹配"
+    },
+    {
+      "name": "source_viewer_search_next",
+      "value": "下一个匹配"
+    },
+    {
+      "name": "source_viewer_search_clear",
+      "value": "清空搜索"
+    },
+    {
+      "name": "source_viewer_line_numbers",
+      "value": "显示行号"
+    },
+    {
+      "name": "source_viewer_font_compact",
+      "value": "紧凑"
+    },
+    {
+      "name": "source_viewer_copy_short",
+      "value": "复制"
+    },
+    {
+      "name": "source_viewer_copied_line",
+      "value": "已复制第 %s 行"
+    },
+    {
+      "name": "source_viewer_scroll_top",
+      "value": "回到顶部"
+    },
+    {
+      "name": "source_viewer_no_matches",
+      "value": "无匹配"
     }
   ]
 }
