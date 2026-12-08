@@ -24,8 +24,10 @@ import (
 
 // Server 持有控制面路由所需的引擎实例与无锁探测处理器。
 type Server struct {
-	eng   *engine.Engine
-	probe *probe.Handler
+	eng            *engine.Engine
+	probe          *probe.Handler
+	memoryReader   atomic.Pointer[MemoryReader]
+	memoryInterval time.Duration
 }
 
 var (
@@ -88,6 +90,7 @@ func (s *Server) subfetchView() subfetch.RuntimeView {
 func (s *Server) Mount(r chi.Router) {
 	r.Route("/arkclash", func(r chi.Router) {
 		r.Get("/status", s.getStatus)
+		r.Get("/memory", s.getMemory)
 		r.Get("/proxies", s.getProxySnapshot)
 		r.Post("/proxies/definition", s.postProxyDefinition)
 		r.Post("/proxies/tailscale-login", s.postTailscaleLogin)

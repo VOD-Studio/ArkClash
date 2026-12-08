@@ -44,8 +44,8 @@ const (
 
 var (
 	cmdClashOhosCgoFiles = []string{"lib.go"}
-	platformOhosCgoFiles = []string{"hilog.go", "socket.go", "system_dns.go", "tailscale_network.go"}
-	platformOhosAllFiles = []string{"hilog.go", "loopback.go", "socket.go", "system_dns.go", "tailscale_network.go"}
+	platformOhosCgoFiles = []string{"hilog.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
+	platformOhosAllFiles = []string{"hilog.go", "loopback.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
 	hostCgoPkgs          = map[string]bool{
 		cmdBackupStorePkg: true,
 		scriptPkg:         true,
@@ -122,6 +122,7 @@ var (
 		"internal/geo/settings.go:IDs":                          true,
 		"internal/platform/hilog.go:hilogOnce":                  true,
 		"internal/platform/loopback.go:disableLoopBackDetector": true,
+		"internal/platform/socket.go:protectSlots":              true,
 		"internal/platform/system_dns.go:systemDNSWatcher":      true,
 		"internal/platform/tailscale_network.go:tailnetWatches": true,
 		"internal/script/script.go:statusCodes":                 true,
