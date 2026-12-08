@@ -2,24 +2,24 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { LengthMetrics } from '@kit.ArkUI';
-import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { formatBytes } from '../../components/Format';
+import { AppearanceState, appAppearance } from './AppearanceState';
+import { formatBytes } from './Format';
 import {
   HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuCheckMark
-} from '../../components/HeaderMenu';
-import { ListSource } from '../../components/ListSource';
-import { menuIcon } from '../../components/MenuIcon';
-import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from '../../components/SheetParts';
-import { SymbolIcon } from '../../components/SymbolIcon';
-import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
+} from './HeaderMenu';
+import { ListSource } from './ListSource';
+import { menuIcon } from './MenuIcon';
+import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from './SheetParts';
+import { SymbolIcon } from './SymbolIcon';
+import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER } from './Theme';
 import {
-  activeSectionForLine, findYamlMatches, parseYamlSourceDocument, YamlSearchMatch, YamlSection, YamlSourceLine
+  activeSectionForLine, findYamlMatches, parseYamlSourceDocument, YamlSearchMatch, YamlSection, YamlSourceLine,
+  YamlSourceMode
 } from './YamlSourceModel';
-import { YamlStyledRenderer } from './YamlSourceStyle';
+import {
+  SOURCE_DEFAULT_FONT_INDEX, SOURCE_FONT_SIZES, SOURCE_LINE_HEIGHTS, SOURCE_PREFS_NAME, YamlStyledRenderer
+} from './YamlSourceStyle';
 
-const FONT_SIZE_PRESETS: number[] = [12, 13.5, 15.5];
-const LINE_HEIGHT_PRESETS: number[] = [19, 21, 24];
-const DEFAULT_FONT_INDEX = 1;
 const COPY_RESET_MS = 1600;
 const SEARCH_DEBOUNCE_MS = 140;
 const SEARCH_MATCH_LIMIT = 5000;
@@ -32,17 +32,17 @@ const SHEET_NESTED_SCROLL: NestedScrollOptions = {
   scrollBackward: NestedScrollMode.SELF_FIRST
 };
 
-let sourceSearchSeq = 0;
+let sourceViewerSearchSeq = 0;
 
 @ReusableV2
 @ComponentV2
-struct YamlCodeLineRow {
+struct SourceCodeLineRow {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require line: YamlSourceLine;
   @Param @Require renderer: YamlStyledRenderer;
   @Param styleRevision: number = 0;
-  @Param codeFontSize: number = 13.5;
-  @Param codeLineHeight: number = 21;
+  @Param codeFontSize: number = SOURCE_FONT_SIZES[SOURCE_DEFAULT_FONT_INDEX];
+  @Param codeLineHeight: number = SOURCE_LINE_HEIGHTS[SOURCE_DEFAULT_FONT_INDEX];
   @Param showLineNumbers: boolean = true;
   @Param gutterWidth: number = 42;
   @Param wrapLines: boolean = true;
@@ -139,11 +139,17 @@ struct YamlCodeLineRow {
   }
 }
 
+/** 通用原生虚拟化只读源码查看器，供配置源文件、运行时配置与规则集预览共用。 */
 @ComponentV2
-export struct ProfileSourceViewer {
+export struct SourceCodeViewer {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param @Require titleText: string;
+  @Param titleText: ResourceStr = '';
+  @Param subtitleText: ResourceStr = '';
   @Param @Require sourceText: string;
+  @Param mode: YamlSourceMode = 'yaml';
+  @Param showHeader: boolean = true;
+  @Param noticeText: ResourceStr = '';
+  @Param noticeTone: 'neutral' | 'warning' = 'neutral';
   @Param reduceMotion: boolean = false;
   @Event onClose: () => void = (): void => {};
 
@@ -165,7 +171,7 @@ export struct ProfileSourceViewer {
 
   @Local private showLineNumbers: boolean = true;
   @Local private wrapLines: boolean = true;
-  @Local private fontIndex: number = DEFAULT_FONT_INDEX;
+  @Local private fontIndex: number = SOURCE_DEFAULT_FONT_INDEX;
   @Local private styleRevision: number = 0;
   @Local private copiedAll: boolean = false;
   @Local private copyTick: number = 0;
@@ -177,7 +183,7 @@ export struct ProfileSourceViewer {
   private readonly hScroller: Scroller = new Scroller();
   private readonly outlineScroller: Scroller = new Scroller();
   private readonly context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-  private readonly searchInputId: string = `source_viewer_search_${++sourceSearchSeq}`;
+  private readonly searchInputId: string = `source_viewer_search_${++sourceViewerSearchSeq}`;
   private readonly copyEffect: ReplaceSymbolEffect = new ReplaceSymbolEffect(EffectScope.WHOLE);
 
   private settings: preferences.Preferences | undefined = undefined;
@@ -205,7 +211,7 @@ export struct ProfileSourceViewer {
     this.renderer.clearCache();
   }
 
-  @Monitor('sourceText')
+  @Monitor('sourceText', 'mode')
   onSourceChanged(): void {
     if (!this.mounted) { return; }
     this.parseDocument();
@@ -232,11 +238,11 @@ export struct ProfileSourceViewer {
   }
 
   private currentFontSize(): number {
-    return FONT_SIZE_PRESETS[this.fontIndex] ?? FONT_SIZE_PRESETS[DEFAULT_FONT_INDEX];
+    return SOURCE_FONT_SIZES[this.fontIndex] ?? SOURCE_FONT_SIZES[SOURCE_DEFAULT_FONT_INDEX];
   }
 
   private currentLineHeight(): number {
-    return LINE_HEIGHT_PRESETS[this.fontIndex] ?? LINE_HEIGHT_PRESETS[DEFAULT_FONT_INDEX];
+    return SOURCE_LINE_HEIGHTS[this.fontIndex] ?? SOURCE_LINE_HEIGHTS[SOURCE_DEFAULT_FONT_INDEX];
   }
 
   private syncRendererConfig(): void {
@@ -246,7 +252,7 @@ export struct ProfileSourceViewer {
   }
 
   private parseDocument(): void {
-    const doc = parseYamlSourceDocument(this.sourceText);
+    const doc = parseYamlSourceDocument(this.sourceText, this.mode);
     this.sections = doc.sections;
     this.lineCount = doc.lines.length;
     this.byteSize = doc.byteSize;
@@ -262,14 +268,14 @@ export struct ProfileSourceViewer {
 
   private async loadPreferences(): Promise<void> {
     try {
-      this.settings = await preferences.getPreferences(this.context, { name: 'source-viewer' });
+      this.settings = await preferences.getPreferences(this.context, { name: SOURCE_PREFS_NAME });
       const wrap = await this.settings.get('wrap', true) as boolean;
       const lineNums = await this.settings.get('lineNumbers', true) as boolean;
-      const font = await this.settings.get('font', DEFAULT_FONT_INDEX) as number;
+      const font = await this.settings.get('font', SOURCE_DEFAULT_FONT_INDEX) as number;
       if (!this.mounted) { return; }
       this.wrapLines = wrap;
       this.showLineNumbers = lineNums;
-      this.fontIndex = FONT_SIZE_PRESETS[font] !== undefined ? font : DEFAULT_FONT_INDEX;
+      this.fontIndex = SOURCE_FONT_SIZES[font] !== undefined ? font : SOURCE_DEFAULT_FONT_INDEX;
       this.syncRendererConfig();
     } catch (_error) {
       this.settings = undefined;
@@ -512,19 +518,19 @@ export struct ProfileSourceViewer {
         })
       MenuItemGroup({ header: $r('app.string.script_editor_font') }) {
         MenuItem({
-          content: $r('app.string.source_viewer_font_compact'),
+          content: $r('app.string.script_font_standard'),
           symbolEndIcon: headerMenuCheckMark(this.fontIndex === 0, this.appStyle.palette.brand)
         })
           .accessibilitySelected(this.fontIndex === 0)
           .onClick((): void => { this.fontIndex = 0; this.savePreferences(); })
         MenuItem({
-          content: $r('app.string.script_font_standard'),
+          content: $r('app.string.script_font_large'),
           symbolEndIcon: headerMenuCheckMark(this.fontIndex === 1, this.appStyle.palette.brand)
         })
           .accessibilitySelected(this.fontIndex === 1)
           .onClick((): void => { this.fontIndex = 1; this.savePreferences(); })
         MenuItem({
-          content: $r('app.string.script_font_large'),
+          content: $r('app.string.script_font_extra_large'),
           symbolEndIcon: headerMenuCheckMark(this.fontIndex === 2, this.appStyle.palette.brand)
         })
           .accessibilitySelected(this.fontIndex === 2)
@@ -600,6 +606,81 @@ export struct ProfileSourceViewer {
     }
     .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 18, bottom: 10 })
+  }
+
+  @Builder
+  EmbeddedHeader() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        if (this.subtitleText !== '') {
+          Text(this.subtitleText)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .lineHeight(18)
+            .fontWeight(500)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        Text($r('app.string.source_viewer_meta', `${this.lineCount}`, formatBytes(this.byteSize)))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .lineHeight(16)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Row({ space: HEADER_GAP }) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolIcon({
+            symbol: $r('sys.symbol.magnifyingglass'),
+            iconSize: 20,
+            iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+          })
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .backgroundColor(this.searchOpen ?
+          this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
+        .accessibilityText($r('app.string.source_viewer_search_action'))
+        .enabled(this.lineCount > 0)
+        .onClick((): void => { this.toggleSearch(); })
+
+        HeaderMoreButton({
+          menu: (): void => this.ViewerMenu(),
+          motionEnabled: !this.reduceMotion
+        })
+      }
+    }
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 10 })
+  }
+
+  @Builder
+  NoticeBanner() {
+    Row({ space: 8 }) {
+      SymbolIcon({
+        symbol: $r('sys.symbol.exclamationmark_triangle'),
+        iconSize: 16,
+        iconColor: this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary')
+      })
+      Text(this.noticeText)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12.5)
+        .lineHeight(18)
+        .fontColor(this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .borderRadius(14)
+    .backgroundColor(this.noticeTone === 'warning' ?
+      $r('app.color.warning_soft') : this.appStyle.palette.cardBackground)
   }
 
   @Builder
@@ -765,7 +846,19 @@ export struct ProfileSourceViewer {
 
   build() {
     Column() {
-      this.ViewerHeader()
+      if (this.showHeader) {
+        this.ViewerHeader()
+      } else {
+        this.EmbeddedHeader()
+      }
+
+      if (this.noticeText !== '') {
+        Column() {
+          this.NoticeBanner()
+        }
+        .width('100%')
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
+      }
 
       if (this.searchOpen) {
         Column() {
@@ -806,7 +899,7 @@ export struct ProfileSourceViewer {
                 List({ scroller: this.listScroller }) {
                   LazyForEach(this.lineSource, (line: YamlSourceLine) => {
                     ListItem() {
-                      YamlCodeLineRow({
+                      SourceCodeLineRow({
                         line: line,
                         renderer: this.renderer,
                         styleRevision: this.styleRevision,

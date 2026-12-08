@@ -1,7 +1,13 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { tokenizeYamlLine, YamlSourceLine, YamlTokenKind } from './YamlSourceModel';
 
-interface YamlSyntaxPalette {
+// 所有只读源码查看器与可编辑源码编辑器共用同一套字号档位和偏好存储。
+export const SOURCE_PREFS_NAME = 'script-editor';
+export const SOURCE_FONT_SIZES: number[] = [13.5, 15.5, 18];
+export const SOURCE_LINE_HEIGHTS: number[] = [21, 24, 28];
+export const SOURCE_DEFAULT_FONT_INDEX = 0;
+
+export interface YamlSyntaxPalette {
   readonly plain: string;
   readonly sectionKey: string;
   readonly key: string;
@@ -19,7 +25,7 @@ interface YamlSyntaxPalette {
   readonly activeMatchInk: string;
 }
 
-const LIGHT_PALETTE: YamlSyntaxPalette = {
+export const SOURCE_LIGHT_PALETTE: YamlSyntaxPalette = {
   plain: '#1F2328',
   sectionKey: '#0550AE',
   key: '#A3371B',
@@ -37,7 +43,7 @@ const LIGHT_PALETTE: YamlSyntaxPalette = {
   activeMatchInk: '#111111'
 };
 
-const DARK_PALETTE: YamlSyntaxPalette = {
+export const SOURCE_DARK_PALETTE: YamlSyntaxPalette = {
   plain: '#E6EDF3',
   sectionKey: '#79C0FF',
   key: '#FFA198',
@@ -61,27 +67,27 @@ const LINE_HIGHLIGHT_CAP = 64;
 /** 维护共享 TextStyle 与单行 LRU 缓存，确保每行仅渲染一个 Text 节点。 */
 export class YamlStyledRenderer {
   private dark: boolean = false;
-  private fontSize: number = 13.5;
-  private lineHeight: number = 21;
+  private fontSize: number = SOURCE_FONT_SIZES[SOURCE_DEFAULT_FONT_INDEX];
+  private lineHeight: number = SOURCE_LINE_HEIGHTS[SOURCE_DEFAULT_FONT_INDEX];
   private styles: Map<YamlTokenKind, TextStyle> = new Map<YamlTokenKind, TextStyle>();
   private baseStyle: TextStyle = new TextStyle({
-    fontColor: LIGHT_PALETTE.plain,
+    fontColor: SOURCE_LIGHT_PALETTE.plain,
     fontFamily: 'monospace',
-    fontSize: LengthMetrics.fp(13.5)
+    fontSize: LengthMetrics.fp(SOURCE_FONT_SIZES[SOURCE_DEFAULT_FONT_INDEX])
   });
   private activeMatchTextStyle: TextStyle = new TextStyle({
-    fontColor: LIGHT_PALETTE.activeMatchInk,
+    fontColor: SOURCE_LIGHT_PALETTE.activeMatchInk,
     fontFamily: 'monospace',
-    fontSize: LengthMetrics.fp(13.5),
+    fontSize: LengthMetrics.fp(SOURCE_FONT_SIZES[SOURCE_DEFAULT_FONT_INDEX]),
     fontWeight: 600
   });
-  private lineHeightStyle: LineHeightStyle = new LineHeightStyle(LengthMetrics.vp(21));
+  private lineHeightStyle: LineHeightStyle = new LineHeightStyle(LengthMetrics.vp(SOURCE_LINE_HEIGHTS[SOURCE_DEFAULT_FONT_INDEX]));
   private matchBgStyle: BackgroundColorStyle = new BackgroundColorStyle({
-    color: LIGHT_PALETTE.matchFill,
+    color: SOURCE_LIGHT_PALETTE.matchFill,
     radius: 3
   });
   private activeMatchBgStyle: BackgroundColorStyle = new BackgroundColorStyle({
-    color: LIGHT_PALETTE.activeMatchFill,
+    color: SOURCE_LIGHT_PALETTE.activeMatchFill,
     radius: 3
   });
   private readonly cache: Map<string, StyledString> = new Map<string, StyledString>();
@@ -107,7 +113,7 @@ export class YamlStyledRenderer {
   }
 
   private rebuildStyles(): void {
-    const palette = this.dark ? DARK_PALETTE : LIGHT_PALETTE;
+    const palette = this.dark ? SOURCE_DARK_PALETTE : SOURCE_LIGHT_PALETTE;
     const size = LengthMetrics.fp(this.fontSize);
     // StyledString 省略 fontSize/fontFamily 时会回退到系统默认值，因此每个 TextStyle 都显式携带字体参数。
     const makeStyle = (color: string, weight: number = 400, italic: boolean = false): TextStyle => {
@@ -157,7 +163,7 @@ export class YamlStyledRenderer {
     ];
 
     if (line.text.length > 0) {
-      const tokens = tokenizeYamlLine(line.text, line.inBlockScalar, line.inRulesSection);
+      const tokens = tokenizeYamlLine(line.text, line.inBlockScalar, line.inRulesSection, line.plainRule);
       for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
         const textStyle = this.styles.get(token.kind);

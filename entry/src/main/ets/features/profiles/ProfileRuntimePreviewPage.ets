@@ -1,15 +1,15 @@
+import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { connection } from '../../client/Connection';
 import { fetchProfilePreview, isPreviewHostUnavailable, ProfilePreviewGuard, RuntimeProfilePreview }
   from '../../client/ProfilePreview';
-import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
+import { SourceCodeViewer } from '../../components/SourceCodeViewer';
+import { SymbolIcon } from '../../components/SymbolIcon';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { configScriptError } from './ScriptMessages';
-import { YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
-import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct ProfileRuntimePreviewPage {
@@ -22,20 +22,24 @@ export struct ProfileRuntimePreviewPage {
   @Local private hostUnavailable: boolean = false;
   @Local private failureText: ResourceStr = '';
   @Local private preview: RuntimeProfilePreview | undefined = undefined;
+  @Local private reduceMotion: boolean = false;
   private mounted: boolean = false;
-  private shown: boolean = false;
   private guard: ProfilePreviewGuard = new ProfilePreviewGuard();
-  private editorController: YamlCodeEditorController = new YamlCodeEditorController();
   private context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+  private readonly reductionListener = (enabled: boolean): void => {
+    this.reduceMotion = enabled;
+  };
 
   aboutToAppear(): void {
     this.mounted = true;
+    this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
+    accessibility.onAnimationReduceStateChange(this.reductionListener);
     this.load();
   }
 
   aboutToDisappear(): void {
     this.mounted = false;
-    this.shown = false;
+    accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.guard.cancel();
   }
 
@@ -55,11 +59,7 @@ export struct ProfileRuntimePreviewPage {
     try {
       const result = await fetchProfilePreview(this.context.filesDir, target);
       if (!this.mounted || !this.guard.accepts(token, target)) { return; }
-      const hadPreview = this.preview !== undefined;
       this.preview = result;
-      if (hadPreview) {
-        await this.editorController.reloadText(result.yaml);
-      }
     } catch (error) {
       if (!this.mounted || !this.guard.accepts(token, target)) { return; }
       this.preview = undefined;
@@ -121,27 +121,10 @@ export struct ProfileRuntimePreviewPage {
     }.height('100%').padding({ right: PAGE_GUTTER })
   }
 
-  @Builder
-  PreviewStatus() {
-    if (this.preview !== undefined) {
-      Column({ space: 6 }) {
-        Text(this.versionSummary(this.preview)).fontFamily(this.appStyle.fontFamily)
-          .fontSize(13).lineHeight(18).fontColor($r('sys.color.font_secondary'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        if (!this.preview.applied) {
-          Text($r('app.string.profile_preview_not_applied')).fontFamily(this.appStyle.fontFamily)
-            .fontSize(13).lineHeight(18).fontColor($r('app.color.warning')).width('100%')
-        }
-      }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8, bottom: 4 })
-    }
-  }
-
   build() {
     ScrollDestination({
       heading: (): void => this.HeaderTitle(),
-      actions: (): void => this.HeaderMenus(),
-      pageShown: (): void => { this.shown = true; },
-      pageHidden: (): void => { this.shown = false; }
+      actions: (): void => this.HeaderMenus()
     }) {
       Column() {
         if (this.loading || this.startingCore) {
@@ -168,15 +151,15 @@ export struct ProfileRuntimePreviewPage {
             Button($r('app.string.action_retry')).height(44).onClick((): void => { this.load(); })
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
         } else if (this.preview !== undefined) {
-          ScrollControls({ controls: (): void => this.PreviewStatus() }) {
-            YamlCodeEditor({
-              initialText: this.preview.yaml,
-              readOnly: true,
-              editorEnabled: true,
-              foreground: this.foreground && this.shown,
-              controller: this.editorController
-            })
-          }
+          SourceCodeViewer({
+            sourceText: this.preview.yaml,
+            subtitleText: this.versionSummary(this.preview),
+            mode: 'yaml',
+            showHeader: false,
+            noticeText: this.preview.applied ? '' : $r('app.string.profile_preview_not_applied'),
+            noticeTone: 'warning',
+            reduceMotion: this.reduceMotion
+          })
         }
       }.width('100%').height('100%')
     }

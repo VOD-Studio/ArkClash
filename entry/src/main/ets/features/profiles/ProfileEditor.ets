@@ -315,7 +315,6 @@ export struct ProfileEditor {
       .layoutWeight(1)
       .visibility(this.sourcePanel === 'text' ? Visibility.Visible : Visibility.None)
     }
-    .padding({ bottom: 16 })
     .height('100%')
   }
 
@@ -427,7 +426,9 @@ export struct ProfileEditor {
         .width('100%')
         .bindSheet($$this.sourceShown, this.SourceEditor(), {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          preferType: SheetType.BOTTOM,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           onWillDismiss: (action: DismissSheetAction): void => this.closeSource((): void => action.dismiss())
         })
       }

@@ -1,18 +1,51 @@
 import { StreamLanguage } from '@codemirror/language';
 
-// 面向 mihomo YAML 配置的轻量高亮器：按行扫描，编辑大配置时不构建整棵语法树。
+// 面向 mihomo YAML 配置的轻量高亮器：按行扫描，配色语义与原生 SourceCodeViewer 保持一致。
 const YAML_BOOL_OR_NULL = /^(?:true|false|yes|no|on|off|null|~)(?=\s*(?:#.*)?$|[\],}])/i;
 const YAML_NUMBER = /^(?:[-+]?(?:0x[0-9a-fA-F]+|0o[0-7]+|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?))(?=\s*(?:#.*)?$|[\],}])/;
-const YAML_KEY = /^(?:[^:#\[\]{},\s][^:#\[\]{},]*?)(?=\s*:(?:\s|$))/;
+const YAML_KEY = /^(?:[^:#\[\]{},\s][^:#\[\]{},]*?)(?=\s*:(?:\s|$|[\],}]))/;
+const YAML_RULE_TYPES = new Set([
+  'DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'DOMAIN-REGEX',
+  'GEOSITE', 'GEOIP', 'IP-CIDR', 'IP-CIDR6', 'IP-SUFFIX', 'IP-ASN',
+  'SRC-IP-CIDR', 'SRC-IP-CIDR6', 'SRC-PORT', 'DST-PORT', 'IN-PORT', 'IN-TYPE', 'IN-USER', 'IN-NAME',
+  'NETWORK', 'UID', 'PROCESS-NAME', 'PROCESS-NAME-REGEX', 'PROCESS-PATH', 'PROCESS-PATH-REGEX',
+  'DSCP', 'RULE-SET', 'SUB-RULE', 'AND', 'OR', 'NOT', 'MATCH',
+]);
 
 export const yamlLanguage = StreamLanguage.define({
   name: 'yaml',
   startState() {
-    return { blockIndent: -1, afterColon: false };
+    return {
+      blockIndent: -1,
+      afterColon: false,
+      afterListDash: false,
+      flowStack: [],
+      currentSection: '',
+      ruleLine: false,
+      ruleSegment: 0,
+      ruleParenDepth: 0,
+    };
+  },
+  copyState(state) {
+    return {
+      blockIndent: state.blockIndent,
+      afterColon: state.afterColon,
+      afterListDash: state.afterListDash,
+      flowStack: state.flowStack.slice(),
+      currentSection: state.currentSection,
+      ruleLine: state.ruleLine,
+      ruleSegment: state.ruleSegment,
+      ruleParenDepth: state.ruleParenDepth,
+    };
   },
   token(stream, state) {
     if (stream.sol()) {
       state.afterColon = false;
+      state.afterListDash = false;
+      state.flowStack = [];
+      state.ruleLine = false;
+      state.ruleSegment = 0;
+      state.ruleParenDepth = 0;
       const indent = stream.indentation();
       if (state.blockIndent >= 0) {
         if (stream.match(/^\s*$/)) return null;
@@ -22,18 +55,72 @@ export const yamlLanguage = StreamLanguage.define({
         }
         state.blockIndent = -1;
       }
-      if (stream.match(/^(?:---|\.\.\.)(?=\s|$)/)) return 'meta';
+      if (stream.match(/^(?:---|\.\.\.)(?=\s|$)/)) {
+        state.currentSection = '';
+        return 'meta';
+      }
+      if (indent === 0) {
+        const line = stream.string;
+        const m = /^(['"]?)([^:#\[\]{},\s][^:#\[\]{},]*?)\1\s*:(?:\s|$|[\],}])/.exec(line);
+        if (m) state.currentSection = m[2].trim();
+      }
+      if (state.currentSection === 'rules' || state.currentSection === 'sub-rules' || state.currentSection === 'payload') {
+        const trimmed = stream.string.trimStart();
+        if (/^-\s+(?!\{|\[)/.test(trimmed)) {
+          const rest = trimmed.replace(/^-\s+/, '').replace(/\s+#.*$/, '').trim();
+          const unwrapped = ((rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'")))
+            ? rest.slice(1, -1) : rest;
+          const head = unwrapped.split(',')[0].trim().toUpperCase();
+          if (YAML_RULE_TYPES.has(head) && !/^[^:#\[\]{},]+:(?:\s|$)/.test(rest)) {
+            state.ruleLine = true;
+          }
+        }
+      }
     }
 
     if (stream.eatSpace()) return null;
 
     const ch = stream.peek();
-    if (ch === '#') {
+    if (ch === '#' && (stream.pos === 0 || /\s/.test(stream.string[stream.pos - 1]))) {
       stream.skipToEnd();
       return 'comment';
     }
 
+    if (state.ruleLine) {
+      if (!state.afterListDash && ch === '-' && stream.match(/^-(?=\s|$)/)) {
+        state.afterListDash = true;
+        return 'punctuation';
+      }
+      if (ch === '"' || ch === "'") {
+        stream.next();
+        return 'string';
+      }
+      if (ch === ',' && state.ruleParenDepth === 0) {
+        stream.next();
+        state.ruleSegment++;
+        return 'punctuation';
+      }
+      let start = stream.pos;
+      while (!stream.eol()) {
+        const c = stream.peek();
+        if (c === '(') state.ruleParenDepth++;
+        else if (c === ')' && state.ruleParenDepth > 0) state.ruleParenDepth--;
+        else if (c === ',' && state.ruleParenDepth === 0) break;
+        else if ((c === '"' || c === "'") && stream.pos > start) break;
+        else if (c === '#' && stream.pos > 0 && /\s/.test(stream.string[stream.pos - 1])) break;
+        stream.next();
+      }
+      const raw = stream.current().trim();
+      if (!raw) return null;
+      if (state.ruleSegment === 0 && YAML_RULE_TYPES.has(raw.toUpperCase())) return 'typeName';
+      if (raw === 'DIRECT') return 'inserted';
+      if (raw === 'REJECT' || raw === 'REJECT-DROP') return 'deleted';
+      if (raw === 'no-resolve' || raw === 'src') return 'meta';
+      return 'string';
+    }
+
     if (ch === '"' || ch === "'") {
+      const startPos = stream.pos;
       const quote = stream.next();
       while (!stream.eol()) {
         const next = stream.next();
@@ -47,8 +134,9 @@ export const yamlLanguage = StreamLanguage.define({
           }
         }
       }
-      if (!state.afterColon && stream.match(/^\s*(?=:(\s|$))/, false)) {
-        return 'propertyName';
+      const inFlowObj = state.flowStack.length > 0 && state.flowStack[state.flowStack.length - 1] === '{';
+      if ((!state.afterColon || inFlowObj) && stream.match(/^\s*(?=:(\s|$|[\],}]))/, false)) {
+        return startPos === 0 ? 'heading' : 'propertyName';
       }
       return 'string';
     }
@@ -63,31 +151,47 @@ export const yamlLanguage = StreamLanguage.define({
     if (state.afterColon && (ch === '|' || ch === '>')) {
       if (stream.match(/^[|>][+-]?\d*(?=\s*(?:#.*)?$)/)) {
         state.blockIndent = stream.indentation();
-        return 'operator';
+        return 'meta';
       }
     }
 
     if (ch === '-' && stream.match(/^-(?=\s|$)/)) {
+      if (!state.afterColon) state.afterListDash = true;
       return 'punctuation';
     }
-    if (ch === ':' && stream.match(/^:(?=\s|$)/)) {
+    if (ch === ':' && stream.match(/^:(?=\s|$|[\],}])/)) {
       state.afterColon = true;
       return 'punctuation';
     }
-    if (ch === '[' || ch === ']' || ch === '{' || ch === '}' || ch === ',') {
+    if (ch === '{' || ch === '[' || ch === '}' || ch === ']' || ch === ',') {
       stream.next();
+      if (ch === '{') {
+        state.flowStack.push('{');
+        state.afterColon = false;
+      } else if (ch === '[') {
+        state.flowStack.push('[');
+      } else if (ch === '}' || ch === ']') {
+        if (state.flowStack.length > 0) state.flowStack.pop();
+      } else if (ch === ',') {
+        if (state.flowStack.length > 0 && state.flowStack[state.flowStack.length - 1] === '{') {
+          state.afterColon = false;
+        }
+      }
       return 'punctuation';
     }
 
-    if (!state.afterColon && stream.match(YAML_KEY)) {
-      return 'propertyName';
+    if (!state.afterColon) {
+      const startPos = stream.pos;
+      if (stream.match(YAML_KEY)) {
+        return startPos === 0 ? 'heading' : 'propertyName';
+      }
     }
 
-    if (stream.match(YAML_BOOL_OR_NULL)) return 'atom';
+    if (stream.match(YAML_BOOL_OR_NULL)) return 'bool';
     if (stream.match(YAML_NUMBER)) return 'number';
 
-    stream.match(/^[^#\[\]{},:\s]+/) || stream.next();
-    return state.afterColon ? 'string' : null;
+    stream.match(/^[^\[\]{},\s]+/) || stream.next();
+    return (state.afterColon || state.afterListDash || state.flowStack.length > 0) ? 'string' : null;
   },
   languageData: {
     commentTokens: { line: '#' },

@@ -11,7 +11,7 @@ import { DETAIL_CARD_RADIUS, DetailAction, DetailChip, DetailInfoRow, DetailMete
   DetailTone } from './ProfileDetailParts';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
-import { ProfileSourceViewer } from './ProfileSourceViewer';
+import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -224,9 +224,11 @@ export struct ProfileDetails {
 
   @Builder
   SourcePreview() {
-    ProfileSourceViewer({
+    SourceCodeViewer({
       titleText: this.titleText,
       sourceText: this.sourceText,
+      mode: 'yaml',
+      showHeader: true,
       reduceMotion: this.reduceMotion,
       onClose: (): void => { this.sourceShown = false; }
     })

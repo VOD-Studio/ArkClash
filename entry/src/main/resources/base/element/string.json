@@ -8183,6 +8183,34 @@
     {
       "name": "source_viewer_no_matches",
       "value": "No matches"
+    },
+    {
+      "name": "source_editor_replace_hint",
+      "value": "Replace with"
+    },
+    {
+      "name": "source_editor_replace",
+      "value": "Replace"
+    },
+    {
+      "name": "source_editor_replace_all",
+      "value": "Replace all"
+    },
+    {
+      "name": "source_editor_toggle_replace",
+      "value": "Toggle replace"
+    },
+    {
+      "name": "source_editor_replaced",
+      "value": "Replaced %s matches"
+    },
+    {
+      "name": "rule_set_edit_source",
+      "value": "Edit rule content"
+    },
+    {
+      "name": "rule_set_content_empty",
+      "value": "Tap to edit rules"
     }
   ]
 }

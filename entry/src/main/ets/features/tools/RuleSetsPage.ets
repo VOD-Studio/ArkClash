@@ -1,3 +1,4 @@
+import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { url } from '@kit.ArkTS';
 import {
@@ -12,10 +13,16 @@ import {
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
+import { SourceCodeEditor, SourceCodeEditorController, SourceCodeLanguage } from '../../components/SourceCodeEditor';
+import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { EmptyState } from '../../components/EmptyState';
-import { formatUpdatedAgo } from '../../components/Format';
+import { formatBytes, formatUpdatedAgo } from '../../components/Format';
 import { KeyedListSource } from '../../components/KeyedListSource';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import {
+  COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER,
+  SHEET_HEADER_HEIGHT
+} from '../../components/Theme';
+import { utf8ByteLength, YamlSourceMode } from '../../components/YamlSourceModel';
 import { pickDocumentFile, documentFileName } from '../../client/DocumentPicker';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -72,16 +79,29 @@ export struct RuleSetsPage {
   @Local private last: string = '';
   @Local private actionItem?: RuleSetItem;
   @Local private actionSheetShown: boolean = false;
+  @Local private previewShown: boolean = false;
+  @Local private sourceEditorShown: boolean = false;
+  @Local private reduceMotion: boolean = false;
 
   private catalog: RuleSetCatalog = cachedRuleSetCatalog ?? { revision: 'default', items: [] };
   private shown: boolean = false;
   private rows: KeyedListSource<RuleSetRowItem> = new KeyedListSource<RuleSetRowItem>();
   private fileUri: string = '';
+  private readonly sourceController: SourceCodeEditorController = new SourceCodeEditorController();
+  private readonly reductionListener = (enabled: boolean): void => {
+    this.reduceMotion = enabled;
+  };
 
   aboutToAppear(): void {
+    this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
+    accessibility.onAnimationReduceStateChange(this.reductionListener);
     if (cachedRuleSetCatalog !== undefined) {
       this.publish(cachedRuleSetCatalog);
     }
+  }
+
+  aboutToDisappear(): void {
+    accessibility.offAnimationReduceStateChange(this.reductionListener);
   }
 
   @Computed
@@ -213,7 +233,49 @@ export struct RuleSetsPage {
     this.dirty = false;
     this.confirmDiscard = false;
     this.issue = '';
-    this.sheetShown = true;
+    if (mode === 'preview') {
+      this.sheetShown = false;
+      this.previewShown = true;
+    } else {
+      this.previewShown = false;
+      this.sheetShown = true;
+    }
+  }
+
+  private ruleSetSourceMode(): YamlSourceMode {
+    if (this.format === 'yaml') { return 'yaml'; }
+    if (this.format === 'text') { return 'rules'; }
+    return /^\s*payload\s*:/m.test(this.sourceText) ? 'yaml' : 'rules';
+  }
+
+  private ruleSetEditLanguage(): SourceCodeLanguage {
+    return this.ruleSetSourceMode() === 'yaml' ? 'yaml' : 'rules';
+  }
+
+  private sourceSummaryText(): ResourceStr {
+    if (this.sourceText.trim() === '') {
+      return $r('app.string.rule_set_content_empty');
+    }
+    const lines = this.sourceText.split('\n').length;
+    return $r('app.string.source_viewer_meta', `${lines}`, formatBytes(utf8ByteLength(this.sourceText)));
+  }
+
+  private openSourceEditor(): void {
+    this.sourceController.setFallback(this.sourceText);
+    this.sourceEditorShown = true;
+  }
+
+  private async confirmSourceEditor(): Promise<void> {
+    try {
+      const text = await this.sourceController.readText();
+      if (text !== this.sourceText) {
+        this.sourceText = text;
+        this.markChanged();
+      }
+    } catch (_error) {
+      // 读取失败保留已有内容。
+    }
+    this.sourceEditorShown = false;
   }
 
   private async openItem(item: RuleSetItem): Promise<void> {
@@ -598,18 +660,101 @@ export struct RuleSetsPage {
       }.width('100%')
     }
     if (this.sheetMode === 'edit' || this.sheetMode === 'new') {
-      TextArea({ text: this.sourceText, placeholder: $r('app.string.rule_set_content_hint') })
-        .height(260).maxLength(RULE_SET_EDITOR_LIMIT).fontFamily('monospace').fontSize(13)
-        .onChange((input: string): void => { this.sourceText = input; this.markChanged(); })
-    } else if (this.sheetMode === 'preview') {
-      if (this.truncated) {
-        Text($r('app.string.rule_set_preview_partial')).fontSize(13).fontColor($r('sys.color.font_secondary'))
+      Row({ space: 10 }) {
+        Column({ space: 4 }) {
+          Text($r('app.string.rule_set_edit_source'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .lineHeight(22)
+            .fontColor($r('sys.color.font_primary'))
+          Text(this.sourceSummaryText())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .lineHeight(18)
+            .fontFeature('"tnum" on')
+            .fontColor($r('sys.color.font_secondary'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_secondary') })
       }
-      Text(this.sourceText).fontFamily('monospace').fontSize(13)
-        .copyOption(CopyOptions.LocalDevice).width('100%')
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .constraintSize({ minHeight: 56 })
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .borderRadius(20)
+      .onClick((): void => { this.openSourceEditor(); })
+      .bindSheet($$this.sourceEditorShown, this.SourceEditorSheet(), {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+        preferType: SheetType.BOTTOM,
+        height: SheetSize.LARGE,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        showClose: false,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE
+      })
     } else if (this.sheetMode === 'delete') {
       Text($r('app.string.rule_set_delete', this.selected.name)).fontColor($r('sys.color.font_secondary'))
     }
+  }
+
+  @Builder
+  PreviewSheet() {
+    SourceCodeViewer({
+      titleText: this.selected.name,
+      sourceText: this.sourceText,
+      mode: this.ruleSetSourceMode(),
+      showHeader: true,
+      noticeText: this.truncated ? $r('app.string.rule_set_preview_partial') : '',
+      noticeTone: 'warning',
+      reduceMotion: this.reduceMotion,
+      onClose: (): void => { this.previewShown = false; }
+    })
+  }
+
+  @Builder
+  SourceEditorSheet() {
+    Column() {
+      Row({ space: HEADER_GAP }) {
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.action_cancel'))
+        .onClick((): void => { this.sourceEditorShown = false; })
+        Text(this.nameText.trim() !== '' ? this.nameText.trim() : $r('app.string.rule_set_edit_source'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(COMPACT_TITLE_SIZE)
+          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.brand })
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.action_done'))
+        .onClick((): void => { this.confirmSourceEditor(); })
+      }
+      .width('100%')
+      .height(SHEET_HEADER_HEIGHT)
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+
+      SourceCodeEditor({
+        initialText: this.sourceText,
+        language: this.ruleSetEditLanguage(),
+        editorEnabled: !this.busy,
+        foreground: this.foreground && this.sourceEditorShown,
+        reduceMotion: this.reduceMotion,
+        controller: this.sourceController
+      })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -659,6 +804,14 @@ export struct RuleSetsPage {
       pageShown: (): void => { this.shown = true; if (!this.busy) { this.load(); } },
       pageHidden: (): void => { this.shown = false; },
       handleBack: (): boolean => {
+        if (this.sourceEditorShown) {
+          this.sourceEditorShown = false;
+          return true;
+        }
+        if (this.previewShown) {
+          this.previewShown = false;
+          return true;
+        }
         if (this.sheetShown) {
           this.closeSheet((): void => { this.sheetShown = false; });
           return true;
@@ -699,6 +852,15 @@ export struct RuleSetsPage {
           .clipContent(ContentClipMode.SAFE_AREA)
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
         }
+        Column().bindSheet($$this.previewShown, this.PreviewSheet(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          preferType: SheetType.BOTTOM,
+          height: SheetSize.LARGE,
+          systemMaterial: this.appStyle.sheetMaterial(),
+          showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          onDisappear: (): void => { this.sourceText = ''; }
+        })
         Column().bindSheet($$this.sheetShown, this.SheetBody, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.sheetTitle() }, height: this.sheetMode === 'delete' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,

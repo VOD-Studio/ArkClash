@@ -8163,6 +8163,34 @@
     {
       "name": "source_viewer_no_matches",
       "value": "无匹配"
+    },
+    {
+      "name": "source_editor_replace_hint",
+      "value": "替换为"
+    },
+    {
+      "name": "source_editor_replace",
+      "value": "替换"
+    },
+    {
+      "name": "source_editor_replace_all",
+      "value": "全部替换"
+    },
+    {
+      "name": "source_editor_toggle_replace",
+      "value": "切换替换栏"
+    },
+    {
+      "name": "source_editor_replaced",
+      "value": "已替换 %s 处"
+    },
+    {
+      "name": "rule_set_edit_source",
+      "value": "编辑规则内容"
+    },
+    {
+      "name": "rule_set_content_empty",
+      "value": "点击编辑规则内容"
     }
   ]
 }

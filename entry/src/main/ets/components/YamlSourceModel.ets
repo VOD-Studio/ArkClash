@@ -1,3 +1,5 @@
+export type YamlSourceMode = 'yaml' | 'rules';
+
 export type YamlTokenKind =
   'plain' | 'sectionKey' | 'key' | 'string' | 'number' | 'bool' | 'meta' | 'punct' |
   'ruleType' | 'ruleDirect' | 'ruleReject' | 'comment';
@@ -19,6 +21,7 @@ export interface YamlSourceLine {
   readonly text: string;
   readonly inBlockScalar: boolean;
   readonly inRulesSection: boolean;
+  readonly plainRule: boolean;
 }
 
 export interface YamlSearchMatch {
@@ -76,7 +79,7 @@ function leadingSpaceCount(text: string): number {
   return i;
 }
 
-function utf8ByteLength(text: string): number {
+export function utf8ByteLength(text: string): number {
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -149,7 +152,7 @@ function blockScalarHeaderIndent(line: string, indent: number): number {
 }
 
 /** 扫描源码行结构、块标量上下文与顶层配置大纲。 */
-export function parseYamlSourceDocument(text: string): YamlSourceDocument {
+export function parseYamlSourceDocument(text: string, mode: YamlSourceMode = 'yaml'): YamlSourceDocument {
   if (text === '') {
     return { lines: [], sections: [], byteSize: 0, maxLineLength: 0, digitCount: 1 };
   }
@@ -159,6 +162,7 @@ export function parseYamlSourceDocument(text: string): YamlSourceDocument {
   let maxLineLength = 0;
   let blockIndent = -1;
   let currentSection = '';
+  const isRulesMode = mode === 'rules';
 
   for (let i = 0; i < rawLines.length; i++) {
     let raw = rawLines[i];
@@ -167,6 +171,18 @@ export function parseYamlSourceDocument(text: string): YamlSourceDocument {
     }
     if (raw.length > maxLineLength) {
       maxLineLength = raw.length;
+    }
+
+    if (isRulesMode) {
+      lines.push({
+        index: i,
+        numberText: `${i + 1}`,
+        text: raw,
+        inBlockScalar: false,
+        inRulesSection: true,
+        plainRule: true
+      });
+      continue;
     }
 
     const indent = leadingSpaceCount(raw);
@@ -199,13 +215,15 @@ export function parseYamlSourceDocument(text: string): YamlSourceDocument {
       }
     }
 
-    const inRulesSection = !inBlockScalar && (currentSection === 'rules' || currentSection === 'sub-rules');
+    const inRulesSection = !inBlockScalar &&
+      (currentSection === 'rules' || currentSection === 'sub-rules' || currentSection === 'payload');
     lines.push({
       index: i,
       numberText: `${i + 1}`,
       text: raw,
       inBlockScalar,
-      inRulesSection
+      inRulesSection,
+      plainRule: false
     });
   }
 
@@ -216,6 +234,36 @@ export function parseYamlSourceDocument(text: string): YamlSourceDocument {
     maxLineLength,
     digitCount: Math.max(2, `${lines.length}`.length)
   };
+}
+
+/** 仅提取顶层 YAML 分区大纲，供可编辑视图同步快捷跳转栏。 */
+export function extractYamlSections(text: string): YamlSection[] {
+  if (text === '') { return []; }
+  const rawLines = text.split('\n');
+  const sections: YamlSection[] = [];
+  let blockIndent = -1;
+  for (let i = 0; i < rawLines.length; i++) {
+    let raw = rawLines[i];
+    if (raw.length > 0 && raw.charCodeAt(raw.length - 1) === 13) {
+      raw = raw.slice(0, raw.length - 1);
+    }
+    const indent = leadingSpaceCount(raw);
+    const isBlank = indent === raw.length;
+    if (blockIndent >= 0) {
+      if (isBlank || indent > blockIndent) { continue; }
+      blockIndent = -1;
+    }
+    if (isBlank) { continue; }
+    const sectionKey = extractTopLevelSectionKey(raw);
+    if (sectionKey !== '') {
+      sections.push({ key: sectionKey, lineIndex: i });
+    }
+    const nextBlock = blockScalarHeaderIndent(raw, indent);
+    if (nextBlock >= 0) {
+      blockIndent = nextBlock;
+    }
+  }
+  return sections;
 }
 
 function scanQuotedEnd(text: string, start: number, limit: number): number {
@@ -281,29 +329,12 @@ function pushToken(tokens: YamlToken[], start: number, length: number, kind: Yam
   }
 }
 
-function tryTokenizeRuleLine(text: string, limit: number): YamlToken[] | undefined {
-  let pos = leadingSpaceCount(text);
-  if (pos >= limit || text.charCodeAt(pos) !== 45) { return undefined; } // '-'
-  if (pos + 1 >= limit || !isSpaceChar(text.charCodeAt(pos + 1))) { return undefined; }
-
-  const commentStart = findRuleCommentStart(text, pos + 1, limit);
-  const bodyLimit = commentStart >= 0 ? commentStart : limit;
-  let contentStart = pos + 1;
-  while (contentStart < bodyLimit && isSpaceChar(text.charCodeAt(contentStart))) { contentStart++; }
-  if (contentStart >= bodyLimit) { return undefined; }
-
-  // 若列表项含 YAML 映射冒号（例如 `- name: ...`）或流式对象，则退回通用 YAML 解析。
-  const firstChar = text.charCodeAt(contentStart);
-  if (firstChar === 123 || firstChar === 91) { return undefined; }
-  if (findMappingColon(text, contentStart, bodyLimit) >= 0) { return undefined; }
-
-  const tokens: YamlToken[] = [];
-  pushToken(tokens, pos, 1, 'punct');
-
+function tokenizeRulePayload(text: string, contentStart: number, bodyLimit: number, commentStart: number,
+  limit: number, tokens: YamlToken[], allowPlainFallback: boolean): boolean {
   let segEnd = bodyLimit;
   while (segEnd > contentStart && isSpaceChar(text.charCodeAt(segEnd - 1))) { segEnd--; }
 
-  // 去掉首尾成对引号后再识别 mihomo 规则段，引号本身保持字符串色。
+  // 去掉首尾成对引号后再识别 mihomo 规则段。
   let innerStart = contentStart;
   let innerEnd = segEnd;
   if (innerEnd - innerStart >= 2) {
@@ -354,8 +385,8 @@ function tryTokenizeRuleLine(text: string, limit: number): YamlToken[] | undefin
     else if (ch === 41 && parenDepth > 0) { parenDepth--; } // ')'
     else if (ch === 44 && parenDepth === 0) { // ','
       emitRuleSegment(segStart, i, segIndex);
-      if (segIndex === 0 && !ruleKindKnown) {
-        return undefined;
+      if (segIndex === 0 && !ruleKindKnown && !allowPlainFallback) {
+        return false;
       }
       pushToken(tokens, i, 1, 'punct');
       segIndex++;
@@ -363,18 +394,72 @@ function tryTokenizeRuleLine(text: string, limit: number): YamlToken[] | undefin
     }
   }
   emitRuleSegment(segStart, innerEnd, segIndex);
-  if (!ruleKindKnown) { return undefined; }
+  if (!ruleKindKnown && !allowPlainFallback) {
+    return false;
+  }
 
   if (commentStart >= 0) {
+    pushToken(tokens, commentStart, limit - commentStart, 'comment');
+  }
+  return true;
+}
+
+function tryTokenizeRuleLine(text: string, limit: number): YamlToken[] | undefined {
+  const pos = leadingSpaceCount(text);
+  if (pos >= limit || text.charCodeAt(pos) !== 45) { return undefined; } // '-'
+  if (pos + 1 >= limit || !isSpaceChar(text.charCodeAt(pos + 1))) { return undefined; }
+
+  const commentStart = findRuleCommentStart(text, pos + 1, limit);
+  const bodyLimit = commentStart >= 0 ? commentStart : limit;
+  let contentStart = pos + 1;
+  while (contentStart < bodyLimit && isSpaceChar(text.charCodeAt(contentStart))) { contentStart++; }
+  if (contentStart >= bodyLimit) { return undefined; }
+
+  // 若列表项含 YAML 映射冒号（例如 `- name: ...`）或流式对象，则退回通用 YAML 解析。
+  const firstChar = text.charCodeAt(contentStart);
+  if (firstChar === 123 || firstChar === 91) { return undefined; }
+  if (findMappingColon(text, contentStart, bodyLimit) >= 0) { return undefined; }
+
+  const tokens: YamlToken[] = [];
+  pushToken(tokens, pos, 1, 'punct');
+  if (!tokenizeRulePayload(text, contentStart, bodyLimit, commentStart, limit, tokens, false)) {
+    return undefined;
+  }
+  return tokens;
+}
+
+function tokenizePlainRuleLine(text: string, limit: number): YamlToken[] {
+  const pos = leadingSpaceCount(text);
+  if (pos >= limit) { return []; }
+  if (text.charCodeAt(pos) === 35) { // '#'
+    return [{ start: pos, length: limit - pos, kind: 'comment' }];
+  }
+  const commentStart = findRuleCommentStart(text, pos, limit);
+  const bodyLimit = commentStart >= 0 ? commentStart : limit;
+  const tokens: YamlToken[] = [];
+  let contentStart = pos;
+  if (text.charCodeAt(pos) === 45 && pos + 1 < bodyLimit && isSpaceChar(text.charCodeAt(pos + 1))) {
+    pushToken(tokens, pos, 1, 'punct');
+    contentStart = pos + 1;
+    while (contentStart < bodyLimit && isSpaceChar(text.charCodeAt(contentStart))) { contentStart++; }
+  }
+  if (contentStart < bodyLimit) {
+    tokenizeRulePayload(text, contentStart, bodyLimit, commentStart, limit, tokens, true);
+  } else if (commentStart >= 0) {
     pushToken(tokens, commentStart, limit - commentStart, 'comment');
   }
   return tokens;
 }
 
 /** 按行执行零回溯词法切分，仅返回需要着色的 token。 */
-export function tokenizeYamlLine(text: string, inBlockScalar: boolean, inRulesSection: boolean): YamlToken[] {
+export function tokenizeYamlLine(text: string, inBlockScalar: boolean, inRulesSection: boolean,
+  plainRule: boolean = false): YamlToken[] {
   const limit = Math.min(text.length, TOKENIZE_LIMIT);
   if (limit === 0) { return []; }
+
+  if (plainRule) {
+    return tokenizePlainRuleLine(text, limit);
+  }
 
   if (inBlockScalar) {
     const start = leadingSpaceCount(text);

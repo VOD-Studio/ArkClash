@@ -13,7 +13,7 @@ const groups: BackupPreferenceGroup[] = [
   { name: 'appearance', keys: ['appearance'] },
   { name: 'app-update', keys: ['autoCheck'] },
   { name: 'vpn_network', keys: ['settings'] },
-  { name: 'script-editor', keys: ['font', 'wrap'] },
+  { name: 'script-editor', keys: ['font', 'wrap', 'lineNumbers'] },
   { name: 'settings', keys: ['outboundMode', 'allowLan', 'closeConnections', 'proxyStyle',
     'diagnostics.requestFeed', 'diagnostics.grouping', 'diagnostics.columnWidths.requests',
     'diagnostics.columnWidths.connections', 'diagnostics.columnWidths.dns'] }

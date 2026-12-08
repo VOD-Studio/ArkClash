@@ -449,6 +449,7 @@ export struct ProfilesPage {
             .bindSheet($$this.editShown, this.EditSheet(), {
               scrollSizeMode: ScrollSizeMode.CONTINUOUS,
               height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+              keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
               onWillDismiss: (action: DismissSheetAction): void => {
                 if (this.customDraft !== undefined) {
                   confirmCustomDismiss(this.getUIContext(), this.customDraft, (): void => action.dismiss());

@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const ts = require(process.env.ARKCLASH_TYPESCRIPT);
-const modelPath = new URL('../../entry/src/main/ets/features/profiles/YamlSourceModel.ets', import.meta.url);
+const modelPath = new URL('../../entry/src/main/ets/components/YamlSourceModel.ets', import.meta.url);
 
 function loadModel() {
   const loaded = { exports: {} };
@@ -150,6 +150,35 @@ test('mihomo rules 规则区高亮规则类型、策略与标志', () => {
     { text: ',', kind: 'punct' },
     { text: 'REJECT', kind: 'ruleReject' }
   ]);
+});
+
+test('规则集纯文本模式与 YAML payload 分区高亮和大纲提取', () => {
+  const plainRules = [
+    '# 广告域名',
+    'DOMAIN-SUFFIX,ads.example.com,REJECT',
+    'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+    '+.google.com'
+  ].join('\n');
+  const ruleDoc = model.parseYamlSourceDocument(plainRules, 'rules');
+  assert.equal(ruleDoc.sections.length, 0);
+  assert.deepEqual(tokenValues(ruleDoc.lines[0].text, model.tokenizeYamlLine(ruleDoc.lines[0].text, false, true, true)), [
+    { text: '# 广告域名', kind: 'comment' }
+  ]);
+  assert.deepEqual(tokenValues(ruleDoc.lines[1].text, model.tokenizeYamlLine(ruleDoc.lines[1].text, false, true, true)), [
+    { text: 'DOMAIN-SUFFIX', kind: 'ruleType' },
+    { text: ',', kind: 'punct' },
+    { text: 'ads.example.com', kind: 'string' },
+    { text: ',', kind: 'punct' },
+    { text: 'REJECT', kind: 'ruleReject' }
+  ]);
+  assert.deepEqual(tokenValues(ruleDoc.lines[3].text, model.tokenizeYamlLine(ruleDoc.lines[3].text, false, true, true)), [
+    { text: '+.google.com', kind: 'string' }
+  ]);
+
+  const payloadYaml = 'payload:\n  - DOMAIN-SUFFIX,example.org,DIRECT\n';
+  const payloadDoc = model.parseYamlSourceDocument(payloadYaml, 'yaml');
+  assert.equal(payloadDoc.lines[1].inRulesSection, true);
+  assert.deepEqual(model.extractYamlSections(payloadYaml), [{ key: 'payload', lineIndex: 0 }]);
 });
 
 test('源码检索支持大小写无关、同行多命中与上限截断', () => {
