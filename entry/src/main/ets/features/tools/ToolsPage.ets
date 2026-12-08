@@ -17,8 +17,7 @@ import {
 } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
 import {
-  TOOLS_DAILY_ENTRIES, TOOLS_NETWORK_KERNEL_ENTRIES, TOOLS_OTHER_ENTRIES, TOOLS_RULE_ENTRIES,
-  ToolRowOrigin, ToolsEntry, toolEntryValue, toolEntryValueDot, toolRecordEntries, toolRowId
+  ToolGroup, ToolRowOrigin, ToolsEntry, toolEntryValue, toolEntryValueDot, toolGroupEntries, toolRowId
 } from './ToolRowMeta';
 import { ToolRoute } from './ToolRoutes';
 import {
@@ -117,8 +116,8 @@ export struct ToolsPage {
     this.onOpen(entry.route, origin);
   }
 
-  private recordEntries(): ToolsEntry[] {
-    return toolRecordEntries(this.general.saved.captureLogs);
+  private groupEntries(group: ToolGroup): ToolsEntry[] {
+    return toolGroupEntries(group, this.general.saved.captureLogs);
   }
 
   private entryValue(route: ToolRoute): ResourceStr {
@@ -270,23 +269,23 @@ export struct ToolsPage {
       Column({ space: 20 }) {
         SettingsSection({
           heading: $r('app.string.tools_group_records'),
-          rows: (): void => this.Rows(this.recordEntries())
+          rows: (): void => this.Rows(ToolGroup.Records)
         })
         SettingsSection({
           heading: $r('app.string.tools_group_daily'),
-          rows: (): void => this.Rows(TOOLS_DAILY_ENTRIES)
+          rows: (): void => this.Rows(ToolGroup.Daily)
         })
         SettingsSection({
           heading: $r('app.string.tools_group_rules'),
-          rows: (): void => this.Rows(TOOLS_RULE_ENTRIES)
+          rows: (): void => this.Rows(ToolGroup.Rules)
         })
         SettingsSection({
           heading: $r('app.string.tools_group_network_kernel'),
-          rows: (): void => this.Rows(TOOLS_NETWORK_KERNEL_ENTRIES)
+          rows: (): void => this.Rows(ToolGroup.NetworkKernel)
         })
         SettingsSection({
           heading: $r('app.string.tools_other'),
-          rows: (): void => this.Rows(TOOLS_OTHER_ENTRIES)
+          rows: (): void => this.Rows(ToolGroup.Other)
         })
       }
       .width('100%')
@@ -304,9 +303,11 @@ export struct ToolsPage {
     })
   }
 
+  // 行数组要在 ForEach 参数里现取：由调用方算好再传进来，ForEach 只记住首帧那份数组，
+  // 在内核与资源页开关「记录日志」后，日志行不会跟着出现或消失。
   @Builder
-  Rows(entries: ToolsEntry[]) {
-    ForEach(entries, (entry: ToolsEntry, index: number): void => {
+  Rows(group: ToolGroup) {
+    ForEach(this.groupEntries(group), (entry: ToolsEntry, index: number): void => {
       if (index > 0) {
         Divider()
           .color(this.appStyle.palette.divider)
@@ -318,7 +319,7 @@ export struct ToolsPage {
           title: entry.title,
           value: this.entryValue(entry.route),
           valueDot: this.entryValueDot(entry.route),
-          onTap: (): void => this.openFromRow(entry, index, entries.length)
+          onTap: (): void => this.openFromRow(entry, index, this.groupEntries(group).length)
         })
       }
       .width('100%')

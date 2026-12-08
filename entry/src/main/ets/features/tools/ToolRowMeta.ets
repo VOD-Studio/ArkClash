@@ -60,7 +60,7 @@ export const TOOLS_OTHER_ENTRIES: ToolsEntry[] = [
   new ToolsEntry(ToolRoute.About, 'about', $r('app.string.tools_about'))
 ];
 
-export function toolRecordEntries(captureLogs: boolean): ToolsEntry[] {
+function toolRecordEntries(captureLogs: boolean): ToolsEntry[] {
   const list: ToolsEntry[] = [
     new ToolsEntry(ToolRoute.Connections, 'connections', $r('app.string.tools_connections')),
     new ToolsEntry(ToolRoute.Requests, 'record', $r('app.string.tools_requests')),
@@ -73,17 +73,39 @@ export function toolRecordEntries(captureLogs: boolean): ToolsEntry[] {
   return list;
 }
 
+/** 工具页的分组，按页面自上而下的顺序。 */
+export enum ToolGroup {
+  Records,
+  Daily,
+  Rules,
+  NetworkKernel,
+  Other
+}
+
+const TOOL_GROUPS: ToolGroup[] = [
+  ToolGroup.Records, ToolGroup.Daily, ToolGroup.Rules, ToolGroup.NetworkKernel, ToolGroup.Other
+];
+
+/** 某一组当前要显示的行；记录组的日志行跟随「记录日志」开关。 */
+export function toolGroupEntries(group: ToolGroup, captureLogs: boolean): ToolsEntry[] {
+  switch (group) {
+    case ToolGroup.Records:
+      return toolRecordEntries(captureLogs);
+    case ToolGroup.Daily:
+      return TOOLS_DAILY_ENTRIES;
+    case ToolGroup.Rules:
+      return TOOLS_RULE_ENTRIES;
+    case ToolGroup.NetworkKernel:
+      return TOOLS_NETWORK_KERNEL_ENTRIES;
+    default:
+      return TOOLS_OTHER_ENTRIES;
+  }
+}
+
 /** 按当前分组实时算出行圆角；若该行已隐藏（如关闭日志采集后的日志行），返回 undefined。 */
 export function toolRowCorners(route: ToolRoute, captureLogs: boolean): RowCornerRadii | undefined {
-  const groups: ToolsEntry[][] = [
-    toolRecordEntries(captureLogs),
-    TOOLS_DAILY_ENTRIES,
-    TOOLS_RULE_ENTRIES,
-    TOOLS_NETWORK_KERNEL_ENTRIES,
-    TOOLS_OTHER_ENTRIES
-  ];
-  for (let g = 0; g < groups.length; g++) {
-    const group = groups[g];
+  for (let g = 0; g < TOOL_GROUPS.length; g++) {
+    const group = toolGroupEntries(TOOL_GROUPS[g], captureLogs);
     for (let i = 0; i < group.length; i++) {
       if (group[i].route === route) {
         return rowCornerRadii(i, group.length, CARD_RADIUS);
