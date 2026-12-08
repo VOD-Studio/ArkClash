@@ -42,43 +42,43 @@ const CAVITY_LIGHT_SCALE = 0.55;
 
 export type MaskPower = 'off' | 'busy' | 'on';
 
+/** 与连接状态无关的眼罩配色。 */
 export interface MaskColors {
   // 凹槽底：自上而下三个色标，未连接时是珍珠蓝白，不是灰。
   cavityTop: string;
   cavityMid: string;
   cavityBottom: string;
-  cavityInk: string;
-  cavityLight: string;
   rim: string;
   etchInk: string;
   etchLight: string;
   liquidTop: string;
   liquidBottom: string;
   liquidGlow: string;
-  nose: string;
   swooshEdge: string;
   swooshShadow: string;
   swooshOpacity: number;
 }
 
-export function maskColors(brand: number, dark: boolean, power: MaskPower): MaskColors {
-  const deep = mixColor(brand, BLACK, 0.28);
+/** 随连接状态变的眼罩配色：凹槽内阴影、接光和鼻子。 */
+export interface MaskTints {
+  cavityInk: string;
+  cavityLight: string;
+  nose: string;
+}
+
+export function maskColors(brand: number, dark: boolean): MaskColors {
   const light = mixColor(brand, BLACK, 0.08);
-  const on = power === 'on';
   if (dark) {
     return {
       cavityTop: rgba(255, 255, 255, 0.1),
       cavityMid: rgba(255, 255, 255, 0.07),
       cavityBottom: rgba(255, 255, 255, 0.04),
-      cavityInk: rgba(0, 0, 0, (on ? 0.55 : 0.6) * CAVITY_INK_SCALE),
-      cavityLight: rgba(255, 255, 255, (on ? 0.09 : 0.07) * CAVITY_LIGHT_SCALE),
       rim: rgba(255, 255, 255, 0.05),
       etchInk: rgba(0, 0, 0, 0.35),
       etchLight: rgba(255, 255, 255, 0.08),
       liquidTop: mixColor(DARK_BASE, light, 0.42),
       liquidBottom: mixColor(DARK_BASE, light, 0.26),
       liquidGlow: rgba(255, 255, 255, 0.06),
-      nose: power === 'off' ? rgba(255, 255, 255, 0.1) : mixColor(DARK_BASE, light, on ? 0.45 : 0.24),
       swooshEdge: '#FFEEF3FF',
       swooshShadow: rgba(0, 0, 0, 0.3),
       swooshOpacity: 0.7
@@ -88,18 +88,33 @@ export function maskColors(brand: number, dark: boolean, power: MaskPower): Mask
     cavityTop: rgba(255, 255, 255, 0.95),
     cavityMid: rgba(234, 240, 251, 0.94),
     cavityBottom: rgba(216, 226, 246, 0.95),
-    cavityInk: on ? rgba(30, 50, 120, 0.2 * CAVITY_INK_SCALE) : rgba(40, 60, 110, 0.16 * CAVITY_INK_SCALE),
-    cavityLight: rgba(255, 255, 255, (on ? 0.85 : 0.95) * CAVITY_LIGHT_SCALE),
     rim: rgba(40, 60, 110, 0.1),
     etchInk: rgba(40, 60, 110, 0.06),
     etchLight: rgba(255, 255, 255, 0.55),
     liquidTop: mixColor(WHITE, light, 0.46),
     liquidBottom: mixColor(WHITE, light, 0.24),
     liquidGlow: rgba(255, 255, 255, 0.4),
-    nose: power === 'off' ? rgba(40, 60, 110, 0.16) : mixColor(WHITE, deep, on ? 0.42 : 0.22),
     swooshEdge: '#FFEEF3FF',
     swooshShadow: rgba(30, 60, 150, 0.16),
     swooshOpacity: 0.8
+  };
+}
+
+export function maskTints(brand: number, dark: boolean, power: MaskPower): MaskTints {
+  const deep = mixColor(brand, BLACK, 0.28);
+  const light = mixColor(brand, BLACK, 0.08);
+  const on = power === 'on';
+  if (dark) {
+    return {
+      cavityInk: rgba(0, 0, 0, (on ? 0.55 : 0.6) * CAVITY_INK_SCALE),
+      cavityLight: rgba(255, 255, 255, (on ? 0.09 : 0.07) * CAVITY_LIGHT_SCALE),
+      nose: power === 'off' ? rgba(255, 255, 255, 0.1) : mixColor(DARK_BASE, light, on ? 0.45 : 0.24)
+    };
+  }
+  return {
+    cavityInk: on ? rgba(30, 50, 120, 0.2 * CAVITY_INK_SCALE) : rgba(40, 60, 110, 0.16 * CAVITY_INK_SCALE),
+    cavityLight: rgba(255, 255, 255, (on ? 0.85 : 0.95) * CAVITY_LIGHT_SCALE),
+    nose: power === 'off' ? rgba(40, 60, 110, 0.16) : mixColor(WHITE, deep, on ? 0.42 : 0.22)
   };
 }
 

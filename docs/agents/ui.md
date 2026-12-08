@@ -70,6 +70,7 @@ UI 是"打开快、不耗电"这两个指标的主要承担者（见 AGENTS.md�
 - 原生分段（`SegmentButtonV2` 系列）在 `onAreaChange` 里记录各项的全局位置，放进滚动页或页签后，滚动和切页签时每帧重建并向上请求测量，整页跟着重排。外面套一层定宽定高的容器当测量边界（见 `DashboardModeCard`）。
 - 持续的环境动效（波浪、色晕漂移）用 `expectedFrameRateRange` 限帧，页面静止时不按 120Hz 一直重画。
 - 只需要尺寸时用 `onSizeChange`，不用 `onAreaChange`：后者在滚动和切页签时随全局位置每帧回调。
+- 节点重算时链上的 `.animation()` 会先同步刷一次布局（trace 里 `JSAnimation` 下的 `FlushLayoutTask`），一帧里带动画的节点重算得越多越慢。配色里只有一部分随状态变时，把不变的部分单独用 `@Computed` 缓存，只读它的节点就不跟着重算（见 `DashboardMask` 的 `base` / `tints`）。
 
 ## 操作反馈
 

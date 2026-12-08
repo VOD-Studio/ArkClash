@@ -1,6 +1,6 @@
 import { curves, PathShape } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { clearColor, maskColors, MaskColors, MaskPower } from './DashboardHeroColors';
+import { clearColor, maskColors, MaskColors, MaskPower, maskTints, MaskTints } from './DashboardHeroColors';
 import {
   MASK_NOSE, MASK_OUTLINE, MASK_SWOOSH, MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH, MASK_WAVE, MASK_WAVE_HEIGHT, MASK_WAVE_WIDTH,
   scalePath
@@ -125,8 +125,16 @@ export struct DashboardMask {
     return this.maskWidth / MASK_VIEW_WIDTH;
   }
 
-  private colors(): MaskColors {
-    return maskColors(this.appStyle.palette.brand, this.appStyle.isDark, this.power);
+  // 与连接状态无关的配色单独缓存：连接切换时，只读这些颜色的节点（凹槽底、外沿、刻痕、液体、笔触）不重算，
+  // 其中凹槽和笔触各带一个 PathShape 裁剪，重算一次就要重建一遍裁剪路径。
+  @Computed
+  get base(): MaskColors {
+    return maskColors(this.appStyle.palette.brand, this.appStyle.isDark);
+  }
+
+  @Computed
+  get tints(): MaskTints {
+    return maskTints(this.appStyle.palette.brand, this.appStyle.isDark, this.power);
   }
 
   private duration(milliseconds: number): number {
@@ -147,11 +155,11 @@ export struct DashboardMask {
   @Builder
   Wave() {
     if (this.waveDuration() === 1400) {
-      MaskWave({ duration: 1400, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
+      MaskWave({ duration: 1400, unit: this.unit(), commands: this.wavePath, color: this.base.liquidTop })
     } else if (this.waveDuration() === 2400) {
-      MaskWave({ duration: 2400, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
+      MaskWave({ duration: 2400, unit: this.unit(), commands: this.wavePath, color: this.base.liquidTop })
     } else {
-      MaskWave({ duration: 0, unit: this.unit(), commands: this.wavePath, color: this.colors().liquidTop })
+      MaskWave({ duration: 0, unit: this.unit(), commands: this.wavePath, color: this.base.liquidTop })
     }
   }
 
@@ -167,7 +175,7 @@ export struct DashboardMask {
           .radialGradient({
             center: ['50%', '50%'],
             radius: this.maskWidth * 0.42,
-            colors: [[this.colors().liquidGlow, 0], [clearColor(this.colors().liquidGlow), 0.7]]
+            colors: [[this.base.liquidGlow, 0], [clearColor(this.base.liquidGlow), 0.7]]
           })
           .scale({ y: (LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit() * 0.49 / (this.maskWidth * 0.42) })
           .position({ x: this.maskWidth * 0.08,
@@ -176,7 +184,7 @@ export struct DashboardMask {
       .width('100%')
       .height((LIQUID_HEIGHT - LIQUID_BODY_TOP) * this.unit())
       .margin({ top: LIQUID_BODY_TOP * this.unit() })
-      .linearGradient({ angle: 180, colors: [[this.colors().liquidTop, 0], [this.colors().liquidBottom, 1]] })
+      .linearGradient({ angle: 180, colors: [[this.base.liquidTop, 0], [this.base.liquidBottom, 1]] })
     }
     .width(this.maskWidth)
     .height(LIQUID_HEIGHT * this.unit())
@@ -194,14 +202,14 @@ export struct DashboardMask {
     Stack({ alignContent: Alignment.TopStart }) {
       Path()
         .commands(this.swooshPath)
-        .fill(this.colors().etchLight)
+        .fill(this.base.etchLight)
         .strokeWidth(0)
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
         .translate({ y: 1.2 * this.unit() })
       Path()
         .commands(this.swooshPath)
-        .fill(this.colors().etchInk)
+        .fill(this.base.etchInk)
         .strokeWidth(0)
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
@@ -223,7 +231,7 @@ export struct DashboardMask {
         Stack({ alignContent: Alignment.TopStart }) {
           Path()
             .commands(this.swooshPath)
-            .fill(this.colors().swooshShadow)
+            .fill(this.base.swooshShadow)
             .strokeWidth(0)
             .width(this.maskWidth)
             .height(MASK_VIEW_HEIGHT * this.unit())
@@ -232,8 +240,8 @@ export struct DashboardMask {
           Column()
             .width(this.maskWidth)
             .height(MASK_VIEW_HEIGHT * this.unit())
-            .linearGradient({ angle: 90, colors: [[this.colors().swooshEdge, 0], ['#FFFFFFFF', 0.4], ['#FFFFFFFF', 0.7],
-              [this.colors().swooshEdge, 1]] })
+            .linearGradient({ angle: 90, colors: [[this.base.swooshEdge, 0], ['#FFFFFFFF', 0.4], ['#FFFFFFFF', 0.7],
+              [this.base.swooshEdge, 1]] })
             .clipShape(new PathShape({ commands: this.swooshPath }))
         }
         .width(this.maskWidth)
@@ -245,7 +253,7 @@ export struct DashboardMask {
       .height(MASK_VIEW_HEIGHT * this.unit())
       .clip(true)
       .translate({ x: this.swooshShown() ? 0 : -this.maskWidth })
-      .opacity(this.swooshShown() ? this.colors().swooshOpacity : 0)
+      .opacity(this.swooshShown() ? this.base.swooshOpacity : 0)
       .animation(this.swooshMotion())
     }
     .width(this.maskWidth)
@@ -274,7 +282,7 @@ export struct DashboardMask {
         Path()
           .commands(this.outlinePath)
           .fillOpacity(0)
-          .stroke(shade ? this.colors().cavityInk : this.colors().cavityLight)
+          .stroke(shade ? this.tints.cavityInk : this.tints.cavityLight)
           .strokeWidth(`${layer[0] * 2 * this.pixels}px`)
           .opacity(layer[1])
           .width(this.maskWidth)
@@ -305,13 +313,13 @@ export struct DashboardMask {
       }
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
-      .linearGradient({ angle: 180, colors: [[this.colors().cavityTop, 0], [this.colors().cavityMid, 0.55],
-        [this.colors().cavityBottom, 1]] })
+      .linearGradient({ angle: 180, colors: [[this.base.cavityTop, 0], [this.base.cavityMid, 0.55],
+        [this.base.cavityBottom, 1]] })
       .clipShape(new PathShape({ commands: this.outlinePath }))
       Path()
         .commands(this.outlinePath)
         .fillOpacity(0)
-        .stroke(this.failed ? $r('app.color.mask_rim_failed') : this.colors().rim)
+        .stroke(this.failed ? $r('app.color.mask_rim_failed') : this.base.rim)
         .strokeWidth(`${this.pixels}px`)
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
@@ -319,7 +327,7 @@ export struct DashboardMask {
       Stack() {
         Path()
           .commands(this.nosePath)
-          .fill(this.colors().nose)
+          .fill(this.tints.nose)
           .strokeWidth(0)
           .width(this.maskWidth)
           .height(MASK_VIEW_HEIGHT * this.unit())
