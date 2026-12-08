@@ -71,6 +71,7 @@ UI 是"打开快、不耗电"这两个指标的主要承担者（见 AGENTS.md�
 - 持续的环境动效（波浪、色晕漂移）用 `expectedFrameRateRange` 限帧，页面静止时不按 120Hz 一直重画。
 - 只需要尺寸时用 `onSizeChange`，不用 `onAreaChange`：后者在滚动和切页签时随全局位置每帧回调。
 - 节点重算时链上的 `.animation()` 会先同步刷一次布局（trace 里 `JSAnimation` 下的 `FlushLayoutTask`），一帧里带动画的节点重算得越多越慢。配色里只有一部分随状态变时，把不变的部分单独用 `@Computed` 缓存，只读它的节点就不跟着重算（见 `DashboardMask` 的 `base` / `tints`）。
+- `@Trace` 数组赋一个新的空数组也算变化，读它的节点全部重算；本来就空时不要再赋值。
 
 ## 操作反馈
 
