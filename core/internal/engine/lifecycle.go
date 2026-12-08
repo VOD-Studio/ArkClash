@@ -399,7 +399,6 @@ func (e *Engine) stop() error {
 			return e.cleanupFailure
 		}
 		tx.deferUnlock(e.diag.Stop())
-		tx.deferUnlock(e.usage.Stop())
 		manager := e.geo.Swap(nil)
 		if manager != nil {
 			manager.Close()
@@ -418,6 +417,8 @@ func (e *Engine) stop() error {
 		tunnel.UpdateProxies(nil, nil)
 		tunnel.UpdateRules(nil, nil, nil)
 		tunnel.UpdateListeners(nil)
+		// 延后至 TUN、executor 与入站监听器关闭后再停用量记录器，确保活跃连接的收尾流量能经关闭观察者落盘。
+		tx.deferUnlock(e.usage.Stop())
 		e.publishRuleProvidersLocked(nil, nil)
 		e.running = false
 		e.current = corecfg.StartOptions{}
