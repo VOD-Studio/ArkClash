@@ -525,8 +525,8 @@ export struct HomePage {
     } else if (id === 'traffic') {
       DashboardUsage({ visible: this.visible })
     } else if (id === 'mode') {
-      DashboardModeCard({ visible: this.visible, interactive: !this.editing,
-        motionEnabled: this.visible && !this.editing && !this.reduceMotion })
+      // 分段的按压动效只在点按时出现，开关不跟可见性和编辑态走：切页签时改它会让整组原生分段重建一遍。
+      DashboardModeCard({ visible: this.visible, interactive: !this.editing, motionEnabled: !this.reduceMotion })
     }
   }
 
