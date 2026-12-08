@@ -128,6 +128,22 @@ function releaseAssets(release: AppReleaseResponse, tabletPc: boolean): AppRelea
   return collectReleaseAssets(release, ['unsigned', 'debug-signed']);
 }
 
+// 预发布通道从所有非草稿发布中按 SemVer 选最高版本：避免旧分支稳定热修晚发布时掩盖更高的预发布版，
+// 同时保证正式版发布后预发布通道用户仍能升级到正式版。
+function selectLatestRelease(list: AppReleaseResponse[]): AppReleaseResponse | undefined {
+  let latest: AppReleaseResponse | undefined = undefined;
+  for (const item of list) {
+    if (item === null || item === undefined || item.draft === true ||
+      typeof item.tag_name !== 'string' || !VERSION.test(item.tag_name) || !Array.isArray(item.assets)) {
+      continue;
+    }
+    if (latest === undefined || isNewerRelease(latest.tag_name, item.tag_name)) {
+      latest = item;
+    }
+  }
+  return latest;
+}
+
 async function checkAppRelease(context: common.UIAbilityContext, channel: AppUpdateChannel): Promise<AppReleaseStatus> {
   const bundle = await bundleManager.getBundleInfoForSelf(
     bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION |
@@ -152,7 +168,7 @@ async function checkAppRelease(context: common.UIAbilityContext, channel: AppUpd
     if (channel === 'prerelease') {
       const list = JSON.parse(response.result) as AppReleaseResponse[];
       if (Array.isArray(list)) {
-        release = list.find((item: AppReleaseResponse): boolean => item !== null && item.draft !== true);
+        release = selectLatestRelease(list);
       }
     } else {
       release = JSON.parse(response.result) as AppReleaseResponse;

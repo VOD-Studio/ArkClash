@@ -2303,6 +2303,81 @@ test('AppUpdate 切换更新通道后清空旧缓存并丢弃旧通道的在途�
   } finally { await h.cleanup(); }
 });
 
+test('AppUpdate 预发布通道按 SemVer 选最高非草稿版本，不被较晚发布的旧分支稳定版遮挡', async () => {
+  const saved = new Map([['updateChannel', 'prerelease']]);
+  let installed = '0.6.10';
+  let payload = [];
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async () => ({
+          versionName: installed,
+          appInfo: { appDistributionType: 'none' },
+          hapModulesInfo: []
+        })
+      }
+    },
+    '@kit.AppGalleryKit': { updateManager: { UpdateAvailableCode: { LATER_VERSION_EXIST: 1 } } },
+    '@kit.ArkData': {
+      preferences: {
+        getPreferences: async () => ({
+          get: async (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
+          put: async (key, value) => { saved.set(key, value); },
+          flush: async () => {}
+        })
+      }
+    },
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {
+      http: {
+        RequestMethod: { GET: 'GET' },
+        HttpDataType: { STRING: 0 },
+        createHttp: () => ({
+          request: async () => ({ responseCode: 200, result: JSON.stringify(payload) }),
+          destroy: () => {}
+        })
+      }
+    }
+  });
+  try {
+    const { AppUpdateState } = h.load('client/AppUpdate.ets');
+    const state = new AppUpdateState();
+    const ctx = { cacheDir: '/cache' };
+    await state.setForeground(ctx, true);
+
+    // 较晚发布的旧分支热修稳定版排在前面，且混有 draft 与非 SemVer 标签，仍应选中更高的预发布版。
+    payload = [
+      null,
+      { tag_name: 'nightly', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.8.0-beta.1', draft: true, prerelease: true, assets: [] },
+      { tag_name: 'v0.6.10', draft: false, prerelease: false, assets: [] },
+      { tag_name: 'v0.7.0-beta.9', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.7.0-beta.10', draft: false, prerelease: true, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0-beta.10');
+
+    // 同主版本的正式版发布后，预发布通道用户仍能晋级到正式版。
+    installed = '0.7.0-beta.10';
+    payload = [
+      { tag_name: 'v0.7.0-beta.10', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.7.0', draft: false, prerelease: false, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0');
+
+    // 全部为草稿或非 SemVer 时视为检查失败。
+    payload = [
+      { tag_name: 'v0.7.1-beta.1', draft: true, prerelease: true, assets: [] },
+      { tag_name: 'nightly', draft: false, prerelease: true, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.checkFailed, true);
+  } finally { await h.cleanup(); }
+});
+
 test('uiResourceText 按静态 id 与动态 id=-1 正确传递格式参数', async () => {
   const h = createToolsHarness({
     '@kit.AbilityKit': {},
