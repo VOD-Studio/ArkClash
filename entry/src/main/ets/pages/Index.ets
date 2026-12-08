@@ -108,6 +108,8 @@ struct Index {
   @Local private tabAlpha: number = 1;
   @Local stack: NavPathStack = new NavPathStack();
   @Local tab: number = Tab.Home;
+  // 滑动转场进行中的目标页签：仅用于提前唤醒代理页加载，不修改绑定给 HdsTabs.index 的 tab 以免打断滑动动画。
+  @Local private enteringTab: number = -1;
   @Local foreground: boolean = true;
   @Local private mainVisible: boolean = true;
   @Local profiles: ProfileStore = new ProfileStore();
@@ -294,6 +296,7 @@ struct Index {
 
   onPageHide(): void {
     this.cancelProxiesPreload();
+    this.enteringTab = -1;
     this.warmRequested = false;
     this.foreground = false;
     appUpdateState.setForeground(this.context, false);
@@ -735,7 +738,7 @@ struct Index {
             ProxiesPage({
               scroller: this.scrollers[Tab.Proxies],
               topInset: this.topInset(),
-              visible: this.foreground && this.tab === Tab.Proxies,
+              visible: this.foreground && (this.tab === Tab.Proxies || this.enteringTab === Tab.Proxies),
               profileId: this.activeProfile()?.id ?? '',
               profileReady: this.profiles.ready && (this.conn.coreReady || !this.profiles.summaryPending),
               profileResolving: this.proxyProfileResolving(),
@@ -790,12 +793,13 @@ struct Index {
         .vertical(false)
         .barFloatingStyle(this.floatingStyle())
         .onAnimationStart((_index: number, targetIndex: number): void => {
-          // 滑动转场开始即同步目标页签可见态，避免 300ms 动画期间目标页仍停在未加载状态。
-          if (this.appStyle.motion !== 'fade' && targetIndex !== this.tab) {
-            this.switchTab(targetIndex);
-          }
+          this.enteringTab = !this.reduceMotion && this.appStyle.motion !== 'fade' && targetIndex !== this.tab
+            ? targetIndex : -1;
         })
-        .onChange((index: number) => this.switchTab(index))
+        .onChange((index: number) => {
+          this.enteringTab = -1;
+          this.switchTab(index);
+        })
         // 不避让键盘：输入法弹出时页签栏留在键盘后面，不被顶到屏幕中间。
         .expandSafeArea([SafeAreaType.KEYBOARD])
         .height(LayoutPolicy.matchParent)
