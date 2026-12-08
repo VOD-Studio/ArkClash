@@ -1,4 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH
+} from '../../components/HeaderMenu';
 import { menuIcon } from '../../components/MenuIcon';
 import { formatBytes, formatDate } from '../../components/Format';
 import { hostOf } from '../../shared/profiles/Download';
@@ -95,6 +98,9 @@ export struct ProfileCard {
       }
       MenuItem({ content: $r('app.string.profile_export') }).onClick((): void => this.onExport())
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_SUB_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -109,11 +115,17 @@ export struct ProfileCard {
           .onClick((): void => this.onUpdate())
       }
       MenuItem({ content: $r('app.string.action_more'), startIcon: menuIcon($r('sys.symbol.ellipsis_circle')), builder: this.DetailsMenu })
-      MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
-        .contentFontColor($r('app.color.status_error'))
-        .enabled(this.removable && !this.item.updating)
-        .onClick((): void => this.onRemove())
+      MenuItemGroup() {
+        MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
+          .contentFontColor($r('app.color.status_error'))
+          .enabled(this.removable && !this.item.updating)
+          .onClick((): void => this.onRemove())
+      }
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
     .enabled(!this.item.updating)
   }
 
