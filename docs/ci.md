@@ -14,7 +14,7 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | `scripts/tests/` | 由 `test.sh` 调用 | 宿主用例 `<名字>.test.mjs`，`TESTS=<名字>` 选择；`mihomo/` 下按包路径镜像的白盒测试，运行时叠加到打过补丁的 mihomo 副本 |
 | `scripts/bench/` | `run.sh`（`bench`） | 基准实现与设备端辅助程序 |
 | `scripts/script-editor/` | 由 `build-hap.sh` 调用 | 离线脚本编辑器源码与 `build.sh`，构建进 rawfile |
-| `scripts/ci/` | 由 workflow / action 调用 | 只在 GitHub Actions 里用的脚本（`changes.py`、`format-release-notes.py`、`ohpm-install.sh`、`publish-release.sh`、`check-hap.py`、`check-commits.py` 等）与 Go 架构门禁 |
+| `scripts/ci/` | 由 workflow / action 调用 | 只在 GitHub Actions 里用的脚本（`changes.py`、`format-release-notes.py`、`notify-telegram.py`、`ohpm-install.sh`、`publish-release.sh`、`check-hap.py`、`check-commits.py` 等）与 Go 架构门禁 |
 
 新增 Makefile 目标时，属于某个领域就把入口放进该领域目录；确实跨领域才放顶层，并同时更新 `lint.sh` 里的名单。新增补丁时把文件放进对应模块目录并登记到 `series`。
 
@@ -25,7 +25,7 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | workflow | 什么时候跑 | 做什么 |
 |---|---|---|
 | `ci.yml`（`CI`） | PR（`opened` / `reopened` / `synchronize`，不监听 `edited`）、合并到 `main`、机器人手动触发 | 细粒度分层检查、内核宿主测试、同机免 artifact 倒手的内核与未签名 HAP 构建及官网 PR 预检，最后由「CI 通过」汇总 |
-| `release.yml`（`Release`） | 默认手动触发（`workflow_dispatch`）；仅合并发版 PR 改动 `.release-please-manifest.json` 时自动触发 | `action=prepare` 手动开/更新发版 PR 并触发其 CI；合并发版 PR 后复用校验过的 NDK/CLT 缓存、干净重编未签名 HAP，生成双层更新说明、校验和、来源证明与 **Draft Release** |
+| `release.yml`（`Release`） | 默认手动触发（`workflow_dispatch`）；合并发版 PR 改动 `.release-please-manifest.json` 时自动触发构建；点击 Publish release 公开 `v*` 版本后触发 Telegram 通知 | `action=prepare` 手动开/更新发版 PR 并触发其 CI；合并发版 PR 后复用校验过的 NDK/CLT 缓存、干净重编未签名 HAP，生成双层更新说明、校验和、来源证明与 **Draft Release**；公开后通过 `notify-telegram.py` 向 Telegram 群组/频道推送更新摘要 |
 | `pages.yml`（`Pages`） | 合并到 `main`（命中官网/文档路径）、手动触发 | 缓存 Bun 依赖，同步文档、执行 `astro check`、构建并部署到 GitHub Pages |
 | `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Go、依赖漏洞报告（`continue-on-error`）、全无缓存（`fresh-tools` + `fresh-build`）完整构建；核心任务失败时开 issue |
 
@@ -101,6 +101,10 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | `HARMONYOS_TOOLS_TAG` | Actions variable | 打 HAP 时 | 该仓库里的 Release tag，如 `clt-26.0.0.865` |
 | `HARMONYOS_TOOLS_TOKEN` | Actions secret | 打 HAP 时 | fine-grained token，只授予上面那个仓库的 Contents: Read |
 | `HARMONYOS_TOOLS_TOKEN` | **Dependabot** secret | 依赖 PR 打 HAP 时 | 同一个 token 再配一份：dependabot 的 PR 读不到 Actions secrets，缺了 HAP 任务会报错提示 |
+| `TELEGRAM_BOT_TOKEN` | Actions secret | 可选，发版群通知 | Telegram 机器人 Token（`@BotFather` 获取）；未配置时自动跳过 |
+| `TELEGRAM_CHAT_ID` | Actions secret 或 variable | 可选，发版群通知 | 目标群组/频道 ID（超级群通常为 `-100...`，公开频道可填 `@channel`） |
+| `TELEGRAM_TOPIC_ID` | Actions variable（或 secret） | 可选，话题群通知 | Forum 话题群的目标 `message_thread_id`（正整数），留空发到主对话 |
+| `TELEGRAM_NOTIFY_PRERELEASE` | Actions variable | 可选，发版群通知 | 设为 `false` 时跳过预发布通知（默认同时通知正式版与 `v*` 预发布版） |
 
 没有配置 `HARMONYOS_TOOLS_REPO` 时，HAP 任务跳过，其余照常。CI 不再需要任何签名私钥（如仓库中仍残留旧的 `HARMONYOS_SIGNING_BUNDLE`，可在 Secrets 中直接删除）。
 

@@ -53,6 +53,7 @@ NON_BUILD_FILES = {
     "scripts/ci/dispatch-bot-ci.sh",
     "scripts/ci/format-release-notes.py",
     "scripts/ci/install-actionlint.sh",
+    "scripts/ci/notify-telegram.py",
     "scripts/ci/open-bot-pr.sh",
     "scripts/ci/publish-release.sh",
     "scripts/ci/build-codeql.sh",
