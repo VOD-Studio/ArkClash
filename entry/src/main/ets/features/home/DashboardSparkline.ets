@@ -60,8 +60,8 @@ export struct DashboardSparkline {
     .width('100%')
     .height(SPARK_HEIGHT)
     .accessibilityLevel('no')
-    .onAreaChange((_previous: Area, current: Area): void => {
-      this.trackWidth = current.width as number;
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
+      this.trackWidth = Number(current.width);
     })
   }
 }

@@ -25,7 +25,7 @@ import {
 // 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
 const MASK_MAX_WIDTH = 304;
 const MASK_SIDE = 27;
-// 与 HomePage 的内容区上限一致，首帧按屏宽预估眼罩宽度，避免 onAreaChange 后二次改高度。
+// 与 HomePage 的内容区上限一致，首帧按屏宽预估眼罩宽度，避免 onSizeChange 后二次改高度。
 const HERO_CONTENT_MAX_WIDTH = 560;
 // 延迟列与累计流量预留常见最大位数宽度，避免数字或标签变化带着相邻元素横移。
 const LATENCY_PILL_MIN_WIDTH = 64;
@@ -101,7 +101,7 @@ export struct DashboardHero {
         return Math.min(HERO_CONTENT_MAX_WIDTH, screenWidth) - PAGE_GUTTER * 2;
       }
     } catch (_error) {
-      // 拿不到屏幕宽度时回退到 onAreaChange 回填。
+      // 拿不到屏幕宽度时回退到 onSizeChange 回填。
     }
     return 0;
   }
@@ -655,6 +655,6 @@ export struct DashboardHero {
     .scale({ x: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK,
       y: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK, centerY: 0 })
     .opacity(1 - parallaxProgress(this.scrollOffset))
-    .onAreaChange((_previous: Area, current: Area): void => { this.heroWidth = Number(current.width); })
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => { this.heroWidth = Number(current.width); })
   }
 }

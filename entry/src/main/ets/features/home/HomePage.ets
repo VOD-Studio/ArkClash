@@ -566,7 +566,7 @@ export struct HomePage {
           // 收起时固定内层为已测高度，避免外层高度归零把首屏文字和分段条压空。
           .height(this.heroCollapsed && this.heroHeight > 0 ? this.heroHeight : 'auto')
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-          .onAreaChange((_previous: Area, current: Area): void => {
+          .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
             const height = Number(current.height);
             if (height > 0 && !this.heroCollapsed) { this.heroHeight = height; }
           })
@@ -830,6 +830,6 @@ export struct HomePage {
     .id(PAGE_ID)
     .width('100%')
     .height('100%')
-    .onAreaChange((_previous: Area, current: Area): void => { this.pageWidth = Number(current.width); })
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => { this.pageWidth = Number(current.width); })
   }
 }
