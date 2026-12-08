@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -2106,6 +2107,50 @@ test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排�
   } finally { await h.cleanup(); }
 });
 
+test('TrafficUsage 今天分柱在夏令时 23/25 小时切换日严格对齐本地零点', () => {
+  const script = `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const vm = require('node:vm');
+    const ts = require(process.env.ARKCLASH_TYPESCRIPT);
+    const src = fs.readFileSync(${JSON.stringify(path.join(etsDir, 'client/TrafficUsage.ets'))}, 'utf8')
+      .replace(/^\\s*@ObservedV2\\s*$/gm, '').replace(/@Trace\\s+/g, '');
+    const code = ts.transpileModule(src, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText;
+    const mod = { exports: {} };
+    vm.runInNewContext(code, {
+      Date, Math, Number, Array, Map, Set, Error, JSON, String, Promise,
+      require: (id) => id === '@kit.CoreFileKit' ? { fileIo: {} } : { ControllerSocket: class {} },
+      module: mod, exports: mod.exports
+    });
+    const { trafficRangeReport } = mod.exports;
+    // 2026-03-08 America/New_York: 23 小时（跳过 02:00）
+    const springStart = new Date(2026, 2, 8, 0, 0, 0).getTime();
+    const springEnd = new Date(2026, 2, 9, 0, 0, 0).getTime();
+    assert.equal((springEnd - springStart) / 3600000, 23);
+    const spring = trafficRangeReport([
+      { hour: springStart / 3600000 + 22, upload: 10, download: 20 },
+      { hour: springEnd / 3600000, upload: 999, download: 999 }
+    ], [], 'today', springStart + 12 * 3600000);
+    assert.equal(spring.total, 30);
+
+    // 2026-11-01 America/New_York: 25 小时（重复 01:00）
+    const fallStart = new Date(2026, 10, 1, 0, 0, 0).getTime();
+    const fallEnd = new Date(2026, 10, 2, 0, 0, 0).getTime();
+    assert.equal((fallEnd - fallStart) / 3600000, 25);
+    const fall = trafficRangeReport([
+      { hour: fallStart / 3600000 + 24, upload: 40, download: 60 },
+      { hour: fallEnd / 3600000, upload: 888, download: 888 }
+    ], [], 'today', fallStart + 12 * 3600000);
+    assert.equal(fall.total, 100);
+  `;
+  execFileSync(process.execPath, ['-e', script], {
+    env: { ...process.env, TZ: 'America/New_York' },
+    stdio: 'pipe'
+  });
+});
+
 test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {
   const h = createToolsHarness({
     '@kit.AbilityKit': {},
@@ -2177,6 +2222,84 @@ test('AppUpdate 版本比较支持预发布通道与正式版晋级判断', asyn
     assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0'), true);
     assert.equal(isNewerRelease('0.7.0', 'v0.7.0-beta.1'), false);
     assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0-beta.2'), true);
+    // SemVer 2.0.0 §11.4 预发布优先级：数字段按数值比较、数字低于非数字、前缀相同时段数多者更大。
+    assert.equal(isNewerRelease('0.7.0-beta.9', 'v0.7.0-beta.10'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.10', 'v0.7.0-beta.9'), false);
+    assert.equal(isNewerRelease('0.7.0-alpha', 'v0.7.0-alpha.1'), true);
+    assert.equal(isNewerRelease('0.7.0-alpha.1', 'v0.7.0-alpha'), false);
+    assert.equal(isNewerRelease('0.7.0-1', 'v0.7.0-alpha'), true);
+    assert.equal(isNewerRelease('0.7.0-alpha.1', 'v0.7.0-alpha.beta'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.2', 'v0.7.0-beta.2'), false);
+  } finally { await h.cleanup(); }
+});
+
+test('AppUpdate 切换更新通道后清空旧缓存并丢弃旧通道的在途检查结果', async () => {
+  const saved = new Map([['updateChannel', 'prerelease']]);
+  let resolveSlow;
+  const slowRequest = new Promise(resolve => { resolveSlow = resolve; });
+  let reqCount = 0;
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async () => ({
+          versionName: '0.6.9',
+          appInfo: { appDistributionType: 'none' },
+          hapModulesInfo: []
+        })
+      }
+    },
+    '@kit.AppGalleryKit': { updateManager: { UpdateAvailableCode: { LATER_VERSION_EXIST: 1 } } },
+    '@kit.ArkData': {
+      preferences: {
+        getPreferences: async () => ({
+          get: async (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
+          put: async (key, value) => { saved.set(key, value); },
+          flush: async () => {}
+        })
+      }
+    },
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {
+      http: {
+        RequestMethod: { GET: 'GET' },
+        HttpDataType: { STRING: 0 },
+        createHttp: () => ({
+          request: async () => {
+            reqCount++;
+            if (reqCount === 1) {
+              return { responseCode: 200, result: JSON.stringify([{ tag_name: 'v0.7.0-beta.10', assets: [] }]) };
+            }
+            return await slowRequest;
+          },
+          destroy: () => {}
+        })
+      }
+    }
+  });
+  try {
+    const { AppUpdateState } = h.load('client/AppUpdate.ets');
+    const state = new AppUpdateState();
+    const ctx = { cacheDir: '/cache' };
+    await state.setForeground(ctx, true);
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0-beta.10');
+
+    // 切回正式版通道后，旧预发布版本缓存必须立刻清空。
+    await state.setChannel(ctx, 'stable');
+    assert.equal(state.channel, 'stable');
+    assert.equal(state.release, undefined);
+    assert.equal(state.checkFailed, false);
+
+    // 发起一次在途检查，中途切换通道后，旧请求返回不得写回 release。
+    const inflight = state.check(ctx, false);
+    await Promise.resolve();
+    await state.setChannel(ctx, 'prerelease');
+    assert.equal(state.checking, false);
+    resolveSlow({ responseCode: 200, result: JSON.stringify({ tag_name: 'v0.7.0', assets: [] }) });
+    await inflight;
+    assert.equal(state.release, undefined);
   } finally { await h.cleanup(); }
 });
 

@@ -54,6 +54,40 @@ export function appReleaseUrl(tag: string): string {
   return `${RELEASES}/tag/${encodeURIComponent(tag)}`;
 }
 
+const NUMERIC_ID = /^\d+$/;
+
+function compareNumericIdentifier(before: string, after: string): number {
+  const left = before.replace(/^0+/, '') || '0';
+  const right = after.replace(/^0+/, '') || '0';
+  if (right.length !== left.length) {
+    return right.length - left.length;
+  }
+  if (right === left) { return 0; }
+  return right > left ? 1 : -1;
+}
+
+// 按 SemVer 2.0.0 §11.4 逐段比较预发布标识：纯数字按数值比较且优先级低于非数字，前缀相同时段数多者更大。
+function comparePrerelease(before: string, after: string): number {
+  const beforeParts = before.split('.');
+  const afterParts = after.split('.');
+  const limit = Math.min(beforeParts.length, afterParts.length);
+  for (let i = 0; i < limit; i++) {
+    const left = beforeParts[i];
+    const right = afterParts[i];
+    if (left === right) { continue; }
+    const leftNumeric = NUMERIC_ID.test(left);
+    const rightNumeric = NUMERIC_ID.test(right);
+    if (leftNumeric && rightNumeric) {
+      return compareNumericIdentifier(left, right);
+    }
+    if (leftNumeric !== rightNumeric) {
+      return rightNumeric ? -1 : 1;
+    }
+    return right > left ? 1 : -1;
+  }
+  return afterParts.length - beforeParts.length;
+}
+
 export function isNewerRelease(installed: string, release: string): boolean {
   const before = VERSION.exec(installed);
   const after = VERSION.exec(release);
@@ -67,7 +101,7 @@ export function isNewerRelease(installed: string, release: string): boolean {
   if (beforePre === '' && afterPre === '') { return false; }
   if (beforePre !== '' && afterPre === '') { return true; }
   if (beforePre === '' && afterPre !== '') { return false; }
-  return afterPre > beforePre;
+  return comparePrerelease(beforePre, afterPre) > 0;
 }
 
 function collectReleaseAssets(release: AppReleaseResponse, variants: string[]): AppReleaseAsset[] {
@@ -152,6 +186,7 @@ export class AppUpdateState {
   private foreground: boolean = false;
   private autoChecked: boolean = false;
   private autoTimer: number = -1;
+  private checkGeneration: number = 0;
   private canceled: boolean = false;
   private cancelTransfer?: () => void;
   private cachePath: string = '';
@@ -185,6 +220,13 @@ export class AppUpdateState {
       await prefs.put(UPDATE_CHANNEL, channel);
       await prefs.flush();
       this.channel = channel;
+      // 切换通道后失效旧通道的缓存结果与在途检查，避免点击检查更新仍打开旧通道版本。
+      this.checkGeneration++;
+      this.checking = false;
+      this.checkFailed = false;
+      if (this.phase === 'idle') {
+        this.release = undefined;
+      }
     } catch (_error) {
       await prefs.put(UPDATE_CHANNEL, this.channel).catch((): void => {});
       throw new Error('app_update_preference');
@@ -240,16 +282,25 @@ export class AppUpdateState {
 
   async check(context: common.UIAbilityContext, automatic: boolean = false): Promise<void> {
     if (this.checking || this.phase !== 'idle') { return; }
+    const channel = this.channel;
+    const generation = ++this.checkGeneration;
     this.autoChecked = true;
     this.clearAutoTimer();
     this.checking = true;
     this.checkFailed = false;
     try {
-      this.release = await checkAppRelease(context, this.channel);
+      const result = await checkAppRelease(context, channel);
+      if (generation === this.checkGeneration && this.channel === channel) {
+        this.release = result;
+      }
     } catch (_error) {
-      this.checkFailed = !automatic;
+      if (generation === this.checkGeneration && this.channel === channel) {
+        this.checkFailed = !automatic;
+      }
     } finally {
-      this.checking = false;
+      if (generation === this.checkGeneration) {
+        this.checking = false;
+      }
     }
   }
 

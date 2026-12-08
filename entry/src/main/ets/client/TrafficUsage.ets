@@ -175,8 +175,9 @@ export function trafficRangeReport(hours: TrafficUsageHour[], breakdowns: Traffi
 
   if (range === 'today') {
     for (let slot = 0; slot < 6; slot++) {
-      const slotStart = windowStart + slot * 4 * HOUR_MS;
-      const slotEnd = slotStart + 4 * HOUR_MS;
+      // 末桶收尾对齐次日本地零点，避免夏令时 23/25 小时切换日多算或漏算 1 小时。
+      const slotStart = Math.min(windowStart + slot * 4 * HOUR_MS, windowEnd);
+      const slotEnd = slot === 5 ? windowEnd : Math.min(slotStart + 4 * HOUR_MS, windowEnd);
       const sum = sumHoursInWindow(hours, slotStart, slotEnd);
       bars.push({
         key: `h-${slot}`,
