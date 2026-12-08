@@ -1,9 +1,18 @@
-import { common } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { i18n } from '@kit.LocalizationKit';
-import { webview } from '@kit.ArkWeb';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { LengthMetrics } from '@kit.ArkUI';
+import { readText, writeTextAsync } from '../shared/Files';
+import {
+  cleanupSourceEditorSession, createSourceEditorSession, isEmbeddedSourceEditorSupported,
+  SOURCE_EDITOR_ABILITY_NAME, SOURCE_EDITOR_PARAM_DIR, SOURCE_EDITOR_PARAM_SESSION, SOURCE_EDITOR_PARAM_SOCKET,
+  SOURCE_EDITOR_PARAM_TOKEN, SourceEditorAppearance, SourceEditorCommandAction, SourceEditorIpcServer,
+  SourceEditorLanguage, SourceEditorSearchSummary, SourceEditorSessionFiles, SourceEditorWorkerMessage,
+  sweepStaleSourceEditorSessions
+} from '../shared/SourceEditorBridge';
 import { appearanceHex } from './AppearancePalette';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
@@ -13,6 +22,7 @@ import {
 } from './HeaderMenu';
 import { menuIcon } from './MenuIcon';
 import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from './SheetParts';
+import { SourceCodeWebView, SourceCodeWebViewController } from './SourceCodeWebView';
 import { SymbolIcon } from './SymbolIcon';
 import { PAGE_GUTTER } from './Theme';
 import { activeSectionForLine, extractYamlSections, utf8ByteLength, YamlSection } from './YamlSourceModel';
@@ -20,34 +30,13 @@ import {
   SOURCE_DEFAULT_FONT_INDEX, SOURCE_FONT_SIZES, SOURCE_LINE_HEIGHTS, SOURCE_PREFS_NAME
 } from './YamlSourceStyle';
 
-export type SourceCodeLanguage = 'yaml' | 'javascript' | 'rules';
+export type SourceCodeLanguage = SourceEditorLanguage;
 
-const EDITOR_TEXT_PREFIX = 'arkclash-src:';
-const TRANSFER_CHUNK = 131072;
+const DOMAIN = 0x0A11;
+const TAG = 'SourceCodeEditor';
 const SEARCH_DEBOUNCE_MS = 140;
 
 let editorSearchSeq = 0;
-
-interface EditorAppearancePayload {
-  dark: boolean;
-  surface: string;
-  accent: string;
-  divider: string;
-  selectionTonal: string;
-  font: number;
-  lineHeight: number;
-  wrap: boolean;
-  lineNumbers: boolean;
-  chinese: boolean;
-  language: SourceCodeLanguage;
-  readOnly: boolean;
-}
-
-interface EditorSearchSummary {
-  total: number;
-  current: number;
-  truncated: boolean;
-}
 
 interface EditorToolbarBtn {
   icon: Resource;
@@ -69,30 +58,6 @@ function appearanceRgba(color: number): string {
   const green = (color >>> 8) & 0xFF;
   const blue = color & 0xFF;
   return `rgba(${red}, ${green}, ${blue}, ${alpha.toFixed(3)})`;
-}
-
-class SourceEditorStatusBridge {
-  private readonly onChanged: (dirty: boolean, undo: boolean, redo: boolean) => void;
-  private readonly onPainted: () => void;
-  private readonly onMeta: (lines: number, bytes: number, sectionsJson: string) => void;
-  private readonly onScrollLine: (lineIndex: number) => void;
-
-  constructor(
-    onChanged: (dirty: boolean, undo: boolean, redo: boolean) => void,
-    onPainted: () => void,
-    onMeta: (lines: number, bytes: number, sectionsJson: string) => void,
-    onScrollLine: (lineIndex: number) => void
-  ) {
-    this.onChanged = onChanged;
-    this.onPainted = onPainted;
-    this.onMeta = onMeta;
-    this.onScrollLine = onScrollLine;
-  }
-
-  changed(dirty: boolean, undo: boolean, redo: boolean): void { this.onChanged(dirty, undo, redo); }
-  painted(): void { this.onPainted(); }
-  meta(lines: number, bytes: number, sectionsJson: string): void { this.onMeta(lines, bytes, sectionsJson); }
-  scrollLine(lineIndex: number): void { this.onScrollLine(lineIndex); }
 }
 
 /** 供父容器按需读写或重载源码编辑器内容，避免大文本同步回调阻塞主线程。 */
@@ -127,7 +92,7 @@ export class SourceCodeEditorController {
   }
 }
 
-/** 统一的可编辑源码组件：复用与 SourceCodeViewer 一致的圆角代码卡、配色、大纲跳转与原生搜索替换。 */
+/** 统一的可编辑源码组件：支持多进程嵌入时将 ArkWeb 隔离至独立子进程，关闭即回收；其余设备回退同进程并主动释放。 */
 @ComponentV2
 export struct SourceCodeEditor {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -140,6 +105,9 @@ export struct SourceCodeEditor {
   @Event onDirtyChange: (dirty: boolean) => void = (_dirty: boolean): void => {};
   @Event onReadyChange: (ready: boolean) => void = (_ready: boolean): void => {};
 
+  @Local private useEmbedded: boolean = false;
+  @Local private embeddedWant: Want | undefined = undefined;
+  @Local private inlineInstanceKey: number = 0;
   @Local private ready: boolean = false;
   @Local private webPainted: boolean = false;
   @Local private loadFailed: boolean = false;
@@ -166,58 +134,17 @@ export struct SourceCodeEditor {
   private readonly context = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private readonly outlineScroller: Scroller = new Scroller();
   private readonly searchInputId: string = `source_editor_search_${++editorSearchSeq}`;
+  private readonly inlineWebController: SourceCodeWebViewController = new SourceCodeWebViewController();
 
-  private web: webview.WebviewController = new webview.WebviewController();
   private settings: preferences.Preferences | undefined = undefined;
-  private revealTimer: number = -1;
   private searchTimer: number = -1;
   private mounted: boolean = false;
   private outlineAppeared: boolean = false;
-  private webGeneration: number = 0;
-  private webStarted: boolean = false;
+  private sessionGeneration: number = 0;
+  private fileOpSeq: number = 0;
   private pendingText: string = '';
-
-  private bridge: SourceEditorStatusBridge = new SourceEditorStatusBridge(
-    (dirty: boolean, undo: boolean, redo: boolean): void => {
-      if (!this.mounted) { return; }
-      this.undoEnabled = undo;
-      this.redoEnabled = redo;
-      this.onDirtyChange(dirty);
-    },
-    (): void => {
-      if (!this.mounted) { return; }
-      this.clearRevealTimer();
-      this.webPainted = true;
-    },
-    (lines: number, bytes: number, sectionsJson: string): void => {
-      if (!this.mounted) { return; }
-      this.lineCount = lines;
-      this.byteSize = bytes;
-      if (this.language === 'yaml') {
-        try {
-          const parsed = JSON.parse(sectionsJson) as YamlSection[];
-          if (Array.isArray(parsed)) {
-            this.sections = parsed;
-            if (this.activeSectionIndex >= parsed.length) {
-              this.activeSectionIndex = parsed.length - 1;
-            }
-          }
-        } catch (_error) {
-          // 保持已有大纲。
-        }
-      }
-    },
-    (lineIndex: number): void => {
-      if (!this.mounted || this.sections.length === 0) { return; }
-      const next = activeSectionForLine(this.sections, lineIndex);
-      if (next !== this.activeSectionIndex) {
-        this.activeSectionIndex = next;
-        if (next >= 0 && this.outlineAppeared) {
-          this.outlineScroller.scrollToIndex(next, !this.reduceMotion, ScrollAlign.AUTO);
-        }
-      }
-    }
-  );
+  private ipcServer?: SourceEditorIpcServer;
+  private sessionFiles?: SourceEditorSessionFiles;
 
   aboutToAppear(): void {
     this.mounted = true;
@@ -225,14 +152,22 @@ export struct SourceCodeEditor {
     this.seedInitialMeta(this.initialText);
     this.attachController();
     this.loadPreferences();
+    const embedded = isEmbeddedSourceEditorSupported();
+    hilog.info(DOMAIN, TAG, 'editor mode embedded=%{public}s', embedded ? 'true' : 'false');
+    if (embedded) {
+      this.useEmbedded = true;
+      this.startEmbeddedSession().catch((): void => {});
+    } else {
+      this.useEmbedded = false;
+    }
   }
 
   aboutToDisappear(): void {
     this.mounted = false;
     this.outlineAppeared = false;
-    this.clearRevealTimer();
     this.clearSearchTimer();
-    ++this.webGeneration;
+    ++this.sessionGeneration;
+    this.teardownEmbeddedSession(true);
     this.controller?.attach(undefined, this.pendingText);
   }
 
@@ -245,13 +180,6 @@ export struct SourceCodeEditor {
     } else {
       if (this.sections.length > 0) { this.sections = []; }
       this.activeSectionIndex = -1;
-    }
-  }
-
-  private clearRevealTimer(): void {
-    if (this.revealTimer !== -1) {
-      clearTimeout(this.revealTimer);
-      this.revealTimer = -1;
     }
   }
 
@@ -306,7 +234,7 @@ export struct SourceCodeEditor {
     }
   }
 
-  private editorAppearance(): EditorAppearancePayload {
+  private editorAppearance(): SourceEditorAppearance {
     return {
       dark: this.appStyle.isDark,
       surface: appearanceHex(this.appStyle.palette.cardBackground),
@@ -323,40 +251,160 @@ export struct SourceCodeEditor {
     };
   }
 
-  private async openInWeb(text: string, generation: number): Promise<boolean> {
-    await this.web.runJavaScriptExt(`window.arkScriptEditor.beginOpen(${JSON.stringify(this.editorAppearance())})`);
-    for (let offset = 0; offset < text.length; offset += TRANSFER_CHUNK) {
-      if (!this.mounted || generation !== this.webGeneration) { return false; }
-      const chunk = text.substring(offset, Math.min(text.length, offset + TRANSFER_CHUNK));
-      await this.web.runJavaScriptExt(`window.arkScriptEditor.appendChunk(${JSON.stringify(chunk)})`);
+  private async startEmbeddedSession(): Promise<void> {
+    const generation = ++this.sessionGeneration;
+    this.teardownEmbeddedSession(true);
+    sweepStaleSourceEditorSessions(this.context.cacheDir).catch((): void => {});
+    try {
+      const files = await createSourceEditorSession(this.context.cacheDir, this.pendingText, {
+        appearance: this.editorAppearance(),
+        enabled: this.editorEnabled
+      });
+      if (!this.mounted || generation !== this.sessionGeneration) {
+        cleanupSourceEditorSession(files).catch((): void => {});
+        return;
+      }
+      const server = new SourceEditorIpcServer(
+        files.socketPath,
+        files.token,
+        (message: SourceEditorWorkerMessage): void => {
+          if (this.mounted && generation === this.sessionGeneration) {
+            this.handleWorkerEvent(message);
+          }
+        },
+        (): void => {
+          if (this.mounted && generation === this.sessionGeneration) {
+            this.handleEmbeddedFault('ipc_disconnected');
+          }
+        }
+      );
+      await server.start();
+      if (!this.mounted || generation !== this.sessionGeneration) {
+        server.close();
+        cleanupSourceEditorSession(files).catch((): void => {});
+        return;
+      }
+      this.sessionFiles = files;
+      this.ipcServer = server;
+      const params: Record<string, Object> = {};
+      params[SOURCE_EDITOR_PARAM_SESSION] = files.sessionId;
+      params[SOURCE_EDITOR_PARAM_SOCKET] = files.socketPath;
+      params[SOURCE_EDITOR_PARAM_DIR] = files.sessionDir;
+      params[SOURCE_EDITOR_PARAM_TOKEN] = files.token;
+      this.embeddedWant = {
+        bundleName: this.context.applicationInfo.name,
+        abilityName: SOURCE_EDITOR_ABILITY_NAME,
+        parameters: params
+      };
+    } catch (_error) {
+      if (this.mounted && generation === this.sessionGeneration) {
+        this.fallbackToInline('session_prepare_failed');
+      }
     }
-    if (!this.mounted || generation !== this.webGeneration) { return false; }
-    const result = await this.web.runJavaScriptExt('window.arkScriptEditor.finishOpen()');
-    return result.getBoolean();
   }
 
-  private async startEditor(): Promise<void> {
-    if (!this.mounted || this.webStarted) { return; }
-    this.webStarted = true;
-    this.webPainted = false;
-    this.clearRevealTimer();
-    const generation = ++this.webGeneration;
-    try {
-      const opened = await this.openInWeb(this.pendingText, generation);
-      if (this.mounted && generation === this.webGeneration) {
-        this.ready = opened;
-        this.onReadyChange(opened);
-        if (opened && !this.webPainted) {
-          this.revealTimer = setTimeout((): void => {
-            this.revealTimer = -1;
-            if (this.mounted && generation === this.webGeneration) { this.webPainted = true; }
-          }, 300);
-        }
+  private teardownEmbeddedSession(notifyWorker: boolean): void {
+    const server = this.ipcServer;
+    this.ipcServer = undefined;
+    if (server !== undefined) {
+      if (notifyWorker) {
+        server.send({ kind: 'close' });
       }
-    } catch (_error) {
-      if (this.mounted && generation === this.webGeneration) {
-        this.loadFailed = true;
-        this.onReadyChange(false);
+      server.close();
+    }
+    const files = this.sessionFiles;
+    this.sessionFiles = undefined;
+    if (files !== undefined) {
+      cleanupSourceEditorSession(files).catch((): void => {});
+    }
+    this.embeddedWant = undefined;
+  }
+
+  private fallbackToInline(reason: string): void {
+    hilog.warn(DOMAIN, TAG, 'embedded editor fallback reason=%{public}s', reason);
+    this.teardownEmbeddedSession(false);
+    this.useEmbedded = false;
+    this.ready = false;
+    this.webPainted = false;
+    this.loadFailed = false;
+    this.inlineInstanceKey++;
+  }
+
+  private handleEmbeddedFault(reason: string): void {
+    if (!this.ready) {
+      this.fallbackToInline(reason);
+      return;
+    }
+    hilog.error(DOMAIN, TAG, 'embedded editor fault after ready reason=%{public}s', reason);
+    this.teardownEmbeddedSession(false);
+    this.ready = false;
+    this.loadFailed = true;
+    this.onReadyChange(false);
+  }
+
+  private handleWorkerEvent(message: SourceEditorWorkerMessage): void {
+    if (message.kind === 'ready') {
+      const next = Boolean(message.ready);
+      this.ready = next;
+      this.onReadyChange(next);
+      return;
+    }
+    if (message.kind === 'painted') {
+      this.webPainted = true;
+      return;
+    }
+    if (message.kind === 'failed') {
+      this.ready = false;
+      this.loadFailed = true;
+      this.onReadyChange(false);
+      return;
+    }
+    if (message.kind === 'changed') {
+      this.handleEditorChanged(Boolean(message.dirty), Boolean(message.undo), Boolean(message.redo));
+      return;
+    }
+    if (message.kind === 'meta') {
+      this.handleEditorMeta(message.lines ?? 0, message.bytes ?? 0, message.sectionsJson ?? '[]');
+      return;
+    }
+    if (message.kind === 'scrollLine' && message.lineIndex !== undefined) {
+      this.handleEditorScrollLine(message.lineIndex);
+    }
+  }
+
+  private handleEditorChanged(dirty: boolean, undo: boolean, redo: boolean): void {
+    if (!this.mounted) { return; }
+    this.undoEnabled = undo;
+    this.redoEnabled = redo;
+    this.onDirtyChange(dirty);
+  }
+
+  private handleEditorMeta(lines: number, bytes: number, sectionsJson: string): void {
+    if (!this.mounted) { return; }
+    this.lineCount = lines;
+    this.byteSize = bytes;
+    if (this.language === 'yaml') {
+      try {
+        const parsed = JSON.parse(sectionsJson) as YamlSection[];
+        if (Array.isArray(parsed)) {
+          this.sections = parsed;
+          if (this.activeSectionIndex >= parsed.length) {
+            this.activeSectionIndex = parsed.length - 1;
+          }
+        }
+      } catch (_error) {
+        // 保持已有大纲。
+      }
+    }
+  }
+
+  private handleEditorScrollLine(lineIndex: number): void {
+    if (!this.mounted || this.sections.length === 0) { return; }
+    const next = activeSectionForLine(this.sections, lineIndex);
+    if (next !== this.activeSectionIndex) {
+      this.activeSectionIndex = next;
+      if (next >= 0 && this.outlineAppeared) {
+        this.outlineScroller.scrollToIndex(next, !this.reduceMotion, ScrollAlign.AUTO);
       }
     }
   }
@@ -365,80 +413,102 @@ export struct SourceCodeEditor {
     this.pendingText = text;
     this.seedInitialMeta(text);
     if (!this.mounted || !this.ready) { return false; }
-    const generation = ++this.webGeneration;
-    try {
-      const opened = await this.openInWeb(text, generation);
-      if (this.mounted && generation === this.webGeneration) {
-        this.undoEnabled = false;
-        this.redoEnabled = false;
-        this.onDirtyChange(false);
+    if (this.useEmbedded) {
+      const files = this.sessionFiles;
+      const server = this.ipcServer;
+      if (files === undefined || server === undefined) { return false; }
+      const transferFile = `${files.sessionDir}/reload_${++this.fileOpSeq}.txt`;
+      try {
+        await writeTextAsync(transferFile, text);
+        const reply = await server.request({ kind: 'reloadText', file: transferFile });
+        return Boolean(reply.ok);
+      } catch (_error) {
+        try { await fs.unlink(transferFile); } catch (_ignored) {}
+        return false;
       }
-      return opened;
-    } catch (_error) {
-      return false;
     }
+    return await this.inlineWebController.reloadText(text);
   }
 
   private async replaceDocument(text: string): Promise<boolean> {
     this.pendingText = text;
     this.seedInitialMeta(text);
     if (!this.mounted || !this.ready) { return false; }
-    const generation = this.webGeneration;
-    try {
-      await this.web.runJavaScriptExt('window.arkScriptEditor.beginReplace()');
-      for (let offset = 0; offset < text.length; offset += TRANSFER_CHUNK) {
-        if (!this.mounted || generation !== this.webGeneration) { return false; }
-        const chunk = text.substring(offset, Math.min(text.length, offset + TRANSFER_CHUNK));
-        await this.web.runJavaScriptExt(`window.arkScriptEditor.appendReplaceChunk(${JSON.stringify(chunk)})`);
+    if (this.useEmbedded) {
+      const files = this.sessionFiles;
+      const server = this.ipcServer;
+      if (files === undefined || server === undefined) { return false; }
+      const transferFile = `${files.sessionDir}/replace_${++this.fileOpSeq}.txt`;
+      try {
+        await writeTextAsync(transferFile, text);
+        const reply = await server.request({ kind: 'replaceText', file: transferFile });
+        return Boolean(reply.ok);
+      } catch (_error) {
+        try { await fs.unlink(transferFile); } catch (_ignored) {}
+        return false;
       }
-      if (!this.mounted || generation !== this.webGeneration) { return false; }
-      const result = await this.web.runJavaScriptExt('window.arkScriptEditor.finishReplace()');
-      return result.getBoolean();
-    } catch (_error) {
-      return false;
     }
-  }
-
-  private unwrapEditorString(wire: string): string {
-    const text = wire.startsWith('"') ? JSON.parse(wire) as string : wire;
-    if (!text.startsWith(EDITOR_TEXT_PREFIX)) {
-      throw new Error('io');
-    }
-    return text.substring(EDITOR_TEXT_PREFIX.length);
-  }
-
-  private unwrapJsonWire(wire: string): string {
-    return wire.startsWith('"') ? JSON.parse(wire) as string : wire;
+    return await this.inlineWebController.replaceText(text);
   }
 
   private async readDocument(): Promise<string> {
     if (!this.ready) { return this.pendingText; }
-    const lengthResult = await this.web.runJavaScriptExt('window.arkScriptEditor.length()');
-    const total = lengthResult.getNumber();
-    if (!Number.isFinite(total) || total <= 0) { return ''; }
-    const parts: string[] = [];
-    for (let offset = 0; offset < total; offset += TRANSFER_CHUNK) {
-      const end = Math.min(total, offset + TRANSFER_CHUNK);
-      const result = await this.web.runJavaScriptExt(
-        `"${EDITOR_TEXT_PREFIX}" + window.arkScriptEditor.slice(${offset}, ${end})`);
-      parts.push(this.unwrapEditorString(result.getString()));
+    if (this.useEmbedded) {
+      const files = this.sessionFiles;
+      const server = this.ipcServer;
+      if (files === undefined || server === undefined) { return this.pendingText; }
+      const transferFile = `${files.sessionDir}/read_${++this.fileOpSeq}.txt`;
+      try {
+        const reply = await server.request({ kind: 'readText', file: transferFile });
+        if (!reply.ok) {
+          throw new Error('io');
+        }
+        const full = await readText(transferFile) ?? '';
+        this.pendingText = full;
+        return full;
+      } finally {
+        try { await fs.unlink(transferFile); } catch (_ignored) {}
+      }
     }
-    const full = parts.join('');
+    const full = await this.inlineWebController.readText();
     this.pendingText = full;
     return full;
   }
 
   private async readSelection(): Promise<string> {
-    const result = await this.web.runJavaScriptExt(
-      `"${EDITOR_TEXT_PREFIX}" + window.arkScriptEditor.selection()`);
-    return this.unwrapEditorString(result.getString());
+    if (!this.ready) { return ''; }
+    if (this.useEmbedded) {
+      const files = this.sessionFiles;
+      const server = this.ipcServer;
+      if (files === undefined || server === undefined) { return ''; }
+      const transferFile = `${files.sessionDir}/sel_${++this.fileOpSeq}.txt`;
+      try {
+        const reply = await server.request({ kind: 'readSelection', file: transferFile });
+        if (!reply.ok) { return ''; }
+        return await readText(transferFile) ?? '';
+      } finally {
+        try { await fs.unlink(transferFile); } catch (_ignored) {}
+      }
+    }
+    return await this.inlineWebController.readSelection();
   }
 
   @Monitor('appStyle.palette', 'appStyle.dark', 'fontIndex', 'wrapLines', 'showLineNumbers')
   updateAppearance(): void {
+    const next = this.editorAppearance();
+    if (this.useEmbedded) {
+      this.ipcServer?.send({ kind: 'appearance', appearance: next });
+      return;
+    }
     if (this.ready) {
-      this.web.runJavaScript(`window.arkScriptEditor.appearance(${JSON.stringify(this.editorAppearance())})`)
-        .catch((): void => {});
+      this.inlineWebController.applyAppearance(next);
+    }
+  }
+
+  @Monitor('editorEnabled')
+  updateEnabled(): void {
+    if (this.useEmbedded) {
+      this.ipcServer?.send({ kind: 'enabled', enabled: this.editorEnabled });
     }
   }
 
@@ -448,30 +518,36 @@ export struct SourceCodeEditor {
     }
   }
 
-  private command(action: 'undo' | 'redo' | 'selectAll' | 'complete'): void {
-    if (this.ready && this.editorEnabled) {
-      this.web.runJavaScript(`window.arkScriptEditor.${action}()`).catch((): void => {});
+  private command(action: SourceEditorCommandAction): void {
+    if (!this.ready || !this.editorEnabled) { return; }
+    if (this.useEmbedded) {
+      this.ipcServer?.send({ kind: 'command', action: action });
+      return;
     }
+    this.inlineWebController.command(action);
   }
 
   private jumpToSection(index: number): void {
     if (!this.ready || index < 0 || index >= this.sections.length) { return; }
     this.activeSectionIndex = index;
     const lineIndex = this.sections[index].lineIndex;
-    this.web.runJavaScript(`window.arkScriptEditor.scrollToLine(${lineIndex})`).catch((): void => {});
+    if (this.useEmbedded) {
+      this.ipcServer?.send({ kind: 'scrollToLine', lineIndex: lineIndex });
+      return;
+    }
+    this.inlineWebController.scrollToLine(lineIndex);
   }
 
-  private applySearchSummary(rawWire: string): void {
-    try {
-      const summary = JSON.parse(this.unwrapJsonWire(rawWire)) as EditorSearchSummary;
-      this.matchTotal = summary.total ?? 0;
-      this.matchCurrent = summary.current ?? -1;
-      this.matchTruncated = Boolean(summary.truncated);
-    } catch (_error) {
+  private applySearchSummary(summary: SourceEditorSearchSummary | undefined): void {
+    if (summary === undefined) {
       this.matchTotal = 0;
       this.matchCurrent = -1;
       this.matchTruncated = false;
+      return;
     }
+    this.matchTotal = summary.total ?? 0;
+    this.matchCurrent = summary.current ?? -1;
+    this.matchTruncated = Boolean(summary.truncated);
   }
 
   private scheduleSearch(): void {
@@ -493,24 +569,24 @@ export struct SourceCodeEditor {
     this.appliedQuery = query;
     if (!this.ready) { return; }
     try {
-      const expr = query === '' ? 'window.arkScriptEditor.clearSearch()' :
-        `window.arkScriptEditor.find(${JSON.stringify(query)})`;
-      const result = await this.web.runJavaScriptExt(expr);
+      const summary = this.useEmbedded && this.ipcServer !== undefined ?
+        (await this.ipcServer.request({ kind: 'find', query: query })).summary :
+        await this.inlineWebController.find(query);
       if (this.mounted && this.appliedQuery === query) {
-        this.applySearchSummary(result.getString());
+        this.applySearchSummary(summary);
       }
-    } catch (_error) {
-      // 忽略已卸载时桥接报错。
-    }
+    } catch (_error) {}
   }
 
   private async stepMatch(delta: number): Promise<void> {
     this.clearInputFocus();
     if (!this.ready || this.matchTotal === 0) { return; }
     try {
-      const result = await this.web.runJavaScriptExt(`window.arkScriptEditor.stepMatch(${delta})`);
+      const summary = this.useEmbedded && this.ipcServer !== undefined ?
+        (await this.ipcServer.request({ kind: 'stepMatch', delta: delta })).summary :
+        await this.inlineWebController.stepMatch(delta);
       if (this.mounted) {
-        this.applySearchSummary(result.getString());
+        this.applySearchSummary(summary);
       }
     } catch (_error) {}
   }
@@ -518,10 +594,11 @@ export struct SourceCodeEditor {
   private async replaceOne(): Promise<void> {
     if (!this.ready || !this.editorEnabled || this.matchTotal === 0) { return; }
     try {
-      const result = await this.web.runJavaScriptExt(
-        `window.arkScriptEditor.replaceCurrent(${JSON.stringify(this.replaceQuery)})`);
+      const summary = this.useEmbedded && this.ipcServer !== undefined ?
+        (await this.ipcServer.request({ kind: 'replaceCurrent', value: this.replaceQuery })).summary :
+        await this.inlineWebController.replaceCurrent(this.replaceQuery);
       if (this.mounted) {
-        this.applySearchSummary(result.getString());
+        this.applySearchSummary(summary);
       }
     } catch (_error) {}
   }
@@ -529,9 +606,9 @@ export struct SourceCodeEditor {
   private async replaceAllMatches(): Promise<void> {
     if (!this.ready || !this.editorEnabled || this.matchTotal === 0) { return; }
     try {
-      const result = await this.web.runJavaScriptExt(
-        `window.arkScriptEditor.replaceAll(${JSON.stringify(this.replaceQuery)})`);
-      const count = result.getNumber();
+      const count = this.useEmbedded && this.ipcServer !== undefined ?
+        ((await this.ipcServer.request({ kind: 'replaceAll', value: this.replaceQuery })).count ?? 0) :
+        await this.inlineWebController.replaceAll(this.replaceQuery);
       if (this.mounted && count > 0) {
         this.matchTotal = 0;
         this.matchCurrent = -1;
@@ -599,12 +676,16 @@ export struct SourceCodeEditor {
   }
 
   private retryWeb(): void {
-    this.webStarted = false;
     this.ready = false;
     this.webPainted = false;
-    this.clearRevealTimer();
     this.loadFailed = false;
-    this.web = new webview.WebviewController();
+    if (isEmbeddedSourceEditorSupported()) {
+      this.useEmbedded = true;
+      this.startEmbeddedSession().catch((): void => {});
+    } else {
+      this.useEmbedded = false;
+      this.inlineInstanceKey++;
+    }
   }
 
   private matchCountSummary(): ResourceStr {
@@ -963,32 +1044,50 @@ export struct SourceCodeEditor {
 
         Column() {
           Stack() {
-            Web({ src: $rawfile('script-editor/index.html'), controller: this.web })
-              .width('100%')
-              .height('100%')
-              .enabled(this.editorEnabled)
-              .backgroundColor(this.appStyle.palette.cardBackground)
-              .darkMode(this.appStyle.isDark ? WebDarkMode.On : WebDarkMode.Off)
-              .javaScriptAccess(true)
-              .fileAccess(false)
-              .domStorageAccess(false)
-              .blockNetwork(true)
-              .mixedMode(MixedMode.None)
-              .javaScriptProxy({
-                object: this.bridge,
-                name: 'ArkEditorStatus',
-                methodList: ['changed', 'painted', 'meta', 'scrollLine'],
-                controller: this.web
-              })
-              .onLoadIntercept((event: OnLoadInterceptEvent): boolean => event.data.isMainFrame() &&
-                !event.data.getRequestUrl().endsWith('/script-editor/index.html'))
-              .onPageEnd((): void => { this.startEditor(); })
-              .onErrorReceive((event: OnErrorReceiveEvent): void => {
-                if (event.request.isMainFrame()) {
-                  this.loadFailed = true;
-                  this.onReadyChange(false);
-                }
-              })
+            if (this.useEmbedded) {
+              if (this.embeddedWant !== undefined) {
+                EmbeddedComponent(this.embeddedWant, EmbeddedType.EMBEDDED_UI_EXTENSION)
+                  .width('100%')
+                  .height('100%')
+                  .onError((error: BusinessError): void => {
+                    this.handleEmbeddedFault(`embedded_err_${error.code}`);
+                  })
+                  .onTerminated((_info: TerminationInfo): void => {
+                    if (this.mounted) {
+                      this.handleEmbeddedFault('embedded_terminated');
+                    }
+                  })
+              }
+            } else {
+              ForEach([this.inlineInstanceKey], (_key: number) => {
+                SourceCodeWebView({
+                  initialText: this.pendingText,
+                  appearance: this.editorAppearance(),
+                  editorEnabled: this.editorEnabled,
+                  controller: this.inlineWebController,
+                  onReadyChange: (ready: boolean): void => {
+                    this.ready = ready;
+                    this.onReadyChange(ready);
+                  },
+                  onPainted: (): void => {
+                    this.webPainted = true;
+                  },
+                  onLoadFailed: (): void => {
+                    this.loadFailed = true;
+                    this.onReadyChange(false);
+                  },
+                  onChanged: (dirty: boolean, undo: boolean, redo: boolean): void => {
+                    this.handleEditorChanged(dirty, undo, redo);
+                  },
+                  onMeta: (lines: number, bytes: number, sectionsJson: string): void => {
+                    this.handleEditorMeta(lines, bytes, sectionsJson);
+                  },
+                  onScrollLine: (lineIndex: number): void => {
+                    this.handleEditorScrollLine(lineIndex);
+                  }
+                })
+              }, (key: number): string => `inline_${key}`)
+            }
 
             // 遮蔽 ArkWeb 首次绘制前的默认底色，避免入场闪烁。
             if (!this.ready || !this.webPainted) {

@@ -81,6 +81,13 @@
         "description": "$string:ClashVpnAbility_desc",
         "type": "vpn",
         "exported": false
+      },
+      {
+        // 在支持跨进程嵌入的设备上隔离 ArkWeb 代码编辑器，关闭编辑器后退出该扩展进程回收 Chromium 与 GPU 内存。
+        "name": "SourceEditorExtensionAbility",
+        "srcEntry": "./ets/entryability/SourceEditorExtensionAbility.ets",
+        "type": "embeddedUI",
+        "exported": false
       }
     ],
     "requestPermissions": [

@@ -562,6 +562,31 @@ test('桌面卡片进程必须同时匹配名称和 PID，额外进程仍需保�
   assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
 });
 
+test('独立源码编辑器子进程与桌面卡片进程可同时识别，仍保守拦截未知进程', async () => {
+  const { files, fixture, runtime } = runtimeFixture();
+  const ui = { pid: 41, processName: 'fixture' };
+  const form = { pid: 87, processName: 'fixture:form' };
+  const editor = { pid: 93, processName: 'fixture:embeddedUI' };
+  const formMarker = '/fixture/desktop-form-process.json';
+  const editorMarker = '/fixture/source-editor-process.json';
+  await runtime.beginRuntimeInstance('/fixture', 'old', 'old.instance');
+
+  files.set(editorMarker, JSON.stringify({ pid: editor.pid, name: editor.processName }));
+  fixture.processes = [ui, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), false);
+
+  files.set(formMarker, JSON.stringify({ pid: form.pid, name: form.processName }));
+  fixture.processes = [ui, form, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), false);
+
+  fixture.processes = [ui, form, editor, { pid: 99, processName: 'fixture:vpn' }];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+
+  files.set(editorMarker, '{');
+  fixture.processes = [ui, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+});
+
 test('异常死亡及设备重启留下的实例由系统进程证据恢复，不删除运行文件', async () => {
   const { files, fixture, runtime } = runtimeFixture();
   await runtime.beginRuntimeInstance('/fixture', 'old-secret', 'old-instance');
