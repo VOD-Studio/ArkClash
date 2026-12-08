@@ -19,8 +19,8 @@ const STYLES: Record<string, IconStyle> = {
   'glass': { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
   'sticker': { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
 };
-const STICKER_INK: string = '#1F2633';
-const STICKER_EDGE: string = '#DCE1E8';
+export const STICKER_INK: string = '#1F2633';
+export const STICKER_EDGE: string = '#DCE1E8';
 const CUT_WIDE: number = 4.6;
 
 const TOKEN = new RegExp('([MmLlHhVvCcSsQqTtAaZz])|(-?\\d*\\.?\\d+)', 'g');

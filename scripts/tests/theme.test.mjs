@@ -282,3 +282,94 @@ test('runButton defaults to false and preserves explicit true when decoding save
   assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: true }))).runButton, true);
   assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: false }))).runButton, false);
 });
+
+function loadMenuIcon(state) {
+  const boldData = loadComponent('BoldIconData');
+  const styles = {
+    line: { base: 1.5, fillStroke: 1.5, ring: 2.1, cut: 1.5, gradient: undefined, filled: false },
+    solid: { base: 2, fillStroke: 1.6, ring: 2.3, cut: 1.8, gradient: undefined, filled: true },
+    bold: { base: 2.2, fillStroke: 2.2, ring: 2.7, cut: 2, gradient: undefined, filled: false },
+    flow: { base: 1.6, fillStroke: 1.6, ring: 2.1, cut: 1.6, gradient: ['#18C8F0', '#0A4FE6'], filled: false },
+    glass: { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
+    sticker: { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
+  };
+  const symbols = new Map([
+    [1, { key: 'edit', solid: false }],
+    [2, { key: 'refresh', solid: false }],
+    [3, { key: 'more', solid: false }],
+    [4, { key: 'delete', solid: false }]
+  ]);
+  const mod = loadComponent('MenuIcon', {
+    '@kit.ArkTS': {
+      util: {
+        TextEncoder: class { encodeInto(text) { return Buffer.from(text, 'utf8'); } },
+        Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); } }
+      }
+    },
+    './AppearanceState': { appAppearance: state },
+    './AppIcon': {
+      iconStyleOf: (set) => styles[set] ?? styles.bold,
+      STICKER_INK: '#1F2633',
+      STICKER_EDGE: '#DCE1E8'
+    },
+    './BoldIconData': boldData,
+    './SymbolIcon': { symbolIconRule: (symbol) => symbols.get(symbol.id) }
+  });
+  return { mod, boldData };
+}
+
+function decodeMenuSvg(uri) {
+  const prefix = 'data:image/svg+xml;base64,';
+  assert.ok(uri.startsWith(prefix), `expected svg data uri, got ${uri.slice(0, 40)}`);
+  return Buffer.from(uri.slice(prefix.length), 'base64').toString('utf8');
+}
+
+test('menu icons follow all icon sets including sticker and adapt danger/ink colors to dark mode', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  const { mod, boldData } = loadMenuIcon(state);
+  const { menuIcon } = mod;
+
+  await state.save(next => { next.iconSet = 'sticker'; next.mode = 'light'; });
+  const editSticker = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editSticker.includes('viewBox="-3 -3 30 30"'));
+  assert.ok(editSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
+  assert.ok(editSticker.includes('stroke="#FFFFFF" stroke-width="5.2"'));
+  assert.ok(editSticker.includes(`fill="${boldData.BOLD_ICONS.edit.sh}"`));
+  assert.ok(editSticker.includes(`fill="${boldData.BOLD_ICONS.edit.c}"`));
+  assert.ok(editSticker.includes(`rotate(${boldData.BOLD_ICONS.edit.rot} 12 12)`));
+  assert.ok(editSticker.includes('mask="url(#c)"'));
+  assert.ok(editSticker.includes('translate(-1.3 -1.3)'));
+
+  const refreshSticker = decodeMenuSvg(menuIcon({ id: 2 }));
+  assert.ok(refreshSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
+  assert.ok(refreshSticker.includes(`rotate(${boldData.BOLD_ICONS.refresh.rot} 12 12)`));
+  assert.ok(!refreshSticker.includes('mask="url(#c)"'));
+
+  const deleteSticker = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.c}"`));
+  assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.sh}"`));
+
+  // 切回圆润风格并切换浅/深色：普通图标与删除图标均跟随深浅色语义色刷新。
+  await state.save(next => { next.iconSet = 'bold'; next.mode = 'light'; });
+  const editBoldLight = decodeMenuSvg(menuIcon({ id: 1 }));
+  const deleteBoldLight = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(editBoldLight.includes('stroke="#182431"'));
+  assert.ok(deleteBoldLight.includes('stroke="#E5484D"'));
+
+  await state.save(next => { next.mode = 'dark'; });
+  const editBoldDark = decodeMenuSvg(menuIcon({ id: 1 }));
+  const deleteBoldDark = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(editBoldDark.includes('stroke="#F2F3F5"'));
+  assert.ok(deleteBoldDark.includes('stroke="#FF6B6B"'));
+
+  await state.save(next => { next.iconSet = 'glass'; });
+  const editGlass = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editGlass.includes('linearGradient'));
+  assert.ok(editGlass.includes('#7CC8FF'));
+  assert.ok(editGlass.includes('mask="url(#m)"'));
+
+  await state.save(next => { next.iconSet = 'flow'; });
+  const editFlow = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editFlow.includes('#18C8F0'));
+  assert.ok(editFlow.includes('stroke="url(#g)"'));
+});
