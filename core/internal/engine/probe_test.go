@@ -178,24 +178,23 @@ func TestRuleFetchDeadlineClosesActualProxyHandshake(t *testing.T) {
 	}
 }
 
+func setProbeForward(t *testing.T, forward string) {
+	t.Helper()
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	intent := "started"
+	setHostTun(forward == "running")
+	if forward == "stopped" {
+		intent = "stopped"
+	}
+	if err := updateVpnState(intent, forward, eng.tun != nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSubscriptionFetchUsesForwardingState(t *testing.T) {
 	fixture(t)
 	installProbeConfig(t, "mode: rule\nlog-level: silent\nrules: ['MATCH,REJECT']\n")
-	setForward := func(forward string) {
-		t.Helper()
-		eng.mu.Lock()
-		defer eng.mu.Unlock()
-		intent := "started"
-		setHostTun(false)
-		if forward == "stopped" {
-			intent = "stopped"
-		} else if forward == "running" {
-			setHostTun(true)
-		}
-		if err := updateVpnState(intent, forward, eng.tun != nil); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	const content = "proxies: []\n"
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -218,18 +217,30 @@ func TestSubscriptionFetchUsesForwardingState(t *testing.T) {
 		name    string
 		forward string
 		key     *string
+		local   bool
 		success bool
 	}{
-		{"standby", "stopped", &key, true},
-		{"paused", "paused", &key, true},
-		{"forwarding", "running", &key, false},
-		{"preparing", "preparing", &key, false},
-		{"raw resource in standby", "stopped", nil, false},
+		{"standby local", "stopped", &key, true, true},
+		{"paused local", "paused", &key, true, true},
+		{"standby network", "stopped", &key, false, false},
+		{"paused network", "paused", &key, false, false},
+		{"forwarding local", "running", &key, true, false},
+		{"forwarding network", "running", &key, false, false},
+		{"preparing", "preparing", &key, false, false},
+		{"raw resource in standby", "stopped", nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			setForward(tc.forward)
+			setProbeForward(t, tc.forward)
 			target := filepath.Join(eng.current.HomeDir, "profiles", tc.name+".yaml")
-			got := fetch(fetchRequest{URL: server.URL, Path: target, AgeSecretKey: tc.key, TimeoutMs: 1000})
+			route := testSubfetchView().Route
+			req := fetchRequest{URL: server.URL, Path: target, AgeSecretKey: tc.key, TimeoutMs: 1000, Route: &route}
+			if tc.local {
+				req.SourcePath = target + ".download"
+				if err := os.WriteFile(req.SourcePath, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := fetch(req)
 			data, err := os.ReadFile(target)
 			if tc.success {
 				if got.Error != "" || got.Status != http.StatusOK || err != nil || string(data) != content {
@@ -244,18 +255,34 @@ func TestSubscriptionFetchUsesForwardingState(t *testing.T) {
 		})
 	}
 
-	setForward("stopped")
+	setProbeForward(t, "stopped")
+	route := testSubfetchView().Route
+	stale := filepath.Join(eng.current.HomeDir, "profiles", "stale.yaml")
+	if err := os.WriteFile(stale+".download", []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setProbeForward(t, "running")
+	setProbeForward(t, "stopped")
+	if got := fetch(fetchRequest{Path: stale, SourcePath: stale + ".download", AgeSecretKey: &key, Route: &route}); got.Error != "canceled" {
+		t.Fatalf("stale system download: %+v", got)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale system download became a candidate: %v", err)
+	}
+
+	installProbeConfig(t, "mode: rule\nlog-level: silent\nrules: ['MATCH,DIRECT']\n")
+	setProbeForward(t, "running")
 	target := filepath.Join(eng.current.HomeDir, "profiles", "pending.yaml")
 	done := make(chan fetchResult, 1)
 	go func() {
 		done <- fetch(fetchRequest{URL: server.URL + "/pending", Path: target, AgeSecretKey: &key})
 	}()
-	receiveProbeSignal(t, entered, "pending direct request never reached the origin")
-	setForward("running")
-	setForward("stopped")
+	receiveProbeSignal(t, entered, "pending rule-routed request never reached the origin")
+	setProbeForward(t, "stopped")
+	setProbeForward(t, "running")
 	unblock()
 	if got := <-done; got.Error != "canceled" {
-		t.Fatalf("stale direct download: %+v", got)
+		t.Fatalf("stale rule-routed download: %+v", got)
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("stale candidate remained: %v", err)
@@ -265,6 +292,7 @@ func TestSubscriptionFetchUsesForwardingState(t *testing.T) {
 func TestSubscriptionSlowTLSUsesRequestDeadline(t *testing.T) {
 	fixture(t)
 	installProbeConfig(t, "mode: rule\nlog-level: silent\nrules: ['MATCH,DIRECT']\n")
+	setProbeForward(t, "running")
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "proxies: []\n")
 	}))

@@ -7,7 +7,8 @@ export struct Tag {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param text: ResourceStr = '';
   @Param color: ResourceColor = $r('sys.color.font_secondary');
-  @Param tint: ResourceColor = this.appStyle.palette.tileBackground; // 底色
+  // 底色；不传时在 build 里读色板，参数默认值只求值一次，换色后不会更新。
+  @Param tint: ResourceColor | undefined = undefined;
   @Param dot: boolean = false;
 
   build() {
@@ -30,7 +31,7 @@ export struct Tag {
     .height(22)
     .padding({ left: 8, right: 8 })
     .borderRadius(11)
-    .backgroundColor(this.tint)
+    .backgroundColor(this.tint ?? this.appStyle.palette.tileBackground)
   }
 }
 

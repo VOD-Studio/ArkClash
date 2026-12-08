@@ -13,6 +13,10 @@ if [[ $# -eq 1 && $1 == core ]]; then
   exec node --test "$ROOT/scripts/tests/core.test.mjs"
 fi
 
+if [[ $# -eq 1 && $1 == ci ]]; then
+  exec node --test "$ROOT/scripts/tests/ci.test.mjs"
+fi
+
 if [[ $# -eq 1 && $1 == local ]]; then
   case "$(uname -s)" in
     Darwin|MINGW*|MSYS*|CYGWIN*) ;;
@@ -66,5 +70,7 @@ if [[ ! -f "$ARKCLASH_TYPESCRIPT" ]]; then
   exit 1
 fi
 export ARKCLASH_TYPESCRIPT
-"$OHPM" install --all
+if [[ "${SKIP_OHPM:-0}" != "1" ]]; then
+  "$OHPM" install --all
+fi
 exec node --test "$@"

@@ -11,6 +11,7 @@ import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 import { ConfigScript, ConfigScriptBinding, ConfigScriptsSnapshot, emptyConfigScripts, ExtensionMode,
   readConfigScripts, saveScriptBinding, scriptBinding, scriptIdentity } from '../../shared/profiles/Scripts';
 import { configScriptError } from './ScriptMessages';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ReusableV2
 @ComponentV2
@@ -34,7 +35,7 @@ struct ExtensionScriptOption {
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.picked) {
-          SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(22).fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark_circle_fill'), iconSize: 22, iconColor: this.appStyle.palette.brand })
         }
       }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
     }.width('100%').constraintSize({ minHeight: 54 }).borderRadius(0).enabled(this.active)

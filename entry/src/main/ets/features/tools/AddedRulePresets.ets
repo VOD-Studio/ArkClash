@@ -5,6 +5,7 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import { ENTER_OFFSET, enterMotion, pressEffect, PrimaryButton, SETTLE_SPRING, SHEET_CARD_RADIUS,
   SheetHeader } from '../../components/SheetParts';
 import { ruleTargetTone } from './AddedRuleTone';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface PresetRule {
   kind: string;
@@ -158,7 +159,6 @@ export struct AddedRulePresets {
           }, (preset: AddedRulePreset): string => preset.id)
         }
         .width('100%')
-        .enabled(!this.saving)
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 16 })
       }
       .width('100%')
@@ -220,9 +220,7 @@ struct AddedRulePresetCard {
   build() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph(this.preset.icon)
-          .fontSize(22)
-          .fontColor([this.selected ? this.appStyle.palette.onBrand : this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.preset.icon, iconSize: 22, iconColor: this.selected ? this.appStyle.palette.onBrand : this.appStyle.palette.brand })
       }
       .width(44)
       .height(44)
@@ -270,10 +268,7 @@ struct AddedRulePresetCard {
           .borderRadius(12)
           .backgroundColor(this.appStyle.palette.profileExpiryTonal)
       } else {
-        SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
-          .fontSize(24)
-          .fontColor([this.selected ? this.appStyle.palette.brand : $r('sys.color.icon_fourth')])
-          .symbolEffect(this.checkSwap, this.motion && this.selected ? 1 : 0)
+        SymbolIcon({ symbol: this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'), iconSize: 24, iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.icon_fourth') })
       }
     }
     .width('100%')

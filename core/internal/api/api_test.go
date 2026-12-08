@@ -123,3 +123,26 @@ func TestAPIMountIsolationAndPortableMutationConflict(t *testing.T) {
 		t.Fatalf("stale generation portableMutation=%d, want 409", staleRec.Code)
 	}
 }
+
+func TestAPIMemoryEndpointUsesInjectedReaderAndFallback(t *testing.T) {
+	srv := New(testEng)
+	router := chi.NewRouter()
+	srv.Mount(router)
+
+	// 未注入平台读取器时回退到 mihomo RSS，pssSwap 为 0。
+	fallbackRec := httptest.NewRecorder()
+	router.ServeHTTP(fallbackRec, httptest.NewRequest(http.MethodGet, "/arkclash/memory", nil))
+	if fallbackRec.Code != http.StatusOK || !strings.Contains(fallbackRec.Body.String(), `"pssSwap":0`) {
+		t.Fatalf("fallback /arkclash/memory=%d %s", fallbackRec.Code, fallbackRec.Body.String())
+	}
+
+	srv.SetMemoryReader(func() (uint64, uint64, bool) {
+		return 96 << 20, 128 << 20, true
+	})
+	injectedRec := httptest.NewRecorder()
+	router.ServeHTTP(injectedRec, httptest.NewRequest(http.MethodGet, "/arkclash/memory", nil))
+	want := `{"pssSwap":100663296,"rss":134217728}`
+	if injectedRec.Code != http.StatusOK || strings.TrimSpace(injectedRec.Body.String()) != want {
+		t.Fatalf("injected /arkclash/memory=%d %s, want %s", injectedRec.Code, injectedRec.Body.String(), want)
+	}
+}

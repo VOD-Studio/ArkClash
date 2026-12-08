@@ -72,6 +72,17 @@ func TestSubscriptionAgeBody(t *testing.T) {
 			if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("failed download left a candidate: %v", err)
 			}
+			source := target + ".download"
+			if err := os.WriteFile(source, data.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := prepareLocal(source, target, key.String(), Limit); err != nil {
+				t.Fatal(err)
+			}
+			got, err = os.ReadFile(target)
+			if err != nil || !bytes.Equal(got, plain) {
+				t.Fatalf("system download decryption mismatch: %v", err)
+			}
 		})
 	}
 	r, err := SubscriptionBody(bytes.NewReader(plain), "", Limit)

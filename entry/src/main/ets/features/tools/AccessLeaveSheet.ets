@@ -2,6 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { PAGE_GUTTER } from '../../components/Theme';
 import { VpnAppAccessMode } from '../../shared/VpnNetwork';
 import { AccessControlChanges, AccessListChange } from './AccessControlLogic';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const SHEET_CARD_RADIUS = 20;
 const ACTION_HEIGHT = 48;
@@ -83,7 +84,7 @@ export struct AccessLeaveSheet {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)
           .fontColor($r('sys.color.font_secondary'))
-        SymbolGlyph($r('sys.symbol.arrow_right')).fontSize(14).fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.arrow_right'), iconSize: 14, iconColor: $r('sys.color.font_tertiary') })
         Text(modeLabel(this.changes.toMode))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)

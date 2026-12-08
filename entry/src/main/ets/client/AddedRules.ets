@@ -74,6 +74,107 @@ export function newAddedRule(kind: string = 'DOMAIN', payload: string = '', targ
   return { id: newId('rule.'), kind: kind, payload: payload, target: target, noResolve: noResolve, source: false };
 }
 
+// 从连接/请求/DNS/规则测试目标自动推导附加规则草稿：IP 用 CIDR，域名默认域名后缀。
+export function addedRuleFromTarget(rawTarget: string): AddedRule {
+  let text = rawTarget.trim();
+  const schemeEnd = text.indexOf('://');
+  if (schemeEnd >= 0) {
+    text = text.slice(schemeEnd + 3);
+  }
+  const slash = text.indexOf('/');
+  if (slash >= 0) {
+    text = text.slice(0, slash);
+  }
+  if (text.startsWith('[')) {
+    const close = text.indexOf(']');
+    if (close > 1) {
+      text = text.slice(1, close);
+    }
+  } else {
+    const firstColon = text.indexOf(':');
+    const lastColon = text.lastIndexOf(':');
+    if (firstColon > 0 && firstColon === lastColon) {
+      text = text.slice(0, firstColon);
+    }
+  }
+  text = text.trim();
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
+    return newAddedRule('IP-CIDR', `${text}/32`, 'DIRECT', true);
+  }
+  if (text.includes(':')) {
+    return newAddedRule('IP-CIDR6', `${text}/128`, 'DIRECT', true);
+  }
+  const cleanDomain = text.replace(/\.+$/, '').toLowerCase();
+  const parts = cleanDomain.split('.').filter((part: string): boolean => part !== '');
+  const suggested = parts.length >= 3 && parts[0] === 'www' ? parts.slice(1).join('.') : cleanDomain;
+  return newAddedRule('DOMAIN-SUFFIX', suggested, 'DIRECT', false);
+}
+
+// 解析剪贴板中的多行规则文本（兼容 Clash `- TYPE,PAYLOAD,TARGET` 写法），跳过无效或注释行。
+export function parseAddedRuleLines(raw: string): AddedRule[] {
+  const result: AddedRule[] = [];
+  const lines = raw.split(/\r?\n/);
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (line === '' || line.startsWith('#')) {
+      continue;
+    }
+    if (line.startsWith('- ')) {
+      line = line.slice(2).trim();
+    }
+    if ((line.startsWith('"') && line.endsWith('"')) || (line.startsWith('\'') && line.endsWith('\''))) {
+      line = line.slice(1, -1).trim();
+    }
+    const parts = line.split(',').map((part: string): string => part.trim());
+    if (parts.length < 3) {
+      continue;
+    }
+    const kind = parts[0].toUpperCase();
+    if (!ADDED_RULE_KINDS.includes(kind) || kind === 'RULE-SET') {
+      continue;
+    }
+    const payload = parts[1];
+    let targetRaw = parts[2];
+    let customExit = false;
+    if (targetRaw.startsWith('[') && targetRaw.endsWith(']') && targetRaw.length > 2) {
+      targetRaw = targetRaw.slice(1, -1).trim();
+      customExit = true;
+    }
+    const upperTarget = targetRaw.toUpperCase();
+    let target = targetRaw;
+    if (!customExit) {
+      if (upperTarget === 'MATCH-TARGET') {
+        target = 'MATCH';
+      } else if (ADDED_RULE_TARGETS.includes(upperTarget)) {
+        target = upperTarget;
+      } else if (validExitName(targetRaw)) {
+        customExit = true;
+      }
+    }
+    let noResolve = false;
+    let source = false;
+    for (let i = 3; i < parts.length; i++) {
+      const flag = parts[i].toLowerCase();
+      if (flag === 'no-resolve') { noResolve = true; }
+      if (flag === 'src') { source = true; }
+    }
+    const hasParams = addedRuleHasParams(kind);
+    const rule: AddedRule = {
+      id: newId('rule.'),
+      kind: kind,
+      payload: payload,
+      target: target,
+      customExit: customExit ? true : undefined,
+      noResolve: hasParams && noResolve,
+      source: hasParams && source
+    };
+    if (validAddedRule(rule)) {
+      result.push(rule);
+    }
+  }
+  return result;
+}
+
 export function addedRuleText(rule: AddedRule, label: string = rule.payload): string {
   const target = rule.customExit === true ? `[${rule.target}]` : rule.target === 'MATCH' ? 'MATCH-TARGET' : rule.target;
   return [rule.kind, label, target].join(',') + (rule.noResolve ? ',no-resolve' : '') + (rule.source ? ',src' : '');

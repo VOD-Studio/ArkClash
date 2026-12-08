@@ -1,19 +1,92 @@
-:root { color-scheme: light; --surface: transparent; --ink: #21232a; --accent: #006bd6; --font: 14px; }
-:root.dark { color-scheme: dark; --surface: transparent; --ink: #e8e9ef; }
-html, body, #editor { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--surface); }
-#editor::after {
-  content: ''; position: fixed; inset: 0 0 auto; height: var(--editor-top, 0px); z-index: 10; pointer-events: none;
-  backdrop-filter: blur(6px); background: color-mix(in srgb, var(--surface) 40%, transparent);
-  mask-image: linear-gradient(to bottom, black 60%, transparent);
+:root {
+  color-scheme: light;
+  --surface: #FBFBFD;
+  --ink: #1F2328;
+  --gutter-ink: rgba(31, 35, 40, 0.42);
+  --divider: rgba(0, 0, 0, 0.12);
+  --accent: #007AFF;
+  --selection-tonal: rgba(0, 122, 255, 0.12);
+  --match-bg: rgba(255, 212, 59, 0.42);
+  --match-active-bg: #F59E0B;
+  --match-active-ink: #111111;
+  --font: 13.5px;
+  --line-height: 21px;
 }
-.cm-editor { height: 100%; color: var(--ink); font-size: var(--font); }
-.cm-editor .cm-scroller { font-family: monospace; line-height: 1.55; }
-.cm-editor .cm-gutters { background: var(--surface); color: color-mix(in srgb, var(--ink) 62%, transparent); }
-.cm-editor .cm-content { padding-block: calc(10px + var(--editor-top, 0px) + var(--search-height, 0px)) 10px; }
-.cm-editor .cm-panels-top { position: absolute; inset: var(--editor-top, 0px) 0 auto; z-index: 5; }
-.cm-editor .cm-panels { border-color: color-mix(in srgb, var(--ink) 18%, transparent); background: var(--surface); color: var(--ink); }
-.cm-editor .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 32px 8px 8px; }
-.cm-editor .cm-search br { flex-basis: 100%; content: ''; }
-.cm-editor .cm-button, .cm-editor .cm-textfield { color: var(--ink); background: var(--surface); border-radius: 6px; padding: 5px 8px; margin: 0; }
-.cm-editor .cm-search .cm-textfield { min-width: 112px; width: min(40vw, 220px); }
-.cm-editor .cm-tooltip { background: var(--surface); color: var(--ink); }
+:root.dark {
+  color-scheme: dark;
+  --surface: #1F2127;
+  --ink: #E6EDF3;
+  --gutter-ink: rgba(230, 237, 243, 0.44);
+  --divider: rgba(255, 255, 255, 0.12);
+  --match-bg: rgba(255, 184, 0, 0.34);
+  --match-active-bg: rgba(245, 158, 11, 0.92);
+  --match-active-ink: #111111;
+}
+html, body, #editor {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+}
+.cm-editor {
+  height: 100%;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--font);
+}
+.cm-editor.cm-focused {
+  outline: none;
+}
+.cm-editor .cm-scroller {
+  font-family: monospace;
+  line-height: var(--line-height);
+  -webkit-overflow-scrolling: touch;
+}
+.cm-editor .cm-gutters {
+  background: var(--surface);
+  color: var(--gutter-ink);
+  border-right: 0.5px solid var(--divider);
+  font-variant-numeric: tabular-nums;
+  padding-inline: 2px;
+}
+.cm-editor .cm-lineNumbers .cm-gutterElement {
+  padding: 0 8px 0 8px;
+  font-size: max(10.5px, calc(var(--font) - 2px));
+}
+.cm-editor .cm-activeLine {
+  background-color: var(--selection-tonal);
+}
+.cm-editor .cm-activeLineGutter {
+  background-color: var(--selection-tonal);
+  color: var(--accent);
+  font-weight: 600;
+}
+.cm-editor .cm-content {
+  padding-block: 6px 24px;
+  padding-inline: 4px 10px;
+  caret-color: var(--accent);
+}
+.cm-editor .cm-cursor, .cm-editor .cm-dropCursor {
+  border-left-color: var(--accent);
+}
+.cm-editor .cm-selectionBackground {
+  background-color: var(--selection-tonal);
+}
+.cm-editor .ark-match {
+  background-color: var(--match-bg);
+  border-radius: 3px;
+}
+.cm-editor .ark-match-active {
+  background-color: var(--match-active-bg);
+  color: var(--match-active-ink) !important;
+  font-weight: 600;
+  border-radius: 3px;
+}
+.cm-editor .cm-tooltip {
+  background: var(--surface);
+  color: var(--ink);
+  border: 0.5px solid var(--divider);
+  border-radius: 12px;
+  overflow: hidden;
+}

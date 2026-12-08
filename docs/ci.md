@@ -1,6 +1,6 @@
 # CI/CD
 
-任务使用 GitHub 托管的 Ubuntu runner。应用构建与静态检查通过 `Makefile` 运行，官网流水线使用 `website/package.json` 中与本地 Makefile 对应的 Bun 脚本。设计取舍见 [ADR-0006](adr/0006-layered-ci.md)。
+任务使用 GitHub 托管的 Ubuntu runner。应用构建与静态检查通过 `Makefile` 运行，官网流水线使用 `website/package.json` 中与本地 Makefile 对应的 Bun 脚本。设计取舍见 [ADR-0006](adr/0006-layered-ci.md) 与 [ADR-0052](adr/0052-streamlined-cicd-and-release-notes.md)。
 
 ## 脚本目录
 
@@ -14,54 +14,55 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | `scripts/tests/` | 由 `test.sh` 调用 | 宿主用例 `<名字>.test.mjs`，`TESTS=<名字>` 选择；`mihomo/` 下按包路径镜像的白盒测试，运行时叠加到打过补丁的 mihomo 副本 |
 | `scripts/bench/` | `run.sh`（`bench`） | 基准实现与设备端辅助程序 |
 | `scripts/script-editor/` | 由 `build-hap.sh` 调用 | 离线脚本编辑器源码与 `build.sh`，构建进 rawfile |
-| `scripts/ci/` | 由 workflow 调用 | 只在 GitHub Actions 里用的脚本与 Go 架构门禁 |
+| `scripts/ci/` | 由 workflow / action 调用 | 只在 GitHub Actions 里用的脚本（`changes.py`、`format-release-notes.py`、`notify-telegram.py`、`ohpm-install.sh`、`publish-release.sh`、`check-hap.py`、`check-commits.py` 等）与 Go 架构门禁 |
 
 新增 Makefile 目标时，属于某个领域就把入口放进该领域目录；确实跨领域才放顶层，并同时更新 `lint.sh` 里的名单。新增补丁时把文件放进对应模块目录并登记到 `series`。
 
-## 流水线
+## 流水线（4 个 Workflow + 4 个 Composite Actions）
+
+仓库内只保留 4 个顶层 workflow，避免 Actions 侧边栏冗长与单次 PR 推送刷出多条运行记录（GitHub 托管的 `Dependabot Updates` 与 `Dependency Graph` 属于内置动态项）。内核编译与未签名 HAP 打包下沉为 `.github/actions/build-core` 与 `.github/actions/build-hap` 供多条流水线复用。
 
 | workflow | 什么时候跑 | 做什么 |
 |---|---|---|
-| `ci.yml` | PR、合并到 `main`、机器人手动触发 | 分层检查，最后由「CI 通过」汇总，见下一节 |
-| `core.yml` | 被其他 workflow 调用 | 用公开的 OpenHarmony NDK 编译转发内核和独立备份库、跑 `gofmt` / Go 架构门禁 / `go vet`，上传为 artifact |
-| `hap.yml` | 被其他 workflow 调用 | 打 HAP（有签名材料时同一次构建产出签名包）、codelinter、检查内容和体积 |
-| `release-please.yml` | 合并到 `main` | 维护发版 PR（版本号、CHANGELOG）并触发它的 CI；合并发版 PR 后打 tag、建 Release，调用 `release.yml` |
-| `release.yml` | 被 `release-please.yml` 调用，或手动补传 | 干净构建一次，生成校验和与来源证明，上传到 Release |
-| `scheduled.yml` | 每周一 10:00（北京时间），可手动 | 更新 Geo 数据、扫描依赖漏洞、不用缓存完整构建；失败时开 issue |
-| `codeql.yml` | 内核非测试代码相关的 PR、`main`、每周 | CodeQL 扫描 Go 代码（排除 `core/**/*_test.go` 与 `core/**/testdata/**`），结果在 Security → Code scanning |
-| `pr-title.yml` | PR 打开、改标题、推送 | PR 标题是否符合提交信息格式（squash 合并时它就是 main 上的提交信息）。不计入「CI 通过」 |
-| `website.yml` | 官网/文档相关 PR、合并到 `main`、手动触发 | 用 Bun 同步文档、执行 `astro check` 并构建静态站点。推送到 `main` 或手动触发时部署到 GitHub Pages |
+| `ci.yml`（`CI`） | PR（`opened` / `reopened` / `synchronize`，不监听 `edited`）、合并到 `main`、机器人手动触发 | 细粒度分层检查、内核宿主测试、同机免 artifact 倒手的内核与未签名 HAP 构建及官网 PR 预检，最后由「CI 通过」汇总 |
+| `release.yml`（`Release`） | 默认手动触发（`workflow_dispatch`）；合并发版 PR 改动 `.release-please-manifest.json` 时自动触发构建；点击 Publish release 公开 `v*` 版本后触发 Telegram 通知 | `action=prepare` 手动开/更新发版 PR 并触发其 CI；合并发版 PR 后复用校验过的 NDK/CLT 缓存、干净重编未签名 HAP，生成双层更新说明、校验和、来源证明与 **Draft Release**；公开后通过 `notify-telegram.py` 向 Telegram 群组/频道推送更新摘要 |
+| `pages.yml`（`Pages`） | 合并到 `main`（命中官网/文档路径）、手动触发 | 缓存 Bun 依赖，同步文档、执行 `astro check`、构建并部署到 GitHub Pages |
+| `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Go、依赖漏洞报告（`continue-on-error`）、全无缓存（`fresh-tools` + `fresh-build`）完整构建；核心任务失败时开 issue |
 
 ### ci.yml 的分层
 
 ```
-变更范围 ─┬─ 快速检查 ───────────────┐
-          ├─ 内核 ──── HAP ──────────┼─ CI 通过
-          ├─ 内核宿主测试 ───────────┤
-          └─ 依赖漏洞（不计入汇总）   │
+变更范围 ─┬─ 快速检查（含提交规范、ci.test.mjs、PR 标题提示）─┐
+          ├─ 内核宿主测试（core=true）────────────────────────┤
+          ├─ 构建与检查 HAP（内部 PR/main 单机直通，免倒手）──┼─ CI 通过
+          ├─ 内核（无 CLT：外部 fork 或未配工具链时）─────────┤
+          ├─ 官网校验（非 push 且 website=true，含 Bun 缓存）─┤
+          └─ 依赖漏洞（不计入汇总，deps=true）                │
 ```
 
 | 任务 | 内容 | 跳过条件 |
 |---|---|---|
-| 变更范围 | `scripts/ci/changes.py` 判断要不要构建、依赖有没有变 | — |
-| 快速检查 | shellcheck、actionlint、zizmor、ArkTS 分层规则。PR 另检查每个提交的信息格式 | — |
-| 内核 | `make core`、`make lint CHECKS=go`（含 Go 全包架构门禁、门禁负向单测与 `go vet`） | 文档 PR 或发版 PR 的合并提交 |
-| 内核宿主测试 | `make test TESTS=core`（全量宿主回归、mihomo 白盒回归与 Linux TUN fd 回归）与 `CORE_RACE=1` 竞态回归（覆盖全部 `internal/*`、6 个 mihomo 白盒包及除 2 项上游 mihomo 全局竞态外的 `internal/engine` 与 `internal/api` 用例），不依赖 NDK 或 ohpm | 文档 PR 或发版 PR 的合并提交 |
-| HAP | codelinter、`make hap`、HAP 内容与体积检查，签名包随 artifact 上传 | 内核任务跳过、未配置工具链仓库，或 PR 来自外部 fork |
-| 依赖漏洞 | govulncheck，只报告代码真正调用到的漏洞 | 不是改了 Go 依赖的 PR |
+| 变更范围 | `scripts/ci/changes.py` 输出 `core` / `ui` / `build` / `website` / `deps` | — |
+| 快速检查 | `shellcheck`、`actionlint`、`zizmor`、ArkTS 分层规则、`ci.test.mjs`；PR 另查提交信息格式，并对不符合规范的 PR 标题发出非阻断 warning | — |
+| 内核宿主测试 | `make test TESTS=core`（全量宿主回归、mihomo 白盒回归与 Linux TUN fd 回归）与 `CORE_RACE=1` 竞态回归 | `core=false`（纯 UI、文档或发版提交） |
+| 构建与检查 HAP | 单机连续执行 `build-core`（缓存 `.so`、`.toolchain` 补丁 Go/QuickJS 与 `~/.cache/go-build`）+ `build-hap`（缓存 Geo、`ohpm` 精确命中跳过联网、`script-editor` 产物、`hvigor`/`entry/.cxx`；`codelinter`；`ui=true` 跑 14 个宿主单测；打包 `default` 与 `tablet-pc` **未签名** HAP 并校验体积），省去 73 MB artifact 倒手 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
+| 内核（无 CLT） | 仅使用公开 OpenHarmony NDK 执行 `build-core` 并上传 `libclash` artifact，不接触私有 secret | `build=false`，或已由「构建与检查 HAP」覆盖 |
+| 官网校验 | 缓存 `~/.bun/install/cache`，执行 `bun install --frozen-lockfile`、`bun run check`、`bun run build` | `push` 事件（由 `pages.yml` 部署）或 `website=false` |
+| 依赖漏洞 | `govulncheck`（`continue-on-error: true`），只报告代码真正调用到的漏洞 | 非 PR 或 `deps=false` |
 | CI 通过 | 汇总以上（依赖漏洞除外）：有失败或取消就失败，跳过不算失败 | — |
 
 - **合并规则只要求「CI 通过」**。以后增减任务只改 `ci.yml` 里它的 `needs`，不用改仓库设置。
-- **依赖漏洞暂不计入**：现有依赖还有已知漏洞（见 issue），修完后把 `vuln` 加进「CI 通过」的 `needs`。
-- **只改文档**指改动全在 `*.md`、`docs/`、`website/`、`LICENSE`、`.github/ISSUE_TEMPLATE/`、`.github/CODEOWNERS`、`.github/workflows/website.yml` 里。
-- PR 上新的推送会取消旧的运行；`main` 上每个提交都跑完。合并发版 PR 的那个提交由 `release.yml` 构建，`ci.yml` 不重复构建。
-- 运行摘要（Summary）里有 Go、mihomo 版本，以及 HAP 和内核的体积、和 `main` 上次相比的增减。
+- **不监听 PR `edited`**：修改 PR 正文或标题不会重复触发运行。
+- **依赖漏洞暂不计入**：现有依赖还有已知漏洞（见 `#8`），修完后去掉 `continue-on-error` 并把 `vuln` 加进「CI 通过」的 `needs`。
+- **发版提交去重**：`changes.py` 同时识别 merge commit 与 squash 合并的发版提交（`chore(main): release x.y.z`），避免与 `release.yml` 重复构建。
+- **PR 上新的推送会取消旧的运行**；`main` 上每个提交按 `before..head` 增量检查并完整跑完。
+- **CI 不再产出 `debug-signed.hap`**：CI 与 Release 均只产出未签名 HAP；本机 `make hap` / `make run` 仍继续读取本机未提交的 `build-profile.json5` 自动签名。
 
 ### 机器人 PR
 
 发版 PR 和 Geo 数据 PR 用 `GITHUB_TOKEN` 创建。GitHub 只会为它们生成一个停在「需要批准」的 `pull_request` 运行，不会自己跑。所以由创建它们的 workflow 用 `workflow_dispatch` 手动触发 `ci.yml`（`scripts/ci/dispatch-bot-ci.sh`），「CI 通过」照样挂在 PR 的最新提交上，满足合并规则，不需要个人 token。那个等待批准的运行和它重复，脚本会顺手删掉。
 
-如果机器人 PR 上看不到「CI 通过」，在 Actions 里对它的分支手动运行一次 CI。看到「需要批准」的运行不用点，直接删掉即可。
+如果机器人 PR 上看不到「CI 通过」，在 Actions 里对它的分支手动运行一次 `CI`。看到「需要批准」的运行不用点，直接删掉即可。
 
 ## 合并规则与仓库设置
 
@@ -100,9 +101,12 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 | `HARMONYOS_TOOLS_TAG` | Actions variable | 打 HAP 时 | 该仓库里的 Release tag，如 `clt-26.0.0.865` |
 | `HARMONYOS_TOOLS_TOKEN` | Actions secret | 打 HAP 时 | fine-grained token，只授予上面那个仓库的 Contents: Read |
 | `HARMONYOS_TOOLS_TOKEN` | **Dependabot** secret | 依赖 PR 打 HAP 时 | 同一个 token 再配一份：dependabot 的 PR 读不到 Actions secrets，缺了 HAP 任务会报错提示 |
-| `HARMONYOS_SIGNING_BUNDLE` | Actions secret | 否 | 维护者的调试签名包，由 `scripts/ci/export-signing-bundle.sh` 生成 |
+| `TELEGRAM_BOT_TOKEN` | Actions secret | 可选，发版群通知 | Telegram 机器人 Token（`@BotFather` 获取）；未配置时自动跳过 |
+| `TELEGRAM_CHAT_ID` | Actions secret 或 variable | 可选，发版群通知 | 目标群组/频道 ID（超级群通常为 `-100...`，公开频道可填 `@channel`） |
+| `TELEGRAM_TOPIC_ID` | Actions variable（或 secret） | 可选，话题群通知 | Forum 话题群的目标 `message_thread_id`（正整数），留空发到主对话 |
+| `TELEGRAM_NOTIFY_PRERELEASE` | Actions variable | 可选，发版群通知 | 设为 `false` 时跳过预发布通知（默认同时通知正式版与 `v*` 预发布版） |
 
-没有配置 `HARMONYOS_TOOLS_REPO` 时，HAP 任务跳过，其余照常。
+没有配置 `HARMONYOS_TOOLS_REPO` 时，HAP 任务跳过，其余照常。CI 不再需要任何签名私钥（如仓库中仍残留旧的 `HARMONYOS_SIGNING_BUNDLE`，可在 Secrets 中直接删除）。
 
 ## 一次性准备
 
@@ -128,19 +132,9 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
    gh secret set HARMONYOS_TOOLS_TOKEN --app dependabot  # 同一个 token 再给 dependabot 一份
    ```
 
-### 调试签名（可选）
-
-在已经用 DevEco Studio 自动签名过的电脑上执行。包里有私钥，只能直接管道进 Secrets：
-
-```sh
-scripts/ci/export-signing-bundle.sh | gh secret set HARMONYOS_SIGNING_BUNDLE
-```
-
-签名包只能装在证书里登记过的设备上。证书到期、或者新增设备重新生成证书后，再执行一次上面的命令。
-
 ## 拿到最新的测试包
 
-`main` 的常规 CI 在配置了工具链和调试签名时产出调试签名包，保留 14 天。选择一条 HAP 任务成功的 CI 运行，并用其运行编号下载：
+`main` 的常规 CI 在配置了工具链时产出未签名调试包（`default` 与 `tablet-pc`），保留 14 天。选择一条 HAP 任务成功的 CI 运行并用运行编号下载后自行签名：
 
 ```sh
 gh run list -R VOD-Studio/ArkClash -w CI -b main -s success
@@ -157,31 +151,34 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 - **Go**：改 `.go-version`，本机 `make core` 确认 `scripts/core/patches/go/` 下的补丁能打上，再按 `docs/agents/platform-pitfalls.md` 第 1 条在真机上复查。
 - **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、govulncheck 的版本在 `scripts/lint.sh`。GitHub Actions 的版本由 dependabot 更新。
 
-## 发版
+## 发版与更新说明（默认手动触发 + Draft Release）
 
-1. 功能和修复按 Conventional Commits 合并到 `main`。
-2. release-please 自动开（或更新）发版 PR，里面是新版本号、`AppScope/app.json5` 的 `versionName` 和 CHANGELOG，并触发它的 CI。`feat` 升次版本号，`fix` 和 `perf` 升修订号；`docs`、`ci`、`build`、`chore` 不触发发版。
-3. 审核后合并发版 PR。随后 `release.yml` 从 tag 干净构建一次 release 模式的通用包与平板/PC 专用包，上传到 Release：
-   - `ArkClash-<版本>-unsigned.hap`：手机/通用未签名包，用自己的华为账号签名后安装（需要 `USE_FRAUD_APP_PICKER` 受限权限）。
-   - `ArkClash-<版本>-debug-signed.hap`：配置维护者的调试签名时生成，仅适用于调试 Profile 已登记的设备。
-   - `ArkClash-<版本>-tablet-pc-unsigned.hap`：平板与 PC（`2in1`）专用未签名包，不含 `phone` 声明与受限 ACL，免申请受限权限即可自行签名。
-   - `ArkClash-<版本>-tablet-pc-debug-signed.hap`：配置维护者的调试签名时生成的平板/PC 专用调试签名包。
-   - `SHA256SUMS`，以及已生成安装包的来源证明。发版说明末尾会附上校验命令。
-4. 某次上传失败时，在 Actions 里手动运行 Release 补传：「Use workflow from」选这个 tag 本身，再填同一个 tag。这样 workflow、脚本和代码都来自同一个提交；选错了会直接报错。勾选 dry-run 时可以在任意分支上运行，只构建不上传，用来测试发版流程。
+1. 平时按 Conventional Commits 将功能与修复合并到 `main`。**普通 PR 合并不会触发 `Release`**，也不会产生常驻机器人 PR 或额外 CI。
+2. 准备发版时，在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并自动触发它的 `CI`。`feat` 升次版本号，`fix` 和 `perf` 升修订号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
+3. （可选）合入发版 PR 前，在 `docs/releases/v<版本>.md` 写入面向用户的纯文本商店级更新说明（见 `docs/releases/README.md`，不使用表情）。
+4. 审核并合并发版 PR。该提交改动了 `.release-please-manifest.json`，自动触发 `release.yml`：
+   - 构建任务复用经 SHA-256 校验的 NDK / CLT 工具链下载缓存（`fresh-tools: false`），但**不复用任何编译产物缓存**（`fresh-build: true`），同机干净构建一次 release 模式的未签名包；
+   - 生成 **Draft Release**（`draft: true`），上传 `ArkClash-<版本>-unsigned.hap`、`ArkClash-<版本>-tablet-pc-unsigned.hap`、`SHA256SUMS` 与来源证明；
+   - 发布说明由 `scripts/ci/format-release-notes.py` 自动排版为双层结构：顶部为纯文本「新增功能 / 体验优化 / 问题修复」（优先采用 `docs/releases/v<版本>.md`，否则自动去除英文 scope、commit SHA 链接与内部项），底部以 `<details>` 折叠保留原始技术变更与校验命令；
+   - 维护者在 GitHub Releases 页面预览草稿确认无误后，点击 **Publish release** 正式公开并创建 `v<版本>` tag。
+5. 补传或演练：
+   - 已有正式 tag 补传：Actions → `Release` →「Use workflow from」选该 tag 本身，`action = publish`，填入同一个 `tag`。
+   - 草稿上传中途失败：直接在该次 `Release` 运行上点击 **Re-run failed jobs**。
+   - 流程演练：任意分支选择 `action = dry-run` 并填 `tag`，只构建和生成校验和，不上传。
 
 `versionCode` 在构建时由 `versionName` 算出（见 `hvigorfile.ts`），不用手动改。
 
 ## 排错
 
 - **常规 CI 的 HAP 任务被跳过**：没配置 `HARMONYOS_TOOLS_REPO`，或者是外部 fork 发起的 PR（拿不到 secret）。
-- **自动发版显示成功，但 Release 没有 HAP**：检查各任务结果，不能只看 workflow 总状态。自动发版会跳过仅供手动补传的 `check`；GitHub Actions 的隐式 `success()` 会把跳过沿依赖链传播，所以 `hap`、`publish` 都要用 `!cancelled()` 加直接上游 `result == 'success'` 显式放行。旧 tag 的 workflow 不随 `main` 更新；已有版本缺包时，按「发版」第 4 步手动补传。
+- **自动发版显示成功，但 Release 没有 HAP**：检查各任务结果，不能只看 workflow 总状态。自动发版会跳过仅供手动补传的 `check`；GitHub Actions 的隐式 `success()` 会把跳过沿依赖链传播，所以 `core`、`hap`、`publish` 都要用 `!cancelled()` 加直接上游 `result == 'success'` 显式放行。旧 tag 的 workflow 不随 `main` 更新；已有版本缺包时，按「发版与更新说明」第 5 步手动补传。
 - **CodeQL 构建缺少 `tunnel.DialContext` 等符号**：分析同样依赖 mihomo 补丁，不能直接在 `core/` 执行裸 `go build`。统一用 `make core-codeql`，它保持 CodeQL 能跟踪的标准 Go，通过 `scripts/core/prepare-deps.sh` 准备 mihomo/tailscale/gVisor 补丁和临时 modfile，并以 `-tags with_gvisor,ohos -a` 强制提取；分析产物随后删除，不用于装机或分发。
+- **ohpm 仓库偶发 503**：`build-hap` 已缓存 `~/.ohpm` / `oh_modules` 并通过 `scripts/ci/ohpm-install.sh` 自动退避重试 3 次；若上游长时间不可用，待恢复后重跑失败任务即可。
 - **dependabot 的 PR 上 HAP 报「没有 HARMONYOS_TOOLS_TOKEN」**：在 Dependabot secrets 里补配，见「变量与密钥」。
 - **机器人 PR 上没有「CI 通过」**：见「机器人 PR」。
 - **下载 Command Line Tools 报 404 或 403**：token 过期，或者没有授予那个私有仓库的权限。
 - **`Command Line Tools 校验失败`**：分卷不全，或者 `SHA256` 文件里的值和上传的包对不上。
 - **`SDK 包里没有 ohos-sdk/linux/native-...`**：OpenHarmony 发行版里 NDK 的文件名变了，按「升级工具链」更新。
-- **`Signing materials .../material/fd is illegal`**：签名包里混进了多余的文件。用最新的 `export-signing-bundle.sh` 重新导出。
 - **`<文件> 校验失败`（Geo 数据）**：`geodata` 预发布里的文件和锁文件对不上，不要手改锁文件，重新运行 `make geodata-update`。
 - **HAP 检查报超过上限**：见「体积上限」。
 - **磁盘不够**：没有缓存时下载加解压峰值约 10GB，`setup-harmonyos-tools` 会先删掉 Android SDK 等预装软件腾出空间。

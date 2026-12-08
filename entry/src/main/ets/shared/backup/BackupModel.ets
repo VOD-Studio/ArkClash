@@ -1,6 +1,6 @@
 export type BackupScope = 'profiles' | 'all';
 export type BackupPolicy = 'merge' | 'replace';
-export type BackupDestination = 'local' | 'dav';
+export type BackupDestination = 'local' | 'dav' | 'cloud';
 export type BackupPhase = 'idle' | 'snapshot' | 'pack' | 'transfer' | 'unpack' | 'validate' | 'commit' | 'apply';
 
 export interface BackupDav {

@@ -9,16 +9,22 @@ import { isTabletPcBundle } from './BundleVariant';
 
 const RELEASES = 'https://github.com/VOD-Studio/ArkClash/releases';
 const LATEST_RELEASE = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases/latest';
-const VERSION = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+const ALL_RELEASES = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases?per_page=10';
+const VERSION = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z.-]+))?$/;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const MAX_PACKAGE_BYTES = 256 * 1024 * 1024;
 const AUTO_CHECK_DELAY_MS = 1500;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const AUTO_CHECK = 'autoCheck';
+const UPDATE_CHANNEL = 'updateChannel';
 const UPDATE_CACHE = 'arkclash-update.hap';
+
+export type AppUpdateChannel = 'stable' | 'prerelease';
 
 interface AppReleaseResponse {
   tag_name: string;
+  draft?: boolean;
+  prerelease?: boolean;
   assets: AppReleaseResponseAsset[];
 }
 
@@ -48,6 +54,40 @@ export function appReleaseUrl(tag: string): string {
   return `${RELEASES}/tag/${encodeURIComponent(tag)}`;
 }
 
+const NUMERIC_ID = /^\d+$/;
+
+function compareNumericIdentifier(before: string, after: string): number {
+  const left = before.replace(/^0+/, '') || '0';
+  const right = after.replace(/^0+/, '') || '0';
+  if (right.length !== left.length) {
+    return right.length - left.length;
+  }
+  if (right === left) { return 0; }
+  return right > left ? 1 : -1;
+}
+
+// 按 SemVer 2.0.0 §11.4 逐段比较预发布标识：纯数字按数值比较且优先级低于非数字，前缀相同时段数多者更大。
+function comparePrerelease(before: string, after: string): number {
+  const beforeParts = before.split('.');
+  const afterParts = after.split('.');
+  const limit = Math.min(beforeParts.length, afterParts.length);
+  for (let i = 0; i < limit; i++) {
+    const left = beforeParts[i];
+    const right = afterParts[i];
+    if (left === right) { continue; }
+    const leftNumeric = NUMERIC_ID.test(left);
+    const rightNumeric = NUMERIC_ID.test(right);
+    if (leftNumeric && rightNumeric) {
+      return compareNumericIdentifier(left, right);
+    }
+    if (leftNumeric !== rightNumeric) {
+      return rightNumeric ? -1 : 1;
+    }
+    return right > left ? 1 : -1;
+  }
+  return afterParts.length - beforeParts.length;
+}
+
 export function isNewerRelease(installed: string, release: string): boolean {
   const before = VERSION.exec(installed);
   const after = VERSION.exec(release);
@@ -56,7 +96,12 @@ export function isNewerRelease(installed: string, release: string): boolean {
     const delta = Number(after[index]) - Number(before[index]);
     if (delta !== 0) { return delta > 0; }
   }
-  return false;
+  const beforePre = before[4] ?? '';
+  const afterPre = after[4] ?? '';
+  if (beforePre === '' && afterPre === '') { return false; }
+  if (beforePre !== '' && afterPre === '') { return true; }
+  if (beforePre === '' && afterPre !== '') { return false; }
+  return comparePrerelease(beforePre, afterPre) > 0;
 }
 
 function collectReleaseAssets(release: AppReleaseResponse, variants: string[]): AppReleaseAsset[] {
@@ -83,7 +128,23 @@ function releaseAssets(release: AppReleaseResponse, tabletPc: boolean): AppRelea
   return collectReleaseAssets(release, ['unsigned', 'debug-signed']);
 }
 
-async function checkAppRelease(context: common.UIAbilityContext): Promise<AppReleaseStatus> {
+// 预发布通道从所有非草稿发布中按 SemVer 选最高版本：避免旧分支稳定热修晚发布时掩盖更高的预发布版，
+// 同时保证正式版发布后预发布通道用户仍能升级到正式版。
+function selectLatestRelease(list: AppReleaseResponse[]): AppReleaseResponse | undefined {
+  let latest: AppReleaseResponse | undefined = undefined;
+  for (const item of list) {
+    if (item === null || item === undefined || item.draft === true ||
+      typeof item.tag_name !== 'string' || !VERSION.test(item.tag_name) || !Array.isArray(item.assets)) {
+      continue;
+    }
+    if (latest === undefined || isNewerRelease(latest.tag_name, item.tag_name)) {
+      latest = item;
+    }
+  }
+  return latest;
+}
+
+async function checkAppRelease(context: common.UIAbilityContext, channel: AppUpdateChannel): Promise<AppReleaseStatus> {
   const bundle = await bundleManager.getBundleInfoForSelf(
     bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION |
       bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_HAP_MODULE);
@@ -94,16 +155,25 @@ async function checkAppRelease(context: common.UIAbilityContext): Promise<AppRel
       galleryUpdate: result.updateAvailable === updateManager.UpdateAvailableCode.LATER_VERSION_EXIST };
   }
   const tabletPc = isTabletPcBundle(bundle);
+  const endpoint = channel === 'prerelease' ? ALL_RELEASES : LATEST_RELEASE;
   const request = http.createHttp();
   try {
-    const response = await request.request(LATEST_RELEASE, {
+    const response = await request.request(endpoint, {
       method: http.RequestMethod.GET, expectDataType: http.HttpDataType.STRING, maxLimit: 512 * 1024,
       connectTimeout: 5000, readTimeout: 10000, usingCache: false,
       header: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'ArkClash' }
     });
     if (response.responseCode !== 200 || typeof response.result !== 'string') { throw new Error('app_update_request'); }
-    const release = JSON.parse(response.result) as AppReleaseResponse;
-    if (typeof release?.tag_name !== 'string' || !Array.isArray(release.assets)) {
+    let release: AppReleaseResponse | undefined = undefined;
+    if (channel === 'prerelease') {
+      const list = JSON.parse(response.result) as AppReleaseResponse[];
+      if (Array.isArray(list)) {
+        release = selectLatestRelease(list);
+      }
+    } else {
+      release = JSON.parse(response.result) as AppReleaseResponse;
+    }
+    if (release === undefined || typeof release?.tag_name !== 'string' || !Array.isArray(release.assets)) {
       throw new Error('app_update_version');
     }
     const available = isNewerRelease(installed, release.tag_name) ? release.tag_name : '';
@@ -120,6 +190,7 @@ export class AppUpdateState {
   @Trace checking: boolean = false;
   @Trace checkFailed: boolean = false;
   @Trace automatic: boolean = true;
+  @Trace channel: AppUpdateChannel = 'stable';
   @Trace preferenceReady: boolean = false;
   @Trace preferenceSaving: boolean = false;
   @Trace phase: AppUpdatePhase = 'idle';
@@ -131,6 +202,7 @@ export class AppUpdateState {
   private foreground: boolean = false;
   private autoChecked: boolean = false;
   private autoTimer: number = -1;
+  private checkGeneration: number = 0;
   private canceled: boolean = false;
   private cancelTransfer?: () => void;
   private cachePath: string = '';
@@ -146,9 +218,36 @@ export class AppUpdateState {
     try {
       this.prefs = await preferences.getPreferences(context, { name: 'app-update' });
       this.automatic = await this.prefs.get(AUTO_CHECK, true) !== false;
+      const storedChannel = await this.prefs.get(UPDATE_CHANNEL, 'stable') as string;
+      this.channel = storedChannel === 'prerelease' ? 'prerelease' : 'stable';
       this.preferenceReady = true;
     } catch (_error) {
       this.preferenceLoad = undefined;
+    }
+  }
+
+  async setChannel(context: common.UIAbilityContext, channel: AppUpdateChannel): Promise<void> {
+    await this.loadPreference(context);
+    const prefs = this.prefs;
+    if (prefs === undefined || !this.preferenceReady) { throw new Error('app_update_preference'); }
+    if (this.preferenceSaving || this.channel === channel) { return; }
+    this.preferenceSaving = true;
+    try {
+      await prefs.put(UPDATE_CHANNEL, channel);
+      await prefs.flush();
+      this.channel = channel;
+      // 切换通道后失效旧通道的缓存结果与在途检查，避免点击检查更新仍打开旧通道版本。
+      this.checkGeneration++;
+      this.checking = false;
+      this.checkFailed = false;
+      if (this.phase === 'idle') {
+        this.release = undefined;
+      }
+    } catch (_error) {
+      await prefs.put(UPDATE_CHANNEL, this.channel).catch((): void => {});
+      throw new Error('app_update_preference');
+    } finally {
+      this.preferenceSaving = false;
     }
   }
 
@@ -199,16 +298,25 @@ export class AppUpdateState {
 
   async check(context: common.UIAbilityContext, automatic: boolean = false): Promise<void> {
     if (this.checking || this.phase !== 'idle') { return; }
+    const channel = this.channel;
+    const generation = ++this.checkGeneration;
     this.autoChecked = true;
     this.clearAutoTimer();
     this.checking = true;
     this.checkFailed = false;
     try {
-      this.release = await checkAppRelease(context);
+      const result = await checkAppRelease(context, channel);
+      if (generation === this.checkGeneration && this.channel === channel) {
+        this.release = result;
+      }
     } catch (_error) {
-      this.checkFailed = !automatic;
+      if (generation === this.checkGeneration && this.channel === channel) {
+        this.checkFailed = !automatic;
+      }
     } finally {
-      this.checking = false;
+      if (generation === this.checkGeneration) {
+        this.checking = false;
+      }
     }
   }
 

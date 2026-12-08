@@ -1,52 +1,71 @@
 --- /dev/null
 +++ b/adapter/arkclash_raw.go
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,70 @@
 +package adapter
 +
-+import "fmt"
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++)
 +
 +// ArkClashRawDefinition 返回节点解析时的原始配置深拷贝；内置节点与策略组返回 nil。
 +func (p *Proxy) ArkClashRawDefinition() map[string]any {
 +	if p == nil || len(p.rawDefinition) == 0 {
 +		return nil
 +	}
-+	return cloneRawMapping(p.rawDefinition)
++	var result map[string]any
++	dec := json.NewDecoder(bytes.NewReader(p.rawDefinition))
++	dec.UseNumber()
++	if err := dec.Decode(&result); err != nil || len(result) == 0 {
++		return nil
++	}
++	return result
 +}
 +
 +func (p *Proxy) setArkClashRawDefinition(mapping map[string]any) {
-+	p.rawDefinition = cloneRawMapping(mapping)
++	if len(mapping) == 0 {
++		p.rawDefinition = nil
++		return
++	}
++	// 以无指针字节切片压缩保存，避免每个节点常驻多层 map/slice 图并增加 Go GC 扫描负担。
++	encoded, err := json.Marshal(mapping)
++	if err != nil {
++		encoded, err = json.Marshal(normalizeRawMapping(mapping))
++		if err != nil {
++			p.rawDefinition = nil
++			return
++		}
++	}
++	p.rawDefinition = encoded
 +}
 +
-+func cloneRawMapping(source map[string]any) map[string]any {
++func normalizeRawMapping(source map[string]any) map[string]any {
 +	if source == nil {
 +		return nil
 +	}
 +	result := make(map[string]any, len(source))
 +	for key, value := range source {
-+		result[key] = cloneRawValue(value)
++		result[key] = normalizeRawValue(value)
 +	}
 +	return result
 +}
 +
-+func cloneRawValue(value any) any {
++func normalizeRawValue(value any) any {
 +	switch typed := value.(type) {
 +	case map[string]any:
-+		return cloneRawMapping(typed)
++		return normalizeRawMapping(typed)
 +	case map[any]any:
 +		result := make(map[string]any, len(typed))
 +		for key, item := range typed {
-+			result[fmt.Sprint(key)] = cloneRawValue(item)
++			result[fmt.Sprint(key)] = normalizeRawValue(item)
 +		}
 +		return result
 +	case []any:
 +		result := make([]any, len(typed))
 +		for i, item := range typed {
-+			result[i] = cloneRawValue(item)
++			result[i] = normalizeRawValue(item)
 +		}
-+		return result
-+	case []string:
-+		result := make([]string, len(typed))
-+		copy(result, typed)
 +		return result
 +	default:
 +		return value
@@ -58,7 +77,7 @@
  	alive   atomic.Bool
  	history *queue.Queue[C.DelayHistory]
  	extra   xsync.Map[string, *internalProxyState]
-+	rawDefinition map[string]any
++	rawDefinition []byte
  }
  
  // Adapter implements C.Proxy

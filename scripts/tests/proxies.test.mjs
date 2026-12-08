@@ -22,8 +22,10 @@ const logic = await import(logicUrl);
 const listUrl = await sourceModule('../../entry/src/main/ets/components/KeyedListSource.ets',
   `const DataOperationType = { ADD: 'add', DELETE: 'delete', CHANGE: 'change', EXCHANGE: 'exchange' };\n`);
 const proxyList = await import(listUrl);
+const regionUrl = await sourceModule('../../entry/src/main/ets/components/NodeRegion.ets');
 const viewUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyView.ets',
   `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
+  `import { nodeRegionCode } from ${JSON.stringify(regionUrl)};\n` +
   `import { isProxyGroup, proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(clientUrl)};\n` +
   `import { canTestProxy, proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup } from ${JSON.stringify(logicUrl)};\n`);
 const view = await import(viewUrl);
@@ -305,8 +307,10 @@ test('真实视图展开和快速反向保留组身份，向LazyForEach发送局
   assert.deepEqual(rowEvents, [[{ type: 'add', index: 0, count: 2 }]]);
   assert.deepEqual(groupEvents, []);
   const firstRow = group.rows.getData(0);
+  const firstItems = group.rowItems;
   source.replace(rebuild(['Main']));
   assert.equal(group.rows.getData(0), firstRow);
+  assert.equal(group.rowItems, firstItems);
   assert.equal(rowEvents.length, 1);
   source.replace(rebuild([]));
   source.replace(rebuild(['Main']));
@@ -350,18 +354,21 @@ test('千节点折叠只绘制可见窗口并保留滚动锚点，组尾补齐�
   group.reveal.firstRow = 120;
   group.reveal.crop = 15;
   group.reveal.anchorOffset = 320;
-  group.reveal.begin(rows, 94, 500, true);
+  const extents = rows.map(() => 94);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 7);
   assert.equal(group.reveal.rows[0], rows[120]);
   assert.equal(group.reveal.rows.at(-1), rows[126]);
   assert.equal(group.reveal.fullExtent, 7 * 94 - 15);
-  assert.equal(group.reveal.anchorOffset + group.reveal.firstRow * group.reveal.rowExtent + group.reveal.crop,
+  assert.equal(group.reveal.anchorOffset + group.reveal.skipped + group.reveal.crop,
     320 + 120 * 94 + 15);
   group.reveal.firstRow = 499;
   group.reveal.crop = 0;
-  group.reveal.begin(rows, 94, 500, true);
+  group.reveal.begin(rows, extents, 500, true);
   assert.equal(group.reveal.rows.length, 1);
-  assert.equal(group.reveal.fullExtent, 96);
+  assert.equal(group.reveal.fullExtent, 94);
+  group.reveal.seek(extents, 120 * 94 + 15);
+  assert.deepEqual([group.reveal.firstRow, group.reveal.crop], [120, 15]);
   assert.equal(group.rows.totalCount(), 500);
 });
 
@@ -483,8 +490,9 @@ test('订阅删当前组后回退有效组；规则/直连导航与搜索独立'
   assert.equal(logic.proxyGroupNames(state).includes('Hidden'), false);
   assert.deepEqual(logic.validProxyView({ expanded: ['Main', 'deleted'], currentGroup: 'deleted' }, ['Main', 'Auto'], 'rule'),
     { expanded: ['Main'], currentGroup: 'Main' });
+  const ruled = logic.proxyGroupNames(state);
   state.mode = 'direct';
-  assert.deepEqual(logic.proxyGroupNames(state), []);
+  assert.deepEqual(logic.proxyGroupNames(state), ruled);
 });
 
 test('网格布局及千节点排序保持完整稳定', () => {
@@ -704,10 +712,10 @@ test('在线provider同名节点保留真实协议、历史和嵌套测速归属
   session.cancel();
 });
 
-async function readConsumerGraph(harness, graph) {
+async function readConsumerGraph(harness, graph, summary) {
   const status = { running: true, profile: 'one', bootId: 'fixture', revision: 1, configRevision: 1,
     tunAttached: false, vpnCreated: false, forward: 'stopped' };
-  const pending = harness.client.readOnlineProxies('/fixture', 'one', undefined);
+  const pending = harness.client.readOnlineProxies('/fixture', 'one', summary);
   await drainConsumers();
   harness.native.commands.shift().resolve(JSON.stringify(status));
   await drainConsumers();
@@ -721,6 +729,21 @@ async function readConsumerGraph(harness, graph) {
     tunAttached: true, vpnCreated: true, forward: 'running' }));
   return await pending;
 }
+
+test('在线节点页按生效配置排序，旧内核快照沿用原配置摘要', async () => {
+  const harness = await consumerHarness();
+  const names = ['Alpha', 'GLOBAL', 'Script', 'Zed'];
+  const graph = {
+    proxies: Object.fromEntries(names.map(name => [name, { id: name, name, selectable: true }])),
+    nodes: Object.fromEntries(names.map(name => [name, { name, type: 'Selector' }])),
+    members: {}, actual: {}
+  };
+  const summary = { groups: [{ name: 'Alpha' }, { name: 'Zed' }] };
+  const live = await readConsumerGraph(harness, { ...graph, groups: ['GLOBAL', 'Zed', 'Script', 'Alpha'] }, summary);
+  assert.deepEqual(logic.proxyGroupNames(live), ['Zed', 'Script', 'Alpha']);
+  const legacy = await readConsumerGraph(harness, graph, summary);
+  assert.deepEqual(logic.proxyGroupNames(legacy), ['Alpha', 'Zed', 'Script']);
+});
 
 function buildConsumerViews(current, session) {
   return view.buildProxyViews({
@@ -916,7 +939,7 @@ async function controllerConsumer(fixtureUrl) {
     `import { http } from ${JSON.stringify(fixtureUrl)};\nimport { call } from ${JSON.stringify(request)};\n`));
 }
 
-test('实际Controller首页摘要保留自动组第二同名实例历史及可见组图标', async () => {
+test('实际Controller首页摘要按运行顺序列出可见组，保留自动组第二同名实例历史', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
   const pending = controller.getMainGroup('/fixture');
@@ -928,11 +951,13 @@ test('实际Controller首页摘要保留自动组第二同名实例历史及可�
   const graph = harness.native.requests.shift();
   assert.equal(new URL(graph.url).pathname, '/arkclash/proxies');
   graph.reply(200, JSON.stringify({
+    groups: ['GLOBAL', 'Auto', 'Extra', 'Hidden'],
     proxies: { GLOBAL: { id: 'global', name: 'GLOBAL' }, Auto: { id: 'auto', name: 'Auto' },
-      Hidden: { id: 'hidden', name: 'Hidden' } },
+      Extra: { id: 'extra', name: 'Extra' }, Hidden: { id: 'hidden', name: 'Hidden' } },
     nodes: {
       global: { name: 'GLOBAL', type: 'Selector' },
       auto: { name: 'Auto', type: 'URLTest', icon: 'https://example.org/auto.svg' },
+      extra: { name: 'Extra', type: 'Selector' },
       hidden: { name: 'Hidden', type: 'Selector', hidden: true, icon: 'https://example.org/hidden.svg' },
       first: { name: 'Shared', type: 'VLESS', history: [{ delay: 55 }] },
       second: { name: 'Shared', type: 'Trojan', history: [{ delay: 123 }] }
@@ -941,8 +966,31 @@ test('实际Controller首页摘要保留自动组第二同名实例历史及可�
       { id: 'first', name: 'Shared' }, { id: 'second', name: 'Shared' }
     ] }, actual: { Auto: 'second' }
   }));
-  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', delay: 123, retired: false,
-    groups: ['Auto'], groupIcons: { Auto: 'https://example.org/auto.svg' } });
+  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
+    groups: ['Auto', 'Extra'] });
+});
+
+test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
+  const harness = await consumerHarness();
+  const controller = await controllerConsumer(harness.fixtureUrl);
+  const pending = controller.getGroupRows('/fixture');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, '{"mode":"rule"}');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, JSON.stringify({
+    proxies: { GLOBAL: { id: 'global', name: 'GLOBAL' }, Auto: { id: 'auto', name: 'Auto' } },
+    nodes: {
+      global: { name: 'GLOBAL', type: 'Selector' },
+      auto: { name: 'Auto', type: 'URLTest' },
+      node: { name: 'Node', type: 'Trojan', history: [], extra: {
+        'https://a.example/204': { history: [{ delay: 300, time: '2026-01-02T10:00:00.5+08:00' }] },
+        'https://b.example/204': { history: [{ delay: 120, time: '2026-01-02T10:00:01+08:00' }] }
+      } }
+    },
+    members: { GLOBAL: [{ id: 'auto', name: 'Auto' }], Auto: [{ id: 'node', name: 'Node' }] },
+    actual: { Auto: 'node' }
+  }));
+  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', delay: 120 }]);
 });
 
 function retiredActualWireGraph() {
@@ -1050,7 +1098,7 @@ async function warmBrowserHarness() {
     `import { proxyColumnCount, proxyGroupNames, validProxyView } from ${JSON.stringify(logicUrl)};\n` +
     `import { applyProxyDelayViews, buildProxyViews } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
-    `let current; export function setSnapshot(next) { current = next; }\n` +
+    `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
     `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
     `export const connection = { coreReady: true, coreStarting: false, connected: false, busy: false,
       offlineWritable: false, bootId: 'warm', configRevision: 7, mode: 'rule',
@@ -1061,7 +1109,7 @@ async function warmBrowserHarness() {
       } };\n` +
     `function assertExplicit(automatic) { if (automatic !== false) throw new Error('not_explicit'); }\n` +
     `class ProfileEvents { constructor(onEvent) { this.onEvent = onEvent; } start() { eventListener = this.onEvent; } stop() { if (eventListener === this.onEvent) eventListener = null; } }\n` +
-    `async function readOnlineProxies() { reads++; return current; }\n` +
+    `async function readOnlineProxies() { reads++; if (readError) throw readError; return current; }\n` +
     `async function readOfflineProxies() { return { ...current, online: false }; }\n`);
   const module = await import(browserUrl);
   const current = snapshot();
@@ -1376,5 +1424,111 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
   await drainConsumers();
   assert.equal(module.reads, initialReads + 1);
   assert.ok(browser.groups.find(group => group.name === 'Main').nodes.some(node => node.id === 'Delta SG'));
+  browser.suspend();
+});
+
+test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  const initialReads = module.reads;
+  const loadedStyle = browser.appearance.style;
+
+  // 切走再切回且上下文未变：先复用缓存视图，不同步在转场首帧拉起刷新。
+  browser.configure({ ...input, visible: false });
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(module.reads, initialReads);
+
+  // 未等延迟到期就离开页签时取消待执行的刷新。
+  browser.configure({ ...input, visible: false });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads);
+
+  // 再次切回并等待延迟到期后自动补刷，且样式未变时保留原对象引用。
+  browser.configure({ ...input, visible: true });
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(module.reads, initialReads + 1);
+  assert.equal(browser.appearance.style, loadedStyle);
+  browser.suspend();
+});
+
+test('台湾地区旗在展示文本中替换为中国国旗，保留地区码、长度与相邻旗帜边界', async () => {
+  const region = await import(regionUrl);
+  const raw = '🇹🇼 节点-01🇹🇼|直连';
+  const shown = region.displayNodeText(raw);
+  assert.equal(shown, '🇨🇳 节点-01🇨🇳|直连');
+  assert.equal(shown.length, raw.length);
+  assert.equal(region.nodeRegionCode(raw), 'TW');
+  assert.equal(region.displayNodeText('🇦🇹🇼🇸 跨边界不误替'), '🇦🇹🇼🇸 跨边界不误替');
+  assert.equal(region.displayNodeText('🇯🇵 东京'), '🇯🇵 东京');
+});
+
+test('离屏选中配置后延迟预热代理组且不订阅事件，切入首帧即有数据且未完成前不置 settled', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  browser.configure({ ...input, visible: false });
+  assert.equal(browser.settled, false);
+  assert.equal(browser.loading, false);
+  assert.equal(browser.groups.length, 0);
+  assert.equal(module.eventListener, null);
+
+  await new Promise(resolve => setTimeout(resolve, 180));
+  await drainConsumers();
+  assert.equal(browser.settled, true);
+  assert.ok(browser.groups.length > 0);
+  assert.equal(module.reads, 1);
+  assert.equal(module.eventListener, null, '离屏预热期间不得订阅事件流');
+
+  // 切入可见页签复用已预热快照，转场首帧不重复发同步请求。
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(module.reads, 1);
+  assert.ok(browser.groups.length > 0);
+  browser.suspend();
+});
+
+test('核心切换 running 瞬态为空时保留已有代理组且拦截写入，真正清空配置后才复位', async () => {
+  const { browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  assert.ok(browser.groups.length > 0);
+
+  // coreReady 刚就绪、running 尚未返回：保留画面不闪空状态，但写入必须拒绝。
+  browser.configure({ ...input, profile: '', ready: false, resolving: true });
+  assert.ok(browser.groups.length > 0);
+  browser.choose('Main', 'beta HK');
+  assert.equal(browser.notice, 'notReady');
+
+  // running 恢复为原配置后原地升级，不清空列表也不进入 loading 骨架屏。
+  browser.configure({ ...input, resolving: false });
+  assert.equal(browser.loading, false);
+  assert.ok(browser.groups.length > 0);
+  await drainConsumers();
+  assert.ok(browser.groups.length > 0);
+
+  // 真正删光配置（resolving=false）：清空列表并置 settled=true 以显示无配置空态。
+  browser.configure({ ...input, profile: '', ready: false, resolving: false });
+  assert.equal(browser.groups.length, 0);
+  assert.equal(browser.settled, true);
+  browser.suspend();
+});
+
+test('在线热切换遇 proxy_profile_changed 且已有摘要时先展示只读预览，不闪失败空态', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  module.setReadError(new Error('proxy_profile_changed'));
+  browser.configure({ ...input, summary: { revision: 's1', groups: [], nodes: [] } });
+  await drainConsumers();
+  assert.equal(browser.loadError, false);
+  assert.equal(browser.settled, true);
+  assert.ok(browser.groups.length > 0);
+  browser.choose('Main', 'beta HK');
+  assert.equal(browser.notice, 'notReady', '只读预览期间禁止提交选择');
+
+  // 核心热切换完成后自动恢复为可写的在线快照。
+  module.setReadError(null);
+  browser.configure({ ...input, configRevision: 8, summary: { revision: 's1', groups: [], nodes: [] } });
+  await drainConsumers();
+  assert.equal(browser.loadError, false);
+  assert.ok(browser.groups.length > 0);
   browser.suspend();
 });

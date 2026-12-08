@@ -1,24 +1,22 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { dashboardCount, dashboardTraffic } from './DashboardFormat';
-import { formatUpdatedAgo } from '../../components/Format';
+import { dashboardCount, dashboardTraffic, dashboardTrafficValue } from './DashboardFormat';
 import { DASHBOARD_CARD } from '../../components/Theme';
-import { DashboardUsageMeter } from './DashboardUsageMeter';
-import { AppGlyph } from '../../components/AppGlyph';
+import { DashboardUsageRing } from './DashboardUsageRing';
+import { DashboardCardHeader } from './DashboardCardHeader';
 import { DashboardFigure } from './DashboardFigure';
-import { DashboardHeaderAction } from './DashboardHeaderAction';
 
 const DASHBOARD_DAY_MS = 24 * 60 * 60 * 1000;
+// 剩余天数不多时副标题改用告警色。
+const EXPIRY_WARNING_DAYS = 7;
 
 @ComponentV2
 export struct DashboardProfile {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
-  @Param canSwitchProfile: boolean = false;
   @Param profileName: string = '';
-  @Param profileUpdatedAt: number = 0;
-  @Param profileUpdating: boolean = false;
   @Param profileUpdatable: boolean = true;
   @Param profileSource: string = '';
   @Param usedBytes: number = 0;
@@ -28,34 +26,18 @@ export struct DashboardProfile {
   @Param proxyCount: number = -1;
   @Param ruleCount: number = -1;
   @Event onAdd: () => void = () => {};
-  @Event onOpen: () => void = () => {};
-  @Event onSwitch: () => void = () => {};
-  @Event onUpdate: () => void = () => {};
+  @Event onDetails: () => void = () => {};
   @Local clock: number = Date.now();
-  private timer: number = -1;
 
   aboutToAppear(): void {
     this.sync();
   }
 
-  aboutToDisappear(): void {
-    this.stopTimer();
-  }
-
+  // 剩余天数按天变化，页面重新可见时取一次当前时间就够了，不挂定时器。
   @Monitor('visible')
   sync(): void {
-    if (this.visible && this.timer === -1) {
+    if (this.visible) {
       this.clock = Date.now();
-      this.timer = setInterval((): void => { this.clock = Date.now(); }, 60000);
-    } else if (!this.visible) {
-      this.stopTimer();
-    }
-  }
-
-  private stopTimer(): void {
-    if (this.timer !== -1) {
-      clearInterval(this.timer);
-      this.timer = -1;
     }
   }
 
@@ -67,6 +49,19 @@ export struct DashboardProfile {
     return Math.max(0, Math.floor((this.expireAt * 1000 - this.clock) / DASHBOARD_DAY_MS));
   }
 
+  private expiring(): boolean {
+    return this.expireAt > 0 && this.daysLeft() <= EXPIRY_WARNING_DAYS;
+  }
+
+  // 半宽卡放不下两个单位：总量和已用量单位相同时只写数字。
+  private quota(): ResourceStr {
+    const total = dashboardTrafficValue(this.totalBytes);
+    const used = dashboardTrafficValue(Math.max(0, this.usedBytes));
+    const text = total.unit === used.unit ? total.amount : `${total.amount} ${total.unit}`;
+    return this.expireAt > 0 ? $r('app.string.dash_quota_with_days', text, this.daysLeft()) :
+      $r('app.string.dash_quota_total', text);
+  }
+
   private source(): ResourceStr {
     if (this.profileSource === 'custom') {
       return $r('app.string.dash_profile_custom_type');
@@ -76,139 +71,137 @@ export struct DashboardProfile {
 
   @Builder
   Usage() {
-    Column({ space: 8 }) {
-      Row({ space: 12 }) {
-        Text() {
-          Span(`${Math.round(this.usedRatio() * 100)}%`)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(20)
-            .fontWeight(600)
-          Span(' ')
-            .fontFamily(this.appStyle.fontFamily)
-          Span($r('app.string.dash_used_short'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_secondary'))
-        }
-        .lineHeight(25)
-        .fontFeature('"tnum" on')
-        Text(`${dashboardTraffic(Math.max(0, this.usedBytes))} / ${dashboardTraffic(this.totalBytes)}`)
+    Row({ space: 10 }) {
+      DashboardUsageRing({ share: this.usedRatio(), ringSize: 40 })
+      Column() {
+        Text(dashboardTraffic(Math.max(0, this.usedBytes)))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
+          .fontSize(14)
           .lineHeight(18)
+          .height(18)
+          .fontWeight(600)
           .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .textAlign(TextAlign.End)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
+        Text(this.quota())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11.5)
+          .lineHeight(15)
+          .height(15)
+          .fontFeature('"tnum" on')
+          .fontColor(this.expiring() ? $r('app.color.warning') : $r('sys.color.font_tertiary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .width('100%')
-      DashboardUsageMeter({ share: this.usedRatio() })
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
     }
     .width('100%')
+    .height(40)
   }
 
+  // 没有订阅用量时（本地和自定义配置）改列规模。
+  @Builder
+  Scale() {
+    Text(this.expireAt > 0 ? $r('app.string.days_left', this.daysLeft()) : this.source())
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(12)
+      .lineHeight(16)
+      .height(16)
+      .fontColor(this.expiring() ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+      .maxLines(1)
+      .margin({ bottom: 8 })
+    Row({ space: 8 }) {
+      DashboardFigure({ figureText: dashboardCount(this.groupCount), label: $r('app.string.card_group') })
+      DashboardFigure({ figureText: dashboardCount(this.proxyCount), label: $r('app.string.tab_proxies') })
+      DashboardFigure({ figureText: dashboardCount(this.ruleCount), label: $r('app.string.dash_rules') })
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.SpaceBetween)
+  }
+
+  @Builder
+  LoadingUsage() {
+    Row({ space: 10 }) {
+      Row()
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .backgroundColor(this.appStyle.palette.track)
+      Column({ space: 5 }) {
+        Row().width('56%').height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+        Row().width('76%').height(11).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .height(40)
+    .opacity(0.55)
+  }
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        AppGlyph({ name: 'profiles', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
-        Text($r('app.string.card_profile'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(20)
-          .fontWeight(600)
-          .layoutWeight(1)
-        if (this.profileReady && this.profileUpdatable) {
-          DashboardHeaderAction({ glyph: 'sync', actionLabel: $r('app.string.action_update'),
-            busy: this.profileUpdating, active: this.interactive, onPress: (): void => { this.onUpdate(); } })
+      DashboardCardHeader({
+        title: $r('app.string.card_profile'),
+        glyph: 'profiles',
+        chevron: true,
+        chevronVisible: this.interactive
+      })
+      if (!this.profileLoaded) {
+        Row() {
+          Row()
+            .width('64%')
+            .height(16)
+            .borderRadius(4)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
         }
-        AppGlyph({ name: 'chevronForward', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 26 })
-      Row() {
+        .width('100%')
+        .height(22)
+        .alignItems(VerticalAlign.Center)
+        .margin({ top: 14 })
+      } else {
         Text(this.profileReady ? this.profileName : $r('app.string.action_add_subscription'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17)
           .lineHeight(22)
+          .height(22)
+          .width('100%')
           .fontWeight(600)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        if (this.profileReady && this.canSwitchProfile) {
-          Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'swap', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
-          }
-          .width(28)
-          .height(22)
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .enabled(this.interactive)
-          .accessibilityText($r('app.string.dash_profile_switch'))
-          .hitTestBehavior(HitTestMode.Block)
-          .onClick((): void => { this.onSwitch(); })
-        }
+          .margin({ top: 14 })
       }
-      .width('100%')
-      .margin({ top: 12 })
-      if (this.profileReady) {
-        Row({ space: 12 }) {
-          Text() {
-            if (this.profileUpdatedAt > 0) {
-              Span($r('app.string.dash_profile_updated_prefix'))
-                .fontFamily(this.appStyle.fontFamily)
-              Span(formatUpdatedAgo(this.profileUpdatedAt, this.clock))
-                .fontFamily(this.appStyle.fontFamily)
-            } else {
-              Span('—')
-                .fontFamily(this.appStyle.fontFamily)
-            }
-          }
-            .accessibilityDescription(this.profileUpdatedAt > 0 ? new Date(this.profileUpdatedAt).toLocaleString() : '—')
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          Text(this.expireAt > 0 ? $r('app.string.days_left', this.daysLeft()) : this.source())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor(this.expireAt > 0 && this.daysLeft() <= 7 ? $r('app.color.warning') :
-              $r('sys.color.font_secondary'))
-            .maxLines(1)
-        }
-        .width('100%')
-        Column() {
+      // 始终保留下方用量区高度，避免冷启动读取配置期间卡片高度跳动。
+      Column() {
+        if (!this.profileLoaded) {
+          this.LoadingUsage()
+        } else if (this.profileReady) {
           if (this.totalBytes > 0) {
             this.Usage()
           } else {
-            Row({ space: 16 }) {
-              DashboardFigure({ figureText: dashboardCount(this.groupCount),
-                label: $r('app.string.card_group') })
-              DashboardFigure({ figureText: dashboardCount(this.proxyCount),
-                label: $r('app.string.tab_proxies') })
-              DashboardFigure({ figureText: dashboardCount(this.ruleCount),
-                label: $r('app.string.dash_rules') })
-            }
-            .width('100%')
-            .justifyContent(FlexAlign.SpaceBetween)
+            this.Scale()
           }
+        } else {
+          Row()
+            .width('100%')
+            .height(40)
+            .visibility(Visibility.Hidden)
         }
-        .width('100%')
-        .margin({ top: 14 })
       }
+      .width('100%')
+      .constraintSize({ minHeight: 40 })
+      .alignItems(HorizontalAlign.Start)
+      .margin({ top: 12 })
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
+    .accessibilityDescription($r(this.profileReady ? 'app.string.dash_profile_hint' : 'app.string.action_add_subscription'))
     .onClick((): void => {
-      if (this.interactive) {
-        if (this.profileReady) { this.onOpen(); } else { this.onAdd(); }
+      if (this.interactive && this.profileLoaded) {
+        if (this.profileReady) { this.onDetails(); } else { this.onAdd(); }
       }
     })
   }

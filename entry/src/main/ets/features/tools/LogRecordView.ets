@@ -82,14 +82,26 @@ function buildLogDetailFields(row: LogListRow): LogDetailField[] {
   return fields;
 }
 
+export function logLevelLetter(level: string): string {
+  if (level === 'error') { return 'E'; }
+  if (level === 'warning') { return 'W'; }
+  if (level === 'info') { return 'I'; }
+  if (level === 'debug') { return 'D'; }
+  return 'L';
+}
+
 @ReusableV2
 @ComponentV2
 export struct LogRecordItem {
   @Param @Require row: LogListRow;
   @Param active: boolean = true;
+  @Param expanded: boolean = false;
+  @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
   @Event onOpen: () => void = () => {};
+  @Event onActions: () => void = () => {};
   @Event onFilterLevel: (level: string) => void = () => {};
+  @Local private levelLetter: string = 'I';
   @Local private levelText: Resource = $r('app.string.general_log_info');
   @Local private tagText: string = '';
   @Local private clockText: string = '';
@@ -103,16 +115,20 @@ export struct LogRecordItem {
   @Local private failureText: string = '';
   @Local private dnsSubtitle: string = '';
   @Local private bodyText: string = '';
+  @Local private rawMessage: string = '';
   @Local private detailText: string = '';
+  private consumed: boolean = false;
 
   aboutToAppear(): void { this.present(); }
-  aboutToReuse(): void { this.present(); }
+  aboutToReuse(): void { this.consumed = false; this.present(); }
+  aboutToRecycle(): void { this.consumed = false; }
 
   @Monitor('row')
   updatePresentation(): void { this.present(); }
 
   private present(): void {
     const record = this.row.record;
+    this.levelLetter = logLevelLetter(record.level);
     this.levelText = logLevelLabel(record.level);
     this.tagText = record.tag ?? '';
     this.clockText = this.row.clock;
@@ -123,6 +139,7 @@ export struct LogRecordItem {
     this.ruleText = record.rule ?? '';
     this.proxyText = record.proxy ?? '';
     this.sourceText = record.source ?? '';
+    this.rawMessage = record.message;
     const detail = record.detail ?? '';
     if (record.event === 'dial_failed') {
       this.failureText = detail !== '' && detail !== record.reason ? `${this.row.summary} · ${detail}` : this.row.summary;
@@ -143,172 +160,114 @@ export struct LogRecordItem {
     this.detailText = !this.routeMode && !this.dnsMode && detail !== '' && detail !== this.bodyText ? detail : '';
   }
 
-  build() {
-    Column({ space: 4 }) {
-      Row({ space: 6 }) {
-        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          Text(this.levelText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .lineHeight(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(logLevelInk(this.row.record.level, this.appStyle.palette.brand))
-            .maxLines(1)
-        }
-        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-        .constraintSize({ minHeight: 0, minWidth: 0 })
-        .height('auto')
-        .borderRadius(6)
-        .backgroundColor(logLevelSurface(this.row.record.level, this.appStyle.palette.brandSoft,
-          this.appStyle.palette.surfaceBlock))
-        .accessibilityText(uiResourceText(this.getUIContext(), this.levelText))
-        .onClick((): void => {
-          if (this.active) { this.onFilterLevel(this.row.record.level); }
-        })
-        if (this.tagText !== '') {
-          Text(this.tagText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .lineHeight(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_secondary'))
-            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-            .borderRadius(6)
-            .backgroundColor(this.appStyle.palette.surfaceBlock)
-            .maxLines(1)
-        }
-        Blank()
-        Text(this.clockText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(15)
-          .fontColor($r('sys.color.font_tertiary'))
-          .maxLines(1)
+  private displayHeadline(): string {
+    if (this.expanded && this.rawMessage !== '') {
+      return this.rawMessage;
+    }
+    if (this.routeMode) {
+      const parts: string[] = [];
+      if (this.tagText !== '') { parts.push(`[${this.tagText}]`); }
+      if (this.targetText !== '') { parts.push(this.targetText); }
+      if (this.failureText !== '') { parts.push(this.failureText); }
+      else if (this.ruleText !== '' || this.proxyText !== '') {
+        parts.push([this.ruleText, this.proxyText].filter((part: string): boolean => part !== '').join(' → '));
       }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
+      return parts.join(' ');
+    }
+    if (this.dnsMode) {
+      const parts: string[] = [];
+      if (this.tagText !== '') { parts.push(`[${this.tagText}]`); }
+      if (this.targetText !== '') { parts.push(this.targetText); }
+      if (this.dnsSubtitle !== '') { parts.push(this.dnsSubtitle); }
+      return parts.join(' ');
+    }
+    return this.tagText !== '' ? `[${this.tagText}] ${this.bodyText}` : this.bodyText;
+  }
 
-      if (this.routeMode) {
-        Text(this.targetText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(21)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.failureText !== '') {
-          Text(this.failureText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(18)
-            .fontColor(logLevelInk(this.row.record.level, this.appStyle.palette.brand))
-            .width('100%')
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        if (this.ruleText !== '' || this.proxyText !== '') {
-          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-            if (this.ruleText !== '') {
-              Text(this.ruleText)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .lineHeight(17)
-                .fontColor($r('sys.color.font_secondary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            if (this.ruleText !== '' && this.proxyText !== '') {
-              Text(' → ')
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .lineHeight(17)
-                .fontColor($r('sys.color.font_tertiary'))
-            }
-            if (this.proxyText !== '') {
-              Text(this.proxyText)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .lineHeight(17)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.appStyle.palette.brand)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-          }
-          .width('100%')
-        }
-        if (this.sourceText !== '') {
-          Text(this.sourceText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_tertiary'))
-            .width('100%')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      } else if (this.dnsMode) {
-        Text(this.targetText)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(21)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.dnsSubtitle)
+  build() {
+    Row({ space: 12 }) {
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Text(this.levelLetter)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
-          .lineHeight(18)
-          .fontColor(this.isFailure ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.sourceText !== '') {
-          Text(this.sourceText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_tertiary'))
-            .width('100%')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      } else {
-        Text(this.bodyText)
+          .fontWeight(600)
+          .fontColor(logLevelInk(this.row.record.level, this.appStyle.palette.brand))
+      }
+      .width(32)
+      .height(32)
+      .padding(0)
+      .borderRadius(10)
+      .backgroundColor(logLevelSurface(this.row.record.level, this.appStyle.palette.brandSoft,
+        this.appStyle.palette.surfaceBlock))
+      .flexShrink(0)
+      .accessibilityText(uiResourceText(this.getUIContext(), this.levelText))
+      .onClick((): void => {
+        if (this.active) { this.onFilterLevel(this.row.record.level); }
+      })
+
+      Column({ space: 4 }) {
+        Text(this.displayHeadline())
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(20)
           .fontColor($r('sys.color.font_primary'))
-          .width('100%')
-          .maxLines(3)
+          .wordBreak(WordBreak.BREAK_WORD)
+          .maxLines(this.expanded ? 40 : 2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.detailText !== '') {
+          .width('100%')
+
+        if (this.expanded && this.detailText !== '' && this.detailText !== this.rawMessage) {
           Text(this.detailText)
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
             .lineHeight(18)
             .fontColor(this.isFailure ? logLevelInk(this.row.record.level, this.appStyle.palette.brand) :
               $r('sys.color.font_secondary'))
+            .wordBreak(WordBreak.BREAK_WORD)
             .width('100%')
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+
+        Row({ space: 8 }) {
+          Text(this.clockText)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontColor($r('sys.color.font_tertiary'))
+            .fontFeature('"tnum" on')
+          if (this.sourceText !== '') {
+            Text(this.sourceText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('sys.color.font_tertiary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
       }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(20)
+    .alignItems(VerticalAlign.Top)
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .backgroundColor(this.expanded ? this.appStyle.palette.selectionTonal : this.appStyle.palette.cardBackground)
+    .borderRadius(16)
+    .animation(this.reduceMotion ? { duration: 0 } : { duration: 180, curve: Curve.EaseOut })
     .id('logs-item-' + this.row.id)
     .enabled(this.active)
-    .onClick((): void => {
-      if (this.active) { this.onOpen(); }
+    .onTouch((event: TouchEvent): void => {
+      if (event.type === TouchType.Down) { this.consumed = false; }
     })
+    .onClick((): void => {
+      if (this.active && !this.consumed) { this.onOpen(); }
+    })
+    .gesture(LongPressGesture({ repeat: false }).onAction((): void => {
+      if (!this.active) { return; }
+      this.consumed = true;
+      this.onActions();
+    }))
   }
 }
 

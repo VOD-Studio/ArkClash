@@ -8,6 +8,7 @@ import {
   FLOATING_BAR_INSET, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, SECTION_GAP, immersiveTitleStyle,
   TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from './Theme';
+import { SymbolIcon } from './SymbolIcon';
 
 // 单帧滚动超过这个距离（vp）才算换了方向，过滤手指的细微抖动。
 const DIRECTION_THRESHOLD = 2;
@@ -34,12 +35,20 @@ export struct TabPage {
   @Param listLanes: number = 1;
   @Param listGutter: number = 0;
   @Param contentOwnsScroll: boolean = false;
+  // 首页的卡片面板要一路铺到屏幕底边，避免底部留白露出面板底沿阴影，由页面自己留出底部安全距离。
+  @Param contentOwnsBottomInset: boolean = false;
+  // 正文左右留白；首页的卡片面板要铺满整宽，由页面自己留白。
+  @Param gutter: number = PAGE_GUTTER;
   @Param customTitle: boolean = false;
   @BuilderParam titleContent: () => void = emptyContent;
   @BuilderParam headerAction: () => void = emptyContent;
+  // 紧跟标题的附加内容（如首页的实时速率），标题过长时先截断标题。
+  @BuilderParam titleAccessory: () => void = emptyContent;
   @BuilderParam content: () => void = emptyContent;
   // 滚动方向变化时回调：true = 往下看内容（页签栏该收起），false = 往回滚或回到顶部。
   @Event onScrollDirection: (down: boolean) => void = () => {};
+  // 普通滚动模式下每次滚动后的纵向偏移，供首屏视差等跟手效果使用。
+  @Event onScrollOffset: (offset: number) => void = (_offset: number): void => {};
   private down: boolean = false;
 
   private scrollDirection(offset: number, source: ScrollSource): void {
@@ -88,14 +97,15 @@ export struct TabPage {
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        this.titleAccessory()
+        Blank()
           .layoutWeight(1)
         this.headerAction()
         Repeat($$.menus).each((menu: RepeatItem<HdsNavigationMenuItemOptions>): void => {
           Button({ type: ButtonType.Circle }) {
             if (menu.item.content?.icon !== undefined) {
-              SymbolGlyph(menu.item.content.icon as Resource)
-                .fontSize(HEADER_ICON_SIZE)
-                .fontColor([$r('sys.color.icon_primary')])
+              SymbolIcon({ symbol: menu.item.content.icon as Resource, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
             }
           }
           .attributeModifier(HEADER_ACTION)
@@ -138,10 +148,10 @@ export struct TabPage {
         }
         .width('100%')
         .padding({
-          left: PAGE_GUTTER,
-          right: PAGE_GUTTER,
+          left: this.gutter,
+          right: this.gutter,
           top: this.topInset + TAB_HEADER_HEIGHT,
-          bottom: (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
+          bottom: this.contentOwnsBottomInset ? 0 : (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
         })
       }
       .width('100%')
@@ -152,6 +162,7 @@ export struct TabPage {
       .onWillScroll((_x: number, y: number, _state: ScrollState, source: ScrollSource) => {
         this.scrollDirection(y, source);
       })
+      .onDidScroll((): void => { this.onScrollOffset(this.scroller.currentOffset().yOffset); })
       }
     }
     .titleBar({

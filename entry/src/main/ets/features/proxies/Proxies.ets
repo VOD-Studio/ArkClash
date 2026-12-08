@@ -11,7 +11,21 @@ import { ProxyAppearance } from './ProxyAppearance';
 import { ProxyViewPatch } from './ProxyPreferences';
 import { ProxySelectionSession } from './ProxySelection';
 import { ProxyTestSession } from './ProxyTests';
-import { applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeView } from './ProxyView';
+import {
+  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView
+} from './ProxyView';
+
+// 定位到的节点高亮这么久后自己褪去。
+const LOCATE_PULSE_MS = 1200;
+// 切回已缓存的代理页签时，等页签滑动转场结束后再发起后台刷新与事件订阅，避免占用转场主线程。
+const TAB_RETURN_REFRESH_DELAY_MS = 260;
+// 离屏预热当前选中配置的代理快照：短延迟避开首帧并合并连续切配置点击，且不订阅事件流或发起测速。
+const PRELOAD_DELAY_MS = 120;
+
+function isReloadingSnapshotError(error: Object): boolean {
+  const message = (error as Error)?.message ?? '';
+  return message === 'proxy_profile_changed' || message === 'proxy_snapshot_changed';
+}
 
 
 @ObservedV2
@@ -20,6 +34,8 @@ export class ProxyBrowser {
   @Trace query: string = '';
   @Trace currentGroup: string = '';
   @Trace loading: boolean = false;
+  /** 当前配置至少完成过一次快照读取、明确报错或确认无配置；为 false 时不展示空状态，避免切页先闪 Empty。 */
+  @Trace settled: boolean = false;
   @Trace loadError: boolean = false;
   @Trace stale: boolean = false;
   @Trace notice: string = '';
@@ -27,18 +43,20 @@ export class ProxyBrowser {
   @Trace online: boolean = false;
   @Trace offlineWritable: boolean = false;
   @Trace totalGroups: number = 0;
-  @Trace groupIndex: number = 0;
   readonly source: KeyedListSource<ProxyGroupView> = new KeyedListSource<ProxyGroupView>();
   readonly listOffsets: Map<string, number> = new Map<string, number>();
-  readonly tabOffsets: Map<string, number> = new Map<string, number>();
   @Trace appearance: ProxyAppearance = new ProxyAppearance((): void => this.rebuild());
   private input?: ProxyBrowserInput;
   private snapshot?: ProxySnapshot;
   private located: ProxyNodeView | undefined = undefined;
+  private locateTimer: number = -1;
   private view: ProxyViewState = { expanded: [], currentGroup: '' };
   private preferencesLoaded: boolean = false;
   private availableWidth: number = 360;
   private refreshSequence: number = 0;
+  private refreshTimer: number = -1;
+  private preloadTimer: number = -1;
+  private activeProfile: string = '';
   private contextEpoch: number = 0;
   private snapshotEpoch: number = -1;
   private loginRequest?: RuntimeProxyTarget;
@@ -46,7 +64,8 @@ export class ProxyBrowser {
   private selection: ProxySelectionSession = new ProxySelectionSession((): void => {
     this.mutation++;
     this.rebuild();
-  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); });
+  }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); },
+    (clearPin: boolean, groupType: string): void => this.announceSelection(clearPin, groupType));
   private tests: ProxyTestSession = new ProxyTestSession((rebuild: boolean): void => {
     if (rebuild) {
       this.rebuild();
@@ -75,9 +94,10 @@ export class ProxyBrowser {
 
   configure(input: ProxyBrowserInput): void {
     const previous = this.input;
-    const changedProfile = previous?.profile !== input.profile;
+    const transientEmpty = input.profile === '' && input.resolving === true;
+    const changedProfile = !transientEmpty && this.activeProfile !== input.profile;
     const changedTestUrl = (previous?.defaultTestUrl ?? PROXY_TEST_URL) !== (input.defaultTestUrl ?? PROXY_TEST_URL);
-    const changedContext = changedProfile || previous?.online !== input.online ||
+    const changedContext = changedProfile || transientEmpty || previous?.online !== input.online ||
       previous?.offlineWritable !== input.offlineWritable ||
       previous?.bootId !== input.bootId || previous?.configRevision !== input.configRevision ||
       (!input.online && previous?.summary?.revision !== input.summary?.revision);
@@ -100,9 +120,21 @@ export class ProxyBrowser {
     } else if (changedTestUrl) {
       this.tests.cancel(false);
     }
+    this.cancelDeferredRefresh();
+    this.cancelPreload();
+    this.selection.unobserve();
+    this.events.stop();
+    if (transientEmpty) {
+      // 核心刚就绪、running 尚未返回时保留已有代理组在屏上，通过 contextEpoch++ 拦截过时写入。
+      this.loading = false;
+      this.tests.cancel();
+      return;
+    }
+    this.activeProfile = input.profile;
     if (changedProfile) {
       this.snapshot = undefined;
-      this.located = undefined;
+      this.snapshotEpoch = -1;
+      this.clearLocated();
       this.groups = [];
       this.source.replace([]);
       this.totalGroups = 0;
@@ -112,21 +144,40 @@ export class ProxyBrowser {
       this.notice = '';
       this.loadError = false;
       this.stale = false;
+      this.settled = input.profile === '';
+    } else if (input.profile === '') {
+      this.settled = true;
     }
-    this.selection.unobserve();
-    this.events.stop();
     if (!input.visible) {
       this.refreshSequence++;
       this.loading = false;
       this.tests.cancel();
+      this.schedulePreload();
       return;
     }
     this.selection.observe((): ProxySnapshot | undefined =>
       this.snapshotEpoch === this.contextEpoch ? this.snapshot : undefined);
+    const returningTab = previous?.visible === false && !changedContext && !changedTestUrl && !input.picker &&
+      this.snapshot !== undefined && this.snapshotEpoch === this.contextEpoch &&
+      this.snapshot.online === input.online && previous?.mode === input.mode &&
+      previous?.summary === input.summary && previous?.ready === input.ready;
+    if (returningTab) {
+      this.refreshTimer = setTimeout((): void => {
+        this.refreshTimer = -1;
+        if (this.input?.visible !== true) {
+          return;
+        }
+        if (this.input.online) {
+          this.events.start(this.input.context.filesDir);
+        }
+        this.refresh();
+      }, TAB_RETURN_REFRESH_DELAY_MS);
+      return;
+    }
     if (input.online) {
       this.events.start(input.context.filesDir);
     }
-    if (refresh) {
+    if (refresh || this.snapshot === undefined) {
       this.refresh();
     } else if (changedTestUrl && this.snapshot !== undefined) {
       this.tests.seed(this.snapshot, this.defaultTestUrl());
@@ -134,7 +185,43 @@ export class ProxyBrowser {
     }
   }
 
+  private cancelDeferredRefresh(): void {
+    if (this.refreshTimer !== -1) {
+      clearTimeout(this.refreshTimer);
+      this.refreshTimer = -1;
+    }
+  }
+
+  private cancelPreload(): void {
+    if (this.preloadTimer !== -1) {
+      clearTimeout(this.preloadTimer);
+      this.preloadTimer = -1;
+    }
+  }
+
+  private schedulePreload(): void {
+    const input = this.input;
+    if (input === undefined || input.visible || input.picker || input.profile === '' ||
+      this.snapshot !== undefined || (!input.online && input.summary === undefined)) {
+      return;
+    }
+    this.preloadTimer = setTimeout((): void => {
+      this.preloadTimer = -1;
+      const current = this.input;
+      if (current === undefined || current.visible || current.picker || current.profile === '' ||
+        this.snapshot !== undefined) {
+        return;
+      }
+      const sequence = ++this.refreshSequence;
+      const mutation = this.mutation;
+      this.loadSnapshot(current, sequence, mutation, true).catch((): void => {});
+    }, PRELOAD_DELAY_MS);
+  }
+
   suspend(): void {
+    this.cancelDeferredRefresh();
+    this.cancelPreload();
+    this.clearLocated();
     this.refreshSequence++;
     this.loginRequest = undefined;
     this.selection.unobserve();
@@ -147,35 +234,58 @@ export class ProxyBrowser {
   }
 
   async refresh(): Promise<void> {
+    this.cancelDeferredRefresh();
+    this.cancelPreload();
     const input = this.input;
     if (input === undefined || !input.visible || input.profile === '') {
       return;
     }
+    if (input.online) {
+      this.events.start(input.context.filesDir);
+    }
     const sequence = ++this.refreshSequence;
     const mutation = this.mutation;
-    this.loading = this.snapshot === undefined;
-    try {
-      if (!this.preferencesLoaded) {
-        try {
-          const view = await this.appearance.load(input.context, input.profile,
-            (): boolean => sequence === this.refreshSequence);
-          if (sequence !== this.refreshSequence) {
-            return;
-          }
-          this.view = view;
-        } catch (e) {
-          if (sequence === this.refreshSequence) {
-            this.appearance.error = true;
-          }
-        }
-        if (sequence !== this.refreshSequence) {
-          return;
-        }
-        this.preferencesLoaded = true;
+    await this.loadSnapshot(input, sequence, mutation, false);
+  }
+
+  private async loadSnapshot(input: ProxyBrowserInput, sequence: number, mutation: number,
+    silent: boolean): Promise<void> {
+    if (!silent) {
+      this.loading = this.snapshot === undefined;
+      if (this.snapshot === undefined) {
+        this.loadError = false;
       }
+    }
+    try {
+      // 偏好读取与快照拉取并行，减少首次进入或切配置后的等待帧数。
+      const viewPromise: Promise<void> = this.preferencesLoaded ? Promise.resolve() :
+        this.appearance.load(input.context, input.profile, (): boolean => sequence === this.refreshSequence)
+          .then((view: ProxyViewState): void => {
+            if (sequence === this.refreshSequence) {
+              this.view = view;
+              this.preferencesLoaded = true;
+            }
+          })
+          .catch((): void => {
+            if (sequence === this.refreshSequence) {
+              this.appearance.error = true;
+              this.preferencesLoaded = true;
+            }
+          });
       let snapshot: ProxySnapshot;
+      let previewOnly = false;
       if (input.online) {
-        snapshot = await readOnlineProxies(input.context.filesDir, input.profile, input.summary);
+        try {
+          snapshot = await readOnlineProxies(input.context.filesDir, input.profile, input.summary);
+        } catch (onlineError) {
+          if (isReloadingSnapshotError(onlineError as Object) && input.summary !== undefined) {
+            // 核心热切换配置期间先用只读本地摘要渲染代理组，待 reloaded / configRevision 就绪后原地升级。
+            snapshot = await readOfflineProxies(input.context.filesDir, input.profile, input.summary, input.mode, false);
+            previewOnly = true;
+          } else {
+            throw onlineError as Error;
+          }
+        }
       } else if (!input.offlineWritable && this.snapshot !== undefined && this.snapshot.profile === input.profile) {
         const cached = this.snapshot;
         snapshot = {
@@ -187,11 +297,12 @@ export class ProxyBrowser {
         snapshot = await readOfflineProxies(input.context.filesDir, input.profile, input.summary, input.mode,
           input.offlineWritable);
       } else {
-        if (!input.ready) {
+        if (!input.ready || silent) {
           return;
         }
         throw new Error('proxy_summary_unavailable');
       }
+      await viewPromise;
       if (sequence !== this.refreshSequence || input.profile !== this.input?.profile || mutation !== this.mutation) {
         return;
       }
@@ -206,19 +317,21 @@ export class ProxyBrowser {
         this.view.currentGroup = input.initialGroup;
       }
       this.snapshot = snapshot;
-      this.snapshotEpoch = this.contextEpoch;
+      this.snapshotEpoch = previewOnly ? -1 : this.contextEpoch;
       this.view = validProxyView(this.view, names, snapshot.mode);
       this.tests.seed(snapshot, this.defaultTestUrl());
       this.loadError = false;
       this.stale = false;
+      this.settled = true;
       this.rebuild();
     } catch (e) {
-      if (sequence === this.refreshSequence) {
+      if (!silent && sequence === this.refreshSequence) {
         this.loadError = true;
         this.stale = this.snapshot !== undefined;
+        this.settled = true;
       }
     } finally {
-      if (sequence === this.refreshSequence) {
+      if (!silent && sequence === this.refreshSequence) {
         this.loading = false;
       }
     }
@@ -247,21 +360,23 @@ export class ProxyBrowser {
     this.rebuild();
   }
 
-  setCurrentGroup(name: string): void {
-    if (this.view.currentGroup === name || this.snapshot === undefined || !proxyGroupNames(this.snapshot).includes(name)) {
-      return;
-    }
-    this.view = { expanded: this.view.expanded, currentGroup: name };
-    this.persistView(undefined, name);
-    this.rebuild();
-  }
-
   choose(group: string, node: string): void {
     this.select(group, node, false);
   }
 
   clearPin(group: string): void {
     this.select(group, '', true);
+  }
+
+  // 选择已经存下，但要说明什么时候起作用；自动类型的组另报首选的变化。
+  private announceSelection(clearPin: boolean, groupType: string): void {
+    if (!connection.connected) {
+      this.notice = 'savedForConnect';
+    } else if (this.input?.mode === 'direct') {
+      this.notice = 'savedForRule';
+    } else if (groupType !== 'Selector') {
+      this.notice = clearPin ? 'unpinned' : 'pinned';
+    }
   }
 
   private beginAction(): void {
@@ -347,15 +462,28 @@ export class ProxyBrowser {
       this.notice = 'filtered';
       return undefined;
     }
-    if (this.located !== undefined) {
-      this.located.located = false;
-    }
-    this.located = group.nodes[index];
-    this.located.located = true;
+    this.clearLocated();
+    const card = group.nodes[index];
+    card.located = true;
+    this.located = card;
+    this.locateTimer = setTimeout((): void => this.clearLocated(), LOCATE_PULSE_MS);
     if (!group.expanded && this.input?.picker !== true) {
       this.toggleGroup(groupName);
     }
-    return { groupIndex: groupIndex, rowIndex: Math.floor(index / proxyColumnCount(this.availableWidth, this.style.layout)) };
+    const rowIndex = this.groups[groupIndex].rows.values()
+      .findIndex((row: ProxyNodeRow): boolean => row.nodes.includes(card));
+    return { groupIndex: groupIndex, rowIndex: Math.max(0, rowIndex) };
+  }
+
+  private clearLocated(): void {
+    if (this.locateTimer !== -1) {
+      clearTimeout(this.locateTimer);
+      this.locateTimer = -1;
+    }
+    if (this.located !== undefined) {
+      this.located.located = false;
+      this.located = undefined;
+    }
   }
 
   changeStyle(style: ProxyStyle): void {
@@ -436,8 +564,6 @@ export class ProxyBrowser {
       defaultTestUrl: this.defaultTestUrl()
     });
     this.currentGroup = this.groups.some((group: ProxyGroupView): boolean => group.name === this.view.currentGroup) ?
-      this.view.currentGroup : this.groups[0]?.name ?? '';
-    this.groupIndex = Math.max(0, this.groups.findIndex((group: ProxyGroupView): boolean => group.name === this.currentGroup));
-    this.source.replace(this.groups);
+      this.view.currentGroup : this.groups[0]?.name ?? '';    this.source.replace(this.groups);
   }
 }

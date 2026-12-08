@@ -1,8 +1,11 @@
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { checkProxyFilter } from '../../client/ProxyFilterValidation';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
@@ -11,6 +14,7 @@ import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
   ProxyFilterPreset, ProxyFilterSnapshot, readProxyFilters, searchProxyFilters
 } from '../../shared/profiles/ProxyFilters';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 class ProxyFilterRowItem {
   readonly key: string;
@@ -46,6 +50,8 @@ export struct ProxyFiltersPage {
   @Local private labelDraft: string = '';
   @Local private expressionDraft: string = '';
   @Local private issue: ResourceStr = '';
+  @Local private actionPreset?: ProxyFilterPreset;
+  @Local private actionSheetShown: boolean = false;
 
   private snapshot: ProxyFilterSnapshot = cachedProxyFilters ?? { revision: '', presets: [] };
   private shown: boolean = false;
@@ -258,6 +264,28 @@ export struct ProxyFiltersPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度和列表都不动。
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.proxy_filter_search'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleIds.length : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loadFailed && !this.loading,
+      motionEnabled: true,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { if (this.searchShown) { this.toggleSearch(); } },
+      onQuery: (text: string): void => { this.query = text; this.refreshRows(); }
+    })
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.managing) {
@@ -271,8 +299,6 @@ export struct ProxyFiltersPage {
             this.sheetShown = true;
           } })
       } else {
-        ProxyFilterHeaderButton({ icon: $r('sys.symbol.magnifyingglass'), label: $r('app.string.diagnostics_search'),
-          available: !this.loadFailed && !this.loading, onPress: (): void => this.toggleSearch() })
         if (this.count > 0) {
           ProxyFilterHeaderButton({ icon: $r('sys.symbol.square_and_pencil'), label: $r('app.string.action_edit'),
             available: !this.saving, onPress: (): void => { this.managing = true; } })
@@ -290,24 +316,25 @@ export struct ProxyFiltersPage {
         ListItem() {
           ProxyFilterRow({ preset: item.preset, first: item.key === this.firstId, last: item.key === this.lastId,
             managing: this.managing, selected: this.selectedIds.includes(item.key),
-            sortable: this.query.trim() === '', onTap: (): void => this.onRow(item.preset) })
+            sortable: this.query.trim() === '', onTap: (): void => this.onRow(item.preset),
+            onLongPress: (): void => {
+              if (!this.managing && !this.saving) {
+                this.actionPreset = item.preset;
+                this.actionSheetShown = true;
+              }
+            } })
         }
       }, (item: ProxyFilterRowItem): string => item.key)
         .onMove(this.managing && !this.saving && this.query.trim() === '' ?
           (from: number, to: number): void => this.move(from, to) : undefined)
     }
-    .width('100%').layoutWeight(1).enabled(!this.saving).scrollBar(BarState.Off).cachedCount(2, true)
+    .width('100%').layoutWeight(1).scrollBar(BarState.Off).cachedCount(2, true)
     .clipContent(ContentClipMode.SAFE_AREA)
     .contentStartOffset(12).contentEndOffset(24).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
   }
 
   @Builder
   FilterControls() {
-    if (this.searchShown) {
-      TextInput({ text: this.query, placeholder: $r('app.string.proxy_filter_search') })
-        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
-        .onChange((text: string): void => { this.query = text; this.refreshRows(); })
-    }
   }
 
   @Builder
@@ -379,21 +406,78 @@ export struct ProxyFiltersPage {
         }.width('100%')
       }
     }
-    .width('100%').enabled(!this.saving)
+    .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+  }
+
+  private async copyExpression(expression: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, expression);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.toast($r('app.string.added_rules_copied'));
+    } catch (_error) {
+      this.toast($r('app.string.dash_copy_failed'));
+    }
+  }
+
+  private handlePresetAction(key: string): void {
+    const preset = this.actionPreset;
+    this.actionSheetShown = false;
+    if (preset === undefined) { return; }
+    if (key === 'edit') {
+      this.openEditor(preset);
+    } else if (key === 'copy') {
+      this.copyExpression(preset.expression);
+    } else if (key === 'delete') {
+      this.selectedIds = [preset.id];
+      this.deleting = true;
+      this.issue = '';
+      this.sheetShown = true;
+    }
+  }
+
+  @Builder
+  RowActionSheet() {
+    if (this.actionPreset !== undefined) {
+      ObjectActionSheet({
+        header: {
+          badgeIcon: $r('sys.symbol.line_3_horizontal'),
+          badgeTint: 'brand',
+          title: this.actionPreset.label,
+          subtitle: this.actionPreset.expression
+        } as SheetObjectHeader,
+        actions: [
+          { key: 'edit', label: $r('app.string.action_edit'), icon: $r('sys.symbol.square_and_pencil') },
+          { key: 'copy', label: $r('app.string.ext_copy_expression'), icon: $r('sys.symbol.rectangle_on_rectangle') }
+        ] as SheetActionItem[],
+        dangerActions: [
+          { key: 'delete', label: $r('app.string.action_delete'), icon: $r('sys.symbol.trash'), danger: true }
+        ] as SheetActionItem[],
+        onAction: (key: string): void => this.handlePresetAction(key)
+      })
+    }
   }
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; if (!this.saving) { this.load(); } },
       pageHidden: (): void => { this.shown = false; },
       handleBack: (): boolean => this.back()
     }) {
-      Stack() { this.Content() }
+      Stack() {
+        this.Content()
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          backgroundColor: this.appStyle.palette.pageBackground
+        })
+      }
         .width('100%').height('100%')
         .bindSheet($$this.sheetShown, this.SheetBody, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.deleting ? $r('app.string.action_delete') :
             this.editing === undefined ? $r('app.string.action_add') : $r('app.string.action_edit') },
           height: SheetSize.FIT_CONTENT, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
@@ -413,7 +497,7 @@ struct ProxyFilterHeaderButton {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.icon).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
     .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
@@ -431,10 +515,18 @@ struct ProxyFilterRow {
   @Param selected: boolean = false;
   @Param sortable: boolean = false;
   @Event onTap: () => void = () => {};
+  @Event onLongPress: () => void = () => {};
 
   build() {
     Column() {
       Row({ space: 12 }) {
+        Stack() {
+          SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 22, iconColor: this.appStyle.palette.brand })
+        }
+        .width(40)
+        .height(40)
+        .flexShrink(0)
+
         Column({ space: 3 }) {
           Text(this.preset.label).fontSize(16).fontFamily(this.appStyle.fontFamily)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('sys.color.font_primary'))
@@ -442,10 +534,9 @@ struct ProxyFilterRow {
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.managing) {
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'))
-            .fontColor([this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary')]).fontSize(20)
+          SymbolIcon({ symbol: this.selected ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'), iconSize: 20, iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary') })
           if (this.sortable) {
-            SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(17).fontColor([$r('sys.color.font_tertiary')])
+            SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: 17, iconColor: $r('sys.color.font_tertiary') })
           }
         }
       }.width('100%').constraintSize({ minHeight: 58 }).padding({ left: 16, right: 16, top: 9, bottom: 9 })
@@ -458,5 +549,6 @@ struct ProxyFilterRow {
     .borderRadius({ topLeft: this.first ? 22 : 0, topRight: this.first ? 22 : 0,
       bottomLeft: this.last ? 22 : 0, bottomRight: this.last ? 22 : 0 })
     .accessibilitySelected(this.selected).onClick((): void => this.onTap())
+    .gesture(LongPressGesture().onAction((): void => { this.onLongPress(); }))
   }
 }

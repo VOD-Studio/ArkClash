@@ -5,6 +5,7 @@ import {
   ProxyDelayPhase, ProxyNodeSnapshot, ProxySnapshot, PROXY_TEST_URL, isProxyGroup, proxyMemberNode
 } from '../../client/Proxies';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { nodeRegionCode } from '../../components/NodeRegion';
 import {
   canTestProxy, ProxyDensity, ProxyIconStyle, ProxyStyle, ProxyViewState,
   proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup
@@ -24,6 +25,8 @@ export interface ProxyBrowserInput {
   picker: boolean;
   initialGroup: string;
   defaultTestUrl?: string;
+  /** 配置列表尚未读完，或核心刚就绪正在查询当前运行配置 ID；此时 profile 为空不视为「暂无配置」。 */
+  resolving?: boolean;
 }
 
 export interface ProxyPendingSelection {
@@ -34,6 +37,14 @@ export interface ProxyPendingSelection {
 export interface ProxyLocateTarget {
   groupIndex: number;
   rowIndex: number;
+}
+
+/** 列表级运行态：静止节点只在测速或交互回调里读取 active，避免切页时批量重绘。 */
+@ObservedV2
+export class ProxyListEnv {
+  @Trace active: boolean = false;
+  @Trace motionEnabled: boolean = false;
+  @Trace textScale: number = 1;
 }
 
 
@@ -54,6 +65,11 @@ export class ProxyNodeView {
   @Trace pinned: boolean = false;
   @Trace pending: boolean = false;
   @Trace located: boolean = false;
+  // 自动类型的组自己挑中、没有手动首选。
+  @Trace automatic: boolean = false;
+  // 搜索词在节点名里命中的位置，没有命中时 hitStart 为 -1。
+  @Trace hitStart: number = -1;
+  @Trace hitLength: number = 0;
   @Trace testable: boolean = false;
   @Trace delay: number = 0;
   @Trace phase: ProxyDelayPhase = 'idle';
@@ -66,16 +82,32 @@ export class ProxyNodeView {
   }
 }
 
+// 单列布局按地区分组时，代理组和直连、认不出地区的节点各归一类。
+export const PROXY_REGION_GROUPS = '@groups';
+export const PROXY_REGION_OTHER = '@other';
+
+interface ProxyRowSection {
+  region: string;
+  nodes: ProxyNodeView[];
+}
+
 @ObservedV2
 export class ProxyNodeRow {
   key: string;
   nodes: ProxyNodeView[];
   blanks: string[];
+  readonly columns: number;
+  // 非空时这一行上方带地区小标题。
+  heading: string = '';
+  headingCount: number = 0;
+  tight: boolean = false;
+  @Trace first: boolean = false;
   @Trace last: boolean = false;
 
   constructor(key: string, nodes: ProxyNodeView[], columns: number) {
     this.key = key;
     this.nodes = nodes;
+    this.columns = columns;
     this.blanks = [];
     for (let index = nodes.length; index < columns; index++) {
       this.blanks.push(`blank.${index}`);
@@ -90,19 +122,44 @@ export class ProxyGroupReveal {
   @Trace rows: ProxyNodeRow[] = [];
   firstRow: number = 0;
   crop: number = 0;
+  // 首个绘制行上方被跳过的高度。
+  skipped: number = 0;
   fullExtent: number = 0;
-  rowExtent: number = 0;
   anchorOffset: number = 0;
   version: number = 0;
 
-  begin(rows: ProxyNodeRow[], rowExtent: number, viewportHeight: number, expanded: boolean): void {
+  // 把滚过分组标题的距离换算成首个可见行和它被裁掉的部分。
+  seek(extents: number[], distance: number): void {
+    let index = 0;
+    let skipped = 0;
+    while (index < extents.length - 1 && skipped + extents[index] <= distance) {
+      skipped += extents[index];
+      index++;
+    }
+    this.firstRow = index;
+    this.crop = distance - skipped;
+  }
+
+  begin(rows: ProxyNodeRow[], extents: number[], viewportHeight: number, expanded: boolean): void {
     this.firstRow = Math.max(0, Math.min(rows.length - 1, this.firstRow));
-    this.crop = Math.max(0, Math.min(rowExtent, this.crop));
-    this.rowExtent = rowExtent;
-    const count = Math.max(1, Math.ceil(Math.max(0, viewportHeight) / rowExtent) + 1);
-    this.rows = rows.slice(this.firstRow, this.firstRow + count);
-    this.fullExtent = Math.max(0, this.rows.length * rowExtent - this.crop +
-      (this.rows.length > 0 && this.firstRow + this.rows.length === rows.length ? 2 : 0));
+    this.crop = Math.max(0, Math.min(extents[this.firstRow] ?? 0, this.crop));
+    this.skipped = 0;
+    for (let index = 0; index < this.firstRow; index++) {
+      this.skipped += extents[index];
+    }
+    let end = this.firstRow;
+    let height = -this.crop;
+    while (end < rows.length && height < viewportHeight) {
+      height += extents[end];
+      end++;
+    }
+    // 多绘一行，弹簧回弹时下沿不露空。
+    if (end < rows.length) {
+      height += extents[end];
+      end++;
+    }
+    this.rows = rows.slice(this.firstRow, end);
+    this.fullExtent = Math.max(0, height);
     this.extent = expanded ? this.fullExtent : 0;
     this.running = this.rows.length > 0;
   }
@@ -116,6 +173,14 @@ export class ProxyGroupView {
   @Trace type: string = '';
   @Trace now: string = '';
   @Trace actualRetired: boolean = false;
+  // 当前选择最终落到的出口：徽章、延迟胶囊和“组 → 节点”链路都取自这里。
+  @Trace currentName: string = '';
+  @Trace currentType: string = '';
+  @Trace currentNested: boolean = false;
+  @Trace chain: string = '';
+  @Trace delay: number = 0;
+  @Trace phase: ProxyDelayPhase = 'idle';
+  delayKey: string = '';
   @Trace pinned: string = '';
   @Trace expanded: boolean = false;
   @Trace dynamic: boolean = false;
@@ -124,6 +189,7 @@ export class ProxyGroupView {
   @Trace iconStyle: ProxyIconStyle = 'filled';
   @Trace cardType: ProxyDensity = 'standard';
   @Trace rowCount: number = 0;
+  @Trace rowItems: ProxyNodeRow[] = [];
   @Trace floating: number = 0;
   @Trace lift: number = 0;
   @Trace reveal: ProxyGroupReveal = new ProxyGroupReveal();
@@ -154,6 +220,58 @@ export interface ProxyViewBuild {
   defaultTestUrl?: string;
 }
 
+function proxyRegion(card: ProxyNodeView): string {
+  if (card.nested || card.type === 'Direct') {
+    return PROXY_REGION_GROUPS;
+  }
+  const code = nodeRegionCode(card.name);
+  return code === '' ? PROXY_REGION_OTHER : code;
+}
+
+// 按地区第一次出现的顺序分段；一个地区也认不出时不分段。
+function proxySections(cards: ProxyNodeView[], grouped: boolean): ProxyRowSection[] {
+  const sections: ProxyRowSection[] = [];
+  let known = false;
+  if (grouped) {
+    for (const card of cards) {
+      const region = proxyRegion(card);
+      known = known || !region.startsWith('@');
+      const section = sections.find((candidate: ProxyRowSection): boolean => candidate.region === region);
+      if (section === undefined) {
+        sections.push({ region: region, nodes: [card] });
+      } else {
+        section.nodes.push(card);
+      }
+    }
+  }
+  return known ? sections : [{ region: '', nodes: cards }];
+}
+
+function markQueryHit(card: ProxyNodeView, query: string): void {
+  const name = card.name.toLowerCase();
+  const word = query.trim().toLowerCase().split(new RegExp('\\s+'))
+    .find((candidate: string): boolean => candidate !== '' && name.includes(candidate));
+  card.hitStart = word === undefined ? -1 : name.indexOf(word);
+  card.hitLength = word === undefined ? 0 : word.length;
+}
+
+function describeCurrent(group: ProxyGroupView, input: ProxyViewBuild, source: ProxyNodeSnapshot,
+  defaultTestUrl: string): void {
+  const normalized = input.snapshot.online || input.snapshot.memberNodes[source.name] !== undefined;
+  const currentId = normalized ? source.nowId : source.now;
+  const current = proxyMemberNode(input.snapshot, source.name, currentId);
+  const exit = resolveProxyLeaf(input.snapshot, currentId, source.url, source.name, defaultTestUrl);
+  const known = currentId !== '' && exit.resolved;
+  const nested = current !== undefined && isProxyGroup(current.type);
+  group.currentName = known ? exit.name : source.now;
+  group.currentType = known ? exit.type : current?.type ?? '';
+  group.currentNested = !known && nested;
+  group.chain = known && nested && exit.name !== source.now ? `${source.now} → ${exit.name}` : source.now;
+  group.delayKey = known ? proxyDelayKey(input.snapshot, exit) : '';
+  group.delay = input.latest.get(group.delayKey) ?? 0;
+  group.phase = input.phases.get(group.delayKey) ?? 'idle';
+}
+
 export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
   const defaultTestUrl = input.defaultTestUrl ?? PROXY_TEST_URL;
   const result: ProxyGroupView[] = [];
@@ -168,11 +286,13 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       new ProxyGroupView(input.snapshot.profile, name);
     group.type = source.type;
     group.now = source.now;
+    describeCurrent(group, input, source, defaultTestUrl);
     group.actualRetired = proxyMemberNode(input.snapshot, name, source.nowId)?.retired ?? false;
     const savedPin = input.snapshot.selected[name] ?? '';
     const pinnedId = proxyPinnedMemberId(input.snapshot, source);
     group.pinned = ['URLTest', 'Fallback'].includes(source.type) ? savedPin : '';
-    group.expanded = input.picker || input.view.expanded.includes(name);
+    // 搜索时匹配到的组直接展开，不改动保存的展开状态。
+    group.expanded = input.picker || input.query.trim() !== '' || input.view.expanded.includes(name);
     group.dynamic = source.dynamic;
     group.testing = input.testingGroups.has(name);
     group.icon = source.icon;
@@ -199,6 +319,8 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       card.selected = !node.missing && (normalized ? source.nowId : source.now) === node.id;
       card.pinned = !node.missing && pinnedId === node.id && ['URLTest', 'Fallback'].includes(source.type);
       card.pending = pending !== undefined && !pending.clearPin && pending.target === node.id;
+      card.automatic = card.selected && !card.pinned && ['URLTest', 'Fallback', 'LoadBalance'].includes(source.type);
+      markQueryHit(card, input.query);
       const leafNode = proxyMemberNode(input.snapshot, leaf.group, leaf.id);
       card.testable = input.snapshot.online && leaf.resolved && !leaf.retired && leafNode !== undefined && canTestProxy(leafNode);
       card.delayKey = leaf.resolved ? proxyDelayKey(input.snapshot, leaf) : '';
@@ -212,24 +334,56 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
         group.allNodes.delete(nodeName);
       }
     });
+    const sections = proxySections(group.nodes,
+      group.expanded && input.columns === 1 && !input.picker && input.style.sortType === 'none');
+    if (sections.length > 1) {
+      const ordered: ProxyNodeView[] = [];
+      for (const section of sections) {
+        for (const card of section.nodes) {
+          ordered.push(card);
+        }
+      }
+      group.nodes = ordered;
+    }
+    const tight = input.style.layout === 'compact';
     const previousRows = group.rows.values();
     const rows: ProxyNodeRow[] = [];
     if (group.expanded) {
-      for (let index = 0; index < group.nodes.length; index += input.columns) {
-        let rowKey = `${group.key}.${input.columns}`;
-        for (let position = index; position < Math.min(index + input.columns, group.nodes.length); position++) {
-          const id = group.nodes[position].id;
-          rowKey += `.${id.length}:${id}`;
+      for (const section of sections) {
+        for (let index = 0; index < section.nodes.length; index += input.columns) {
+          const cards = section.nodes.slice(index, index + input.columns);
+          const heading = index === 0 ? section.region : '';
+          let rowKey = `${group.key}.${input.columns}.${tight ? 1 : 0}`;
+          if (heading !== '') {
+            rowKey += `.${heading}#${section.nodes.length}`;
+          }
+          for (const card of cards) {
+            rowKey += `.${card.id.length}:${card.id}`;
+          }
+          const previousRow = previousRows[rows.length];
+          if (previousRow !== undefined && previousRow.key === rowKey && previousRow.nodes.length === cards.length &&
+            previousRow.nodes.every((card: ProxyNodeView, position: number): boolean => card === cards[position])) {
+            rows.push(previousRow);
+          } else {
+            const row = new ProxyNodeRow(rowKey, cards, input.columns);
+            row.heading = heading;
+            row.headingCount = section.nodes.length;
+            row.tight = tight;
+            rows.push(row);
+          }
         }
-        const previousRow = previousRows[rows.length];
-        rows.push(previousRow !== undefined && previousRow.key === rowKey &&
-          previousRow.nodes.length === Math.min(input.columns, group.nodes.length - index) &&
-          previousRow.nodes.every((card: ProxyNodeView, position: number): boolean => card === group.nodes[index + position]) ?
-          previousRow : new ProxyNodeRow(rowKey, group.nodes.slice(index, index + input.columns), input.columns));
-        rows[rows.length - 1].last = index + input.columns >= group.nodes.length;
       }
+      rows.forEach((row: ProxyNodeRow, index: number): void => {
+        row.first = index === 0;
+        row.last = index === rows.length - 1;
+      });
     }
     group.rowCount = rows.length;
+    const rowsSame = group.rowItems.length === rows.length &&
+      rows.every((row: ProxyNodeRow, index: number): boolean => row === group.rowItems[index]);
+    if (!rowsSame) {
+      group.rowItems = rows;
+    }
     group.rows.replace(rows);
     result.push(group);
   }
@@ -240,6 +394,8 @@ export function applyProxyDelayViews(groups: ProxyGroupView[], latest: Map<strin
   phases: Map<string, ProxyDelayPhase>, testingGroups: Set<string>): void {
   for (const group of groups) {
     group.testing = testingGroups.has(group.name);
+    group.delay = latest.get(group.delayKey) ?? 0;
+    group.phase = phases.get(group.delayKey) ?? 'idle';
     for (const card of group.nodes) {
       card.delay = latest.get(card.delayKey) ?? 0;
       card.phase = phases.get(card.delayKey) ?? 'idle';

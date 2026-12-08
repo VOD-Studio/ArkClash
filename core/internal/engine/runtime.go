@@ -35,7 +35,7 @@ type StatusResponse struct {
 	BootID                string `json:"bootId"`
 	Revision              uint64 `json:"revision"`
 	ConfigRevision        uint64 `json:"configRevision"`
-	forwardRevision       uint64
+	ForwardRevision       uint64 `json:"forwardRevision"`
 	homeDir               string
 	Version               string `json:"version"`
 	Mode                  string `json:"mode"`
@@ -43,7 +43,7 @@ type StatusResponse struct {
 
 func (e *Engine) subscriptionRouteCurrent(start *StatusResponse) bool {
 	now := e.Status()
-	if now == nil || !now.Running || now.BootID != start.BootID || now.forwardRevision != start.forwardRevision {
+	if now == nil || !now.Running || now.BootID != start.BootID || now.ForwardRevision != start.ForwardRevision {
 		return false
 	}
 	return start.Forward != "running" || now.Revision == start.Revision
@@ -122,11 +122,11 @@ func (e *Engine) publishRuntimeLocked() {
 		e.startedAt = 0
 	}
 	next.StartedAt = e.startedAt
-	// 固定走 DIRECT 的请求不受自动选组变化影响；转发状态或配置切换仍使旧请求失效。
-	next.forwardRevision = next.Revision
+	// 系统直连下载不受自动选组变化影响；转发状态或配置切换仍使旧请求失效。
+	next.ForwardRevision = next.Revision
 	if prev := e.Status(); prev != nil && prev.BootID == next.BootID &&
 		prev.ConfigRevision == next.ConfigRevision && prev.Forward == next.Forward {
-		next.forwardRevision = prev.forwardRevision
+		next.ForwardRevision = prev.ForwardRevision
 	}
 	view := &RuntimeView{
 		Status:          next,

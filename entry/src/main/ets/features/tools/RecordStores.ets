@@ -234,6 +234,8 @@ export class ConnectionRecordsStore {
   @Trace evicted: number = 0;
   @Trace interruptions: number = 0;
   @Trace following: boolean = true;
+  @Trace livePaused: boolean = false;
+  @Trace pendingLive: number = 0;
   @Trace actionPending: boolean = false;
   @Trace notice: string = '';
   @Trace noticeError: string = '';
@@ -317,6 +319,12 @@ export class ConnectionRecordsStore {
     else { this.syncStream(); }
   }
 
+  // 页面销毁时释放界面侧有界历史和视图缓存，重进页面后由内核环形缓冲重新下发快照。
+  releaseRecords(): void {
+    this.session.visible = false;
+    this.stopStream(true);
+  }
+
   setConnection(ready: boolean, bootId: string, configRevision: number, forwardingReady: boolean): void {
     this.forwardingReady = forwardingReady;
     if (!forwardingReady && this.actionPending) {
@@ -339,6 +347,47 @@ export class ConnectionRecordsStore {
   toggleFacet(field: string, option: string): void {
     this.facets = recordFacetsAfterToggle(this.facets, field, option);
     this.refresh();
+  }
+  setFacetSingle(field: string, value: string): void {
+    const next: RecordFacets = {};
+    for (const key of Object.keys(this.facets)) {
+      if (key !== field) {
+        next[key] = this.facets[key].slice();
+      }
+    }
+    if (value !== '') {
+      next[field] = [value];
+    }
+    this.facets = next;
+    this.refresh();
+  }
+  clearFacets(): void {
+    if (Object.keys(this.facets).length === 0) { return; }
+    this.facets = {};
+    this.refresh();
+  }
+  clearRecent(): void {
+    this.history.clear();
+    this.historyViews.clear();
+    if (this.feed === 'recent') {
+      this.following = true;
+      this.refresh();
+    }
+  }
+  setLivePaused(paused: boolean): void {
+    if (paused === this.livePaused) { return; }
+    this.livePaused = paused;
+    if (!paused) {
+      this.pendingLive = 0;
+      this.liveViews = this.ranker.rank(Array.from<DiagnosticConnection>(this.live.values()), this.sampledAt);
+      this.refresh();
+    }
+  }
+  flushLive(): void {
+    this.livePaused = false;
+    this.pendingLive = 0;
+    this.liveViews = this.ranker.rank(Array.from<DiagnosticConnection>(this.live.values()), this.sampledAt);
+    this.refresh(true);
   }
   setSort(sort: RecordSort): void {
     const copy: RecordSort = { column: sort.column, direction: sort.direction };
@@ -478,7 +527,13 @@ export class ConnectionRecordsStore {
     this.refresh();
   }
 
-  private clearLive(): void { this.live.clear(); this.liveViews = []; this.ranker.reset(); }
+  private clearLive(): void {
+    this.live.clear();
+    this.liveViews = [];
+    this.livePaused = false;
+    this.pendingLive = 0;
+    this.ranker.reset();
+  }
 
   private clearRecords(): void {
     this.history.clear(); this.historyViews.clear(); this.clearLive(); this.expanded.clear();
@@ -498,12 +553,22 @@ export class ConnectionRecordsStore {
     if (frame.kind === 'snapshot' || frame.kind === 'reset') {
       this.live.clear();
       for (const connection of frame.live) { this.live.set(connection.id, connection); }
+      this.livePaused = false;
+      this.pendingLive = 0;
       this.history.replace(frame.recent, frame.kind === 'snapshot');
     } else {
       for (const connection of frame.opened) { this.live.set(connection.id, connection); }
       this.history.append(frame.opened);
       for (const traffic of frame.traffic) { this.applyTraffic(traffic); }
       for (const id of frame.closed) { this.live.delete(id); }
+      if (this.feed === 'live' && this.livePaused) {
+        if (frame.opened.length > 0) {
+          this.pendingLive += frame.opened.length;
+        }
+        this.liveCount = this.live.size;
+        this.historyCount = this.history.count;
+        return;
+      }
     }
     this.liveViews = this.ranker.rank(Array.from<DiagnosticConnection>(this.live.values()), frame.sampledAt);
     this.refresh(frame.kind === 'delta' && (this.feed === 'live' || this.following));
@@ -764,6 +829,12 @@ export class DnsRecordsStore {
     this.session.visible = visible;
     if (!visible) { this.stopStream(); this.clearNotice(); }
     else { this.syncStream(); }
+  }
+
+  // 页面销毁时释放界面侧有界历史和列表行，重进页面后由内核环形缓冲重新下发快照。
+  releaseRecords(): void {
+    this.session.visible = false;
+    this.stopStream(true);
   }
 
   setConnection(ready: boolean, bootId: string, configRevision: number, forwardingReady: boolean): void {

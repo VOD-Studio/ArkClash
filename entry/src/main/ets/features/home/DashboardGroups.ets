@@ -1,32 +1,54 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
-import { getMainGroup, GroupSummary } from '../../client/Controller';
+import { getGroupRows, GroupRow } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { AppGlyph } from '../../components/AppGlyph';
-import { DashboardGroupAvatar } from './DashboardGroupAvatar';
+import {
+  DASHBOARD_GROUP_DELAY_MIN_WIDTH, DashboardGroupItem, DashboardGroupRow, DashboardGroupRowContext
+} from './DashboardGroupRow';
+
+// 卡片里最多列出的代理组行数，多出的用一行提示。
+const MAX_ROWS = 4;
+const GROUP_ROW_HEIGHT = 56;
+// 骨架与空态/错误态共用两行真实代理组的高度（112vp），互切不抖动。
+const GROUP_PLACEHOLDER_HEIGHT = GROUP_ROW_HEIGHT * 2;
+// 直连模式保留已显示代理组并变淡，与首屏节点行一致，不折叠高度。
+const DIRECT_OPACITY = 0.36;
 
 @ComponentV2
 export struct DashboardGroups {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
+  @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
   @Param summaryGroups: string[] = [];
-  @Param summaryGroupIcons: Record<string, string> = {};
-  @Event onOpen: () => void = () => {};
+  @Param latencyRevision: number = 0;
+  // 组名为空时节点抽屉停在第一个组。
+  @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
-  @Local summary: GroupSummary | undefined = undefined;
+  // 行的亮暗跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local link: DashboardLink = dashboardLink;
+  @Local rows: GroupRow[] | undefined = undefined;
+  // 按组名复用的可观测行列表：节点与延迟变化时原地刷新，不重建行组件。
+  @Local private visibleItems: DashboardGroupItem[] = [];
+  @Local private totalCount: number = 0;
+  @Local private rowContext: DashboardGroupRowContext = new DashboardGroupRowContext();
   @Local loading: boolean = false;
   @Local failed: boolean = false;
-  @Local figureWidth: number = 0;
   private generation: number = 0;
   private target: string = '';
+  private itemPool: Map<string, DashboardGroupItem> = new Map<string, DashboardGroupItem>();
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
   aboutToAppear(): void {
+    this.syncRowContext();
+    this.syncItems();
     this.sync();
   }
 
@@ -34,31 +56,73 @@ export struct DashboardGroups {
     this.generation++;
   }
 
-  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode')
+  @Monitor('interactive', 'motionEnabled', 'link.connected', 'conn.mode')
+  syncRowContext(): void {
+    this.rowContext.active = this.link.connected && !this.isDirect();
+    this.rowContext.interactive = this.interactive && !this.isDirect();
+    this.rowContext.motionEnabled = this.motionEnabled;
+  }
+
+  @Monitor('summaryGroups')
+  summaryChanged(): void {
+    this.syncItems();
+  }
+
+  // 把最新组列表同步进复用的 @ObservedV2 行对象，只有组顺序或成员变化时才替换数组。
+  private syncItems(): void {
+    const source: GroupRow[] = this.rows !== undefined ? this.rows :
+      this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', delay: 0 }));
+    this.totalCount = source.length;
+    const shown = source.slice(0, MAX_ROWS);
+    const next: DashboardGroupItem[] = [];
+    for (const row of shown) {
+      let entry = this.itemPool.get(row.name);
+      if (entry === undefined) {
+        entry = new DashboardGroupItem(row.name, row.node, row.delay);
+        this.itemPool.set(row.name, entry);
+      } else {
+        if (entry.node !== row.node) { entry.node = row.node; }
+        if (entry.delay !== row.delay) { entry.delay = row.delay; }
+      }
+      next.push(entry);
+    }
+    const changed = next.length !== this.visibleItems.length ||
+      next.some((item: DashboardGroupItem, index: number): boolean => item !== this.visibleItems[index]);
+    if (changed) {
+      this.visibleItems = next;
+    }
+  }
+
+  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode', 'latencyRevision')
   sync(): void {
-    if (this.profileId !== this.target || !this.conn.coreReady) {
-      this.summary = undefined;
+    // 只有切换配置时才清空旧组数据；断开或重连保留上次读到的节点与延迟，新数据到达后原地替换。
+    // 不清空 itemPool：ForEach 按组名复用行组件，必须持续复用同一份 @ObservedV2 对象。
+    if (this.profileId !== this.target) {
+      this.rows = undefined;
       this.failed = false;
       this.target = this.profileId;
+      this.syncItems();
     }
     this.generation++;
     this.loading = false;
-    if (this.visible && this.conn.coreReady) {
+    if (this.visible && this.conn.coreReady && this.conn.mode !== 'direct') {
       this.refresh();
     }
   }
 
   private async refresh(): Promise<void> {
     const generation = ++this.generation;
-    const cold = this.summary === undefined && this.summaryGroups.length === 0;
+    const cold = this.rows === undefined && this.summaryGroups.length === 0;
     if (cold) {
       this.loading = true;
     }
     this.failed = false;
     try {
-      const summary = await getMainGroup(this.context.filesDir);
-      if (generation === this.generation && this.visible && this.conn.coreReady) {
-        this.summary = summary;
+      const rows = await getGroupRows(this.context.filesDir);
+      if (generation === this.generation && this.visible && this.conn.coreReady &&
+        !(rows === undefined && this.conn.mode === 'direct')) {
+        this.rows = rows;
+        this.syncItems();
       }
     } catch (e) {
       if (generation === this.generation) {
@@ -71,20 +135,8 @@ export struct DashboardGroups {
     }
   }
 
-  private names(): string[] {
-    if (this.conn.mode === 'direct') {
-      return [];
-    }
-    if (this.conn.coreReady && this.summary !== undefined) {
-      return this.summary.groups;
-    }
-    return this.summaryGroups;
-  }
-
-  private iconSource(name: string): string {
-    const icons = (this.conn.coreReady && this.summary !== undefined) ?
-      this.summary.groupIcons : this.summaryGroupIcons;
-    return icons === undefined ? '' : icons[name] ?? '';
+  private isDirect(): boolean {
+    return this.conn.mode === 'direct';
   }
 
   private hint(): ResourceStr {
@@ -94,139 +146,110 @@ export struct DashboardGroups {
     if (!this.profileReady) {
       return $r('app.string.home_no_profile');
     }
-    if (this.names().length === 0) {
+    if (this.totalCount === 0) {
       return $r('app.string.dash_groups_empty');
-    }
-    if (this.summary !== undefined) {
-      return `${this.summary.group} → ${this.summary.node || '—'}`;
     }
     return $r('app.string.node_after_connect');
   }
 
-  private avatarCount(): number {
-    const count = this.names().length;
-    return Math.min(4, count) + (count > 4 ? 1 : 0);
-  }
-
-  private avatarSize(): number {
-    if (this.figureWidth <= 8 || this.avatarCount() === 0) {
-      return 40;
-    }
-    return Math.min(40, (this.figureWidth - 8) / 2 / (1 + (this.avatarCount() - 1) * 0.8));
-  }
-
   build() {
-    Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers',
-          chevron: this.names().length > 0 })
-          .layoutWeight(1)
-        if (this.summary !== undefined && this.summary.delay < 0) {
-          Text($r('app.string.dash_delay_timeout'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11)
-            .fontWeight(600)
-            .fontColor($r('app.color.warning'))
-            .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-            .borderRadius(7)
-            .backgroundColor(this.appStyle.palette.tileBackground)
-        }
-      }
-      .width('100%')
-      if (this.names().length > 0) {
-        Row({ space: 8 }) {
-          Text() {
-            Span(`${this.names().length}`)
+    Column({ space: 8 }) {
+      DashboardCardHeader({ title: $r('app.string.card_group'), glyph: 'layers' })
+      if (this.visibleItems.length > 0) {
+        Column() {
+          ForEach(this.visibleItems, (item: DashboardGroupItem): void => {
+            DashboardGroupRow({
+              item: item,
+              rowContext: this.rowContext,
+              onPress: (): void => { this.onOpenGroup(item.name); }
+            })
+          }, (item: DashboardGroupItem): string => item.name)
+          if (this.totalCount > MAX_ROWS) {
+            Text($r('app.string.dash_groups_more', this.totalCount - MAX_ROWS))
               .fontFamily(this.appStyle.fontFamily)
-              .fontSize(40)
-              .fontWeight(FontWeight.Bold)
-              .letterSpacing(-0.8)
-            Span(' ')
-              .fontFamily(this.appStyle.fontFamily)
-            Span($r('app.string.group_count_unit'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(15)
-              .fontWeight(600)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontSize(12)
+              .lineHeight(16)
+              .height(16)
+              .fontFeature('"tnum" on')
+              .fontColor($r('sys.color.font_tertiary'))
+              .margin({ top: 4 })
           }
-          .lineHeight(44)
-          .fontFeature('"tnum" on')
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Clip })
-          .layoutWeight(1)
-          Stack({ alignContent: Alignment.TopStart }) {
-            ForEach(this.names().slice(0, 4), (name: string, index: number): void => {
-              DashboardGroupAvatar({ groupName: name, iconSource: this.iconSource(name), badgeSize: this.avatarSize() })
-                .position({ x: index * this.avatarSize() * 0.8, y: 0 })
-            }, (name: string): string => name)
-            if (this.names().length > 4) {
-              Text(`+${this.names().length - 4}`)
+        }
+        .width('100%')
+        .opacity(this.isDirect() ? DIRECT_OPACITY : 1)
+        .animation({ duration: this.motionEnabled ? 300 : 0, curve: Curve.EaseOut })
+      } else if (!this.profileLoaded || this.loading) {
+        Column() {
+          ForEach([0, 1], (_index: number): void => {
+            Row({ space: 12 }) {
+              Row().width(36).height(36).borderRadius(12).backgroundColor(this.appStyle.palette.track)
+              Column({ space: 4 }) {
+                Row().width('46%').height(14).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+                Row().width('70%').height(12).borderRadius(4).backgroundColor(this.appStyle.palette.track)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Row().width(DASHBOARD_GROUP_DELAY_MIN_WIDTH).height(26).borderRadius(13)
+                .backgroundColor(this.appStyle.palette.track)
+            }
+            .width('100%')
+            .height(GROUP_ROW_HEIGHT)
+          }, (index: number): string => `${index}`)
+        }
+        .width('100%')
+        .height(GROUP_PLACEHOLDER_HEIGHT)
+        .opacity(0.55)
+      } else {
+        Column({ space: 8 }) {
+          Stack() {
+            AppGlyph({ name: 'layers', iconSize: 22, iconColor: $r('sys.color.font_secondary') })
+          }
+          .width(48)
+          .height(48)
+          .borderRadius(16)
+          .backgroundColor(this.appStyle.palette.tileBackground)
+          // 错误与重试放在同一行原位，不另增按钮行改变卡片高度。
+          Row({ space: 6 }) {
+            Text(this.hint())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .lineHeight(20)
+              .height(20)
+              .fontWeight(600)
+              .fontColor(this.failed ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            if (this.failed) {
+              Text($r('app.string.dash_retry'))
                 .fontFamily(this.appStyle.fontFamily)
-                .fontSize(this.avatarSize() * 0.3)
+                .fontSize(14)
+                .lineHeight(20)
+                .height(20)
                 .fontWeight(600)
-                .textAlign(TextAlign.Center)
-                .fontColor($r('sys.color.font_secondary'))
-                .width(this.avatarSize())
-                .height(this.avatarSize())
-                .borderRadius(this.avatarSize() * 0.35)
-                .backgroundColor(this.appStyle.palette.tileBackground)
-                .border({ width: this.avatarSize() * 0.075, color: this.appStyle.palette.cardBackground })
-                .position({ x: 4 * this.avatarSize() * 0.8, y: 0 })
+                .fontColor(this.appStyle.palette.brand)
+                .maxLines(1)
             }
           }
-          .width(this.avatarSize() * (1 + (this.avatarCount() - 1) * 0.8))
-          .height(this.avatarSize())
+          .height(20)
+          .justifyContent(FlexAlign.Center)
+          .constraintSize({ maxWidth: '100%' })
         }
         .width('100%')
-        .onAreaChange((_previous: Area, current: Area): void => { this.figureWidth = Number(current.width); })
-      } else if (this.loading) {
-        Row({ space: 8 }) {
-          Row()
-            .width(96)
-            .height(36)
-            .borderRadius(8)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
-          Blank().layoutWeight(1)
-          Row()
-            .width(88)
-            .height(36)
-            .borderRadius(14)
-            .backgroundColor(this.appStyle.palette.track)
-            .opacity(0.55)
-        }
-        .width('100%')
-        .height(44)
-      } else {
-        Column({ space: 6 }) {
-          Stack() {
-            AppGlyph({ name: 'layers', iconSize: 26, iconColor: $r('sys.color.font_secondary') })
-          }
-          .width(64)
-          .height(64)
-          .borderRadius(22)
-          .backgroundColor(this.appStyle.palette.tileBackground)
-          Text(this.hint())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_secondary'))
-            .textAlign(TextAlign.Center)
-          if (this.failed) {
-            Button($r('app.string.dash_retry'))
-              .fontFamily(this.appStyle.fontFamily)
-              .enabled(this.interactive && !this.loading)
-              .onClick((): void => { this.refresh(); })
-          }
-        }
-        .width('100%')
-        .padding({ top: 12, bottom: 12 })
+        .height(GROUP_PLACEHOLDER_HEIGHT)
+        .justifyContent(FlexAlign.Center)
       }
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .onClick((): void => { if (this.interactive && this.names().length > 0) { this.onOpen(); } })
+    .onClick((): void => {
+      if (!this.interactive) { return; }
+      if (this.visibleItems.length > 0 && !this.isDirect()) {
+        this.onOpenGroup('');
+      } else if (this.failed && !this.loading) {
+        this.refresh();
+      }
+    })
   }
 }

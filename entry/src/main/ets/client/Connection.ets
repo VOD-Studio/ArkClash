@@ -10,6 +10,7 @@ import {
   updateRuntimeOptions
 } from './CoreClient';
 import { backgroundKeep } from './BackgroundKeep';
+import { trustedWifiState } from './TrustedWifi';
 import { flushProxySelections } from './Proxies';
 import { traffic } from './Traffic';
 import { vpnHostBinding } from './VpnHostBinding';
@@ -76,6 +77,8 @@ export class Connection {
   private readyPending?: Promise<void>;
   private recheckPending?: Promise<boolean>;
   @Trace modePending: boolean = false;
+  // 最近一次连接尝试失败。error 会被随后的状态推送清掉，首页的失败提示和重试看这个。
+  @Trace connectFailed: boolean = false;
   @Trace modeError: string = '';
   @Trace routeRevision: string = '';
   private coreGeneration: number = 0;
@@ -131,6 +134,11 @@ export class Connection {
     this.context = context;
     vpnHostBinding.setListener((bootId: string): void => { this.hostLost(bootId); });
     backgroundKeep.restore(context);
+    trustedWifiState.restore(context, (): void => {
+      if (this.connected && !this.busy && this.context !== undefined) {
+        this.disconnect(this.context).catch((): void => {});
+      }
+    });
     this.filesDir = context.filesDir;
     this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
     const saved = this.prefs.getSync(PREF_MODE, '') as string;
@@ -142,6 +150,12 @@ export class Connection {
       this.autoConnectPending = this.autoConnect;
     }
     // 历史连接标记不能证明当前隧道存在；首帧只恢复用户偏好。
+  }
+
+  restoreForWidget(context: common.UIAbilityContext): void {
+    if (this.prefs === undefined) {
+      this.restore(context);
+    }
   }
 
   async setAutoConnect(enabled: boolean): Promise<void> {
@@ -416,6 +430,7 @@ export class Connection {
     this.setWantConnected(true);
     this.intent = 'started';
     this.error = '';
+    this.connectFailed = false;
     this.forward = 'preparing';
     this.state = ConnectionState.Connecting;
     this.events.stop();
@@ -474,6 +489,7 @@ export class Connection {
         this.markUnknown((error as Error).message);
       }
       this.error = (error as Error).message;
+      this.connectFailed = true;
       throw error as Error;
     }
     try {
@@ -493,6 +509,7 @@ export class Connection {
     this.setWantConnected(false);
     this.intent = 'stopped';
     this.error = '';
+    this.connectFailed = false;
     this.state = ConnectionState.Disconnecting;
     this.events.stop();
     const pending = this.startPending;
@@ -701,6 +718,9 @@ export class Connection {
       this.state = status.running && status.forward === 'running' && status.vpnCreated &&
         status.tunAttached ? ConnectionState.Connected : ConnectionState.Disconnected;
     }
+    if (this.state === ConnectionState.Connected) {
+      this.connectFailed = false;
+    }
     this.routeRevision = `${this.bootId}/${this.revision}/${this.routeEpoch}`;
     if (status.running && !switching && !this.recovering) {
       this.setWantConnected(status.intent === 'started');
@@ -835,12 +855,15 @@ export class Connection {
         this.netCheckQueued = false;
         let netId = 0;
         let bearers = '';
+        let isVpn = false;
         try {
           const handle = await networkConnection.getDefaultNet();
           netId = handle?.netId ?? 0;
           if (netId > 0) {
             const cap = await networkConnection.getNetCapabilities(handle);
-            bearers = this.sortedBearers(cap?.bearerTypes);
+            const rawBearers = cap?.bearerTypes ?? [];
+            isVpn = rawBearers.includes(networkConnection.NetBearType.BEARER_VPN);
+            bearers = this.sortedBearers(rawBearers);
           }
         } catch (_error) {
           if (!this.netCheckQueued) {
@@ -850,6 +873,13 @@ export class Connection {
         }
         if (!this.foreground || generation !== this.netCheckGeneration) {
           return;
+        }
+        // VPN 建立/回收瞬间默认网络回调可能短暂返回 BEARER_VPN，不视为底层物理网络切换。
+        if (isVpn) {
+          if (!this.netCheckQueued) {
+            break;
+          }
+          continue;
         }
         if (this.defaultNetId === -1) {
           this.defaultNetId = netId;

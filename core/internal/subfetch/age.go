@@ -18,11 +18,14 @@ var (
 	ErrAgeDecrypt  = errors.New("age_decrypt")
 )
 
+func isAgeHeader(header []byte) bool {
+	return bytes.HasPrefix(header, []byte(armor.Header)) || bytes.HasPrefix(header, []byte(ageBinaryHeader))
+}
+
 func SubscriptionBody(body io.Reader, secretKey string, limit int64) (io.Reader, error) {
 	buffered := bufio.NewReader(io.LimitReader(body, limit+1))
 	header, _ := buffered.Peek(len(armor.Header))
-	armored := bytes.HasPrefix(header, []byte(armor.Header))
-	if !armored && !bytes.HasPrefix(header, []byte(ageBinaryHeader)) {
+	if !isAgeHeader(header) {
 		return buffered, nil
 	}
 	if strings.TrimSpace(secretKey) == "" {
@@ -33,7 +36,7 @@ func SubscriptionBody(body io.Reader, secretKey string, limit int64) (io.Reader,
 		return nil, ErrAgeDecrypt
 	}
 	var encrypted io.Reader = buffered
-	if armored {
+	if bytes.HasPrefix(header, []byte(armor.Header)) {
 		encrypted = armor.NewReader(buffered)
 	}
 	plain, err := age.Decrypt(encrypted, identities...)

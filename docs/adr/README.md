@@ -11,7 +11,7 @@
 | [0003](0003-ui-core-via-external-controller.md) | UI 通过 external-controller 和文件通道与内核通信 | 已采纳，由 0009 扩展 |
 | [0004](0004-exclude-self-by-uid.md) | 按 UID 把本应用排除在 VPN 之外 | 已被 0008 取代 |
 | [0005](0005-gvisor-default-stack.md) | TUN 默认使用 gVisor 协议栈 | 已采纳，待真机数据复核 |
-| [0006](0006-layered-ci.md) | 分层 CI，单一必需检查，发版只构建一次 | 已采纳 |
+| [0006](0006-layered-ci.md) | 分层 CI，单一必需检查，发版只构建一次 | 已采纳，由 0052 精简并移除 CI 调试签名 |
 | [0007](0007-min-harmonyos-7.md) | 最低支持 HarmonyOS 7（API 26），界面以 UI Design Kit 为准 | 已采纳 |
 | [0008](0008-bind-core-sockets-to-physical-network.md) | Go 出站逐 socket 绑定当前物理网络 | 已采纳 |
 | [0009](0009-arkclash-commands-on-controller.md) | ArkClash 自有命令挂在 controller 上 | 已采纳 |
@@ -50,5 +50,11 @@
 | [0043](0043-reuse-unchanged-rule-providers.md) | 热切换复用定义未变的 rule provider | 已采纳，待真机验收 |
 | [0044](0044-core-cmd-and-five-layer-internal-dag.md) | 内核目录收口（cmd/ 入口与 5 层单向 internal DAG） | 已采纳，双 ABI 与宿主/竞态门禁通过，真机门禁待验收 |
 | [0045](0045-installed-app-picker-acl.md) | 用系统应用选择器添加已安装应用，接受受限 ACL 权限 | 已采纳 |
-| [0046](0046-adaptive-background-keepalive-and-run-settings.md) | 设备自适应原生后台保活、独立运行页与平板/PC 运行期兼容 | 已采纳 |
+| [0046](0046-adaptive-background-keepalive-and-run-settings.md) | 设备自适应原生后台保活、独立运行页与平板/PC 运行期兼容 | 已采纳，由 0051 扩展四种可选保活方式 |
 | [0047](0047-persistent-run-events-and-log-redaction-switch.md) | 落盘运行事件、宿主清理看门狗与日志脱敏开关 | 已采纳，宿主回归通过，真机与性能待验收 |
+| [0048](0048-hourly-traffic-usage-in-core.md) | 由内核按小时持久化流量用量 | 已采纳 |
+| [0049](0049-desktop-service-widgets.md) | 桌面卡片调用既有连接控制器，按需采样流量 | 提议，待真机验收 |
+| [0050](0050-system-download-in-standby.md) | 未转发时通过系统网络下载订阅 | 已采纳，待真机验收 |
+| [0051](0051-multi-mode-background-keepalive.md) | 支持通知、音频、定位、画中画四种可选后台保活方式 | 已采纳 |
+| [0052](0052-streamlined-cicd-and-release-notes.md) | 精简 CI/CD 流水线、移除 CI 调试签名包与双层发布说明 | 已采纳 |
+| [0053](0053-memory-footprint-and-isolated-source-editor.md) | 源码编辑器独立子进程隔离、内核内存约束与统一 PSS 统计 | 已采纳 |

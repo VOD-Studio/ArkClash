@@ -149,6 +149,7 @@ type proxyHTTPNode struct {
 }
 
 type proxyHTTPGraph struct {
+	Groups  []string                    `json:"groups"`
 	Proxies map[string]proxyReference   `json:"proxies"`
 	Nodes   map[string]proxyHTTPNode    `json:"nodes"`
 	Members map[string][]proxyReference `json:"members"`

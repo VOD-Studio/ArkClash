@@ -242,7 +242,6 @@ export class UpdateScheduler {
           if (due > 0 && due <= Date.now()) {
             const begin = Date.now();
             const outcome = await this.update(sub.id);
-            // 自动更新在 UI 进程走直连、在 VPN 进程走内核，事件文件的来源即可区分。
             if (outcome.ok) {
               logEvent('info', 'profile_auto_update', { ms: Date.now() - begin });
             } else {

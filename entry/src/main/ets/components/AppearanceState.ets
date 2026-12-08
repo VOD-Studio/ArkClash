@@ -1,6 +1,6 @@
 import { common, Configuration, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
-import { ThemeControl, uiAppearance, uiMaterial } from '@kit.ArkUI';
+import { CustomTheme, uiAppearance, uiMaterial } from '@kit.ArkUI';
 import { resourceManager } from '@kit.LocalizationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppearanceColorStyle, AppearancePalette, appearancePalette, DEFAULT_APPEARANCE_SEED } from './AppearancePalette';
@@ -23,9 +23,13 @@ export class AppearanceSettings {
   swatches: number[];
   style: AppearanceColorStyle = 'vivid';
   floating: boolean = true;
+  // 悬浮页签栏旁的连接按钮（迷你栏）。默认关闭，关闭后只在首页眼罩上连接和断开。
+  runButton: boolean = false;
   motion: AppearanceMotion = 'slide';
   glass: AppearanceGlass = 'standard';
   font: string = '';
+  // 图标集：line 细线 / solid 圆润实心 / glass 通透玻璃 / bold 粗线圆润 / flow 流光描边 / sticker 手绘贴纸。
+  iconSet: string = 'bold';
   customScale: boolean = false;
   scale: number = 1;
 
@@ -40,9 +44,11 @@ export class AppearanceSettings {
     copy.seed = this.seed;
     copy.style = this.style;
     copy.floating = this.floating;
+    copy.runButton = this.runButton;
     copy.motion = this.motion;
     copy.glass = this.glass;
     copy.font = this.font;
+    copy.iconSet = this.iconSet;
     copy.customScale = this.customScale;
     copy.scale = this.scale;
     return copy;
@@ -69,14 +75,17 @@ function decodeAppearance(text: string): AppearanceSettings {
   }
   const seed = raw['seed'];
   if (typeof seed === 'number') {
-    config.seed = seed === 0 || config.swatches.includes(seed) ? seed : 0;
+    config.seed = seed === 0 || validSeed(seed) ? seed : 0;
   }
   config.pureBlack = raw['pureBlack'] === true;
   config.floating = raw['floating'] !== false;
+  config.runButton = raw['runButton'] === true;
   config.motion = raw['motion'] === 'fade' ? 'fade' : 'slide';
   const glass = raw['glass'];
   if (glass === 'none' || glass === 'ultra') { config.glass = glass as AppearanceGlass; }
   if (typeof raw['font'] === 'string') { config.font = raw['font'] as string; }
+  const iconSet = raw['iconSet'];
+  if (iconSet === 'line' || iconSet === 'solid' || iconSet === 'glass' || iconSet === 'flow' || iconSet === 'sticker') { config.iconSet = iconSet as string; }
   config.customScale = raw['customScale'] === true;
   const scale = raw['scale'];
   if (typeof scale === 'number' && Number.isFinite(scale) && scale >= TEXT_SCALE_MIN && scale <= TEXT_SCALE_MAX) {
@@ -101,6 +110,12 @@ const STANDARD_SHEET = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.Imme
 const ULTRA_SHEET = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.THIN });
 const STANDARD_REGULAR = new uiMaterial.ImmersiveMaterial({ style: uiMaterial.ImmersiveStyle.REGULAR });
 
+function explicitColorModeDark(colorMode: ConfigurationConstant.ColorMode | undefined): boolean | undefined {
+  if (colorMode === DARK) { return true; }
+  if (colorMode === LIGHT) { return false; }
+  return undefined;
+}
+
 function systemDarkMode(fallback: boolean): boolean {
   try {
     return uiAppearance.getDarkMode() === uiAppearance.DarkMode.ALWAYS_DARK;
@@ -120,10 +135,14 @@ export class AppearanceState {
   @Trace dark: boolean = false;
   @Trace fontFamily: string = '';
   @Trace floating: boolean = true;
+  @Trace runButton: boolean = false;
   @Trace motion: AppearanceMotion = 'slide';
   @Trace glass: AppearanceGlass = 'standard';
   @Trace systemSeed: number = DEFAULT_APPEARANCE_SEED;
   @Trace systemScale: number = 1;
+  // 有效深浅色在系统配置生效后变化时自增。ComponentContent / BuilderNode 自建的节点收不到系统配置变化，
+  // 持有方监听它调用 updateConfiguration()，否则 sys.color 等随深浅色变化的资源停在旧值。
+  @Trace colorEpoch: number = 0;
   colorModeTransition?: (apply: () => void) => void;
   private updates: Promise<void> = Promise.resolve();
   private prefs?: preferences.Preferences;
@@ -133,6 +152,9 @@ export class AppearanceState {
   private lastPure: boolean = false;
   private lastStyle: AppearanceColorStyle = 'vivid';
   private overridesFontScale: boolean = false;
+  // 强制深/浅色期间若已收到系统原始颜色回调，切回跟随系统时直接复用，避免读到滞后的 uiAppearance.getDarkMode()。
+  private systemColorTrackedWhileForced: boolean = false;
+  private configuredDark: boolean = false;
 
   private enqueue(operation: () => Promise<void>): Promise<void> {
     const result = this.updates.then(operation);
@@ -153,8 +175,8 @@ export class AppearanceState {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'System font scale unavailable: %{public}s', (e as Error).message);
     }
-    const colorMode = context.config.colorMode;
-    this.applySystemColors(colorMode === undefined ? this.dark : colorMode === DARK);
+    const initialDark = explicitColorModeDark(context.config.colorMode);
+    this.applySystemColors(initialDark ?? systemDarkMode(this.dark));
     try {
       this.prefs = await preferences.getPreferences(context, { name: 'appearance' });
       const raw = await this.prefs.get(PREF_KEY, '');
@@ -167,9 +189,28 @@ export class AppearanceState {
   }
 
   updateSystem(config: Configuration): void {
-    // Ability 的配置可能仍是上一次强制的颜色模式，跟随系统时以系统当前值为准。
-    const systemDark = config.colorMode === undefined ? this.dark : systemDarkMode(config.colorMode === DARK);
+    // 跟随系统时以 Ability 实际生效的 config.colorMode 为唯一真源，避免睡眠模式等切换瞬间
+    // uiAppearance.getDarkMode() 返回旧值导致 palette 与 sys.color / dark 资源反色；
+    // 手动强制深/浅色时 config.colorMode 是应用覆盖值，保留由 onColorModeUpdated 维护的系统值。
+    let systemDark = this.dark;
+    if (this.config.mode === 'system') {
+      const reported = explicitColorModeDark(config.colorMode);
+      if (reported !== undefined) { systemDark = reported; }
+    }
     this.applySystemColors(systemDark);
+    // onConfigurationUpdate 到达时资源已按新配置解析，此时再通知自建节点刷新。
+    if (this.isDark !== this.configuredDark) {
+      this.configuredDark = this.isDark;
+      this.colorEpoch++;
+    }
+  }
+
+  updateSystemColorMode(colorMode: ConfigurationConstant.ColorMode): void {
+    const systemDark = explicitColorModeDark(colorMode);
+    if (systemDark === undefined || this.config.mode === 'system') { return; }
+    // 应用覆盖深浅色后，onConfigurationUpdate 不再反映系统值，由系统配置监听静默跟踪。
+    this.systemColorTrackedWhileForced = true;
+    this.dark = systemDark;
   }
 
   private applySystemColors(systemDark: boolean): void {
@@ -217,6 +258,16 @@ export class AppearanceState {
 
   get seed(): number { return this.config.seed || this.systemSeed; }
 
+  get componentTheme(): CustomTheme {
+    const palette = this.palette;
+    return { colors: {
+      brand: palette.brand, fontOnPrimary: palette.onBrand, compBackgroundEmphasize: palette.brand,
+      interactiveActive: palette.brand, iconEmphasize: palette.brand, fontEmphasize: palette.brand,
+      // 原生菜单的正文和辅助文字跟随系统深浅色。
+      fontPrimary: $r('sys.color.font_primary'), fontSecondary: $r('sys.color.font_secondary')
+    } };
+  }
+
   get isDark(): boolean {
     return resolvesDark(this.config.mode, this.dark);
   }
@@ -238,7 +289,8 @@ export class AppearanceState {
 
   private apply(next: AppearanceSettings, systemDark: boolean = this.dark): void {
     const followsSystem = next.mode === 'system' && this.config.mode !== 'system';
-    const currentSystemDark = followsSystem ? systemDarkMode(systemDark) : systemDark;
+    const currentSystemDark = followsSystem && !this.systemColorTrackedWhileForced ?
+      systemDarkMode(systemDark) : systemDark;
     if (this.colorModeTransition !== undefined && this.isDark !== resolvesDark(next.mode, currentSystemDark)) {
       this.colorModeTransition((): void => this.applySettings(next, currentSystemDark));
     } else {
@@ -252,9 +304,11 @@ export class AppearanceState {
     this.config = next;
     this.fontFamily = next.font;
     this.floating = next.floating;
+    this.runButton = next.runButton;
     this.motion = next.motion;
     this.glass = next.glass;
     if (previous.mode !== next.mode) {
+      this.systemColorTrackedWhileForced = false;
       this.context?.setColorMode(next.mode === 'system' ? SYSTEM : next.mode === 'dark' ? DARK : LIGHT);
     }
     if (previous.customScale !== next.customScale || (next.customScale && previous.scale !== next.scale)) {
@@ -276,12 +330,7 @@ export class AppearanceState {
     this.lastDark = dark;
     this.lastPure = pure;
     this.lastStyle = config.style;
-    const palette = appearancePalette(seed, dark, pure, config.style);
-    this.palette = palette;
-    ThemeControl.setDefaultTheme({ colors: {
-      brand: palette.brand, fontOnPrimary: palette.onBrand, compBackgroundEmphasize: palette.brand,
-      interactiveActive: palette.brand, iconEmphasize: palette.brand, fontEmphasize: palette.brand
-    } });
+    this.palette = appearancePalette(seed, dark, pure, config.style);
   }
 }
 

@@ -21,6 +21,7 @@ import { RuntimeProviderRow } from './RuntimeProviderRow';
 import {
   providerErrorText, RuntimeProviderRowModel, runtimeProvidersStore, RuntimeProvidersStore
 } from './RuntimeProvidersStore';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 let cachedRemoteScripts: ConfigScript[] = [];
 
@@ -367,8 +368,7 @@ export struct ResourcesPage {
           LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE).color($r('sys.color.font_primary'))
             .accessibilityText($r('app.string.geo_updating'))
         } else {
-          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.font_primary')])
+          SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
       }
       .attributeModifier(HEADER_ACTION)
@@ -482,7 +482,7 @@ export struct ResourcesPage {
   private ActionMenuButton(label: Resource, icon: Resource, onSelect: () => void) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
       Row({ space: 12 }) {
-        SymbolGlyph(icon).fontSize(22).fontColor([$r('sys.color.font_primary')])
+        SymbolIcon({ symbol: icon, iconSize: 22, iconColor: $r('sys.color.font_primary') })
         Text(label)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17)
@@ -729,7 +729,7 @@ export struct ResourcesPage {
               if (this.syncingScript === item.id) {
                 LoadingProgress().width(22).height(22).color(this.appStyle.palette.brand)
               } else {
-                SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+                SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
               }
             }.width(40).height(40).backgroundColor(Color.Transparent).enabled(this.syncingScript === '')
               .accessibilityText($r('app.string.script_sync')).onClick((): void => { this.syncScripts([item]); })
@@ -773,8 +773,7 @@ export struct ResourcesPage {
                         .fontColor($r('sys.color.font_primary')).layoutWeight(1)
                       Text($r('app.string.geo_interval_value', this.store.settings.intervalHours)).fontFamily(this.appStyle.fontFamily).fontSize(14)
                         .fontColor($r('sys.color.font_secondary'))
-                      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16)
-                        .fontColor([$r('sys.color.font_tertiary')])
+                      SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
                     }
                     .width('100%')
                     .constraintSize({ minHeight: 64 })
@@ -838,22 +837,26 @@ export struct ResourcesPage {
         .align(Alignment.Top)
         .clipContent(ContentClipMode.SAFE_AREA)
         .bindSheet($$this.editing, this.EditorSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
           onWillDismiss: (action: DismissSheetAction): void => this.dismissEditor((): void => action.dismiss()),
           onDisappear: (): void => { this.draft = undefined; this.presentFailures(); }
         })
         Column().bindSheet($$this.failuresShown, this.FailureSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.MEDIUM, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.failures = []; }
         })
         Column().bindSheet($$this.providerMenuShown, this.ProviderActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.providerMenuTarget?.name ?? '' },
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.finishProviderMenu(); }
         })
         Column().bindSheet($$this.geoMenuShown, this.GeoActionSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.geoMenuTarget?.id.toUpperCase() ?? '' },
           height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,

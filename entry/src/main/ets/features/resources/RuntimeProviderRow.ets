@@ -1,6 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { formatUpdatedAgo } from '../../components/Format';
 import { providerErrorText, RuntimeProviderRowModel } from './RuntimeProvidersStore';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct RuntimeProviderRow {
@@ -112,9 +113,7 @@ export struct RuntimeProviderRow {
           .accessibilityText($r('app.string.provider_updating'))
       } else if (this.item.updatable) {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-            .fontSize(18)
-            .fontColor([this.canRefresh ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary')])
+          SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: 18, iconColor: this.canRefresh ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary') })
         }
         .width(40)
         .height(40)

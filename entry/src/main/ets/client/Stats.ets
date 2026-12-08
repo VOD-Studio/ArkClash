@@ -12,7 +12,9 @@ interface StatsConnectionsMessage {
 }
 
 interface StatsMemoryMessage {
-  inuse: number;
+  pssSwap?: number;
+  rss?: number;
+  inuse?: number;
 }
 
 @ObservedV2
@@ -79,15 +81,16 @@ export class ConnectionStats {
   }
 }
 
-/** /memory.inuse 是 VPN 进程 RSS，不能与界面进程 PSS + SwapPss 相加。 */
+/** /arkclash/memory 同时推送 VPN 进程 PSS + SwapPss 与 RSS，与界面进程 hidebug 口径一致。 */
 @ObservedV2
 export class MemoryStats {
   @Trace coreBytes: number = 0;
+  @Trace corePssSwapBytes: number = 0;
   @Trace received: boolean = false;
   @Trace sampledAt: number = 0;
   @Trace failed: boolean = false;
   private consumers: Set<string> = new Set<string>();
-  private socket: ControllerSocket = new ControllerSocket('/memory', (text: string): void => this.update(text));
+  private socket: ControllerSocket = new ControllerSocket('/arkclash/memory', (text: string): void => this.update(text));
 
   start(filesDir: string, consumer: string = 'dashboard'): void {
     this.consumers.add(consumer);
@@ -103,6 +106,7 @@ export class MemoryStats {
 
   reset(): void {
     this.coreBytes = 0;
+    this.corePssSwapBytes = 0;
     this.sampledAt = 0;
     this.received = false;
     this.failed = false;
@@ -113,11 +117,17 @@ export class MemoryStats {
       return;
     }
     try {
-      const bytes = (JSON.parse(text) as StatsMemoryMessage).inuse;
-      if (!Number.isFinite(bytes) || bytes < 0) {
+      const payload = JSON.parse(text) as StatsMemoryMessage;
+      const rss = payload.rss !== undefined ? payload.rss : payload.inuse;
+      const pssSwap = payload.pssSwap !== undefined ? payload.pssSwap : 0;
+      if (rss === undefined || !Number.isFinite(rss) || rss < 0 || !Number.isFinite(pssSwap) || pssSwap < 0) {
         throw new Error('invalid memory sample');
       }
-      this.coreBytes = bytes;
+      if (rss === 0 && pssSwap === 0) {
+        return;
+      }
+      this.coreBytes = rss;
+      this.corePssSwapBytes = pssSwap;
       this.received = true;
       this.failed = false;
       this.sampledAt = Date.now();

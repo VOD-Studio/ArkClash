@@ -24,8 +24,10 @@ import (
 
 // Server 持有控制面路由所需的引擎实例与无锁探测处理器。
 type Server struct {
-	eng   *engine.Engine
-	probe *probe.Handler
+	eng            *engine.Engine
+	probe          *probe.Handler
+	memoryReader   atomic.Pointer[MemoryReader]
+	memoryInterval time.Duration
 }
 
 var (
@@ -74,11 +76,12 @@ func (s *Server) ProbeHandler() *probe.Handler {
 }
 
 func (s *Server) subfetchView() subfetch.RuntimeView {
-	running, homeDir, forward, stillCurrent := s.eng.ObserveSubfetch()
+	status, homeDir, stillCurrent := s.eng.ObserveSubfetch()
 	return subfetch.RuntimeView{
-		Running:      running,
+		Running:      status.Running,
 		HomeDir:      homeDir,
-		Forward:      forward,
+		Forward:      status.Forward,
+		Route:        subfetch.Route{BootID: status.BootID, ForwardRevision: status.ForwardRevision},
 		StillCurrent: stillCurrent,
 	}
 }
@@ -87,6 +90,7 @@ func (s *Server) subfetchView() subfetch.RuntimeView {
 func (s *Server) Mount(r chi.Router) {
 	r.Route("/arkclash", func(r chi.Router) {
 		r.Get("/status", s.getStatus)
+		r.Get("/memory", s.getMemory)
 		r.Get("/proxies", s.getProxySnapshot)
 		r.Post("/proxies/definition", s.postProxyDefinition)
 		r.Post("/proxies/tailscale-login", s.postTailscaleLogin)
@@ -95,6 +99,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/selection", s.portableMutation(s.postSelection))
 		r.Get("/delay", s.getDelay)
 		r.Post("/probe", s.probe.ServeHTTP)
+		r.Post("/rule-test", s.probe.ServeRuleTest)
 		r.Post("/backup/dav", s.postBackupDAV)
 		r.Post("/backup/apply", s.withPortableMutation(s.postBackupApply, true))
 		r.Patch("/configs", s.patchRuntimeOptions)
@@ -112,6 +117,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/local-proxies/{operation}", s.postLocalProxies)
 		r.Post("/proxy-filters/validate", s.postProxyFilterValidation)
 		s.eng.Diagnostics().RegisterRoutes(r)
+		r.Get("/usage", s.eng.Usage().ServeHTTP)
 		r.Post("/profiles/{name}", ctrl.ForwardCommand)
 		r.Post("/vpn/connect", ctrl.ForwardCommand)
 		r.Post("/vpn/disconnect", ctrl.ForwardCommand)

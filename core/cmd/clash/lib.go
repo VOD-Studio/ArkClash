@@ -41,7 +41,15 @@ var (
 	lastReclaim   time.Time
 )
 
+const (
+	// 降低稳态 Go 堆冗余并约束配置解析峰值，避免移动端 VPN 扩展常驻堆与峰值 RSS 过高。
+	coreGCPercent   = 40
+	coreMemoryLimit = 80 << 20
+)
+
 func init() {
+	debug.SetGCPercent(coreGCPercent)
+	debug.SetMemoryLimit(coreMemoryLimit)
 	if platform.TunDNS != engine.TunDNS || platform.TunDNS6 != engine.TunDNS6 {
 		panic("platform TUN DNS constants out of sync with engine")
 	}
@@ -49,15 +57,17 @@ func init() {
 	platform.StartHilog(func(event log.Event) string {
 		return diagnostics.DescribeLog(event).Message
 	})
-	api.InstallOnce(runtimeEngine)
+	srv := api.InstallOnce(runtimeEngine)
+	srv.SetMemoryReader(platform.ReadProcessMemory)
 }
 
 func subfetchView() subfetch.RuntimeView {
-	running, homeDir, forward, stillCurrent := runtimeEngine.ObserveSubfetch()
+	status, homeDir, stillCurrent := runtimeEngine.ObserveSubfetch()
 	return subfetch.RuntimeView{
-		Running:      running,
+		Running:      status.Running,
 		HomeDir:      homeDir,
-		Forward:      forward,
+		Forward:      status.Forward,
+		Route:        subfetch.Route{BootID: status.BootID, ForwardRevision: status.ForwardRevision},
 		StillCurrent: stillCurrent,
 	}
 }
@@ -78,27 +88,50 @@ func ArkClashStart(optionsJSON *C.char) *C.char {
 	if err := json.Unmarshal([]byte(C.GoString(optionsJSON)), &opts); err != nil {
 		return errorString(err)
 	}
-	return errorString(runtimeEngine.Start(opts))
+	err := runtimeEngine.Start(opts)
+	if err == nil {
+		schedulePostOpReclaim()
+	}
+	return errorString(err)
 }
 
 //export ArkClashStop
 func ArkClashStop() *C.char {
-	return errorString(runtimeEngine.Stop())
+	err := runtimeEngine.Stop()
+	if err == nil {
+		schedulePostOpReclaim()
+	}
+	return errorString(err)
+}
+
+func reclaimMemory(minInterval time.Duration) bool {
+	// 一轮压力或连续阶段可能触发多次通知；回收期间和刚收完的通知均无需再做全堆 GC。
+	if !reclaimMu.TryLock() {
+		return false
+	}
+	defer reclaimMu.Unlock()
+	if !lastReclaim.IsZero() && time.Since(lastReclaim) < minInterval {
+		return false
+	}
+	debug.FreeOSMemory()
+	lastReclaim = time.Now()
+	return true
+}
+
+// 启动、热切换或预下载产生的瞬时解析内存延后异步归还给系统，不拖慢当前操作。
+func schedulePostOpReclaim() {
+	go func() {
+		time.Sleep(2 * time.Second)
+		reclaimMemory(2 * time.Second)
+	}()
 }
 
 //export ArkClashReclaimMemory
 func ArkClashReclaimMemory() C.int {
-	// 一轮压力可能连续产生多次通知；回收期间和刚收完的通知均无需再做全堆 GC。
-	if !reclaimMu.TryLock() {
-		return 0
+	if reclaimMemory(10 * time.Second) {
+		return 1
 	}
-	defer reclaimMu.Unlock()
-	if time.Since(lastReclaim) < 10*time.Second {
-		return 0
-	}
-	debug.FreeOSMemory()
-	lastReclaim = time.Now()
-	return 1
+	return 0
 }
 
 //export ArkClashAttachTun
@@ -114,7 +147,11 @@ func ArkClashAttachTun(fd C.int, optionsJSON, bootID, profile *C.char, configRev
 
 //export ArkClashDetachTun
 func ArkClashDetachTun() *C.char {
-	return errorString(runtimeEngine.DetachTun())
+	err := runtimeEngine.DetachTun()
+	if err == nil {
+		schedulePostOpReclaim()
+	}
+	return errorString(err)
 }
 
 //export ArkClashUpdateVpnState
@@ -136,7 +173,11 @@ func ArkClashReload(path, profile, expectedProfile *C.char) *C.char {
 	if expectedProfile != nil {
 		expected = new(C.GoString(expectedProfile))
 	}
-	return errorString(runtimeEngine.Reload(C.GoString(path), C.GoString(profile), expected))
+	err := runtimeEngine.Reload(C.GoString(path), C.GoString(profile), expected)
+	if err == nil {
+		schedulePostOpReclaim()
+	}
+	return errorString(err)
 }
 
 // ArkClashPrefetch 预先下载 path 里还没下载过的 rule-provider（见 prefetch）。返回 JSON
@@ -145,6 +186,9 @@ func ArkClashReload(path, profile, expectedProfile *C.char) *C.char {
 //export ArkClashPrefetch
 func ArkClashPrefetch(path *C.char) *C.char {
 	n, err := subfetch.Prefetch(C.GoString(path), subfetchView)
+	if n > 0 {
+		schedulePostOpReclaim()
+	}
 	result := api.PrefetchResult{Downloaded: n}
 	if err != nil {
 		result.Error = err.Error()
@@ -153,7 +197,7 @@ func ArkClashPrefetch(path *C.char) *C.char {
 	return C.CString(string(data))
 }
 
-// ArkClashFetch 经内核下载，参数和结果都是 JSON（见 subfetch.Request、subfetch.Result）。
+// ArkClashFetch 经内核下载或处理系统下载的订阅正文，参数和结果见 subfetch.Request、subfetch.Result。
 // 返回值由调用方用 ArkClashFree 释放。会阻塞到请求结束，只能在工作线程上调用。
 //
 //export ArkClashFetch

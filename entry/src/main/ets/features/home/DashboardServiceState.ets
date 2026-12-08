@@ -68,7 +68,10 @@ export class DashboardServiceState {
     this.task?.cancel();
     this.task = undefined;
     this.busy = false;
-    this.busyIds = [];
+    // 没有进行中的检测时不换数组：换成新的空数组也会让读它的服务格全部重算，断开那一帧白白多出约 4ms。
+    if (this.busyIds.length > 0) {
+      this.busyIds = [];
+    }
   }
 
   private startPending(): void {

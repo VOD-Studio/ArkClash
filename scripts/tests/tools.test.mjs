@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -651,6 +652,31 @@ test('DNS3000/暂停6000边界、reset保留暂停头，新流重建canonical与
   store.setConnection(true, 'boot-a', 2, true);
   assert.equal(store.totalRecords, 0);
   assert.equal(store.selectedId, '');
+}));
+
+test('离页销毁释放连接与DNS界面侧记录缓存，重进后可重新订阅恢复', async () => toolsCase(async h => {
+  const conn = await onlineTools(h, 'connections');
+  conn.socket.emit(toolFrame('connections', 'delta', 2, { opened: [toolConnection('c1', { upload: 10 })] }));
+  conn.store.setFeed('recent');
+  assert.equal(conn.store.totalRecords, 1);
+  conn.store.releaseRecords();
+  assert.equal(conn.store.totalRecords, 0);
+  assert.equal(conn.store.source.totalCount(), 0);
+  assert.equal(conn.store.streamState, 'closed');
+
+  const dns = await onlineTools(h, 'dns');
+  dns.socket.emit(toolFrame('dns', 'delta', 2, { added: [toolDns('d1')] }));
+  assert.equal(dns.store.totalRecords, 1);
+  dns.store.releaseRecords();
+  assert.equal(dns.store.totalRecords, 0);
+  assert.equal(dns.store.source.totalCount(), 0);
+  assert.equal(dns.store.streamState, 'closed');
+  dns.store.setVisible(true);
+  await h.flush();
+  const reconnected = h.sockets.at(-1);
+  reconnected.open();
+  reconnected.emit(toolFrame('dns', 'snapshot', 1, { sessionId: 'session-reopen', records: [toolDns('d2')] }));
+  assert.deepEqual(dnsIds(dns.store), ['d2']);
 }));
 
 test('DNS断流拒绝动作和seq缺口，隐藏或新代次的旧HTTP响应不能回放通知', async () => toolsCase(async h => {
@@ -1540,14 +1566,17 @@ test('旧代次close响应不能覆盖新代次pending动作或通知，clearCac
 
 test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断开、代次变更归零且拒绝非法帧', async () => toolsCase(async h => {
   const { DiagnosticStats, parseDiagnosticStats } = h.load('client/Diagnostics.ets');
+  const counts = (live, recent, dns, extra = {}) =>
+    ({ live, recent, dns, opened: recent, failed: 0, queried: dns, dnsCached: 0, ...extra });
+  const frame = (bootId, configRevision, live, recent, dns, extra) =>
+    ({ type: 'stats', bootId, configRevision, ...counts(live, recent, dns, extra) });
   assert.throws(() => parseDiagnosticStats('{"type":"connections"}', { bootId: 'boot-a', configRevision: 1 }),
     /diagnostics_invalid_data/);
-  assert.throws(() => parseDiagnosticStats(JSON.stringify({
-    type: 'stats', bootId: 'boot-a', configRevision: 1, live: -1, recent: 0, dns: 0
-  }), { bootId: 'boot-a', configRevision: 1 }), /diagnostics_invalid_data/);
-  assert.throws(() => parseDiagnosticStats(JSON.stringify({
-    type: 'stats', bootId: 'boot-b', configRevision: 1, live: 0, recent: 0, dns: 0
-  }), { bootId: 'boot-a', configRevision: 1 }), /diagnostics_invalid_data/);
+  for (const bad of [frame('boot-a', 1, -1, 0, 0), frame('boot-b', 1, 0, 0, 0),
+    frame('boot-a', 1, 0, 0, 0, { failed: -1 }), frame('boot-a', 1, 0, 0, 0, { queried: undefined })]) {
+    assert.throws(() => parseDiagnosticStats(JSON.stringify(bad), { bootId: 'boot-a', configRevision: 1 }),
+      /diagnostics_invalid_data/);
+  }
 
   const stats = h.track(new DiagnosticStats());
   stats.observe(h.context.filesDir, false, true, 'boot-a', 1);
@@ -1562,8 +1591,18 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.ok(first.address.includes('/arkclash/diagnostics/stats?expectedBootId=boot-a&expectedConfigRevision=1'));
   const staleEmit = first.capture('message');
   first.open();
-  first.emit({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 3, recent: 12, dns: 25 });
+  first.emit(frame('boot-a', 1, 3, 12, 25, { failed: 2, dnsCached: 18 }));
   assert.equal(stats.synced, true);
+  assert.equal(stats.failed, 2);
+  assert.equal(stats.dnsCached, 18);
+  // 首帧只对齐基线；之后每次采样记录新增量，没有新帧的周期记 0。
+  stats.sample();
+  first.emit(frame('boot-a', 1, 3, 15, 26));
+  stats.sample();
+  stats.sample();
+  assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0]);
+  assert.deepEqual(Array.from(stats.dnsTrend), [0, 1, 0]);
+  first.emit(frame('boot-a', 1, 3, 12, 25));
   assert.equal(stats.live, 3);
   assert.equal(stats.recent, 12);
   assert.equal(stats.dns, 25);
@@ -1575,16 +1614,21 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.recent, 12);
   assert.equal(stats.dns, 25);
   assert.equal(h.timers.size, 0);
+  stats.sample();
+  assert.equal(stats.requestTrend.length, 3);
 
   // 重新显示时按同一代次重连并接受刷新；旧 socket 回调无效。
   stats.observe(h.context.filesDir, true, true, 'boot-a', 1);
   await h.flush();
   assert.equal(h.sockets.length, 2);
-  staleEmit(undefined, JSON.stringify({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 99, recent: 99, dns: 99 }));
+  staleEmit(undefined, JSON.stringify(frame('boot-a', 1, 99, 99, 99)));
   assert.equal(stats.live, 3);
   const second = h.sockets[1];
   second.open();
-  second.emit({ type: 'stats', bootId: 'boot-a', configRevision: 1, live: 4, recent: 15, dns: 30 });
+  second.emit(frame('boot-a', 1, 4, 15, 30, { opened: 500 }));
+  // 离页期间的增量不能在回来时画成尖峰。
+  stats.sample();
+  assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0, 0]);
   assert.equal(stats.live, 4);
   assert.equal(stats.recent, 15);
   assert.equal(stats.dns, 30);
@@ -1595,6 +1639,7 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.live, 0);
   assert.equal(stats.recent, 0);
   assert.equal(stats.dns, 0);
+  assert.equal(stats.requestTrend.length, 0);
   assert.equal(stats.synced, false);
   await h.flush();
   const third = h.sockets[2];
@@ -1605,6 +1650,57 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(third.closed, true);
   assert.equal(h.timers.size, 0);
 }));
+
+test('TrafficUsage 按本地日期汇总七天，先显示缓存，内核就绪才订阅推送，页面隐藏即退订', async () => {
+  const files = new Map();
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async path => files.has(path), readText: async path => files.get(path) } } });
+  try {
+    const { TrafficUsage, dailyTrafficUsage, parseTrafficUsage } = h.load('client/TrafficUsage.ets');
+    // 夹具时钟停在 2026-01-01T00:00:00Z，桶按本地时间构造，结果与时区无关。
+    const now = Date.parse('2026-01-01T00:00:00Z');
+    const local = new Date(now);
+    const bucket = (back, hour, upload, download) => ({
+      hour: Math.ceil(new Date(local.getFullYear(), local.getMonth(), local.getDate() - back, hour).getTime() / 3600000),
+      upload, download });
+    const hours = [bucket(7, 12, 1000, 1000), bucket(6, 12, 1, 2), bucket(1, 22, 10, 0), bucket(0, 1, 100, 20),
+      bucket(0, 2, 0, 3)];
+    assert.deepEqual(Array.from(dailyTrafficUsage(hours, now)), [3, 0, 0, 0, 0, 10, 123]);
+    for (const bad of ['{broken', '{"version":2,"hours":[]}', '{"version":1,"hours":null}',
+      '{"version":1,"hours":[{"hour":1,"upload":-1,"download":0}]}']) {
+      assert.throws(() => parseTrafficUsage(bad));
+    }
+
+    const usage = h.track(new TrafficUsage());
+    usage.observe(h.context.filesDir, true, false, '');
+    await h.flush();
+    assert.deepEqual(Array.from(usage.days), [0, 0, 0, 0, 0, 0, 0], '没有缓存文件时按零用量显示');
+    assert.equal(h.sockets.length, 0);
+    files.set(`${h.context.filesDir}/traffic-usage.json`, JSON.stringify({ version: 1, hours }));
+    usage.observe(h.context.filesDir, true, false, '');
+    await h.flush();
+    assert.equal(usage.days[6], 123);
+
+    usage.observe(h.context.filesDir, true, true, 'boot-a');
+    await h.flush();
+    assert.equal(h.sockets.length, 1);
+    const socket = h.sockets[0];
+    assert.ok(socket.address.endsWith('/arkclash/usage'));
+    socket.open();
+    socket.emit({ type: 'usage', version: 1, hours: [bucket(0, 3, 400, 100)] });
+    assert.equal(usage.days[6], 500);
+    usage.observe(h.context.filesDir, false, true, 'boot-a');
+    assert.equal(socket.closed, true);
+    assert.equal(usage.days[6], 500);
+    assert.equal(h.timers.size, 0);
+
+    usage.observe(h.context.filesDir, true, true, 'boot-b');
+    await h.flush();
+    h.sockets[1].open();
+    h.sockets[1].emit('{broken');
+    assert.equal(h.sockets[1].closed, true);
+  } finally { await h.cleanup(); }
+});
 
 test('仪表盘跳入连接页指定 initialFeed 不被异步偏好覆盖，普通打开仍恢复上次偏好', async () => toolsCase(async h => {
   h.controls.preferences.set('diagnostics.requestFeed', 'live');
@@ -1828,3 +1924,517 @@ test('应用访问控制草稿支持目录搜索、进入置顶不跳行、可�
   assert.equal(overflowOutcome.error, 'too_many_apps');
   assert.deepEqual(draft.excluded, ['com.custom.bankapp']);
 }));
+
+test('工具一级页设置搜索索引按关键词命中并精确拆分高亮片段', async () => toolsCase(async h => {
+  const { buildToolSearchIndex, filterToolSearchItems, splitToolHighlight } =
+    h.load('features/tools/ToolSearchIndex.ets');
+  const items = buildToolSearchIndex();
+  assert.ok(items.length >= 30);
+  const timeoutHits = filterToolSearchItems(items, '超时', item => item.id, () => '');
+  assert.ok(timeoutHits.some(item => item.id === 'speed_timeout'));
+  const webdavHits = filterToolSearchItems(items, 'webdav', item => item.id, () => '');
+  assert.ok(webdavHits.some(item => item.id === 'backup_webdav'));
+  assert.deepEqual(filterToolSearchItems(items, '   ', item => item.id, () => ''), []);
+  assert.deepEqual(splitToolHighlight('测速超时', '超时'), [
+    { text: '测速', highlighted: false },
+    { text: '超时', highlighted: true }
+  ]);
+  assert.deepEqual(splitToolHighlight('Fake-IP', 'fake'), [
+    { text: 'Fake', highlighted: true },
+    { text: '-IP', highlighted: false }
+  ]);
+  assert.deepEqual(splitToolHighlight('端口', '不存在'), [
+    { text: '端口', highlighted: false }
+  ]);
+}));
+
+test('DiagnosticStats 多消费方共享同一条统计流，全部退出后才断开', async () => toolsCase(async h => {
+  const { DiagnosticStats } = h.load('client/Diagnostics.ets');
+  const stats = new DiagnosticStats();
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1, 'dashboard');
+  await h.flush();
+  assert.equal(h.sockets.length, 1);
+  const socket = h.sockets[0];
+  socket.open();
+  socket.emit({
+    type: 'stats', bootId: 'boot-a', configRevision: 1,
+    live: 31, recent: 50, dns: 20, opened: 60, failed: 2, queried: 40, dnsCached: 10
+  });
+  assert.equal(stats.live, 31);
+  assert.equal(stats.failed, 2);
+
+  // 工具页接手后，仪表盘隐藏不会提前关闭流。
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1, 'tools');
+  stats.observe(h.context.filesDir, false, true, 'boot-a', 1, 'dashboard');
+  await h.flush();
+  assert.equal(socket.closed, false);
+  assert.equal(h.sockets.length, 1);
+
+  // 工具页也离开后，流才关闭。
+  stats.stop('tools');
+  await h.flush();
+  assert.equal(socket.closed, true);
+}));
+
+test('记录模块支持只看代理/直连/失败筛选、域名规则建议与实时暂停攒新连接', async () => toolsCase(async h => {
+  const {
+    connectionExitKind, filterConnections, recordDomainSuggestion
+  } = h.load('features/tools/RecordLogic.ets');
+  const { ConnectionRecordsStore } = h.load('features/tools/RecordStores.ets');
+
+  assert.equal(recordDomainSuggestion('www.youtube.com'), 'youtube.com');
+  assert.equal(recordDomainSuggestion('api.v2.github.com:443'), 'github.com');
+  assert.equal(recordDomainSuggestion('1.1.1.1'), '1.1.1.1');
+
+  const mkConn = (id, host, chains, rule = 'MATCH') => ({
+    id, start: '2026-04-01T10:00:00Z',
+    metadata: {
+      network: 'tcp', type: 'TUN', sourceIP: '198.18.0.1', sourcePort: '1234',
+      destinationIP: '1.1.1.1', destinationPort: '443', host, dnsMode: 'fake-ip',
+      remoteDestination: '', sourceIPASN: '', destinationIPASN: '', specialProxy: '',
+      specialRules: '', sniffHost: '', sourceGeoIP: [], destinationGeoIP: []
+    },
+    chains, providerChains: [], rule, rulePayload: '', upload: 100, download: 500
+  });
+  const mkView = (c) => ({ key: c.id, connection: c, uploadSpeed: 0, downloadSpeed: 0, rankSpeed: 0, duration: 1000 });
+
+  const cProxy = mkConn('1', 'www.youtube.com', ['东京 02', '节点选择']);
+  const cDirect = mkConn('2', 'www.bilibili.com', ['DIRECT']);
+  const cReject = mkConn('3', 'ads.example.net', ['REJECT'], 'RULE-SET');
+  assert.equal(connectionExitKind(cProxy), 'proxy');
+  assert.equal(connectionExitKind(cDirect), 'direct');
+  assert.equal(connectionExitKind(cReject), 'reject');
+
+  const all = [mkView(cProxy), mkView(cDirect), mkView(cReject)];
+  assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1']);
+  assert.deepEqual(filterConnections(all, '', { route: ['direct'] }).map(r => r.key), ['2']);
+  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3']);
+
+  const store = h.track(new ConnectionRecordsStore());
+  store.setConnection(true, 'boot-a', 1, true);
+  store.setVisible(true);
+  await store.load(h.context, 'live', true);
+  await h.flush();
+  const socket = h.sockets[0];
+  socket.open();
+  socket.emit({
+    type: 'connections', kind: 'snapshot', bootId: 'boot-a', configRevision: 1,
+    sessionId: 's1', seq: 1, sampledAt: 1000, dropped: 0, evicted: 0,
+    live: [cProxy], recent: [cProxy, cReject], opened: [], traffic: [], closed: []
+  });
+  assert.equal(store.visibleRecords, 1);
+
+  // 实时暂停后新到达的连接攒进 pendingLive，不打断当前列表。
+  store.setLivePaused(true);
+  socket.emit({
+    type: 'connections', kind: 'delta', bootId: 'boot-a', configRevision: 1,
+    sessionId: 's1', seq: 2, sampledAt: 2000, dropped: 0, evicted: 0,
+    live: [], recent: [], opened: [cDirect], traffic: [], closed: []
+  });
+  assert.equal(store.pendingLive, 1);
+  assert.equal(store.visibleRecords, 1);
+
+  store.flushLive();
+  assert.equal(store.pendingLive, 0);
+  assert.equal(store.livePaused, false);
+  assert.equal(store.visibleRecords, 2);
+
+  // 切到请求列表并清空记录。
+  store.setFeed('recent');
+  assert.equal(store.visibleRecords, 3);
+  store.clearRecent();
+  assert.equal(store.visibleRecords, 0);
+}));
+
+test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排行汇总', async () => {
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => false, readText: async () => '' } } });
+  try {
+  const { parseTrafficUsageSnapshot, trafficRangeReport } = h.load('client/TrafficUsage.ets');
+  const now = new Date(2026, 3, 20, 15, 30, 0).getTime();
+  const hourOf = (daysAgo, hour) => {
+    const d = new Date(2026, 3, 20 - daysAgo, hour, 0, 0);
+    return Math.floor(d.getTime() / 3600000);
+  };
+  const dayOf = (daysAgo) => {
+    const d = new Date(2026, 3, 20 - daysAgo, 12, 0, 0);
+    return Math.floor(d.getTime() / 86400000);
+  };
+  const snapshot = parseTrafficUsageSnapshot(JSON.stringify({
+    version: 1,
+    hours: [
+      { hour: hourOf(0, 9), upload: 100, download: 900 },
+      { hour: hourOf(2, 12), upload: 50, download: 450 },
+      { hour: hourOf(20, 12), upload: 200, download: 1800 }
+    ],
+    days: [
+      {
+        day: dayOf(0),
+        outbounds: [{ name: '东京 02', upload: 100, download: 900 }],
+        domains: [{ name: 'youtube.com', upload: 100, download: 900 }]
+      },
+      {
+        day: dayOf(2),
+        outbounds: [{ name: '东京 02', upload: 50, download: 450 }, { name: 'DIRECT', upload: 10, download: 40 }],
+        domains: [{ name: 'github.com', upload: 50, download: 450 }]
+      },
+      {
+        day: dayOf(20),
+        outbounds: [{ name: '香港 01', upload: 200, download: 1800 }],
+        domains: [{ name: 'openai.com', upload: 200, download: 1800 }]
+      }
+    ]
+  }));
+
+  const today = trafficRangeReport(snapshot.hours, snapshot.days, 'today', now);
+  assert.equal(today.bars.length, 6);
+  assert.equal(today.download, 900);
+  assert.equal(today.upload, 100);
+  assert.equal(today.outbounds[0].name, '东京 02');
+  assert.equal(today.domains[0].name, 'youtube.com');
+
+  const week = trafficRangeReport(snapshot.hours, snapshot.days, 'week', now);
+  assert.equal(week.bars.length, 7);
+  assert.equal(week.download, 1350);
+  assert.equal(week.upload, 150);
+  assert.equal(week.outbounds[0].download, 1350);
+
+  const month = trafficRangeReport(snapshot.hours, snapshot.days, 'month', now);
+  assert.equal(month.bars.length, 4);
+  assert.equal(month.download, 3150);
+  assert.equal(month.outbounds[0].name, '香港 01');
+  assert.equal(month.domains[0].name, 'openai.com');
+  } finally { await h.cleanup(); }
+});
+
+test('TrafficUsage 今天分柱在夏令时 23/25 小时切换日严格对齐本地零点', () => {
+  const script = `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const vm = require('node:vm');
+    const ts = require(process.env.ARKCLASH_TYPESCRIPT);
+    const src = fs.readFileSync(${JSON.stringify(path.join(etsDir, 'client/TrafficUsage.ets'))}, 'utf8')
+      .replace(/^\\s*@ObservedV2\\s*$/gm, '').replace(/@Trace\\s+/g, '');
+    const code = ts.transpileModule(src, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText;
+    const mod = { exports: {} };
+    vm.runInNewContext(code, {
+      Date, Math, Number, Array, Map, Set, Error, JSON, String, Promise,
+      require: (id) => id === '@kit.CoreFileKit' ? { fileIo: {} } : { ControllerSocket: class {} },
+      module: mod, exports: mod.exports
+    });
+    const { trafficRangeReport } = mod.exports;
+    // 2026-03-08 America/New_York: 23 小时（跳过 02:00）
+    const springStart = new Date(2026, 2, 8, 0, 0, 0).getTime();
+    const springEnd = new Date(2026, 2, 9, 0, 0, 0).getTime();
+    assert.equal((springEnd - springStart) / 3600000, 23);
+    const spring = trafficRangeReport([
+      { hour: springStart / 3600000 + 22, upload: 10, download: 20 },
+      { hour: springEnd / 3600000, upload: 999, download: 999 }
+    ], [], 'today', springStart + 12 * 3600000);
+    assert.equal(spring.total, 30);
+
+    // 2026-11-01 America/New_York: 25 小时（重复 01:00）
+    const fallStart = new Date(2026, 10, 1, 0, 0, 0).getTime();
+    const fallEnd = new Date(2026, 10, 2, 0, 0, 0).getTime();
+    assert.equal((fallEnd - fallStart) / 3600000, 25);
+    const fall = trafficRangeReport([
+      { hour: fallStart / 3600000 + 24, upload: 40, download: 60 },
+      { hour: fallEnd / 3600000, upload: 888, download: 888 }
+    ], [], 'today', fallStart + 12 * 3600000);
+    assert.equal(fall.total, 100);
+  `;
+  execFileSync(process.execPath, ['-e', script], {
+    env: { ...process.env, TZ: 'America/New_York' },
+    stdio: 'pipe'
+  });
+});
+
+test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': { preferences: { getPreferencesSync: () => ({ getSync: () => '', putSync: () => {}, flush: async () => {} }) } },
+    '@kit.ConnectivityKit': { wifiManager: { getLinkedInfo: async () => ({ ssid: '' }), getScanInfoList: () => [], on: () => {}, off: () => {} } }
+  });
+  try {
+    const { normalizeWifiSsid, parseTrustedWifiList } = h.load('client/TrustedWifi.ets');
+    assert.equal(normalizeWifiSsid('"Home-5G"'), 'Home-5G');
+    assert.equal(normalizeWifiSsid('<unknown ssid>'), '');
+    assert.equal(normalizeWifiSsid('   '), '');
+    assert.deepEqual(
+      parseTrustedWifiList(JSON.stringify(['"Home-5G"', 'Office', 'Home-5G', '<unknown ssid>', ''])),
+      ['Home-5G', 'Office']
+    );
+    assert.deepEqual(parseTrustedWifiList('broken-json'), []);
+  } finally { await h.cleanup(); }
+});
+
+test('AddedRules 从目标推导规则草稿并解析剪贴板多行规则', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': {},
+    '@kit.ArkTS': { url: { URL: { parseURL: raw => new URL(raw) } } },
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, readText: async () => '' } },
+    '@kit.CryptoArchitectureKit': {},
+    '@kit.PerformanceAnalysisKit': { hilog: { info: () => {}, warn: () => {}, error: () => {} } },
+    '@kit.NetworkKit': { http: { RequestMethod: { GET: 'GET', PUT: 'PUT', POST: 'POST' }, createHttp: () => ({ request: async () => ({ responseCode: 200, result: '{}' }), destroy: () => {} }) } }
+  });
+  try {
+    const { addedRuleFromTarget, parseAddedRuleLines } = h.load('client/AddedRules.ets');
+    const domainRule = addedRuleFromTarget('https://www.youtube.com/watch?v=1');
+    assert.equal(domainRule.kind, 'DOMAIN-SUFFIX');
+    assert.equal(domainRule.payload, 'youtube.com');
+
+    const ipRule = addedRuleFromTarget('1.1.1.1:443');
+    assert.equal(ipRule.kind, 'IP-CIDR');
+    assert.equal(ipRule.payload, '1.1.1.1/32');
+    assert.equal(ipRule.noResolve, true);
+
+    const parsed = parseAddedRuleLines([
+      '# comment',
+      '- DOMAIN-SUFFIX,openai.com,DIRECT',
+      'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+      'DOMAIN,ads.example.net,REJECT',
+      'INVALID-KIND,foo,DIRECT'
+    ].join('\n'));
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0].kind, 'DOMAIN-SUFFIX');
+    assert.equal(parsed[0].payload, 'openai.com');
+    assert.equal(parsed[1].noResolve, true);
+    assert.equal(parsed[2].target, 'REJECT');
+  } finally { await h.cleanup(); }
+});
+
+test('AppUpdate 版本比较支持预发布通道与正式版晋级判断', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.AppGalleryKit': {},
+    '@kit.ArkData': {},
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {}
+  });
+  try {
+    const { isNewerRelease } = h.load('client/AppUpdate.ets');
+    assert.equal(isNewerRelease('0.6.9', 'v0.7.0'), true);
+    assert.equal(isNewerRelease('0.6.9', 'v0.7.0-beta.1'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0'), true);
+    assert.equal(isNewerRelease('0.7.0', 'v0.7.0-beta.1'), false);
+    assert.equal(isNewerRelease('0.7.0-beta.1', 'v0.7.0-beta.2'), true);
+    // SemVer 2.0.0 §11.4 预发布优先级：数字段按数值比较、数字低于非数字、前缀相同时段数多者更大。
+    assert.equal(isNewerRelease('0.7.0-beta.9', 'v0.7.0-beta.10'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.10', 'v0.7.0-beta.9'), false);
+    assert.equal(isNewerRelease('0.7.0-alpha', 'v0.7.0-alpha.1'), true);
+    assert.equal(isNewerRelease('0.7.0-alpha.1', 'v0.7.0-alpha'), false);
+    assert.equal(isNewerRelease('0.7.0-1', 'v0.7.0-alpha'), true);
+    assert.equal(isNewerRelease('0.7.0-alpha.1', 'v0.7.0-alpha.beta'), true);
+    assert.equal(isNewerRelease('0.7.0-beta.2', 'v0.7.0-beta.2'), false);
+  } finally { await h.cleanup(); }
+});
+
+test('AppUpdate 切换更新通道后清空旧缓存并丢弃旧通道的在途检查结果', async () => {
+  const saved = new Map([['updateChannel', 'prerelease']]);
+  let resolveSlow;
+  const slowRequest = new Promise(resolve => { resolveSlow = resolve; });
+  let reqCount = 0;
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async () => ({
+          versionName: '0.6.9',
+          appInfo: { appDistributionType: 'none' },
+          hapModulesInfo: []
+        })
+      }
+    },
+    '@kit.AppGalleryKit': { updateManager: { UpdateAvailableCode: { LATER_VERSION_EXIST: 1 } } },
+    '@kit.ArkData': {
+      preferences: {
+        getPreferences: async () => ({
+          get: async (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
+          put: async (key, value) => { saved.set(key, value); },
+          flush: async () => {}
+        })
+      }
+    },
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {
+      http: {
+        RequestMethod: { GET: 'GET' },
+        HttpDataType: { STRING: 0 },
+        createHttp: () => ({
+          request: async () => {
+            reqCount++;
+            if (reqCount === 1) {
+              return { responseCode: 200, result: JSON.stringify([{ tag_name: 'v0.7.0-beta.10', assets: [] }]) };
+            }
+            return await slowRequest;
+          },
+          destroy: () => {}
+        })
+      }
+    }
+  });
+  try {
+    const { AppUpdateState } = h.load('client/AppUpdate.ets');
+    const state = new AppUpdateState();
+    const ctx = { cacheDir: '/cache' };
+    await state.setForeground(ctx, true);
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0-beta.10');
+
+    // 切回正式版通道后，旧预发布版本缓存必须立刻清空。
+    await state.setChannel(ctx, 'stable');
+    assert.equal(state.channel, 'stable');
+    assert.equal(state.release, undefined);
+    assert.equal(state.checkFailed, false);
+
+    // 发起一次在途检查，中途切换通道后，旧请求返回不得写回 release。
+    const inflight = state.check(ctx, false);
+    await Promise.resolve();
+    await state.setChannel(ctx, 'prerelease');
+    assert.equal(state.checking, false);
+    resolveSlow({ responseCode: 200, result: JSON.stringify({ tag_name: 'v0.7.0', assets: [] }) });
+    await inflight;
+    assert.equal(state.release, undefined);
+  } finally { await h.cleanup(); }
+});
+
+test('AppUpdate 预发布通道按 SemVer 选最高非草稿版本，不被较晚发布的旧分支稳定版遮挡', async () => {
+  const saved = new Map([['updateChannel', 'prerelease']]);
+  let installed = '0.6.10';
+  let payload = [];
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1, GET_BUNDLE_INFO_WITH_HAP_MODULE: 2 },
+        getBundleInfoForSelf: async () => ({
+          versionName: installed,
+          appInfo: { appDistributionType: 'none' },
+          hapModulesInfo: []
+        })
+      }
+    },
+    '@kit.AppGalleryKit': { updateManager: { UpdateAvailableCode: { LATER_VERSION_EXIST: 1 } } },
+    '@kit.ArkData': {
+      preferences: {
+        getPreferences: async () => ({
+          get: async (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
+          put: async (key, value) => { saved.set(key, value); },
+          flush: async () => {}
+        })
+      }
+    },
+    '@kit.BasicServicesKit': {},
+    '@kit.CoreFileKit': { fileIo: { access: async () => false, unlink: async () => {} } },
+    '@kit.NetworkKit': {
+      http: {
+        RequestMethod: { GET: 'GET' },
+        HttpDataType: { STRING: 0 },
+        createHttp: () => ({
+          request: async () => ({ responseCode: 200, result: JSON.stringify(payload) }),
+          destroy: () => {}
+        })
+      }
+    }
+  });
+  try {
+    const { AppUpdateState } = h.load('client/AppUpdate.ets');
+    const state = new AppUpdateState();
+    const ctx = { cacheDir: '/cache' };
+    await state.setForeground(ctx, true);
+
+    // 较晚发布的旧分支热修稳定版排在前面，且混有 draft 与非 SemVer 标签，仍应选中更高的预发布版。
+    payload = [
+      null,
+      { tag_name: 'nightly', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.8.0-beta.1', draft: true, prerelease: true, assets: [] },
+      { tag_name: 'v0.6.10', draft: false, prerelease: false, assets: [] },
+      { tag_name: 'v0.7.0-beta.9', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.7.0-beta.10', draft: false, prerelease: true, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0-beta.10');
+
+    // 同主版本的正式版发布后，预发布通道用户仍能晋级到正式版。
+    installed = '0.7.0-beta.10';
+    payload = [
+      { tag_name: 'v0.7.0-beta.10', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.7.0', draft: false, prerelease: false, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.release?.available, 'v0.7.0');
+
+    // 全部为草稿或非 SemVer 时视为检查失败。
+    payload = [
+      { tag_name: 'v0.7.1-beta.1', draft: true, prerelease: true, assets: [] },
+      { tag_name: 'nightly', draft: false, prerelease: true, assets: [] }
+    ];
+    await state.check(ctx, false);
+    assert.equal(state.checkFailed, true);
+  } finally { await h.cleanup(); }
+});
+
+test('uiResourceText 按静态 id 与动态 id=-1 正确传递格式参数', async () => {
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkUI': {}
+  });
+  try {
+    const { uiResourceText } = h.load('components/ResourceText.ets');
+    const calls = [];
+    const uiContext = {
+      getHostContext() {
+        return {
+          resourceManager: {
+            getStringSync(id, ...args) {
+              calls.push(['id', id, args]);
+              if (id === 101) {
+                assert.equal(args.length, 0);
+                return '更多';
+              }
+              if (id === 102) {
+                assert.deepEqual(args, [41]);
+                return `${args[0]} 秒`;
+              }
+              if (id === 103) {
+                assert.equal(typeof args[0], 'number');
+                assert.equal(typeof args[1], 'string');
+                return `${args[0]} 分 ${args[1]} 秒`;
+              }
+              throw new Error(`unexpected id ${id}`);
+            },
+            getStringByNameSync(name, ...args) {
+              calls.push(['name', name, args]);
+              return args.length > 0 ? `${name}:${args.join(',')}` : name;
+            }
+          }
+        };
+      }
+    };
+    assert.equal(uiResourceText(uiContext, 'plain'), 'plain');
+    assert.equal(uiResourceText(uiContext, { id: 101, type: 10003, params: [] }), '更多');
+    assert.equal(uiResourceText(uiContext, { id: 102, type: 10003, params: [41] }), '41 秒');
+    assert.equal(uiResourceText(uiContext, { id: 103, type: 10003, params: [3, '05'] }), '3 分 05 秒');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: ['app.string.dash_profile_hint'] }),
+      'dash_profile_hint');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: ['app.string.records_duration_min', 2, '09'] }),
+      'records_duration_min:2,09');
+    assert.equal(uiResourceText(uiContext, { id: -1, type: -1, params: [] }), '');
+    assert.equal(calls.length, 5);
+  } finally { await h.cleanup(); }
+});
+
+test('recordDurationText 对非有限时长安全回退为 0 秒', async () => {
+  const h = createToolsHarness();
+  try {
+    const { recordDurationText } = h.load('features/tools/RecordLabels.ets');
+    const fromNaN = recordDurationText(Number.NaN);
+    const fromInf = recordDurationText(Number.POSITIVE_INFINITY);
+    assert.deepEqual(fromNaN, recordDurationText(0));
+    assert.deepEqual(fromInf, recordDurationText(0));
+  } finally { await h.cleanup(); }
+});

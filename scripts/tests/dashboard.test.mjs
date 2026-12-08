@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
@@ -31,6 +32,7 @@ let updateDeviceTypes = ['phone', 'tablet', '2in1'];
 let galleryUpdates = 0;
 let saveTarget = '';
 const transfers = new Map();
+const transferEvents = new EventEmitter();
 const packageBytes = Buffer.from('synthetic HAP');
 const appGallery = {
   UpdateAvailableCode: { LATER_VERSION_EXIST: 1 }, ShowUpdateResultCode: { SHOW_DIALOG_SUCCESS: 0 },
@@ -43,7 +45,7 @@ const transfer = { agent: {
     const events = new Map();
     const task = { tid: String(transfers.size + 1), options,
       on: (event, callback) => events.set(event, callback),
-      start: async () => {},
+      start: async () => { transferEvents.emit('started', task); },
       emit: (event, value) => events.get(event)?.(value)
     };
     transfers.set(task.tid, task);
@@ -160,13 +162,13 @@ function load(file) {
 }
 const plain = (subject) => JSON.parse(JSON.stringify(subject));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-async function activeUpdateTransfer() {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const task = transfers.values().next().value;
-    if (task) { return task; }
-    await flush();
-  }
-  assert.fail('预期文件下载已开始');
+async function startUpdateDownload(updates, context, name) {
+  const started = once(transferEvents, 'started');
+  const finished = updates.download(context, name);
+  const startArgs = await Promise.race([started, finished]);
+  assert.ok(startArgs, '预期文件下载已开始');
+  const [task] = startArgs;
+  return { task, finished };
 }
 function respond(request, payload, code = 200) {
   assert.ok(request && !request.settled, '预期存在一个待返回的请求');
@@ -236,30 +238,27 @@ try {
   assert.equal(updates.release.assets.length, 1);
   const asset = updates.release.assets[0];
   assert.equal(asset.url, `https://github.com/VOD-Studio/ArkClash/releases/download/v0.6.0/${packageName}`);
-  let download = updates.download(updateContext, asset.name);
-  await activeUpdateTransfer();
+  const canceledDownload = await startUpdateDownload(updates, updateContext, asset.name);
   await updates.cancel();
-  await download;
+  await canceledDownload.finished;
   assert.equal(updates.phase, 'idle');
   assert.equal(transfers.size, 0);
-  download = updates.download(updateContext, asset.name);
-  let updateTask = await activeUpdateTransfer();
-  await fs.writeFile(updateTask.options.saveas, Buffer.alloc(packageBytes.length));
-  updateTask.emit('completed');
-  await assert.rejects(download, /app_update_checksum/);
-  assert.equal(await io.access(updateTask.options.saveas), false);
-  download = updates.download(updateContext, asset.name);
-  updateTask = await activeUpdateTransfer();
-  await fs.writeFile(updateTask.options.saveas, packageBytes);
-  updateTask.emit('completed');
-  await download;
+  const corruptDownload = await startUpdateDownload(updates, updateContext, asset.name);
+  await fs.writeFile(corruptDownload.task.options.saveas, Buffer.alloc(packageBytes.length));
+  corruptDownload.task.emit('completed');
+  await assert.rejects(corruptDownload.finished, /app_update_checksum/);
+  assert.equal(await io.access(corruptDownload.task.options.saveas), false);
+  const validDownload = await startUpdateDownload(updates, updateContext, asset.name);
+  await fs.writeFile(validDownload.task.options.saveas, packageBytes);
+  validDownload.task.emit('completed');
+  await validDownload.finished;
   assert.equal(updates.phase, 'ready');
   assert.equal(await updates.save(updateContext), false);
   assert.equal(updates.phase, 'ready');
   saveTarget = path.join(sandbox, packageName);
   assert.equal(await updates.save(updateContext), true);
   assert.deepEqual(await fs.readFile(saveTarget), packageBytes);
-  assert.equal(await io.access(updateTask.options.saveas), false);
+  assert.equal(await io.access(validDownload.task.options.saveas), false);
   updateDistribution = 'app_gallery';
   await updates.check(updateContext);
   assert.equal(updates.release.galleryUpdate, true);
@@ -329,13 +328,39 @@ try {
   const freshContext = await makeContext('fresh');
   const fresh = new DashboardSettings(); await fresh.load(freshContext);
   assert.equal(fresh.ready, true);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'mode', 'profile', 'groups']);
+  assert.deepEqual(plain(fresh.cards),
+    ['mode', 'services', 'exit', 'lan', 'groups', 'profile', 'vpn', 'connections', 'memory']);
+  assert.equal(layout.dashboardCardHalf('exit'), false);
+  assert.equal(layout.dashboardCardHalf('lan'), false);
+  assert.equal(layout.dashboardCardHalf('profile'), true);
+  assert.equal(layout.dashboardCardHalf('vpn'), true);
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
-  await fresh.commit({ cards: ['speed', 'groups'] }, fresh.revision);
-  assert.deepEqual(plain(fresh.cards), ['status', 'speed', 'groups']);
-  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 2)), ['speed', 'groups', 'status']);
+  // 旧的速率卡丢弃、状态卡改为出口卡，出站模式卡保留。
+  await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), ['exit', 'mode', 'groups']);
+  assert.deepEqual(plain(layout.movedDashboardCards(fresh.cards, 0, 1)), ['mode', 'exit', 'groups']);
+  // 拖动排序的落位推算：半宽卡并排取较高行高，被整行卡隔开时各占一行。
+  const heights = new Map([['profile', 100], ['vpn', 80], ['groups', 200]]);
+  const slots = layout.dashboardSlots(['profile', 'vpn', 'groups'], heights, 312, 12);
+  assert.deepEqual(plain(slots.get('vpn')), { x: 162, y: 0, width: 150, height: 100 });
+  assert.deepEqual(plain(slots.get('groups')), { x: 0, y: 112, width: 312, height: 200 });
+  assert.equal(layout.dashboardSlots(['profile', 'groups', 'vpn'], heights, 312, 12).get('vpn').y, 324);
+  const drop = (x, y) => plain(layout.dashboardDropOrder(['profile', 'vpn', 'groups'], 'groups', x, y,
+    heights, 312, 12, 6));
+  assert.deepEqual(drop(156, 212), ['profile', 'vpn', 'groups']);
+  assert.deepEqual(drop(156, 90), ['groups', 'profile', 'vpn']);
+  assert.deepEqual(plain(layout.dashboardDropOrder(['profile', 'vpn'], 'profile', 237, 50, heights, 312, 12, 6)),
+    ['vpn', 'profile']);
+  // 整行卡越过落单的半宽卡：自身落位不变，按手偏移的方向换位。
+  const lone = new Map([['profile', 100], ['services', 120], ['vpn', 100]]);
+  const across = (y) => plain(layout.dashboardDropOrder(['profile', 'services', 'vpn'], 'services', 156, y,
+    lone, 312, 12, 6));
+  assert.deepEqual(across(180), ['profile', 'services', 'vpn']);
+  assert.deepEqual(across(215), ['profile', 'vpn', 'services']);
+  await fresh.commit({ cards: [] }, fresh.revision);
+  assert.deepEqual(plain(fresh.cards), []);
 
   const legacyIds = ['google', 'youtube', 'github', 'telegram', 'x', 'instagram', 'netflix', 'spotify', 'wikipedia',
     'reddit', 'discord', 'tiktok', 'chatgpt', 'claude', 'gemini', 'perplexity', 'deepseek', 'poe', 'huggingface',
@@ -345,7 +370,7 @@ try {
   const legacyContext = await makeContext('legacy');
   const migrated = new DashboardSettings(); await migrated.load(legacyContext);
   assert.equal(migrated.ready, true);
-  assert.deepEqual(plain(migrated.cards), plain(layout.LEGACY_DASHBOARD_CARDS));
+  assert.deepEqual(plain(migrated.cards), ['mode', ...layout.LEGACY_DASHBOARD_CARDS]);
   assert.deepEqual(plain(migrated.services.slice(0, oldSlots.length).map((slot) => slot.id)), legacyIds);
   assert.equal(migrated.services.find((slot) => slot.id === 'youtube').visible, false);
   assert.equal(migrated.services.find((slot) => slot.id === 'future-id').legacy, true);
@@ -366,18 +391,18 @@ try {
   const external = JSON.parse(await fs.readFile(documentPath, 'utf8'));
   external.revision++; external.futureField = { keep: true };
   await fs.writeFile(documentPath, JSON.stringify(external));
-  await assert.rejects(reopened.commit({ cards: ['status', 'memory'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'memory'] }, reopened.revision));
   assert.equal(reopened.failure, 'conflict'); assert.equal(reopened.hasDraft, true);
   await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   assert.deepEqual(JSON.parse(await fs.readFile(documentPath, 'utf8')).futureField, { keep: true });
   const stable = await fs.readFile(documentPath, 'utf8');
   failRename = true;
-  await assert.rejects(reopened.commit({ cards: ['status', 'services'] }, reopened.revision));
+  await assert.rejects(reopened.commit({ cards: ['exit', 'services'] }, reopened.revision));
   assert.equal(await fs.readFile(documentPath, 'utf8'), stable);
-  assert.deepEqual(plain(reopened.cards), ['status', 'memory']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'memory']);
   failRename = false; await reopened.retryDraft();
-  assert.deepEqual(plain(reopened.cards), ['status', 'services']);
+  assert.deepEqual(plain(reopened.cards), ['exit', 'services']);
   const retained = await fs.readFile(documentPath, 'utf8');
   failRename = true;
   const unsaved = reopened.commit({ hideIp: false }, reopened.revision);
@@ -690,6 +715,27 @@ try {
   respondProbe(requests.at(-1), { ip: '198.51.100.2', type: 'isp' }); await flush();
   assert.equal(exit.quality.type, 'residential'); assert.equal(exit.quality.level, 'good');
   assert.equal(exit.qualityBusy, false); assert.equal(exit.busy, false);
+  // 已连接态下路由 revision 连续递增（如后台自动组测速完成）：保留已显示的 IP 与质量并标为 stale，不回退骨架屏。
+  exit.observe('/unused', 'route-c', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
+  assert.equal(exit.stale, true); assert.equal(exit.busy, true);
+  respond(requests.at(-1), { message: 'route changed' }, 409); await flush();
+  assert.equal(exit.failure, 'routeChanged'); assert.equal(exit.result.ip, '198.51.100.2');
+  assert.equal(exit.quality.level, 'good'); assert.equal(exit.stale, true);
+  exit.observe('/unused', 'route-d', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
+  respondProbe(requests.at(-1), { ip: '198.51.100.2', country_code: 'US' }, 200, 8); await flush();
+  assert.equal(exit.stale, false); assert.equal(exit.quality.level, 'good'); assert.equal(exit.busy, false);
+  // 真实换到新出口 IP 时替换为新 IP 并重查质量，同 boot 下的后续 revision 不丢弃匹配 result.ip 的质量结果。
+  exit.observe('/unused', 'route-e', true, true); await flush();
+  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.stale, true);
+  respondProbe(requests.at(-1), { ip: '198.51.100.8', country_code: 'JP' }, 200, 9); await flush();
+  assert.equal(exit.result.ip, '198.51.100.8'); assert.equal(exit.quality, undefined); assert.equal(exit.qualityBusy, true);
+  respondProbe(requests.at(-1), { ip: '198.51.100.8', type: 'business' }, 200, 10); await flush();
+  assert.equal(exit.quality.ip, '198.51.100.8'); assert.equal(exit.quality.type, 'business'); assert.equal(exit.busy, false);
+  // 手动刷新继续保持严格 409 失效语义；先切回原测试 IP 供后续断言复用。
+  exit.observe('/unused', 'route-b', true, true); await flush();
+  respondProbe(requests.at(-1), { ip: '198.51.100.2', country_code: 'US' }, 200, 11); await flush();
   const retry = exit.refresh(); await flush(); respondProbe(requests.at(-1), {}, 500);
   await flush(); respondProbe(requests.at(-1), { success: false }); await retry;
   assert.equal(exit.failed, true); assert.equal(exit.stale, true); assert.equal(exit.result.ip, '198.51.100.2');
@@ -781,12 +827,16 @@ try {
   const { MemoryStats, UiMemoryStats } = load(path.join(ets, 'client/Stats.ets'));
   const coreMemory = new MemoryStats();
   coreMemory.start('/unused', 'dashboard-memory');
-  sockets.at(-1).emit({ inuse: 64 * 1024 * 1024 });
-  assert.equal(coreMemory.received, true); assert.equal(coreMemory.coreBytes, 64 * 1024 * 1024);
+  assert.equal(sockets.at(-1).route, '/arkclash/memory');
+  sockets.at(-1).emit({ pssSwap: 48 * 1024 * 1024, rss: 64 * 1024 * 1024 });
+  assert.equal(coreMemory.received, true);
+  assert.equal(coreMemory.coreBytes, 64 * 1024 * 1024);
+  assert.equal(coreMemory.corePssSwapBytes, 48 * 1024 * 1024);
   coreMemory.stop('dashboard-memory');
   assert.equal(coreMemory.received, true, '隐藏退订不清空核心内存缓存');
   coreMemory.reset();
   assert.equal(coreMemory.received, false); assert.equal(coreMemory.coreBytes, 0);
+  assert.equal(coreMemory.corePssSwapBytes, 0);
   const memory = new UiMemoryStats(); await memory.refresh();
   assert.equal(memory.pssSwapBytes, 11 * 1024); assert.equal(memory.rssBytes, 17 * 1024);
   console.log('dashboard host: defaults, lossless migration, atomic failure, conflict recovery, traffic gaps, cancellation and route isolation passed');

@@ -10,6 +10,7 @@ import { VpnNetworkSettings } from './VpnNetwork';
 export const CONTROLLER_ADDRESS = '127.0.0.1:19090';
 // 界面绑定扩展时携带的 Want 参数。扩展若因绑定被系统拉起，不能当作一次启动（ADR-0038）。
 export const HOST_BINDING_PARAM = 'arkclashHostBinding';
+export const SOURCE_EDITOR_PROCESS_FILE = 'source-editor-process.json';
 
 /** 启动设置与转发意图在短锁内提交；扩展新实例复位意图，当前配置仍以配置列表为准。 */
 export interface RuntimeConfig {
@@ -88,7 +89,7 @@ export async function wasRuntimeStopped(filesDir: string, secret: string): Promi
   }
 }
 
-/** 只有清理回执或系统确认除调用方外没有本应用进程，才允许离线写入。仅供 UI 进程调用。 */
+/** 只有清理回执或系统确认没有可能持有核心的进程，才允许离线写入。仅供 UI 进程调用。 */
 export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   const path = `${filesDir}/runtime-instance.json`;
   const before = await readText(path);
@@ -106,9 +107,9 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   }
   try {
     const processes = await appManager.getRunningProcessInformation();
-    // 本模块只能从 UI 查询。其他本应用进程一律保守视为可能持有 VPN，不猜系统进程名。
+    const others = processes.filter((info: appManager.ProcessInformation): boolean => info.pid !== process.pid);
     if (!processes.some((info: appManager.ProcessInformation): boolean => info.pid === process.pid) ||
-      processes.some((info: appManager.ProcessInformation): boolean => info.pid !== process.pid)) {
+      (others.length > 0 && !await onlyKnownNonCoreProcesses(filesDir, others))) {
       return true;
     }
     if (before !== await readText(path) || config !== await readText(runtimePath(filesDir))) {
@@ -118,6 +119,62 @@ export async function runtimeMayBeActive(filesDir: string): Promise<boolean> {
   } catch (_error) {
     return true;
   }
+}
+
+interface NonCoreProcessIdentity {
+  pid: number;
+  name: string;
+}
+
+const NON_CORE_PROCESS_MARKERS: string[] = [
+  'desktop-form-process.json',
+  SOURCE_EDITOR_PROCESS_FILE
+];
+
+async function readNonCoreIdentity(path: string): Promise<NonCoreProcessIdentity | undefined> {
+  const text = await readText(path);
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const identity = JSON.parse(text) as NonCoreProcessIdentity;
+    if (typeof identity.pid !== 'number' || !Number.isInteger(identity.pid) || identity.pid <= 0 ||
+      typeof identity.name !== 'string' || identity.name === '') {
+      return undefined;
+    }
+    return identity;
+  } catch (_error) {
+    return undefined;
+  }
+}
+
+async function onlyKnownNonCoreProcesses(
+  filesDir: string,
+  others: appManager.ProcessInformation[]
+): Promise<boolean> {
+  if (others.length === 0 || others.length > NON_CORE_PROCESS_MARKERS.length) {
+    return false;
+  }
+  const identities: NonCoreProcessIdentity[] = [];
+  for (const file of NON_CORE_PROCESS_MARKERS) {
+    const identity = await readNonCoreIdentity(`${filesDir}/${file}`);
+    if (identity !== undefined) {
+      identities.push(identity);
+    }
+  }
+  if (identities.length < others.length) {
+    return false;
+  }
+  const matched = new Set<number>();
+  for (const other of others) {
+    const index = identities.findIndex((identity: NonCoreProcessIdentity, idx: number): boolean =>
+      !matched.has(idx) && identity.pid === other.pid && identity.name === other.processName);
+    if (index < 0) {
+      return false;
+    }
+    matched.add(index);
+  }
+  return true;
 }
 
 export interface HostEvidence {

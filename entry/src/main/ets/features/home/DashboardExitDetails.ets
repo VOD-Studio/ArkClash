@@ -4,6 +4,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { exitIpQualityLabel, exitIpTypeLabel } from './DashboardIpQuality';
 
@@ -19,6 +20,8 @@ export struct DashboardExitDetails {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Event onRefresh: () => void = (): void => {};
+  // 出口探测跟随隔帧的连接状态（DashboardLink），详情与出口卡一致看它。
+  @Local link: DashboardLink = dashboardLink;
   @Local probe: ExitIpProbe = exitIpProbe;
   @Local settings: DashboardSettings = dashboardSettings;
   @Local copying: boolean = false;
@@ -37,6 +40,7 @@ export struct DashboardExitDetails {
   }
 
   private address(): ResourceStr {
+    if (!this.link.connected) { return $r('app.string.dash_exit_after_connect'); }
     return this.settings.hideIp ? '*****' : this.probe.result?.ip ??
       (this.probe.busy ? $r('app.string.exit_ip_loading') : $r('app.string.dash_exit_failed'));
   }
@@ -64,7 +68,10 @@ export struct DashboardExitDetails {
 
   private async copyExit(): Promise<void> {
     const result = this.probe.result;
-    if (!this.appeared || !this.visible || this.copying || this.settings.hideIp || result === undefined) { return; }
+    if (!this.appeared || !this.visible || !this.link.connected || this.copying || this.settings.hideIp ||
+      result === undefined) {
+      return;
+    }
     this.copying = true;
     try {
       await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, result.ip));
@@ -89,18 +96,23 @@ export struct DashboardExitDetails {
         .constraintSize({ maxWidth: '38%' })
       if (field.loading) {
         Blank().layoutWeight(1)
-        Row()
-          .width(88)
-          .height(18)
-          .borderRadius(5)
-          .backgroundColor(this.appStyle.palette.track)
-          .opacity(0.55)
+        Row() {
+          Row()
+            .width(88)
+            .height(16)
+            .borderRadius(5)
+            .backgroundColor(this.appStyle.palette.track)
+            .opacity(0.55)
+        }
+        .height(20)
+        .alignItems(VerticalAlign.Center)
       } else {
         Text(field.content)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(20)
-          .fontColor($r('sys.color.font_primary'))
+          .fontFeature('"tnum" on')
+          .fontColor(field.retry ? $r('app.color.status_error') : $r('sys.color.font_primary'))
           .textAlign(TextAlign.End)
           .wordBreak(WordBreak.BREAK_ALL)
           .layoutWeight(1)
@@ -127,42 +139,51 @@ export struct DashboardExitDetails {
                 .fontSize(13)
                 .lineHeight(18)
                 .fontColor($r('sys.color.font_secondary'))
-              if (this.probe.result === undefined && this.probe.busy && !this.settings.hideIp) {
-                Row()
-                  .width('64%')
-                  .height(24)
-                  .borderRadius(6)
-                  .backgroundColor(this.appStyle.palette.track)
-                  .opacity(0.55)
-                  .margin({ top: 2, bottom: 2 })
+              if (this.link.connected && this.probe.result === undefined && this.probe.busy && !this.settings.hideIp) {
+                Row() {
+                  Row()
+                    .width('64%')
+                    .height(22)
+                    .borderRadius(6)
+                    .backgroundColor(this.appStyle.palette.track)
+                    .opacity(0.55)
+                }
+                .width('100%')
+                .height(28)
+                .alignItems(VerticalAlign.Center)
               } else {
                 Text(this.address())
                   .fontFamily(this.appStyle.fontFamily)
                   .fontSize(22)
                   .lineHeight(28)
                   .fontWeight(600)
-                  .fontColor($r('sys.color.font_primary'))
+                  .fontFeature('"tnum" on')
+                  .fontColor(this.link.connected && this.probe.failed && this.probe.result === undefined &&
+                    !this.settings.hideIp ? $r('app.color.status_error') : $r('sys.color.font_primary'))
                   .width('100%')
                   .wordBreak(WordBreak.BREAK_ALL)
-                  .copyOption(this.settings.hideIp ? CopyOptions.None : CopyOptions.LocalDevice)
+                  .copyOption(!this.link.connected || this.settings.hideIp ? CopyOptions.None : CopyOptions.LocalDevice)
               }
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
-            this.DetailField({ label: $r('app.string.region_label'), content: this.country(),
-              loading: this.probe.result === undefined && this.probe.busy })
-            this.DetailField({ label: $r('app.string.dash_ip_organization'), content: this.probe.result?.org || '—',
-              loading: this.probe.result === undefined && this.probe.busy })
-            this.DetailField({ label: $r('app.string.dash_ip_asn'), content: this.probe.result?.asn || '—',
-              loading: this.probe.result === undefined && this.probe.busy })
+            this.DetailField({ label: $r('app.string.region_label'),
+              content: this.link.connected ? this.country() : '—',
+              loading: this.link.connected && this.probe.result === undefined && this.probe.busy })
+            this.DetailField({ label: $r('app.string.dash_ip_organization'),
+              content: this.link.connected ? (this.probe.result?.org || '—') : '—',
+              loading: this.link.connected && this.probe.result === undefined && this.probe.busy })
+            this.DetailField({ label: $r('app.string.dash_ip_asn'),
+              content: this.link.connected ? (this.probe.result?.asn || '—') : '—',
+              loading: this.link.connected && this.probe.result === undefined && this.probe.busy })
             this.DetailField({ label: $r('app.string.dash_ip_type'),
-              content: exitIpTypeLabel(this.probe.quality, false),
-              loading: this.probe.quality === undefined && this.probe.qualityBusy })
+              content: this.link.connected ? exitIpTypeLabel(this.probe.quality, false) : '—',
+              loading: this.link.connected && this.probe.quality === undefined && this.probe.qualityBusy })
             this.DetailField({ label: $r('app.string.dash_ip_quality'),
-              content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
-                exitIpQualityLabel(this.probe.quality, false),
-              loading: this.probe.quality === undefined && this.probe.qualityBusy,
-              retry: this.probe.qualityFailed })
+              content: !this.link.connected ? '—' : (this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
+                exitIpQualityLabel(this.probe.quality, false)),
+              loading: this.link.connected && this.probe.quality === undefined && this.probe.qualityBusy,
+              retry: this.link.connected && this.probe.qualityFailed })
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
@@ -170,10 +191,13 @@ export struct DashboardExitDetails {
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.tileBackground)
           Column({ space: 16 }) {
-            this.DetailField({ label: $r('app.string.dash_probe_source'), content: this.probe.result?.source || '—' })
-            this.DetailField({ label: $r('app.string.dash_ip_quality_source'), content: this.probe.quality?.source || '—' })
-            this.DetailField({ label: this.checkedAtLabel(), content: this.probe.result !== undefined ?
-              new Date(this.probe.result.checkedAt).toLocaleString() : '—' })
+            this.DetailField({ label: $r('app.string.dash_probe_source'),
+              content: this.link.connected ? (this.probe.result?.source || '—') : '—' })
+            this.DetailField({ label: $r('app.string.dash_ip_quality_source'),
+              content: this.link.connected ? (this.probe.quality?.source || '—') : '—' })
+            this.DetailField({ label: this.checkedAtLabel(),
+              content: this.link.connected && this.probe.result !== undefined ?
+                new Date(this.probe.result.checkedAt).toLocaleString() : '—' })
             Row({ space: 16 }) {
               Text($r('app.string.dash_hide_ip'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -204,7 +228,8 @@ export struct DashboardExitDetails {
         .fontFamily(this.appStyle.fontFamily)
         .width('100%')
         .height(40)
-        .enabled(this.visible && !this.copying && !this.settings.hideIp && this.probe.result !== undefined)
+        .enabled(this.visible && this.link.connected && !this.copying && !this.settings.hideIp &&
+          this.probe.result !== undefined)
         .onClick((): void => { this.copyExit(); })
         .margin({ top: 8 })
     }

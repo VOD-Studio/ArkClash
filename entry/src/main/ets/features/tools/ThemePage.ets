@@ -1,419 +1,452 @@
-import { LengthMetrics } from '@kit.ArkUI';
-import { AppearanceColorStyle, AppearancePalette, appearanceHex, appearanceInk, appearancePalette,
-  DEFAULT_APPEARANCE_SEED } from '../../components/AppearancePalette';
-import { APPEARANCE_SWATCHES, AppearanceGlass, AppearanceMode, AppearanceMotion, AppearanceSettings,
-  AppearanceState, appAppearance, TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from '../../components/AppearanceState';
+import { AppearanceColorStyle, appearanceHex } from '../../components/AppearancePalette';
+import {
+  AppearanceGlass, AppearanceMode, AppearanceMotion, AppearanceSettings, AppearanceState, appAppearance
+} from '../../components/AppearanceState';
+import { AppIcon } from '../../components/AppIcon';
+import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
-import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
-import { ThemeColorEditor } from './ThemeColorEditor';
+import { PAGE_GUTTER } from '../../components/Theme';
+import { SettingsSection } from './SettingsSection';
+import { ThemeColorSheet } from './ThemeColorSheet';
 import { ThemeFonts } from './ThemeFonts';
-import { ThemePreview } from './ThemePreview';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
-interface ThemePaintChoice {
-  style: AppearanceColorStyle;
-  label: Resource;
-}
+// 设计稿的 6 个主题色：系统蓝、青、紫、橙、玫红、石板。
+const THEME_SEEDS: number[] = [0xFF0A59F7, 0xFF0F8A6B, 0xFF7A4CD9, 0xFFE0620F, 0xFFC2185B, 0xFF5F6B7A];
 
-interface ThemeChoiceOptions {
-  label: Resource;
-  selected: boolean;
-  action: () => void;
-  colors: AppearancePalette;
-  floating: boolean;
-  glass: AppearanceGlass;
-  other?: AppearancePalette;
-}
-
-interface ThemeHeadingOptions {
-  label: Resource;
-  action?: Resource;
-  onTap?: () => void;
-}
-
-interface ThemeModeChoice {
-  mode: AppearanceMode;
-  label: Resource;
-  colors: AppearancePalette;
-  other?: AppearancePalette;
-}
-
-interface ThemeSwatchOptions {
-  seed: number;
-  fill: number;
-}
-
-const PAINT_CHOICES: ThemePaintChoice[] = [
-  { style: 'vivid', label: $r('app.string.theme_vivid') }, { style: 'tinted', label: $r('app.string.theme_tinted') },
-  { style: 'soft', label: $r('app.string.theme_soft') }, { style: 'monochrome', label: $r('app.string.theme_monochrome') }
+const MODE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'system', label: $r('app.string.theme_system') },
+  { key: 'light', label: $r('app.string.theme_light') },
+  { key: 'dark', label: $r('app.string.theme_dark') }
 ];
 
-type ThemeSheet = 'color' | 'delete' | 'reset' | 'fonts';
+const DARK_BG_OPTIONS: CapsuleSegOption[] = [
+  { key: 'standard', label: $r('app.string.theme_standard') },
+  { key: 'pureBlack', label: $r('app.string.theme_pure_black') }
+];
+
+const STYLE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'vivid', label: $r('app.string.theme_vivid') },
+  { key: 'tinted', label: $r('app.string.theme_tinted') },
+  { key: 'soft', label: $r('app.string.theme_soft') },
+  { key: 'monochrome', label: $r('app.string.theme_monochrome') }
+];
+
+const STYLE_KEYS: AppearanceColorStyle[] = ['vivid', 'tinted', 'soft', 'monochrome'];
+
+const NAV_OPTIONS: CapsuleSegOption[] = [
+  { key: 'floating', label: $r('app.string.theme_floating') },
+  { key: 'docked', label: $r('app.string.theme_docked') }
+];
+
+const MOTION_OPTIONS: CapsuleSegOption[] = [
+  { key: 'slide', label: $r('app.string.theme_slide') },
+  { key: 'fade', label: $r('app.string.theme_fade') }
+];
+
+interface IconSetOption {
+  key: string;
+  label: Resource;
+}
+
+// 设置里可选的图标集。
+const ICON_SETS: IconSetOption[] = [
+  { key: 'bold', label: $r('app.string.icon_set_bold') },
+  { key: 'line', label: $r('app.string.icon_set_line') },
+  { key: 'solid', label: $r('app.string.icon_set_solid') },
+  { key: 'glass', label: $r('app.string.icon_set_glass') },
+  { key: 'flow', label: $r('app.string.icon_set_flow') },
+  { key: 'sticker', label: $r('app.string.icon_set_sticker') }
+];
+
+const ICON_SAMPLES: string[] = ['dashboard', 'proxies', 'profiles', 'tools', 'search'];
+
+const SCALE_OPTIONS: CapsuleSegOption[] = [
+  { key: 'small', label: $r('app.string.theme_scale_small') },
+  { key: 'standard', label: $r('app.string.theme_standard') },
+  { key: 'large', label: $r('app.string.theme_scale_large') }
+];
+
+const GLASS_OPTIONS: CapsuleSegOption[] = [
+  { key: 'none', label: $r('app.string.theme_none') },
+  { key: 'standard', label: $r('app.string.theme_standard') },
+  { key: 'ultra', label: $r('app.string.theme_ultra') }
+];
+
+const GLASS_KEYS: AppearanceGlass[] = ['none', 'standard', 'ultra'];
+
+// 分段行：选中项由自己从外观设置里读，设置一变就刷新；
+// 之前由父级把下标传进来，设置保存后下标不更新，界面看起来像没点中。
+@ComponentV2
+struct ThemeSegRow {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param label: Resource = $r('app.string.theme_mode');
+  @Param options: CapsuleSegOption[] = [];
+  // mode / darkBg / style / scale / nav / motion / glass
+  @Param field: string = 'mode';
+  @Param reduceMotion: boolean = true;
+  @Event onSelect: (idx: number) => void = () => {};
+
+  private selectedIndex(): number {
+    const config = this.appStyle.config;
+    switch (this.field) {
+      case 'mode': return config.mode === 'light' ? 1 : (config.mode === 'dark' ? 2 : 0);
+      case 'darkBg': return config.pureBlack ? 1 : 0;
+      case 'style': return Math.max(0, STYLE_KEYS.indexOf(config.style));
+      case 'scale': {
+        const scale = Math.min(1.75, config.customScale ? config.scale : this.appStyle.systemScale);
+        return scale <= 0.92 ? 0 : (scale >= 1.1 ? 2 : 1);
+      }
+      case 'nav': return this.appStyle.floating ? 0 : 1;
+      case 'motion': return this.appStyle.motion === 'fade' ? 1 : 0;
+      default: {
+        const index = GLASS_KEYS.indexOf(this.appStyle.glass);
+        return index >= 0 ? index : 1;
+      }
+    }
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      Text(this.label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
+      CapsuleSeg({
+        options: this.options,
+        selectedIndex: this.selectedIndex(),
+        reduceMotion: this.reduceMotion,
+        onSelect: (idx: number): void => this.onSelect(idx)
+      })
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+  }
+}
 
 @ComponentV2
 export struct ThemePage {
   @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
-  @Local private previewTab: number = 0;
-  @Local private previewX: number = 0;
-  @Local private previewOpacity: number = 1;
-  @Local private sheetOpen: boolean = false;
-  @Local private sheet: ThemeSheet = 'color';
-  @Local private colorTarget: number = 0;
-  @Local private colorInitial: number = DEFAULT_APPEARANCE_SEED;
-  @Local private scaleDraft: number = 0;
-  @Local private styleMenuOpen: boolean = false;
-  private scaleRevision: number = 0;
-  private pending?: (config: AppearanceSettings) => void;
+  @Local private fontsOpen: boolean = false;
+  @Local private iconsOpen: boolean = false;
+  @Local private customOpen: boolean = false;
   private shown: boolean = false;
 
   @Computed
-  get lightPreview(): AppearancePalette {
-    return appearancePalette(this.appStyle.seed, false, false, this.appStyle.config.style);
-  }
-
-  @Computed
-  get darkPreview(): AppearancePalette {
-    return appearancePalette(this.appStyle.seed, true, false, this.appStyle.config.style);
-  }
-
-  @Computed
-  get blackPreview(): AppearancePalette {
-    return appearancePalette(this.appStyle.seed, true, true, this.appStyle.config.style);
-  }
-
-  @Computed
   get displayedScale(): number {
-    if (this.appStyle.config.customScale && this.scaleDraft > 0) { return this.scaleDraft; }
     const scale = this.appStyle.config.customScale ? this.appStyle.config.scale : this.appStyle.systemScale;
     return Math.min(1.75, scale);
   }
 
-  @Computed
-  get defaultColors(): boolean {
-    const config = this.appStyle.config;
-    return config.seed === DEFAULT_APPEARANCE_SEED && config.style === 'vivid' &&
-      config.swatches.length === APPEARANCE_SWATCHES.length &&
-      config.swatches.every((seed: number, index: number): boolean => seed === APPEARANCE_SWATCHES[index]);
-  }
-
+  // 文字大小三档：按当前生效的缩放归到小 / 标准 / 大。
   private async change(update: (config: AppearanceSettings) => void): Promise<void> {
     try {
       await this.appStyle.save(update);
-    } catch (_) {
+    } catch (_error) {
       if (this.shown) {
         this.getUIContext().getPromptAction().showToast({ message: $r('app.string.theme_save_failed') });
       }
     }
   }
 
-  private openSheet(sheet: ThemeSheet, seed: number = 0): void {
-    this.pending = undefined;
-    this.sheet = sheet;
-    this.colorTarget = seed;
-    this.colorInitial = seed || this.appStyle.seed;
-    this.sheetOpen = true;
-  }
-
-  private saveColor(seed: number): void {
-    const previous = this.colorTarget;
-    this.pending = (config: AppearanceSettings): void => {
-      const index = config.swatches.indexOf(previous);
-      if (previous === 0) {
-        if (!config.swatches.includes(seed)) { config.swatches.push(seed); }
-        config.seed = seed;
-      } else if (index >= 0 && seed !== previous) {
-        if (config.swatches.includes(seed)) { config.swatches.splice(index, 1); }
-        else { config.swatches[index] = seed; }
-        if (config.seed === previous) { config.seed = seed; }
-      }
-    };
-    this.sheetOpen = false;
-  }
-
-  private confirmColors(): void {
-    const target = this.colorTarget;
-    if (this.sheet === 'reset') {
-      this.pending = (config: AppearanceSettings): void => {
-        config.seed = DEFAULT_APPEARANCE_SEED;
-        config.swatches = APPEARANCE_SWATCHES.slice();
-        config.style = 'vivid';
-      };
-    } else {
-      this.pending = (config: AppearanceSettings): void => {
-        config.swatches = config.swatches.filter((seed: number): boolean => seed !== target);
-        if (config.seed === target) {
-          config.seed = config.swatches.includes(DEFAULT_APPEARANCE_SEED) ? DEFAULT_APPEARANCE_SEED : 0;
-        }
-      };
-    }
-    this.sheetOpen = false;
-  }
-
-  private finishSheet(): void {
-    const pending = this.pending;
-    this.pending = undefined;
-    if (pending !== undefined) { this.change(pending); }
-  }
-
-  private preview(index: number, motion: AppearanceMotion = this.appStyle.motion): void {
-    if (this.previewTab === index || this.reduceMotion) {
-      this.previewTab = index;
-      return;
-    }
-    const offset = index > this.previewTab ? 20 : -20;
-    const ui = this.getUIContext();
-    ui.animateTo({ duration: 0 }, () => {
-      this.previewTab = index;
-      this.previewOpacity = motion === 'fade' ? 0 : 1;
-      this.previewX = motion === 'slide' ? offset : 0;
-    });
-    ui.animateTo({ duration: 220, curve: Curve.EaseOut }, () => {
-      this.previewOpacity = 1;
-      this.previewX = 0;
+  private selectScale(index: number): void {
+    const preset = index === 0 ? 0.85 : (index === 2 ? 1.15 : 1.0);
+    this.change((config: AppearanceSettings): void => {
+      config.customScale = true;
+      config.scale = preset;
     });
   }
 
-  private changeScale(value: number, mode: SliderChangeMode): void {
-    const revision = ++this.scaleRevision;
-    const scale = value / 100;
-    this.scaleDraft = scale;
-    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-      this.change((config: AppearanceSettings) => { config.scale = scale; }).then((): void => {
-        if (revision === this.scaleRevision) { this.scaleDraft = 0; }
-      });
-    }
+  @Builder
+  HeaderTitle() {
+    DestinationTitle({ titleText: $r('app.string.tools_theme') })
   }
 
   @Builder
-  HeaderTitle() { DestinationTitle({ titleText: $r('app.string.tools_theme') }) }
-
-  @Builder
-  Heading($$: ThemeHeadingOptions) {
-    Row() {
-      Text($$.label).fontSize(17).fontWeight(600).fontFamily(this.appStyle.fontFamily)
-        .fontColor($r('sys.color.font_primary')).layoutWeight(1)
-      if ($$.action !== undefined) {
-        Button($$.action).fontFamily(this.appStyle.fontFamily).fontSize(13).height(40)
-          .buttonStyle(ButtonStyleMode.TEXTUAL).fontColor(this.appStyle.palette.brand)
-          .onClick(() => $$.onTap?.())
-      }
-    }
-    .width('100%').constraintSize({ minHeight: 40 })
+  Rule() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
   }
 
+  // 预览卡：主题色方块、一句示例文字和两根进度条，字号跟着文字大小走。
   @Builder
-  Choice($$: ThemeChoiceOptions) {
-    Button() {
+  PreviewCard() {
+    Row({ space: 12 }) {
+      Column()
+        .width(44)
+        .height(44)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.brand)
       Column({ space: 6 }) {
-        ThemePreview({ colors: $$.colors, otherColors: $$.other, floating: $$.floating, glass: $$.glass })
-        Text($$.label).fontFamily(this.appStyle.fontFamily).fontSize(13)
-          .fontColor($$.selected ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
-          .textAlign(TextAlign.Center)
+        Text($r('app.string.theme_text_sample'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(`${16 * this.displayedScale}vp`)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row({ space: 6 }) {
+          Column().width(64).height(4).borderRadius(2).backgroundColor(this.appStyle.palette.brand)
+          Column().width(40).height(4).borderRadius(2).backgroundColor(this.appStyle.palette.track)
+        }
       }
-      .width('100%').padding(6)
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
     }
-    .layoutWeight(1).padding(0).borderRadius(14).buttonStyle(ButtonStyleMode.NORMAL)
-    .backgroundColor($$.selected ? this.appStyle.palette.selectionTonal : this.appStyle.palette.cardBackground)
-    .border({ width: 1.5, color: $$.selected ? this.appStyle.palette.brand : Color.Transparent })
-    .accessibilityText(uiResourceText(this.getUIContext(), $$.label)).accessibilitySelected($$.selected)
-    .onClick(() => $$.action())
+    .width('100%')
+    .padding(16)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
   }
 
   @Builder
-  ModeChoice($$: ThemeModeChoice) {
-    this.Choice({ label: $$.label, selected: this.appStyle.config.mode === $$.mode,
-      action: () => this.change((config: AppearanceSettings) => { config.mode = $$.mode; }),
-      colors: $$.colors, floating: this.appStyle.floating, glass: this.appStyle.glass, other: $$.other })
+  SegmentRow(label: Resource, options: CapsuleSegOption[], field: string, onSelect: (idx: number) => void) {
+    ThemeSegRow({ label: label, options: options, field: field, reduceMotion: this.reduceMotion, onSelect: onSelect })
   }
 
   @Builder
-  SwatchMenu(seed: number) {
-    Menu() {
-      MenuItem({ content: $r('app.string.theme_edit') }).onClick(() => this.openSheet('color', seed))
-      MenuItem({ content: $r('app.string.theme_delete') }).onClick(() => this.openSheet('delete', seed))
+  AppearanceRows() {
+    this.SegmentRow($r('app.string.theme_mode'), MODE_OPTIONS, 'mode', (index: number): void => {
+      const modes: AppearanceMode[] = ['system', 'light', 'dark'];
+      this.change((config: AppearanceSettings): void => { config.mode = modes[index] ?? 'system'; });
+    })
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_pure_black_mode'), DARK_BG_OPTIONS, 'darkBg',
+      (index: number): void => {
+        this.change((config: AppearanceSettings): void => { config.pureBlack = index === 1; });
+      })
+  }
+
+  // 跟随系统（seed 为 0）时，系统蓝那一格视为选中。
+  private swatchOn(seed: number): boolean {
+    const current = this.appStyle.config.seed;
+    return current === seed || (current === 0 && seed === THEME_SEEDS[0]);
+  }
+
+  // 当前主题色不是六个预设（也不是跟随系统）时，就是自定义色。
+  private customSeed(): number {
+    const current = this.appStyle.config.seed;
+    return current !== 0 && !THEME_SEEDS.includes(current) ? current : 0;
+  }
+
+  // 色板末尾一格：没选过是彩虹环加号，选过后是所选颜色；点开抽屉调色。
+  @Builder
+  CustomSwatch() {
+    Stack() {
+      if (this.customSeed() !== 0) {
+        Circle().width(44).height(44).fill(Color.Transparent).stroke(this.customSeed()).strokeWidth(2)
+        Circle().width(36).height(36).fill(this.customSeed())
+      } else {
+        // 彩虹环：圆形的扫描渐变，圆角裁出圆。
+        Column().width(36).height(36).borderRadius(18)
+          .sweepGradient({ center: [18, 18], start: 0, end: 360, colors: [['#FFFF5A5A', 0], ['#FFFFB84D', 0.16], ['#FFF5E24A', 0.32],
+            ['#FF5ED38A', 0.5], ['#FF4DB8F0', 0.66], ['#FF7B6BF0', 0.82], ['#FFE872D8', 0.92], ['#FFFF5A5A', 1]] })
+        Circle().width(18).height(18).fill(this.appStyle.palette.cardBackground)
+        SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: 11, iconColor: $r('sys.color.font_secondary') })
+      }
     }
+    .width(44)
+    .height(44)
+    .id('theme-swatch-custom')
+    .accessibilityText($r('app.string.theme_custom_color'))
+    .accessibilitySelected(this.customSeed() !== 0)
+    .onClick((): void => { this.customOpen = true; })
+    .bindSheet($$this.customOpen, this.CustomColorSheet, {
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+      height: SheetSize.FIT_CONTENT,
+      preferType: SheetType.BOTTOM,
+      showClose: false,
+      title: { title: $r('app.string.theme_custom_color') },
+      systemMaterial: this.appStyle.sheetMaterial(),
+      backgroundColor: this.appStyle.palette.pageBackground
+    })
   }
 
   @Builder
-  Swatch($$: ThemeSwatchOptions) {
-    if ($$.seed === 0) {
-      this.SwatchButton({ seed: $$.seed, fill: $$.fill })
-    } else {
+  CustomColorSheet() {
+    ThemeColorSheet({
+      seed: this.customSeed() !== 0 ? this.customSeed() : (this.appStyle.config.seed || THEME_SEEDS[0]),
+      onApply: (seed: number): void => {
+        this.change((config: AppearanceSettings): void => { config.seed = seed; });
+        this.customOpen = false;
+      }
+    })
+  }
+
+  @Builder
+  Swatch(seed: number) {
+    Stack() {
+      if (this.swatchOn(seed)) {
+        Circle().width(44).height(44).fill(Color.Transparent).stroke(seed).strokeWidth(2)
+      }
+      Circle().width(36).height(36).fill(seed)
+    }
+    .width(44)
+    .height(44)
+    .id(`theme-swatch-${appearanceHex(seed).slice(1)}`)
+    .accessibilityText(appearanceHex(seed))
+    .accessibilitySelected(this.swatchOn(seed))
+    .animation(this.reduceMotion ? { duration: 0 } : { duration: 200, curve: Curve.EaseOut })
+    .onClick((): void => { this.change((config: AppearanceSettings): void => { config.seed = seed; }); })
+  }
+
+  @Builder
+  ColorRows() {
+    Column({ space: 10 }) {
+      Text($r('app.string.theme_color'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .width('100%')
       Row() {
-        this.SwatchButton({ seed: $$.seed, fill: $$.fill })
-      }
-      .bindContextMenu(this.SwatchMenu($$.seed), ResponseType.LongPress)
-    }
-  }
-
-  @Builder
-  SwatchButton($$: ThemeSwatchOptions) {
-    Button({ type: ButtonType.Circle }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Circle().width(32).height(32).fill($$.fill)
-          .stroke(this.appStyle.palette.divider).strokeWidth(1)
-        if (this.appStyle.config.seed === $$.seed) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([appearanceInk($$.fill)])
-        } else if ($$.seed === 0) {
-          Text('A').fontSize(15).fontWeight(600).fontColor(appearanceInk($$.fill))
-        }
-      }
-      .width(36).height(36)
-    }
-    .width(44).height(44).padding(0).buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(Color.Transparent)
-    .border({ width: 2, color: this.appStyle.config.seed === $$.seed ? $$.fill : Color.Transparent })
-    .id($$.seed === 0 ? 'theme-swatch-system' : `theme-swatch-${appearanceHex($$.seed).slice(1)}`)
-    .accessibilityText($$.seed === 0 ? uiResourceText(this.getUIContext(), $r('app.string.theme_system')) :
-      appearanceHex($$.seed))
-    .accessibilitySelected(this.appStyle.config.seed === $$.seed)
-    .onClick(() => this.change((config: AppearanceSettings) => { config.seed = $$.seed; }))
-  }
-
-  @Builder
-  ColorStyleMenu() {
-    Menu() {
-      ForEach(PAINT_CHOICES, (choice: ThemePaintChoice) => {
-        MenuItem({ content: choice.label }).selected(this.appStyle.config.style === choice.style)
-          .onClick(() => this.change((config: AppearanceSettings) => { config.style = choice.style; }))
-      }, (choice: ThemePaintChoice): string => choice.style)
-    }
-  }
-
-  private styleLabel(): Resource {
-    return PAINT_CHOICES.find((choice: ThemePaintChoice): boolean => choice.style === this.appStyle.config.style)?.label ??
-      PAINT_CHOICES[0].label;
-  }
-
-  @Builder
-  ColorSection() {
-    Column({ space: 8 }) {
-      this.Heading({ label: $r('app.string.theme_color'),
-        action: this.defaultColors ? undefined : $r('app.string.theme_reset'), onTap: () => this.openSheet('reset') })
-      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(4), cross: LengthMetrics.vp(4) } }) {
-        this.Swatch({ seed: 0, fill: this.appStyle.systemSeed })
-        ForEach(this.appStyle.config.swatches, (seed: number) => {
-          this.Swatch({ seed: seed, fill: seed })
+        ForEach(THEME_SEEDS, (seed: number) => {
+          this.Swatch(seed)
         }, (seed: number): string => `${seed}`)
-        Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(18).fontColor([this.appStyle.palette.brand])
-        }
-        .width(44).height(44).padding(0).buttonStyle(ButtonStyleMode.NORMAL)
-        .backgroundColor(this.appStyle.palette.tileBackground)
-        .id('theme-color-add')
-        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.theme_add_color')))
-        .onClick(() => this.openSheet('color'))
-      }
-      .padding(10).width('100%').borderRadius(CARD_RADIUS).backgroundColor(this.appStyle.palette.cardBackground)
-      Button() {
-        Row({ space: 8 }) {
-          Text($r('app.string.theme_color_style')).layoutWeight(1).fontFamily(this.appStyle.fontFamily).fontSize(16)
-          Text(this.styleLabel()).fontFamily(this.appStyle.fontFamily).fontSize(14).fontColor(this.appStyle.palette.brand)
-          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('sys.color.icon_secondary')])
-        }
-        .width('100%')
-      }
-      .width('100%').constraintSize({ minHeight: 56 }).padding({ left: 16, right: 16 })
-      .borderRadius(CARD_RADIUS).buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(this.appStyle.palette.cardBackground)
-      .onClick(() => { this.styleMenuOpen = true; })
-      .bindMenu(this.styleMenuOpen, this.ColorStyleMenu, { onDisappear: () => { this.styleMenuOpen = false; } })
-    }
-  }
-
-  @Builder
-  GlassChoice(level: AppearanceGlass, label: Resource) {
-    this.Choice({ label: label, selected: this.appStyle.glass === level, floating: true, glass: level,
-      colors: this.appStyle.palette,
-      action: () => this.change((config: AppearanceSettings) => { config.glass = level; }) })
-  }
-
-  @Builder
-  Typography() {
-    Column({ space: 8 }) {
-      this.Heading({ label: $r('app.string.theme_font') })
-      Button() {
-        Row({ space: 12 }) {
-          Text('Aa').fontFamily(this.appStyle.fontFamily).fontSize(22).fontWeight(600)
-            .fontColor($r('sys.color.font_primary')).accessibilityLevel('no')
-          Text(this.appStyle.fontFamily || $r('app.string.theme_default'))
-            .fontSize(16).fontColor($r('sys.color.font_secondary'))
-            .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.icon_secondary')])
-        }
-        .width('100%')
-      }
-      .width('100%').constraintSize({ minHeight: 56 })
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 10, bottom: 10 })
-      .buttonStyle(ButtonStyleMode.NORMAL).borderRadius(CARD_RADIUS)
-      .backgroundColor(this.appStyle.palette.cardBackground).id('theme-font-open')
-      .onClick(() => this.openSheet('fonts'))
-      this.Heading({ label: $r('app.string.theme_text_scale'), action:
-        this.appStyle.config.customScale && this.appStyle.config.scale !== 1 ? $r('app.string.theme_reset') : undefined,
-        onTap: () => this.change((config: AppearanceSettings) => { config.scale = 1; }) })
-      Row({ space: 8 }) {
-        this.ScaleMode($r('app.string.theme_system'), false)
-        this.ScaleMode($r('app.string.theme_custom'), true)
+        this.CustomSwatch()
       }
       .width('100%')
-      Column({ space: 8 }) {
+      .justifyContent(FlexAlign.SpaceBetween)
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_color_style'), STYLE_OPTIONS, 'style', (index: number): void => {
+      const style = STYLE_KEYS[index] ?? 'vivid';
+      this.change((config: AppearanceSettings): void => { config.style = style; });
+    })
+  }
+
+  @Builder
+  TypographyRows() {
+    Row({ space: 12 }) {
+      Text($r('app.string.theme_font'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Text(this.appStyle.fontFamily || $r('app.string.theme_default'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(14)
+        .fontColor($r('sys.color.font_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: 16, right: 16 })
+    .id('theme-font-open')
+    .onClick((): void => { this.fontsOpen = true; })
+
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_text_scale'), SCALE_OPTIONS, 'scale',
+      (index: number): void => { this.selectScale(index); })
+  }
+
+  private iconSetLabel(): Resource {
+    const found = ICON_SETS.find((option: IconSetOption): boolean => option.key === this.appStyle.config.iconSet);
+    return (found ?? ICON_SETS[0]).label;
+  }
+
+  @Builder
+  InterfaceRows() {
+    Row({ space: 12 }) {
+      Text($r('app.string.theme_icon_set'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
+      Text(this.iconSetLabel())
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(14)
+        .fontColor($r('sys.color.font_secondary'))
+      AppIcon({ name: 'forward', iconSize: 18, iconColor: $r('sys.color.icon_secondary') })
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: 16, right: 16 })
+    .id('theme-icon-set-open')
+    .onClick((): void => { this.iconsOpen = true; })
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_navigation'), NAV_OPTIONS, 'nav',
+      (index: number): void => {
+        this.change((config: AppearanceSettings): void => { config.floating = index === 0; });
+      })
+    // 连接按钮是悬浮栏旁边的圆形开关键，只有悬浮导航栏才有。
+    if (this.appStyle.floating) {
+      this.Rule()
+      Row({ space: 12 }) {
+        Text($r('app.string.theme_run_button'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.appStyle.runButton })
+          .accessibilityText($r('app.string.theme_run_button'))
+          .selectedColor(this.appStyle.palette.brand)
+          .onChange((isOn: boolean): void => {
+            this.change((config: AppearanceSettings): void => { config.runButton = isOn; });
+          })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 56 })
+      .padding({ left: 16, right: 16 })
+    }
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_tab_motion'), MOTION_OPTIONS, 'motion',
+      (index: number): void => {
+        const motion: AppearanceMotion = index === 1 ? 'fade' : 'slide';
+        this.change((config: AppearanceSettings): void => { config.motion = motion; });
+      })
+    this.Rule()
+    this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, 'glass',
+      (index: number): void => {
+        const glass: AppearanceGlass = GLASS_KEYS[index] ?? 'standard';
+        this.change((config: AppearanceSettings): void => { config.glass = glass; });
+      })
+  }
+
+  // 图标风格抽屉：每行一套，右边是这套的四个页签图标和搜索图标。
+  @Builder
+  IconSetSheet() {
+    Column() {
+      ForEach(ICON_SETS, (option: IconSetOption, index: number) => {
+        if (index > 0) { this.Rule() }
         Row({ space: 12 }) {
-          Text($r('app.string.theme_text_sample')).fontSize(`${18 * this.displayedScale}vp`)
-            .fontFamily(this.appStyle.fontFamily).layoutWeight(1).fontColor($r('sys.color.font_primary'))
-          Text(`${Math.round(this.displayedScale * 100)}%`).fontSize('14vp').fontFamily(this.appStyle.fontFamily)
-            .fontColor(this.appStyle.palette.brand)
+          Text(option.label)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .fontColor(this.appStyle.config.iconSet === option.key ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+            .layoutWeight(1)
+          ForEach(ICON_SAMPLES, (name: string) => {
+            AppIcon({ name: name, iconSize: 24, iconSet: option.key, iconColor: $r('sys.color.icon_primary') })
+          }, (name: string): string => `${option.key}:${name}`)
         }
         .width('100%')
-        Slider({ value: Math.round(Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, this.displayedScale)) * 100),
-          min: TEXT_SCALE_MIN * 100,
-          max: TEXT_SCALE_MAX * 100, step: TEXT_SCALE_STEP * 100 })
-          .width('100%').selectedColor(this.appStyle.palette.brand).blockColor(this.appStyle.palette.brand)
-          .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.theme_text_scale')))
-          .enabled(this.appStyle.config.customScale)
-          .id('theme-text-scale').onChange((value: number, mode: SliderChangeMode) => this.changeScale(value, mode))
-      }
-      .padding(16).width('100%').borderRadius(CARD_RADIUS).backgroundColor(this.appStyle.palette.cardBackground)
+        .height(60)
+        .padding({ left: 16, right: 16 })
+        .backgroundColor(this.appStyle.config.iconSet === option.key ? this.appStyle.palette.selectionTonal : Color.Transparent)
+        .onClick((): void => {
+          this.change((config: AppearanceSettings): void => { config.iconSet = option.key; });
+          this.iconsOpen = false;
+        })
+      }, (option: IconSetOption): string => option.key)
     }
+    .width('100%')
+    .padding({ bottom: 24 })
   }
 
   @Builder
-  ScaleMode(label: Resource, custom: boolean) {
-    Button(label).fontFamily(this.appStyle.fontFamily).layoutWeight(1).constraintSize({ minHeight: 44 })
-      .buttonStyle(ButtonStyleMode.NORMAL)
-      .fontColor(this.appStyle.config.customScale === custom ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
-      .backgroundColor(this.appStyle.config.customScale === custom ? this.appStyle.palette.selectionTonal :
-        this.appStyle.palette.cardBackground)
-      .accessibilitySelected(this.appStyle.config.customScale === custom)
-      .onClick(() => this.change((config: AppearanceSettings) => { config.customScale = custom; }))
-  }
-
-  @Builder
-  SheetBody() {
-    if (this.sheet === 'color') {
-      ThemeColorEditor({ seed: this.colorInitial, pureBlack: this.appStyle.config.pureBlack,
-        colorStyle: this.appStyle.config.style, onCancel: () => { this.sheetOpen = false; },
-        onConfirm: (seed: number) => this.saveColor(seed) })
-    } else if (this.sheet === 'fonts') {
-      ThemeFonts({ onChoose: (family: string) => this.change((config: AppearanceSettings) => { config.font = family; }) })
-    } else {
-      Column({ space: 16 }) {
-        Text(this.sheet === 'reset' ? $r('app.string.theme_reset_colors') : $r('app.string.theme_delete_color'))
-          .fontSize(20).fontWeight(600).fontFamily(this.appStyle.fontFamily)
-        if (this.sheet === 'delete') {
-          Text(appearanceHex(this.colorTarget)).fontFamily(this.appStyle.fontFamily).fontSize(16)
-        }
-        Row({ space: 8 }) {
-          Button($r('app.string.theme_cancel')).fontFamily(this.appStyle.fontFamily).layoutWeight(1)
-            .constraintSize({ minHeight: 48 }).buttonStyle(ButtonStyleMode.NORMAL)
-            .onClick(() => { this.sheetOpen = false; })
-          Button(this.sheet === 'reset' ? $r('app.string.theme_reset') : $r('app.string.theme_delete'))
-            .fontFamily(this.appStyle.fontFamily).layoutWeight(1).constraintSize({ minHeight: 48 })
-            .role(ButtonRole.ERROR).onClick(() => this.confirmColors())
-        }
-        .width('100%')
-      }
-      .padding(24).width('100%')
-    }
+  FontSheet() {
+    ThemeFonts({ onChoose: (family: string): void => {
+      this.change((config: AppearanceSettings): void => { config.font = family; });
+    } })
   }
 
   build() {
@@ -424,87 +457,52 @@ export struct ThemePage {
     }) {
       Scroll() {
         Column({ space: 16 }) {
-          ThemePreview({ colors: this.appStyle.palette, floating: this.appStyle.floating, glass: this.appStyle.glass,
-            compact: false, pageIndex: this.previewTab,
-            onPreviewTab: (index: number) => this.preview(index) })
-            .translate({ x: this.previewX }).opacity(this.previewOpacity)
-          Column({ space: 8 }) {
-            this.Heading({ label: $r('app.string.theme_mode') })
-            Row({ space: 8 }) {
-              this.ModeChoice({ mode: 'system', label: $r('app.string.theme_system'), colors: this.lightPreview,
-                other: this.appStyle.config.pureBlack ? this.blackPreview : this.darkPreview })
-              this.ModeChoice({ mode: 'light', label: $r('app.string.theme_light'), colors: this.lightPreview })
-              this.ModeChoice({ mode: 'dark', label: $r('app.string.theme_dark'),
-                colors: this.appStyle.config.pureBlack ? this.blackPreview : this.darkPreview })
-            }
-          }
-          .width('100%')
-          Column({ space: 8 }) {
-            this.Heading({ label: $r('app.string.theme_pure_black_mode') })
-            Row({ space: 8 }) {
-              this.Choice({ label: $r('app.string.theme_standard'), selected: !this.appStyle.config.pureBlack,
-                action: () => this.change((config: AppearanceSettings) => { config.pureBlack = false; }),
-                colors: this.darkPreview, floating: this.appStyle.floating, glass: this.appStyle.glass })
-              this.Choice({ label: $r('app.string.theme_pure_black'), selected: this.appStyle.config.pureBlack,
-                action: () => this.change((config: AppearanceSettings) => { config.pureBlack = true; }),
-                colors: this.blackPreview, floating: this.appStyle.floating, glass: this.appStyle.glass })
-            }
-          }
-          .width('100%')
-          this.ColorSection()
-          Column({ space: 8 }) {
-            this.Heading({ label: $r('app.string.theme_navigation') })
-            Row({ space: 8 }) {
-              this.Choice({ label: $r('app.string.theme_floating'), selected: this.appStyle.floating,
-                action: () => this.change((config: AppearanceSettings) => { config.floating = true; }),
-                colors: this.appStyle.palette, floating: true, glass: this.appStyle.glass })
-              this.Choice({ label: $r('app.string.theme_docked'), selected: !this.appStyle.floating,
-                action: () => this.change((config: AppearanceSettings) => { config.floating = false; }),
-                colors: this.appStyle.palette, floating: false, glass: this.appStyle.glass })
-            }
-          }
-          .width('100%')
-          Column({ space: 8 }) {
-            this.Heading({ label: $r('app.string.theme_tab_motion') })
-            Row({ space: 8 }) {
-              this.Choice({ label: $r('app.string.theme_slide'), selected: this.appStyle.motion === 'slide',
-                colors: this.appStyle.palette, floating: this.appStyle.floating, glass: this.appStyle.glass,
-                action: () => {
-                  this.change((config: AppearanceSettings) => { config.motion = 'slide'; });
-                  this.preview((this.previewTab + 1) % 4, 'slide');
-                } })
-              this.Choice({ label: $r('app.string.theme_fade'), selected: this.appStyle.motion === 'fade',
-                colors: this.appStyle.palette, floating: this.appStyle.floating, glass: this.appStyle.glass,
-                action: () => {
-                  this.change((config: AppearanceSettings) => { config.motion = 'fade'; });
-                  this.preview((this.previewTab + 1) % 4, 'fade');
-                } })
-            }
-          }
-          .width('100%')
-          Column({ space: 8 }) {
-            this.Heading({ label: $r('app.string.theme_glass') })
-            Row({ space: 8 }) {
-              this.GlassChoice('none', $r('app.string.theme_none'))
-              this.GlassChoice('standard', $r('app.string.theme_standard'))
-              this.GlassChoice('ultra', $r('app.string.theme_ultra'))
-            }
-          }
-          .width('100%')
-          this.Typography()
+          this.PreviewCard()
+          SettingsSection({
+            heading: $r('app.string.theme_section_appearance'),
+            rows: (): void => this.AppearanceRows()
+          })
+          SettingsSection({
+            heading: $r('app.string.theme_section_color'),
+            rows: (): void => this.ColorRows()
+          })
+          SettingsSection({
+            heading: $r('app.string.theme_section_text'),
+            rows: (): void => this.TypographyRows()
+          })
+          SettingsSection({
+            heading: $r('app.string.theme_section_interface'),
+            footer: this.appStyle.floating ? $r('app.string.theme_run_button_hint') : '',
+            rows: (): void => this.InterfaceRows()
+          })
         }
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 32 }).width('100%')
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 32 })
+        .width('100%')
         .constraintSize({ maxWidth: 640 })
+        .bindSheet($$this.iconsOpen, this.IconSetSheet, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
+          showClose: false,
+          title: { title: $r('app.string.theme_icon_set') },
+          systemMaterial: this.appStyle.sheetMaterial(),
+          backgroundColor: this.appStyle.palette.pageBackground
+        })
+
       }
-      .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)
-      .bindSheet($$this.sheetOpen, this.SheetBody, {
-        height: this.sheet === 'color' || this.sheet === 'fonts' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM, showClose: this.sheet === 'fonts',
-        title: this.sheet === 'fonts' ? { title: $r('app.string.theme_font') } : undefined,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY, systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.sheet === 'fonts' ? this.appStyle.palette.pageBackground : this.appStyle.palette.cardBackground,
-        onDisappear: () => this.finishSheet()
+      .bindSheet($$this.fontsOpen, this.FontSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+        height: SheetSize.LARGE,
+        preferType: SheetType.BOTTOM,
+        showClose: true,
+        title: { title: $r('app.string.theme_font') },
+        systemMaterial: this.appStyle.sheetMaterial(),
+        backgroundColor: this.appStyle.palette.pageBackground
       })
     }
   }

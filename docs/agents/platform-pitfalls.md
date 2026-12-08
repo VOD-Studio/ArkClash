@@ -31,7 +31,7 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 
 - **现象**：DNS 查询超时、连接不断增加，VPN 进程内存迅速超过 1 GiB。一次真机快照里有 20,284 条指向默认 DoT 上游 853 端口的 TUN 连接、40,695 个 goroutine；GC 仍在运行。
 - **原因**：`VpnConnection.protectProcessNet()` 和 `blockedApplications` 不足以保护 Go 直接通过系统调用创建的 socket。内核的 DIRECT 出站再次进入 TUN，gVisor 接受握手后又建立一条 DIRECT 出站，形成递归。
-- **做法**：`core/internal/platform/socket.go`（`//go:build ohos`）在初始化时设置 mihomo 的 `dialer.DefaultSocketHook`，在 TCP connect / UDP send 前，通过 `OH_NetConn_GetDefaultNet` 和 `OH_NetConn_BindSocket` 把 socket 绑定当前默认物理网络。查询或绑定失败就返回错误，不放行未保护的 socket。每次获取当前网络，不缓存会在 Wi-Fi/蜂窝切换后失效的 netId。构建 `libclash.so` 时必须传 `-tags with_gvisor,ohos`；缺 `ohos` 标签会因 `core/cmd/clash/lib.go` 被排除而触发 fail-closed 编译失败（[ADR-0040](../adr/0040-core-build-tags-and-host-tests.md)、[ADR-0044](../adr/0044-core-cmd-and-five-layer-internal-dag.md)）。
+- **做法**：`core/internal/platform/socket.go`（`//go:build ohos`）在初始化时设置 mihomo 的 `dialer.DefaultSocketHook`，在 TCP connect / UDP send 前，通过 `OH_NetConn_GetDefaultNet` 和 `OH_NetConn_BindSocket` 把 socket 绑定当前默认物理网络。为避免每次出站都发起 Binder IPC 或在并发拨号/测速时拉起大量常驻 Go OS 线程，实现通过 `OH_NetConn_RegisterDefaultNetConnCallback` 监听默认网络变更并以 64 位原子 `(gen, netId)` 缓存句柄（回调内无锁失效），绑定失败时强制刷新并重试一次，同时在 Go 侧以 8 槽通道限制并发 Cgo 进入；若回调注册失败则退回逐次查询。任何查询或绑定失败都返回错误，绝不放行未保护的 socket。构建 `libclash.so` 时必须传 `-tags with_gvisor,ohos`；缺 `ohos` 标签会因 `core/cmd/clash/lib.go` 被排除而触发 fail-closed 编译失败（[ADR-0040](../adr/0040-core-build-tags-and-host-tests.md)、[ADR-0044](../adr/0044-core-cmd-and-five-layer-internal-dag.md)、[ADR-0053](../adr/0053-memory-footprint-and-isolated-source-editor.md)）。
 - **界面进程**：继续保留 `protectProcessNet()` 和本应用的 `blockedApplications`，供 ArkTS/libc 流量直连；它们不能替代 Go 的逐 socket 保护。决定见 [ADR-0008](../adr/0008-bind-core-sockets-to-physical-network.md)。
 - **复查**：同一进程持续连接并通过浏览器访问代理站点；观察 RSS、活动连接和 TUN/853 连接是否持续增长，不能只以一次网页能打开为准。受控实验中仅开启 socket 绑定，goroutine 在约 15 秒内从 40,695 降到 73，未使用定时 GC 或内存上限。
 
@@ -66,9 +66,11 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - provider 的后台 Fetcher 不能强引用带 finalizer 的包装器，否则热切换后旧下载、健康检查和文件监听无法回收。更新通知使用弱引用，配置退休后同时解除本应用的订阅与定时任务。
 - 升级 mihomo 后先确认两个补丁能应用并通过 `make core`，再复查真实拨号取消、普通 DNS 与探测并发、provider 退休、缓存到期选路及同名成员身份。真机转发与长时间待机仍按独立门禁验证。
 - `CORE_RACE=1 make test TESTS=core` 揭示 File provider 文件监听与手动更新并发读取/写入 Fetcher hash 的竞态。`scripts/core/patches/mihomo/provider-hash.patch` 在已有 loadBufMutex 下取得 hash 快照，网络读取仍在锁外；不改变更新与通知语义。
-- `scripts/core/patches/mihomo/provider-manage.patch` 为运行中 Provider 管理与节点入库补充三组最小钩子：在 `adapter.ParseProxy` 保存节点原始配置深拷贝（`ArkClashRawDefinition`，直接节点与 provider 成员统一经过该入口），为 `ProxySetProvider` / `RuleSetProvider` 暴露返回变化标记的 `ArkClashUpdate`、`ArkClashReplace`、`ArkClashFormat` 与无锁原子时间戳 `ArkClashUpdatedAt`，并将 `rules/provider.baseProvider.strategy` 改为原子指针以避免替换与并发规则匹配产生数据竞态。升级 mihomo 后需确认该补丁可干净应用并通过 `CORE_RACE=1` 宿主测试。
+- `scripts/core/patches/mihomo/provider-manage.patch` 为运行中 Provider 管理与节点入库补充三组最小钩子：在 `adapter.ParseProxy` 将节点原始配置序列化为紧凑无指针 JSON 字节切片保存，仅在调用 `ArkClashRawDefinition()` 时按需反序列化（直接节点与 provider 成员统一经过该入口），为 `ProxySetProvider` / `RuleSetProvider` 暴露返回变化标记的 `ArkClashUpdate`、`ArkClashReplace`、`ArkClashFormat` 与无锁原子时间戳 `ArkClashUpdatedAt`，并将 `rules/provider.baseProvider.strategy` 改为原子指针以避免替换与并发规则匹配产生数据竞态。升级 mihomo 后需确认该补丁可干净应用并通过 `CORE_RACE=1` 宿主测试。
 - `scripts/core/patches/mihomo/provider-reuse.patch` 让热切换复用定义未变、已加载的 Domain/IPCIDR rule-provider：`config.parseRuleProviders` 新建前经 `ArkClashSetRuleProviderReuse` 登记的判断询问内核，`executor.loadProvider` 经 `ArkClashSetProviderLoaded` 登记的判断跳过复用实例的 `Initial`。替换必须发生在解析阶段，DNS 策略、fake-ip 过滤和嗅探此时就拿走了 provider 引用。升级 mihomo 后确认这两处仍是 rule-provider 的唯一构造和初始化入口、`RULE-SET` 仍按名字从 tunnel 取 provider，并跑 `TestRuleProviderReuseAcrossReload`（[ADR-0043](../adr/0043-reuse-unchanged-rule-providers.md)）。
 - `scripts/core/patches/mihomo/provider-async-init.patch` 让 `executor.ApplyConfig` 仅同步加载本地或已缓存的 provider，把本地尚无非空缓存的远程 HTTP `proxy-provider` / `rule-provider` 延迟到 `tunnel.OnRunning()` 之后在后台按「先 proxy 后 rule」的顺序异步加载，避免被墙或慢速远程订阅与规则集叠加超时拖垮 30 秒内核启动时限；下次 `ApplyConfig` 或 `executor.Shutdown()` 会取消并关闭上一代未复用的待加载实例。升级 mihomo 后确认 `hub/executor/executor.go` 的 `ApplyConfig` / `loadProvider` / `Shutdown` 仍能干净应用补丁，并跑 `TestGistStyleHangingProvidersDoNotBlockStart` 与 `CORE_RACE=1` 宿主测试。
+- `scripts/core/patches/mihomo/dial-failure.patch` 给首页连接统计补拨号失败通知：`tunnel` 的 TCP、UDP 业务拨号重试用尽后调用 `statistic.NotifyDialFailure`，断开或热切换取消的拨号不计。升级 mihomo 后确认这两处仍是业务拨号的唯一失败出口，并跑 `TestForwardingReportsExhaustedDialAsFailure` 和 `TestForwardingDetachCancelsAndJoinsPreTrackerDial`。它依赖 `observation.patch` 和 `forward-lifecycle.patch`，在 `series` 里排在两者之后。
+- `scripts/core/patches/mihomo/rule-test-and-usage.patch` 新增 `tunnel/arkclash_match.go` 暴露干跑规则匹配（`tunnel.ArkClashMatch`，按当前运行规则与模式展开出口链，不建立真实外连），并在 `tunnel/statistic/observation.go` 增加独立于诊断观察者的 `SetUsageCloseObserver`，在连接关闭时向 `usage.Recorder` 汇报按出口/域名聚合字节。升级 mihomo 后确认 `resolveMetadataContext`、`getRules` 与 `notifyTrackerClose` 签名未变并跑 `CORE_RACE=1 make test TESTS=core`。
 
 ## 7. 系统与 Go 不能共同关闭同一个 TUN fd
 
@@ -77,4 +79,11 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - stack 在 Start 前登记到 listener，构造失败走已有 Close 回滚。不能在 `sing_tun.New` 外层出错后再盲目 close；Close 出错后保留不确定性，不能重试关闭可能已被复用的 fd。
 - `CORE_LINUX_FD=1 make test TESTS=core` 在 macOS 上交叉编译后用本机 Docker（默认 `alpine:latest`，可设 `CORE_LINUX_IMAGE`）验证原 fd、副本、构造回滚与复用；Linux 主机直接执行。未配置此项的 macOS 回归会明确跳过 Linux fd 用例。
 - 升级 mihomo/sing-tun 后复查外部 fd 分支、stack 启动回滚及一次性关闭；Linux 容器通过不能替代手机 TUN 成功转发和至少 20 轮连断的 fd/线程验收。无 TUN 预热和驻留边界见 [ADR-0017](../adr/0017-core-ready-without-vpn.md)。
+
+## 8. 手机端第三方应用禁止独立 UI 子进程
+
+- **现象**：在 API 26 真机（Pura 70 Ultra，`bm dump` 显示 `allowMultiProcess: false`）上，`abilityManager.isEmbeddedUIExtensionSupported()` 返回 `false`；即使为 `UIAbility` 配置 `isolationProcess: true` 与 `AbilityStage.onNewProcessRequest`，系统也不会回调 `onNewProcessRequest`，而是直接将目标 `UIAbility` 运行在与 `EntryAbility` 相同的 PID 中。
+- **原因**：HarmonyOS 手机形态不对第三方应用开放多进程 UI（`EmbeddedUIExtensionAbility` 与 `UIAbility` 多进程隔离主要面向平板与 2in1 设备）。
+- **做法**：`SourceCodeEditor` 通过 `abilityManager.isEmbeddedUIExtensionSupported()` 动态分流：支持设备上走 `EmbeddedComponent` + `SourceEditorExtensionAbility` 独立进程，关闭即退出进程回收 ArkWeb；手机端自动回退至同进程 `SourceCodeWebView` 并启用 `WebDestroyMode.FAST_MODE`、`deleteJavaScriptRegister`、`removeCache(true)`、`terminateRenderProcess()` 与 `trimMemoryByPressureLevel(CRITICAL)`（[ADR-0053](../adr/0053-memory-footprint-and-isolated-source-editor.md)）。
+- **复查**：升级系统或新增多进程 UI 能力时，先在手机真机核对 `isEmbeddedUIExtensionSupported()` 与实际 PID，再确认 `Runtime.ets` 的非核心进程取证逻辑覆盖新增扩展进程。
 

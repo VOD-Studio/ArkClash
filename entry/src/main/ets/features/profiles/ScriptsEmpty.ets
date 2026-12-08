@@ -1,6 +1,7 @@
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { EmptyAction, IllustratedEmpty } from '../../components/IllustratedEmpty';
+import { SymbolIcon } from '../../components/SymbolIcon';
+import { menuIcon } from '../../components/MenuIcon';
 
 export type ScriptsEmptyKind = 'empty' | 'failed';
 
@@ -29,7 +30,7 @@ export struct ScriptsEmpty {
   FrontContent() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.doc_text')).fontSize(18).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: $r('sys.symbol.doc_text'), iconSize: 18, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)
@@ -59,10 +60,10 @@ export struct ScriptsEmpty {
   ImportMenu() {
     Menu() {
       MenuItem({ content: $r('app.string.script_import_url'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')) })
+        startIcon: menuIcon($r('sys.symbol.link')) })
         .onClick((): void => this.onImportUrl())
       MenuItem({ content: $r('app.string.script_import_file'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')) })
+        startIcon: menuIcon($r('sys.symbol.folder')) })
         .onClick((): void => this.onImportFile())
     }
   }

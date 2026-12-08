@@ -119,6 +119,7 @@ func (e *Engine) start(opts corecfg.StartOptions, mark func(string)) error {
 			return errors.Join(err, e.cleanupFailure)
 		}
 		e.geo.Store(manager)
+		e.usage.Start(opts.HomeDir)
 		if opts.General.ControllerSecret != "" {
 			if err := e.setPanelControllerLocked(opts.General.ControllerSecret); err != nil {
 				log.Warnln("[ArkClash] external controller port unavailable")
@@ -370,6 +371,8 @@ func (e *Engine) detachTun() error {
 		e.cleanupFailure = errors.Join(e.cleanupFailure, err)
 		// URLTest 直接拨指定节点，不登记到转发 tracker，断开不能取消其上下文。
 		resolver.ResetConnection()
+		// 断开后系统可能随时回收扩展，不等下一个采样周期。
+		e.usage.Flush()
 		e.publishRuntimeLocked()
 		return e.cleanupFailure
 	})
@@ -414,6 +417,8 @@ func (e *Engine) stop() error {
 		tunnel.UpdateProxies(nil, nil)
 		tunnel.UpdateRules(nil, nil, nil)
 		tunnel.UpdateListeners(nil)
+		// 延后至 TUN、executor 与入站监听器关闭后再停用量记录器，确保活跃连接的收尾流量能经关闭观察者落盘。
+		tx.deferUnlock(e.usage.Stop())
 		e.publishRuleProvidersLocked(nil, nil)
 		e.running = false
 		e.current = corecfg.StartOptions{}

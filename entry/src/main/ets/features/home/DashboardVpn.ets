@@ -2,20 +2,27 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { connection, Connection } from '../../client/Connection';
 import { LabeledValue } from '../../components/Labels';
 import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
-import { AppGlyph } from '../../components/AppGlyph';
-import { DASHBOARD_COOKIE6 } from './DashboardShapePaths';
+import { DashboardCardHeader } from './DashboardCardHeader';
 
 @ComponentV2
 export struct DashboardVpn {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Local conn: Connection = connection;
   @Local details: boolean = false;
 
   @Monitor('visible')
   sync(): void {
     if (!this.visible) { this.details = false; }
+  }
+
+  private title(): ResourceStr {
+    if (!this.conn.connected && !this.conn.tunAttached) {
+      return $r('app.string.dash_vpn_off');
+    }
+    return this.conn.sessionMode === 'tun' ? $r('app.string.dash_vpn_mode_tun') : $r('app.string.dash_vpn_mode_proxy');
   }
 
   @Builder
@@ -56,51 +63,57 @@ export struct DashboardVpn {
 
   build() {
     Column() {
-      Row({ space: 14 }) {
-        Stack() {
-          if (this.conn.tunAttached) {
-            Shape() {
-              Path().commands(DASHBOARD_COOKIE6).fill(this.appStyle.palette.brand).strokeWidth(0)
-            }
-            .viewPort({ x: '0px', y: '0px', width: '100px', height: '100px' })
-            .width(48)
-            .height(48)
-          } else {
-            Circle({ width: 48, height: 48 }).fill(this.appStyle.palette.tileBackground).strokeWidth(0)
-          }
-          AppGlyph({ name: 'vpn', iconSize: 22,
-            iconColor: this.conn.tunAttached ? Color.White : $r('sys.color.font_secondary') })
-        }
-        .width(48)
-        .height(48)
-        Column() {
-          Text($r('app.string.dash_vpn'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(16)
-            .lineHeight(21)
-            .fontWeight(600)
-          Text(this.conn.tunAttached ? $r('app.string.dash_vpn_attached') : $r('app.string.dash_vpn_detached'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(18)
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.conn.tunAttached })
-          .enabled(false)
-          .accessibilityText($r('app.string.dash_vpn'))
-          .accessibilityDescription($r('app.string.dash_vpn_capability'))
+      DashboardCardHeader({
+        title: $r('app.string.dash_vpn'),
+        glyph: 'vpn',
+        chevron: true,
+        chevronVisible: this.interactive
+      })
+      Text(this.title())
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(17.5)
+        .lineHeight(22)
+        .height(22)
+        .fontWeight(600)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin({ top: 12 })
+      Text($r('app.string.dash_vpn_tun'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12.5)
+        .lineHeight(17)
+        .height(17)
+        .fontColor($r('sys.color.font_secondary'))
+        .maxLines(1)
+        .margin({ top: 2 })
+      Row({ space: 5 }) {
+        Row()
+          .width(6)
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor(this.conn.tunAttached ? $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
+          .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
+        Text(this.conn.tunAttached ? $r('app.string.dash_vpn_attached') : $r('app.string.dash_vpn_detached'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12.5)
+          .lineHeight(17)
+          .height(17)
+          .fontWeight(600)
+          .fontColor(this.conn.tunAttached ? $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
+          .maxLines(1)
       }
-      .width('100%')
+      .height(17)
+      .margin({ top: 10 })
     }
+    .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .padding({ left: 20, right: 20, top: 16, bottom: 16 })
+    .accessibilityText($r('app.string.dash_vpn'))
+    .accessibilityDescription($r('app.string.dash_vpn_capability'))
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.dash_vpn') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: $r('app.string.dash_vpn') },
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true
     })
   }

@@ -198,24 +198,71 @@ async function saveBackupFile(source: string, target: string): Promise<void> {
   } finally { await fs.close(input); }
 }
 
+async function packBackupWorkspace(context: common.UIAbilityContext, space: BackupWorkspace,
+  scope: BackupScope, control: BackupControl): Promise<void> {
+  control.phase('snapshot');
+  const snapshot = await withProfileStorage<BackupStoreReply>(space.home,
+    (): Promise<BackupStoreReply> => space.run('snapshot', scope === 'all'));
+  const revision = snapshot.revision ?? '';
+  await exportBackupViews(context, `${space.directory()}/previous`, revision);
+  if (scope === 'all') {
+    await exportBackupPreferences(context, `${space.directory()}/previous/portable-preferences.json`, revision);
+  }
+  checkCanceled(control);
+  control.phase('pack');
+  await space.run('pack', false, false, revision);
+  checkCanceled(control);
+}
+
+const NON_CANCELABLE_CONTROL: BackupControl = {
+  phase: (): void => {},
+  canceled: (): boolean => false
+};
+
+/** 生成完整/仅配置备份并写入指定沙箱路径；先写临时文件再原子改名，避免端云同步上传半截归档。 */
+export async function exportBackupToFile(context: common.UIAbilityContext, scope: BackupScope,
+  targetPath: string, control: BackupControl): Promise<void> {
+  const space = new BackupWorkspace(context.filesDir);
+  const tempPath = `${targetPath}.tmp`;
+  await space.open();
+  try {
+    await packBackupWorkspace(context, space, scope, control);
+    control.phase('transfer');
+    await copyBackupFile(space.file(), tempPath, control);
+    try {
+      await fs.rename(tempPath, targetPath);
+    } catch (_renameError) {
+      // 部分分布式文件系统挂载点不支持 rename 覆盖已有文件；先在本地工作区保留旧归档副本，
+      // 覆写失败或取消时自动回滚，避免截断后丢失最后一份可用备份。
+      const hadExisting = await fs.access(targetPath).catch((): boolean => false);
+      const rollbackPath = `${space.directory()}/rollback.zip`;
+      if (hadExisting) {
+        await copyBackupFile(targetPath, rollbackPath, control);
+      }
+      try {
+        await copyBackupFile(space.file(), targetPath, control);
+      } catch (copyError) {
+        if (hadExisting) {
+          await copyBackupFile(rollbackPath, targetPath, NON_CANCELABLE_CONTROL).catch((): void => {});
+        } else {
+          await fs.unlink(targetPath).catch((): void => {});
+        }
+        throw copyError as Error;
+      }
+    }
+  } finally {
+    await fs.unlink(tempPath).catch((): void => {});
+    await space.dispose();
+  }
+}
+
 export async function exportBackup(context: common.UIAbilityContext, destination: BackupDestination,
   scope: BackupScope, dav: BackupDav | undefined, control: BackupControl,
   chooseTarget: () => Promise<string | undefined>): Promise<boolean> {
   const space = new BackupWorkspace(context.filesDir);
   await space.open();
   try {
-    control.phase('snapshot');
-    const snapshot = await withProfileStorage<BackupStoreReply>(space.home,
-      (): Promise<BackupStoreReply> => space.run('snapshot', scope === 'all'));
-    const revision = snapshot.revision ?? '';
-    await exportBackupViews(context, `${space.directory()}/previous`, revision);
-    if (scope === 'all') {
-      await exportBackupPreferences(context, `${space.directory()}/previous/portable-preferences.json`, revision);
-    }
-    checkCanceled(control);
-    control.phase('pack');
-    await space.run('pack', false, false, revision);
-    checkCanceled(control);
+    await packBackupWorkspace(context, space, scope, control);
     if (destination === 'dav' && dav !== undefined) {
       control.phase('transfer');
       await space.dav(context, 'upload', dav);

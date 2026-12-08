@@ -11,6 +11,7 @@ import { changeProxyOption, changeProxyType, parseProxyMap, PROXY_CREDENTIAL_FIE
   REQUIRED_PROXY_KEYS } from '../../shared/profiles/LocalProxySchema';
 import { commitLocalProxies, saveLocalProxy } from '../../shared/profiles/LocalProxyStore';
 import { proxyFieldTitle, proxyIssue } from './LocalProxyLabels';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 const PROTOCOL_OPTIONS: SelectOption[] = PROXY_TYPES.map((type: string): SelectOption => ({ value: type }));
 const OPTION_SECTIONS = ['authentication', 'transport', 'tls', 'connection', 'other'];
@@ -364,7 +365,7 @@ export struct LocalProxyEditor {
     Row({ space: 8 }) {
       if (optional) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.minus_circle')).fontSize(20).fontColor([$r('app.color.status_error')])
+          SymbolIcon({ symbol: $r('sys.symbol.minus_circle'), iconSize: 20, iconColor: $r('app.color.status_error') })
         }.width(28).height(36).backgroundColor(Color.Transparent).padding(0)
           .accessibilityText($r('app.string.local_proxy_remove_option'))
           .onClick((): void => this.update(field, undefined, true))
@@ -391,7 +392,7 @@ export struct LocalProxyEditor {
             } else {
               Text(this.placeholder(field)).fontSize(14).fontColor($r('sys.color.font_secondary'))
             }
-            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.font_tertiary')])
+            SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
           }
         }.height(44).backgroundColor(Color.Transparent).padding(0).accessibilityText(uiResourceText(this.getUIContext(), proxyFieldTitle(field.id)))
           .onClick((): void => this.editValues(field))
@@ -556,7 +557,7 @@ export struct LocalProxyEditor {
           Blank()
           if (this.checking || this.busy) { LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand) }
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+            SymbolIcon({ symbol: $r('sys.symbol.square_and_pencil'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
           }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial()).enabled(!this.busy)
             .accessibilityText($r('app.string.local_proxy_quick_edit')).onClick((): void => { this.openLink(); })
           Button($r('app.string.action_save')).height(40).enabled(!this.busy).onClick((): void => { this.save(); })
@@ -564,20 +565,24 @@ export struct LocalProxyEditor {
         Scroll() { this.Form() }.width('100%').layoutWeight(1).align(Alignment.Top)
       }.width('100%').height('100%')
       Column().bindSheet($$this.optionsShown, this.OptionPicker, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: $r('app.string.local_proxy_add_option') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial()
       })
       Column().bindSheet($$this.valuesShown, this.ValuesSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: proxyFieldTitle(this.valuesField?.id ?? '') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (_action: DismissSheetAction): void => this.closeValues()
       })
       Column().bindSheet($$this.linksShown, this.LinkSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.LARGE, title: { title: $r('app.string.local_proxy_quick_edit') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (_action: DismissSheetAction): void => this.closeLink()
       })
       Column().bindSheet(this.decision !== '', this.DecisionSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT, title: { title: this.decision === 'delete' ?
           $r('app.string.action_delete') : $r('app.string.added_rules_unsaved') }, showClose: true,
         systemMaterial: this.appStyle.sheetMaterial(),

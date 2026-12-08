@@ -36,7 +36,6 @@ async function appearanceFixture(flush, system = { dark: false }) {
     '@kit.ArkData': { preferences: { getPreferences: async () => prefs } },
     '@kit.ArkUI': {
       uiAppearance: { getFontScale: () => 1, getDarkMode: () => system.dark ? 0 : 1, DarkMode: { ALWAYS_DARK: 0 } },
-      ThemeControl: { setDefaultTheme() {} },
       uiMaterial: { ImmersiveMaterial: class {}, ImmersiveStyle: {} }
     },
     '@kit.LocalizationKit': {
@@ -112,6 +111,70 @@ test('only effective light/dark changes transition, including a return to the cu
   assert.deepEqual(transitions, [[false, true], [true, false], [false, true], [true, false]]);
 });
 
+test('system mode follows config.colorMode even when uiAppearance.getDarkMode lags during sleep-mode toggles', async () => {
+  const system = { dark: false };
+  const { state } = await appearanceFixture(async () => {}, system);
+  const lightBg = state.palette.pageBackground;
+
+  // 模拟开启睡眠模式：onConfigurationUpdate 已推送深色(0)，但 uiAppearance.getDarkMode 仍滞后返回浅色(1)。
+  state.updateSystem({ colorMode: 0 });
+  assert.equal(state.isDark, true);
+  assert.notEqual(state.palette.pageBackground, lightBg);
+  const darkBg = state.palette.pageBackground;
+
+  // COLOR_MODE_NOT_SET(-1) 或未携带 colorMode 的无关配置变更不得把深色误判为浅色。
+  state.updateSystem({ colorMode: -1 });
+  state.updateSystem({});
+  assert.equal(state.isDark, true);
+  assert.equal(state.palette.pageBackground, darkBg);
+
+  // 模拟关闭睡眠模式：getDarkMode 刚追上变成深色(0)，而新 config.colorMode 已切回浅色(1)。
+  system.dark = true;
+  state.updateSystem({ colorMode: 1 });
+  assert.equal(state.isDark, false);
+  assert.equal(state.palette.pageBackground, lightBg);
+});
+
+test('forced mode ignores overridden Ability colorMode and tracks system callback before returning to system', async () => {
+  const system = { dark: false };
+  const { state } = await appearanceFixture(async () => {}, system);
+
+  await state.save(next => { next.mode = 'dark'; });
+  state.updateSystem({ colorMode: 0 });
+  assert.equal(state.dark, false);
+
+  // 强制深色期间系统开启睡眠模式（推送深色 0），但 getDarkMode 仍滞后为浅色。
+  state.updateSystemColorMode(0);
+  assert.equal(state.dark, true);
+  assert.equal(state.isDark, true);
+
+  await state.save(next => { next.mode = 'system'; });
+  assert.equal(state.isDark, true);
+});
+
+test('colorEpoch only advances when the effective dark mode changes after a configuration update', async () => {
+  const system = { dark: false };
+  const { state } = await appearanceFixture(async () => {}, system);
+  const start = state.colorEpoch;
+
+  // 跟随系统：睡眠模式切到深色，自建节点需要刷新一次；重复或无关配置变更不再通知。
+  state.updateSystem({ colorMode: 0 });
+  assert.equal(state.colorEpoch, start + 1);
+  state.updateSystem({ colorMode: 0 });
+  state.updateSystem({ colorMode: -1 });
+  state.updateSystem({});
+  assert.equal(state.colorEpoch, start + 1);
+
+  // 强制浅色：设置变化后等配置回调再通知；之后系统睡眠模式切换不改变有效深浅色。
+  await state.save(next => { next.mode = 'light'; });
+  assert.equal(state.colorEpoch, start + 1);
+  state.updateSystem({ colorMode: 1 });
+  assert.equal(state.colorEpoch, start + 2);
+  state.updateSystemColorMode(1);
+  state.updateSystem({ colorMode: 1 });
+  assert.equal(state.colorEpoch, start + 2);
+});
+
 function lum(argb) {
   const channel = (shift) => {
     const s = ((argb >>> shift) & 255) / 255;
@@ -180,4 +243,133 @@ test('tinted changes surface hue, soft changes accent, and monochrome removes hu
     assert.equal((color >>> 16) & 255, color & 255);
     assert.equal((color >>> 8) & 255, color & 255);
   }
+});
+
+test('runButton defaults to false and preserves explicit true when decoding saved appearance', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  assert.equal(state.runButton, false);
+  assert.equal(state.config.runButton, false);
+
+  const loadWith = async (storedJson) => {
+    const prefs = {
+      cached: storedJson, stored: storedJson,
+      async get() { return this.cached; },
+      async put(_key, value) { this.cached = value; },
+      async flush() { this.stored = this.cached; }
+    };
+    const { AppearanceState } = loadComponent('AppearanceState', {
+      './AppearancePalette': palette,
+      '@kit.AbilityKit': { ConfigurationConstant: { ColorMode: {
+        COLOR_MODE_DARK: 0, COLOR_MODE_LIGHT: 1, COLOR_MODE_NOT_SET: -1
+      } } },
+      '@kit.ArkData': { preferences: { getPreferences: async () => prefs } },
+      '@kit.ArkUI': {
+        uiAppearance: { getFontScale: () => 1, getDarkMode: () => 1, DarkMode: { ALWAYS_DARK: 0 } },
+        ThemeControl: { setDefaultTheme() {} },
+        uiMaterial: { ImmersiveMaterial: class {}, ImmersiveStyle: {} }
+      },
+      '@kit.LocalizationKit': {
+        resourceManager: { getSysResourceManager: () => ({ getColorByNameSync: () => palette.DEFAULT_APPEARANCE_SEED }) }
+      },
+      '@kit.PerformanceAnalysisKit': { hilog: { warn() {}, error() {} } }
+    });
+    const next = new AppearanceState();
+    await next.load({ config: {}, setColorMode() {} });
+    return next;
+  };
+
+  assert.equal((await loadWith(JSON.stringify({ floating: true }))).runButton, false);
+  assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: true }))).runButton, true);
+  assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: false }))).runButton, false);
+});
+
+function loadMenuIcon(state) {
+  const boldData = loadComponent('BoldIconData');
+  const styles = {
+    line: { base: 1.5, fillStroke: 1.5, ring: 2.1, cut: 1.5, gradient: undefined, filled: false },
+    solid: { base: 2, fillStroke: 1.6, ring: 2.3, cut: 1.8, gradient: undefined, filled: true },
+    bold: { base: 2.2, fillStroke: 2.2, ring: 2.7, cut: 2, gradient: undefined, filled: false },
+    flow: { base: 1.6, fillStroke: 1.6, ring: 2.1, cut: 1.6, gradient: ['#18C8F0', '#0A4FE6'], filled: false },
+    glass: { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
+    sticker: { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
+  };
+  const symbols = new Map([
+    [1, { key: 'edit', solid: false }],
+    [2, { key: 'refresh', solid: false }],
+    [3, { key: 'more', solid: false }],
+    [4, { key: 'delete', solid: false }]
+  ]);
+  const mod = loadComponent('MenuIcon', {
+    '@kit.ArkTS': {
+      util: {
+        TextEncoder: class { encodeInto(text) { return Buffer.from(text, 'utf8'); } },
+        Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); } }
+      }
+    },
+    './AppearanceState': { appAppearance: state },
+    './AppIcon': {
+      iconStyleOf: (set) => styles[set] ?? styles.bold,
+      STICKER_INK: '#1F2633',
+      STICKER_EDGE: '#DCE1E8'
+    },
+    './BoldIconData': boldData,
+    './SymbolIcon': { symbolIconRule: (symbol) => symbols.get(symbol.id) }
+  });
+  return { mod, boldData };
+}
+
+function decodeMenuSvg(uri) {
+  const prefix = 'data:image/svg+xml;base64,';
+  assert.ok(uri.startsWith(prefix), `expected svg data uri, got ${uri.slice(0, 40)}`);
+  return Buffer.from(uri.slice(prefix.length), 'base64').toString('utf8');
+}
+
+test('menu icons follow all icon sets including sticker and adapt danger/ink colors to dark mode', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  const { mod, boldData } = loadMenuIcon(state);
+  const { menuIcon } = mod;
+
+  await state.save(next => { next.iconSet = 'sticker'; next.mode = 'light'; });
+  const editSticker = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editSticker.includes('viewBox="-3 -3 30 30"'));
+  assert.ok(editSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
+  assert.ok(editSticker.includes('stroke="#FFFFFF" stroke-width="5.2"'));
+  assert.ok(editSticker.includes(`fill="${boldData.BOLD_ICONS.edit.sh}"`));
+  assert.ok(editSticker.includes(`fill="${boldData.BOLD_ICONS.edit.c}"`));
+  assert.ok(editSticker.includes(`rotate(${boldData.BOLD_ICONS.edit.rot} 12 12)`));
+  assert.ok(editSticker.includes('mask="url(#c)"'));
+  assert.ok(editSticker.includes('translate(-1.3 -1.3)'));
+
+  const refreshSticker = decodeMenuSvg(menuIcon({ id: 2 }));
+  assert.ok(refreshSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
+  assert.ok(refreshSticker.includes(`rotate(${boldData.BOLD_ICONS.refresh.rot} 12 12)`));
+  assert.ok(!refreshSticker.includes('mask="url(#c)"'));
+
+  const deleteSticker = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.c}"`));
+  assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.sh}"`));
+
+  // 切回圆润风格并切换浅/深色：普通图标与删除图标均跟随深浅色语义色刷新。
+  await state.save(next => { next.iconSet = 'bold'; next.mode = 'light'; });
+  const editBoldLight = decodeMenuSvg(menuIcon({ id: 1 }));
+  const deleteBoldLight = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(editBoldLight.includes('stroke="#182431"'));
+  assert.ok(deleteBoldLight.includes('stroke="#E5484D"'));
+
+  await state.save(next => { next.mode = 'dark'; });
+  const editBoldDark = decodeMenuSvg(menuIcon({ id: 1 }));
+  const deleteBoldDark = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  assert.ok(editBoldDark.includes('stroke="#F2F3F5"'));
+  assert.ok(deleteBoldDark.includes('stroke="#FF6B6B"'));
+
+  await state.save(next => { next.iconSet = 'glass'; });
+  const editGlass = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editGlass.includes('linearGradient'));
+  assert.ok(editGlass.includes('#7CC8FF'));
+  assert.ok(editGlass.includes('mask="url(#m)"'));
+
+  await state.save(next => { next.iconSet = 'flow'; });
+  const editFlow = decodeMenuSvg(menuIcon({ id: 1 }));
+  assert.ok(editFlow.includes('#18C8F0'));
+  assert.ok(editFlow.includes('stroke="url(#g)"'));
 });

@@ -123,11 +123,13 @@ function loadConsumer(relative, bindings, modules = new Map()) {
   }).outputText;
   vm.runInNewContext(code, {
     Date: Clock, Promise, Error, JSON, Number, Math, Set, Map,
+    canIUse: () => false,
     $r: key => key,
     setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
     require(name) {
       if (name in bindings) { return bindings[name]; }
       if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
+      if (name === '@kit.ConnectivityKit') { return { wifiManager: {} }; }
       assert.ok(name.startsWith('.'), `unexpected consumer module ${name}`);
       return loadConsumer(new URL(`${name}.ets`, file), bindings, modules);
     },
@@ -533,6 +535,57 @@ function runtimeFixture() {
   });
   return { files, fixture, runtime };
 }
+
+test('桌面卡片进程必须同时匹配名称和 PID，额外进程仍需保守判定', async () => {
+  const { files, fixture, runtime } = runtimeFixture();
+  const ui = { pid: 41, processName: 'fixture' };
+  const form = { pid: 87, processName: 'fixture:form' };
+  const marker = '/fixture/desktop-form-process.json';
+  await runtime.beginRuntimeInstance('/fixture', 'old', 'old.instance');
+  fixture.processes = [ui, form];
+  for (const text of [undefined, '{', 'null', '{}', JSON.stringify({ pid: 87, name: '' })]) {
+    if (text === undefined) files.delete(marker);
+    else files.set(marker, text);
+    assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+  }
+  files.set(marker, JSON.stringify({ pid: form.pid, name: form.processName }));
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), false);
+  for (const processes of [
+    [ui, { ...form, pid: 88 }], [ui, { ...form, processName: 'fixture:vpn' }],
+    [ui, form, { pid: 89, processName: 'fixture:vpn' }], [form]
+  ]) {
+    fixture.processes = processes;
+    assert.equal(await runtime.runtimeMayBeActive('/fixture'), true, JSON.stringify(processes));
+  }
+  fixture.processes = [ui, form];
+  fixture.duringQuery = () => runtime.beginRuntimeInstance('/fixture', 'new', 'new.instance');
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+});
+
+test('独立源码编辑器子进程与桌面卡片进程可同时识别，仍保守拦截未知进程', async () => {
+  const { files, fixture, runtime } = runtimeFixture();
+  const ui = { pid: 41, processName: 'fixture' };
+  const form = { pid: 87, processName: 'fixture:form' };
+  const editor = { pid: 93, processName: 'fixture:embeddedUI' };
+  const formMarker = '/fixture/desktop-form-process.json';
+  const editorMarker = '/fixture/source-editor-process.json';
+  await runtime.beginRuntimeInstance('/fixture', 'old', 'old.instance');
+
+  files.set(editorMarker, JSON.stringify({ pid: editor.pid, name: editor.processName }));
+  fixture.processes = [ui, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), false);
+
+  files.set(formMarker, JSON.stringify({ pid: form.pid, name: form.processName }));
+  fixture.processes = [ui, form, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), false);
+
+  fixture.processes = [ui, form, editor, { pid: 99, processName: 'fixture:vpn' }];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+
+  files.set(editorMarker, '{');
+  fixture.processes = [ui, editor];
+  assert.equal(await runtime.runtimeMayBeActive('/fixture'), true);
+});
 
 test('异常死亡及设备重启留下的实例由系统进程证据恢复，不删除运行文件', async () => {
   const { files, fixture, runtime } = runtimeFixture();
@@ -1254,6 +1307,15 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   });
   await settle();
   assert.equal(connection.routeRevision, initialRoute, '带宽抖动不误清路由');
+  // VPN 建立瞬间默认网络若短暂返回 BEARER_VPN，不得误判为底层物理网络切换。
+  defaultNet = { netId: 102, bearerTypes: [4] };
+  firstNet.emit('netAvailable', { netId: 102 });
+  await settle();
+  assert.equal(connection.routeRevision, initialRoute, '默认网络短暂返回 VPN 不误清路由');
+  defaultNet = { netId: 100, bearerTypes: [1] };
+  firstNet.emit('netAvailable', { netId: 100 });
+  await settle();
+  assert.equal(connection.routeRevision, initialRoute, '恢复原物理网络后仍不误清路由');
 
   // 模拟 Index.ets onPageShow 同步连续触发 observe(true) + ensureReady(true)（含多网回调重放）。
   connection.observe(context, false);

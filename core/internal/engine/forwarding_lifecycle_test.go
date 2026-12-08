@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/metacubex/http/httptest"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 type forwardingCloseErrorConn struct {
@@ -161,6 +163,7 @@ func TestForwardingDetachCancelsAndJoinsPreTrackerDial(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.Close()
+			failures := forwardingDialFailures(t)
 			if protocol == "http" {
 				_, err = io.WriteString(client, "CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n")
 			} else {
@@ -181,6 +184,47 @@ func TestForwardingDetachCancelsAndJoinsPreTrackerDial(t *testing.T) {
 				t.Fatal("detach retained pre-tracker forwarding work")
 			}
 			forwardingAwait(t, closed, "detach returned before upstream handshake closed")
+			if count := failures.Load(); count != 0 {
+				t.Fatalf("dial canceled by detach was counted as failure: %d", count)
+			}
+		})
+	}
+}
+
+// 记录本测试期间 tunnel 报告的拨号失败次数。
+func forwardingDialFailures(t *testing.T) *atomic.Int64 {
+	t.Helper()
+	count := new(atomic.Int64)
+	statistic.SetTrackerObserver(&statistic.TrackerObserver{Fail: func() { count.Add(1) }})
+	t.Cleanup(func() { statistic.SetTrackerObserver(nil) })
+	return count
+}
+
+func TestForwardingReportsExhaustedDialAsFailure(t *testing.T) {
+	for _, protocol := range []string{"tcp", "udp"} {
+		t.Run(protocol, func(t *testing.T) {
+			// 端口 9 在回环上没有监听，经它的 SOCKS 出站必然拨号失败。
+			_, ports := forwardingCoreFixture(t, 9)
+			port := ports[3]
+			if protocol == "udp" {
+				port = ports[4]
+			}
+			failures := forwardingDialFailures(t)
+			client, err := net.DialTimeout(protocol, fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			if _, err := client.Write([]byte("forwarding-fixture")); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(15 * time.Second)
+			for failures.Load() == 0 && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if count := failures.Load(); count != 1 {
+				t.Fatalf("dial failures=%d want 1", count)
+			}
 		})
 	}
 }

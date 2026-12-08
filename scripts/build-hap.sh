@@ -24,8 +24,10 @@ fi
 OUTPUTS=entry/build/default/outputs/default
 # 清掉上次的产物，避免把旧的签名包当成这次的。
 rm -rf "$OUTPUTS"
-bash "$ROOT/scripts/script-editor/build.sh"
-"$OHPM" install --all
+if [[ "${SKIP_PREP:-0}" != "1" ]]; then
+  bash "$ROOT/scripts/script-editor/build.sh"
+  "$OHPM" install --all
+fi
 "$HVIGORW" assembleHap --mode module -p product=default -p buildMode="$MODE" --no-daemon
 
 mkdir -p dist

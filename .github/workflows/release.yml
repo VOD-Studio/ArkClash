@@ -1,92 +1,161 @@
 name: Release
 
-# 为一个已存在的 Release 构建并上传产物。只构建一次：release 模式的 HAP 加上维护者的调试证书签名，
-# 同一次构建同时得到未签名包（给其他人用自己的证书签名）和调试签名包（只能装在证书里登记过的设备上），
-# 两者内容一致。构建不用缓存；上传时附上来源证明，任何人都能验证安装包出自本仓库的这个 tag。
+# 默认手动发版与 Draft Release 流程（ADR-0006、ADR-0052）：
+#   1. 平时合并普通 PR 到 main 不会触发本 workflow，避免每次合码都刷机器人 PR 与额外 CI。
+#   2. 准备发版时手动 Run workflow（action=prepare），创建/更新发版 PR 并触发其 CI；
+#      可在发版 PR 中可选补充 docs/releases/v<版本>.md 纯文本商店文案。
+#   3. 合并发版 PR 会改动 .release-please-manifest.json，自动触发干净构建（复用经 SHA-256 校验的
+#      NDK/CLT 工具链缓存，不复用编译产物缓存），上传未签名 HAP、SHA256SUMS、来源证明并生成
+#      Draft Release，预览确认后在页面点击「Publish release」正式公开。
+#   4. 点击「Publish release」公开 v* 版本后，触发 Telegram 群组/频道通知（未配凭证自动跳过）。
+#   5. 补传已有 tag：Use workflow from 选该 tag，Run workflow（action=publish，填 tag）。
+#   6. 演练构建：任意分支 Run workflow（action=dry-run，填 tag），只构建不上传。
 on:
-  workflow_call:
-    inputs:
-      tag:
-        type: string
-        required: true
-    secrets:
-      HARMONYOS_TOOLS_TOKEN:
-        required: true
-      HARMONYOS_SIGNING_BUNDLE:
-        required: false
+  push:
+    branches: [main]
+    paths:
+      - ".release-please-manifest.json"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
+      action:
+        description: prepare=创建/更新发版 PR，publish=补传已有 tag，dry-run=仅演练构建
+        type: choice
+        default: prepare
+        options:
+          - prepare
+          - publish
+          - dry-run
       tag:
-        description: 要补传产物的 Release tag，如 v0.2.0
-        required: true
-      dry-run:
-        description: 只构建和生成校验和，不上传、不生成来源证明
-        type: boolean
-        default: false
+        description: 仅 publish / dry-run 需要填写，如 v0.7.0
+        required: false
+        type: string
+        default: ""
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event_name == 'release' && format('notify-{0}', github.event.release.tag_name) || (github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && inputs.tag || 'main') }}
+  cancel-in-progress: false
 
 jobs:
-  # 补传时要在 tag 本身上运行（Actions 页面的「Use workflow from」选这个 tag），
-  # 这样 workflow、action、脚本和代码都来自同一个提交，不会因为后来改了 CI 而对不上。
-  # dry-run 可以在任意分支上运行，用来测试发版流程。
-  check:
-    name: 检查触发方式
-    if: github.event_name == 'workflow_dispatch'
+  release-please:
+    name: 维护发版 PR / 创建草稿
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'prepare')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # GITHUB_TOKEN 创建的发版 PR 不会自动跑 pull_request，经 workflow_dispatch 触发 CI。
+  release-pr-ci:
+    name: 触发发版 PR 检查
+    needs: release-please
+    if: needs.release-please.outputs.pr_branch != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.release-please.outputs.pr_branch }}
+        run: scripts/ci/dispatch-bot-ci.sh "$REPO" "$BRANCH"
+
+  # 补传时必须在 tag 本身上运行（「Use workflow from」选该 tag），保证脚本与代码同源。
+  check:
+    name: 检查触发参数
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'prepare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - env:
+          ACTION: ${{ inputs.action }}
           REF: ${{ github.ref }}
           TAG: ${{ inputs.tag }}
-          DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          if [[ "$DRY_RUN" != "true" && "$REF" != "refs/tags/$TAG" ]]; then
-            echo "::error::补传 $TAG 时，「Use workflow from」要选 $TAG 本身（现在是 ${REF}）"
+          if [[ -z "$TAG" ]]; then
+            echo "::error::action=${ACTION} 时必须填写 tag（例如 v0.7.0）"
+            exit 1
+          fi
+          if [[ "$ACTION" == "publish" && "$REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::补传 ${TAG} 时，「Use workflow from」要选 ${TAG} 本身（现在是 ${REF}）"
             exit 1
           fi
 
-  core:
-    needs: check
-    # 被 release-please 调用时 check 会跳过，照常构建。
-    if: ${{ !cancelled() && needs.check.result != 'failure' }}
-    uses: ./.github/workflows/core.yml
-    with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || inputs.tag }}
-      fresh: true
-
-  hap:
-    needs: core
-    # check 的跳过会沿依赖链传播，HAP 和发布都要覆盖隐式 success()。
-    if: ${{ !cancelled() && needs.core.result == 'success' }}
-    uses: ./.github/workflows/hap.yml
-    with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || inputs.tag }}
-      mode: release
-      retention-days: 30
-      fresh: true
-    secrets:
-      HARMONYOS_TOOLS_TOKEN: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
-      HARMONYOS_SIGNING_BUNDLE: ${{ secrets.HARMONYOS_SIGNING_BUNDLE }}
+  # 构建任务全程只读；同机执行 core + hap 免 73 MB 倒手；复用经 SHA-256 校验的 NDK/CLT 缓存，但编译产物 100% 干净重编。
+  build:
+    name: 干净构建发布包
+    needs: [release-please, check]
+    if: >-
+      ${{ !cancelled() && (
+        (needs.release-please.result == 'success' && needs.release-please.outputs.release_created == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && needs.check.result == 'success')
+      ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # Draft Release 尚未在仓库创建 refs/tags/vX.Y.Z，直接检出触发提交 github.sha（即发版合并提交或选中的 tag）。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-core
+        with:
+          fresh-tools: "false"
+          fresh-build: "true"
+          lint: "true"
+          upload-artifact: "false"
+      - uses: ./.github/actions/build-hap
+        with:
+          repo: ${{ vars.HARMONYOS_TOOLS_REPO }}
+          tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
+          token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
+          mode: release
+          download-artifact: "false"
+          fresh-tools: "false"
+          fresh-build: "true"
+          retention-days: "30"
 
   publish:
-    name: 发布
-    needs: hap
-    if: ${{ !cancelled() && needs.hap.result == 'success' }}
+    name: 上传到 Release
+    needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # 只有这个任务能写 Release；构建任务都是只读的。
+    # 只有发布任务拥有写权限。
     permissions:
       contents: write
       id-token: write
       attestations: write
     env:
-      TAG: ${{ inputs.tag }}
-      DRY_RUN: ${{ inputs.dry-run || false }}
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.action != 'prepare' && inputs.tag || needs.release-please.outputs.tag_name }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'dry-run' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -101,3 +170,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/publish-release.sh upload "$TAG"
+
+  # 维护者在 Release 页面点击 Publish release 公开 v* 版本后，推送更新摘要到 Telegram 群组/频道。
+  notify-telegram:
+    name: Telegram 发布通知
+    if: >-
+      ${{ github.event_name == 'release' &&
+        !github.event.release.draft &&
+        startsWith(github.event.release.tag_name, 'v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 发送 Telegram 通知
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || vars.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_NOTIFY_PRERELEASE: ${{ vars.TELEGRAM_NOTIFY_PRERELEASE }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: python3 scripts/ci/notify-telegram.py

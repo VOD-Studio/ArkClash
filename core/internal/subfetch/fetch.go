@@ -1,4 +1,4 @@
-// Package subfetch 提供经内核下载订阅（含 age 解密）与 rule-provider 预下载能力，不接触核心互斥锁。
+// Package subfetch 提供订阅下载、正文处理与 rule-provider 预下载能力，不接触核心互斥锁。
 package subfetch
 
 import (
@@ -27,10 +27,17 @@ const Limit = 64 << 20
 type Request struct {
 	URL          string            `json:"url"`
 	Header       map[string]string `json:"header"`
-	Path         string            `json:"path"`      // 响应体写到这里，必须在配置目录下
-	TimeoutMs    int               `json:"timeoutMs"` // 整个请求的上限
+	Path         string            `json:"path"`       // 响应体写到这里，必须在配置目录下
+	SourcePath   string            `json:"sourcePath"` // 系统已下载的临时正文，有值时只处理本地文件。
+	TimeoutMs    int               `json:"timeoutMs"`  // 整个请求的上限
 	MaxBytes     int64             `json:"maxBytes"`
 	AgeSecretKey *string           `json:"ageSecretKey"` // 普通订阅传空串，加密订阅传私钥，其他资源省略。
+	Route        *Route            `json:"route"`
+}
+
+type Route struct {
+	BootID          string `json:"bootId"`
+	ForwardRevision uint64 `json:"forwardRevision"`
 }
 
 type Result struct {
@@ -44,6 +51,7 @@ type RuntimeView struct {
 	Running      bool
 	HomeDir      string
 	Forward      string
+	Route        Route
 	StillCurrent func() bool
 }
 
@@ -59,34 +67,44 @@ func CheckProfilePath(home, path string) error {
 	return nil
 }
 
-// Fetch 待机和暂停的订阅请求指定 DIRECT，转发时沿用规则。正文直接写入候选文件。
 func Fetch(req Request, observe func() RuntimeView) (result Result) {
 	view := observe()
 	if !view.Running {
 		return Result{Error: "core is not running"}
 	}
+	if req.Route != nil && *req.Route != view.Route {
+		return Result{Error: "canceled"}
+	}
+	if err := CheckProfilePath(view.HomeDir, req.Path); err != nil {
+		return Result{Error: err.Error()}
+	}
+	limit := int64(Limit)
+	if req.MaxBytes > 0 && req.MaxBytes < limit {
+		limit = req.MaxBytes
+	}
 	var policy *ruletunnel.RoutePolicy
 	if req.AgeSecretKey != nil {
-		switch view.Forward {
-		case "stopped", "paused", "running":
-			policy = &ruletunnel.RoutePolicy{
-				ForceDirect:  view.Forward == "stopped" || view.Forward == "paused",
-				StillCurrent: view.StillCurrent,
-			}
-		default:
-			return Result{Error: "busy"}
-		}
 		defer func() {
-			if policy.StillCurrent != nil && !policy.StillCurrent() {
+			if view.StillCurrent != nil && !view.StillCurrent() {
 				if result.Status == http.StatusOK {
 					_ = os.Remove(req.Path)
 				}
 				result = Result{Error: "canceled"}
 			}
 		}()
-	}
-	if err := CheckProfilePath(view.HomeDir, req.Path); err != nil {
-		return Result{Error: err.Error()}
+		if req.SourcePath != "" && (view.Forward == "stopped" || view.Forward == "paused") {
+			if req.SourcePath != req.Path+".download" || req.Route == nil {
+				return Result{Error: "invalid_profile_path"}
+			}
+			if err := prepareLocal(req.SourcePath, req.Path, *req.AgeSecretKey, limit); err != nil {
+				return Result{Error: err.Error()}
+			}
+			return Result{Status: http.StatusOK}
+		}
+		if req.SourcePath != "" || view.Forward != "running" {
+			return Result{Error: "busy"}
+		}
+		policy = &ruletunnel.RoutePolicy{StillCurrent: view.StillCurrent}
 	}
 	if req.TimeoutMs <= 0 || req.TimeoutMs > 20000 {
 		req.TimeoutMs = 20000
@@ -135,21 +153,12 @@ func Fetch(req Request, observe func() RuntimeView) (result Result) {
 		log.Warnln("[ArkClash] subscription fetch returned HTTP %d", resp.StatusCode)
 		return result
 	}
-	limit := int64(Limit)
-	if req.MaxBytes > 0 && req.MaxBytes < limit {
-		limit = req.MaxBytes
-	}
-	var body io.Reader = resp.Body
 	if req.AgeSecretKey != nil {
-		body, err = SubscriptionBody(body, *req.AgeSecretKey, limit)
-		if err != nil {
-			return Result{Error: err.Error()}
-		}
-		if body, err = ShareLinkBody(body, limit); err != nil {
-			return Result{Error: err.Error()}
-		}
+		err = writeSubscription(req.Path, resp.Body, *req.AgeSecretKey, limit)
+	} else {
+		err = WriteBody(req.Path, resp.Body, limit)
 	}
-	if err := WriteBody(req.Path, body, limit); err != nil {
+	if err != nil {
 		return Result{Error: err.Error()}
 	}
 	return result

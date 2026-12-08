@@ -133,11 +133,23 @@ func (c *diagnosticCollector) openConnection(tracker statistic.Tracker) {
 	entry.recent = true
 	c.appendRecentLocked(entry)
 	c.recentAtomic.Store(int64(len(c.recent)))
+	c.openedAtomic.Add(1)
 	c.hub.notifyStats()
 	if len(c.sessions) != 0 {
 		c.broadcastLocked(diagnosticEvent{kind: "opened", connection: entry.dto})
 		c.scheduleSampleLocked(time.Now())
 	}
+}
+
+// 拨号失败没有 tracker，不进连接历史，只计数。
+func (c *diagnosticCollector) failConnection() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.failedAtomic.Add(1)
+	c.hub.notifyStats()
 }
 
 func (c *diagnosticCollector) appendRecentLocked(entry *diagnosticConnectionEntry) {

@@ -15,6 +15,7 @@ import (
 	"github.com/VOD-Studio/ArkClash/core/internal/diagnostics"
 	"github.com/VOD-Studio/ArkClash/core/internal/geo"
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
+	"github.com/VOD-Studio/ArkClash/core/internal/usage"
 	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
@@ -133,6 +134,7 @@ type Engine struct {
 	providers       *providers.Hub
 	diag            *diagnostics.Hub
 	events          *diagnostics.EventLog
+	usage           *usage.Recorder
 	geo             atomic.Pointer[geo.Manager]
 	routes          atomic.Pointer[runtimeRouteWatch]
 	ruleSetMutation chan struct{}
@@ -161,6 +163,7 @@ func New() *Engine {
 		providers:       providers.NewHub(),
 		diag:            diagnostics.NewHub(),
 		events:          diagnostics.NewEventLog(),
+		usage:           usage.New(usage.Options{}),
 		ruleSetMutation: make(chan struct{}, 1),
 		delaySlots:      make(chan struct{}, 8),
 	}
@@ -206,6 +209,10 @@ func (e *Engine) Diagnostics() *diagnostics.Hub {
 	return e.diag
 }
 
+func (e *Engine) Usage() *usage.Recorder {
+	return e.usage
+}
+
 func (e *Engine) GeoManager() *geo.Manager {
 	return e.geo.Load()
 }
@@ -237,13 +244,13 @@ func (e *Engine) ObserveProbe() (running bool, bootID string, revision uint64, r
 }
 
 // ObserveSubfetch 返回无锁只读的运行快照与订阅路由一致性判断，供 subfetch 使用。
-func (e *Engine) ObserveSubfetch() (running bool, homeDir, forward string, stillCurrent func() bool) {
+func (e *Engine) ObserveSubfetch() (status StatusResponse, homeDir string, stillCurrent func() bool) {
 	view := e.View()
 	if view == nil || !view.Status.Running {
-		return false, "", "", nil
+		return StatusResponse{}, "", nil
 	}
-	status := view.Status
-	return true, view.HomeDir, status.Forward, func() bool {
+	status = view.Status
+	return status, view.HomeDir, func() bool {
 		return e.subscriptionRouteCurrent(&status)
 	}
 }

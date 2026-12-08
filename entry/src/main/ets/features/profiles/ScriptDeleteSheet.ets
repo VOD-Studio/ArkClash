@@ -2,6 +2,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS,
   SHEET_TILE_SIZE } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 /**
  * 删除脚本的确认抽屉：红色图标块、标题和「不能撤销」说明，下方是待删脚本的预览；
@@ -29,7 +30,7 @@ export struct ScriptDeleteSheet {
   Hero() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.trash')).fontSize(24).fontColor([$r('app.color.status_error')])
+        SymbolIcon({ symbol: $r('sys.symbol.trash'), iconSize: 24, iconColor: $r('app.color.status_error') })
       }
       .width(48)
       .height(48)
@@ -61,14 +62,10 @@ export struct ScriptDeleteSheet {
   Preview() {
     Row({ space: 12 }) {
       Stack() {
-        SymbolGlyph(this.url === '' ? $r('sys.symbol.doc_text') : $r('sys.symbol.link'))
-          .fontSize(20)
-          .fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.url === '' ? $r('sys.symbol.doc_text') : $r('sys.symbol.link'), iconSize: 24, iconColor: this.appStyle.palette.brand })
       }
       .width(SHEET_TILE_SIZE)
       .height(SHEET_TILE_SIZE)
-      .borderRadius(SHEET_TILE_SIZE / 2)
-      .backgroundColor(this.appStyle.palette.brandSoft)
       Column({ space: 2 }) {
         Text(this.name)
           .fontFamily(this.appStyle.fontFamily)

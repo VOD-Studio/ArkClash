@@ -4,6 +4,7 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct ProfileSortSheet {
@@ -90,9 +91,7 @@ struct ProfileSortRow {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor($r('sys.color.font_primary'))
-        SymbolGlyph($r('sys.symbol.sort'))
-          .fontSize(24)
-          .fontColor([$r('sys.color.font_secondary')])
+        SymbolIcon({ symbol: $r('sys.symbol.sort'), iconSize: 24, iconColor: $r('sys.color.font_secondary') })
           .width(40)
           .height(56)
       }

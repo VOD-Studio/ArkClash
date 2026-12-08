@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const CHANGES_PY = path.join(ROOT, 'scripts/ci/changes.py');
+const FORMAT_NOTES_PY = path.join(ROOT, 'scripts/ci/format-release-notes.py');
+const NOTIFY_TG_PY = path.join(ROOT, 'scripts/ci/notify-telegram.py');
+
+function runChanges(files) {
+  const stdout = execFileSync('python3', [CHANGES_PY, '--files', ...files], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  const out = {};
+  for (const line of stdout.trim().split('\n')) {
+    const [k, v] = line.split('=');
+    out[k] = v === 'true';
+  }
+  return out;
+}
+
+function runChangesEnv(env) {
+  const stdout = execFileSync('python3', [CHANGES_PY], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  const out = {};
+  for (const line of stdout.trim().split('\n')) {
+    const [k, v] = line.split('=');
+    out[k] = v === 'true';
+  }
+  return out;
+}
+
+function runFormatNotes(args, input = '') {
+  return execFileSync('python3', [FORMAT_NOTES_PY, ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    input,
+  });
+}
+
+test('changes.py 仅改文档/官网时跳过 core 与 ui 构建，仅触发 website', () => {
+  assert.deepEqual(runChanges(['README.md', 'docs/ci.md', 'website/astro.config.mjs']), {
+    core: false,
+    ui: false,
+    build: false,
+    website: true,
+    deps: false,
+  });
+});
+
+test('changes.py 仅改 ArkTS UI 时只触发 ui 与 build，跳过 core-test', () => {
+  assert.deepEqual(runChanges(['entry/src/main/ets/features/tools/RunPage.ets']), {
+    core: false,
+    ui: true,
+    build: true,
+    website: false,
+    deps: false,
+  });
+});
+
+test('changes.py 改服务图标时同时触发 ui 与 website', () => {
+  assert.deepEqual(runChanges(['entry/src/main/resources/base/media/svc_openai.svg']), {
+    core: false,
+    ui: true,
+    build: true,
+    website: true,
+    deps: false,
+  });
+});
+
+test('changes.py 改 core Go 依赖时触发 core、build 与 deps', () => {
+  assert.deepEqual(runChanges(['core/go.sum']), {
+    core: true,
+    ui: false,
+    build: true,
+    website: false,
+    deps: true,
+  });
+});
+
+test('changes.py 遇到未登记根文件时保守触发完整构建', () => {
+  assert.deepEqual(runChanges(['some-new-root-config.toml']), {
+    core: true,
+    ui: true,
+    build: true,
+    website: false,
+    deps: false,
+  });
+});
+
+test('changes.py 同时识别 merge commit 与 squash 合并的 release-please 发版提交', () => {
+  const skipped = { core: false, ui: false, build: false, website: false, deps: false };
+  assert.deepEqual(
+    runChangesEnv({
+      EVENT: 'push',
+      HEAD_MESSAGE: 'Merge pull request #153 from VOD-Studio/release-please--branches--main',
+    }),
+    skipped
+  );
+  assert.deepEqual(
+    runChangesEnv({
+      EVENT: 'push',
+      HEAD_MESSAGE: 'chore(main): release 0.6.9 (#153)\n\nbody',
+    }),
+    skipped
+  );
+});
+
+test('format-release-notes.py 自动清洗 scope、SHA 链接、内部项与重复条目，且不含表情与安装包表', () => {
+  const raw = [
+    '## [0.7.0](https://github.com/VOD-Studio/ArkClash/compare/v0.6.9...v0.7.0) (2026-12-08)',
+    '',
+    '### 新增',
+    '',
+    '* **run:** 支持通知、音频、定位、画中画四种后台保活方式 ([e48f290](https://github.com/VOD-Studio/ArkClash/commit/e48f290))',
+    '* **toolchain:** 升级 Go 补丁脚本 ([1234567](https://github.com/VOD-Studio/ArkClash/commit/1234567))',
+    '* **run:** 支持通知、音频、定位、画中画四种后台保活方式。 ([abcdef1](https://github.com/VOD-Studio/ArkClash/commit/abcdef1))',
+    '',
+    '### 性能',
+    '',
+    '* **ui:** 异步采集界面进程内存 ([2345678](https://github.com/VOD-Studio/ArkClash/commit/2345678))',
+    '',
+    '### 修复',
+    '',
+    '* **home:** 已连接路由更新时保留出口结果 ([1d2fd81](https://github.com/VOD-Studio/ArkClash/commit/1d2fd81))',
+    '* **tests:** 修复宿主单测路径 ([3456789](https://github.com/VOD-Studio/ArkClash/commit/3456789))',
+    '',
+    '### 重构',
+    '',
+    '* **core:** 拆分内部引擎包 ([4567890](https://github.com/VOD-Studio/ArkClash/commit/4567890))',
+  ].join('\n');
+
+  const out = runFormatNotes(['--tag', 'v0.7.0', '--repo', 'VOD-Studio/ArkClash'], raw);
+  const top = out.split('<details>')[0];
+
+  assert.match(top, /### 新增功能\n\n- 支持通知、音频、定位、画中画四种后台保活方式/);
+  assert.match(top, /### 体验优化\n\n- 异步采集界面进程内存/);
+  assert.match(top, /### 问题修复\n\n- 已连接路由更新时保留出口结果/);
+  // 去重、隐藏内部 scope 与重构、不含英文 scope / SHA / 表情 / 安装包表。
+  assert.equal(top.match(/四种后台保活方式/g)?.length, 1);
+  assert.doesNotMatch(top, /toolchain|tests|重构|e48f290|\*\*run:\*\*|安装包说明|[✨⚡🐛📦]/u);
+  // 底部折叠保留完整技术变更与两个未签名包校验命令。
+  assert.match(out, /<summary>完整技术变更与校验方式<\/summary>/);
+  assert.match(out, /toolchain/);
+  assert.match(out, /ArkClash-0\.7\.0-unsigned\.hap/);
+  assert.match(out, /ArkClash-0\.7\.0-tablet-pc-unsigned\.hap/);
+  assert.doesNotMatch(out, /debug-signed/);
+
+  // 幂等：重复执行不二次嵌套。
+  const twice = runFormatNotes(['--tag', 'v0.7.0', '--repo', 'VOD-Studio/ArkClash'], out);
+  assert.equal(twice, out);
+});
+
+test('format-release-notes.py 优先采用手写版本说明文件，全内部提交时提供默认摘要', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-notes-'));
+  try {
+    const custom = path.join(dir, 'v0.7.0.md');
+    writeFileSync(custom, '### 新增功能\n\n- 全新四模式后台保活\n', 'utf8');
+    const out = runFormatNotes(
+      ['--tag', 'v0.7.0', '--repo', 'VOD-Studio/ArkClash', '--notes-file', custom],
+      '### 修复\n\n* **toolchain:** 内部修复 ([1234567](https://example.com/1234567))\n'
+    );
+    const top = out.split('<details>')[0];
+    assert.match(top, /全新四模式后台保活/);
+    assert.doesNotMatch(top, /内部修复/);
+
+    const fallback = runFormatNotes(
+      ['--tag', 'v0.7.1', '--repo', 'VOD-Studio/ArkClash'],
+      '### 修复\n\n* **toolchain:** 内部修复 ([1234567](https://example.com/1234567))\n'
+    );
+    assert.match(fallback.split('<details>')[0], /常规稳定性优化与问题修复/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notify-telegram.py 裁掉折叠技术明细、转义 HTML 并支持话题群与预发布开关', () => {
+  const runNotify = (args, env) =>
+    execFileSync('python3', [NOTIFY_TG_PY, ...args], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    });
+
+  const body = [
+    '<!-- arkclash-release-notes -->',
+    '### 新增功能',
+    '',
+    '- 支持 `v0.7` 主题与 **3 档**光感 <script>x&y</script>',
+    '- 查看 [说明](https://example.com/notes?a=1&b=2)',
+    '',
+    '<details>',
+    '<summary>完整技术变更与校验方式</summary>',
+    '',
+    '- **ci:** 内部脚本变更',
+    '</details>',
+  ].join('\n');
+
+  const dry = JSON.parse(
+    runNotify(['--dry-run'], {
+      TELEGRAM_CHAT_ID: '-1001234567890',
+      TELEGRAM_TOPIC_ID: '42',
+      RELEASE_TAG: 'v0.7.0',
+      RELEASE_URL: 'https://github.com/VOD-Studio/ArkClash/releases/tag/v0.7.0',
+      RELEASE_BODY: body,
+      RELEASE_PRERELEASE: 'false',
+    })
+  );
+  assert.equal(dry.chat_id, '-1001234567890');
+  assert.equal(dry.message_thread_id, 42);
+  assert.equal(dry.parse_mode, 'HTML');
+  assert.equal(dry.link_preview_options?.is_disabled, true);
+  assert.equal(dry.reply_markup?.inline_keyboard?.[0]?.[0]?.url, 'https://github.com/VOD-Studio/ArkClash/releases/tag/v0.7.0');
+  assert.match(dry.text, /^<b>ArkClash v0\.7\.0 正式发布<\/b>/);
+  assert.match(dry.text, /<b>新增功能<\/b>/);
+  assert.match(dry.text, /<code>v0\.7<\/code>/);
+  assert.match(dry.text, /<b>3 档<\/b>/);
+  assert.match(dry.text, /&lt;script&gt;x&amp;y&lt;\/script&gt;/);
+  assert.match(dry.text, /<a href="https:\/\/example\.com\/notes\?a=1&amp;b=2">说明<\/a>/);
+  assert.doesNotMatch(dry.text, /内部脚本变更|arkclash-release-notes|<details>/);
+
+  // 未配置凭证时安全跳过（退出码 0），不拖垮未配置的 fork。
+  const skippedNoSecret = runNotify([], {
+    TELEGRAM_BOT_TOKEN: '',
+    TELEGRAM_CHAT_ID: '',
+    RELEASE_TAG: 'v0.7.0',
+    RELEASE_PRERELEASE: 'false',
+  });
+  assert.match(skippedNoSecret, /跳过 Telegram 通知/);
+
+  // 关闭预发布通知时跳过 prerelease。
+  const skippedPre = runNotify([], {
+    TELEGRAM_BOT_TOKEN: 'dummy',
+    TELEGRAM_CHAT_ID: '-1001',
+    TELEGRAM_NOTIFY_PRERELEASE: 'false',
+    RELEASE_TAG: 'v0.7.0-beta.1',
+    RELEASE_PRERELEASE: 'true',
+  });
+  assert.match(skippedPre, /跳过 v0\.7\.0-beta\.1/);
+
+  // 超长正文按整行安全截断，不超过 Telegram 4096 上限。
+  const hugeBody = Array.from({ length: 200 }, (_, i) => `- 第 ${i} 条更新说明，包含足够长的内容用于验证截断边界`).join('\n');
+  const truncated = JSON.parse(
+    runNotify(['--dry-run'], {
+      TELEGRAM_CHAT_ID: '-1001',
+      TELEGRAM_TOPIC_ID: '',
+      RELEASE_TAG: 'v0.7.0-beta.2',
+      RELEASE_URL: 'https://github.com/VOD-Studio/ArkClash/releases/tag/v0.7.0-beta.2',
+      RELEASE_BODY: hugeBody,
+      RELEASE_PRERELEASE: 'true',
+    })
+  );
+  assert.equal('message_thread_id' in truncated, false);
+  assert.match(truncated.text, /^<b>ArkClash v0\.7\.0-beta\.2 预发布<\/b>/);
+  assert.match(truncated.text, /完整更新日志请查看发布页/);
+  assert.ok(truncated.text.length <= 4096);
+
+  // changes.py 将 notify-telegram.py 归为非构建脚本，不触发 HAP 重编。
+  assert.deepEqual(runChanges(['scripts/ci/notify-telegram.py', '.github/workflows/release.yml']), {
+    core: false,
+    ui: false,
+    build: false,
+    website: false,
+    deps: false,
+  });
+});

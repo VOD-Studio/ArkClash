@@ -1,4 +1,4 @@
-import { common, Configuration, systemConfiguration } from '@kit.AbilityKit';
+import { common, Configuration, ConfigurationConstant, systemConfiguration } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -20,6 +20,13 @@ export class AppearanceLifecycle {
     this.updateBars(true);
   };
   private readonly systemListener: systemConfiguration.UpdatedCallback = {
+    onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode): void => {
+      appAppearance.updateSystemColorMode(colorMode);
+      // 强制深/浅色模式下系统切换睡眠或深色模式可能改写状态栏前景色，需重新校准。
+      if (appAppearance.config.mode !== 'system') {
+        this.updateBars(false, true);
+      }
+    },
     onFontSizeScaleUpdated: (scale: number): void => appAppearance.updateSystemFontScale(scale)
   };
 
@@ -53,14 +60,18 @@ export class AppearanceLifecycle {
     this.appContext = undefined;
   }
 
-  configurationChanged(config: Configuration): void {
+  configurationChanged(config: Configuration, forceBars: boolean = false): void {
+    const previousBarDark = this.barDark;
     appAppearance.updateSystem(config);
-    this.updateBars();
+    // 若 transitionColors 已带动画更新过状态栏则不重复覆盖，否则在颜色变更或回前台时重新校准。
+    if (this.barDark === previousBarDark) {
+      this.updateBars(false, forceBars || config.colorMode !== undefined);
+    }
   }
 
-  private updateBars(animate: boolean = false): void {
+  private updateBars(animate: boolean = false, force: boolean = false): void {
     const win = this.win;
-    if (win === undefined || appAppearance.isDark === this.barDark) { return; }
+    if (win === undefined || (!force && appAppearance.isDark === this.barDark)) { return; }
     this.barDark = appAppearance.isDark;
     const ink = this.barDark ? '#FFFFFF' : '#000000';
     win.setWindowSystemBarProperties({ statusBarContentColor: ink, navigationBarContentColor: ink,

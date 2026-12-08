@@ -8,6 +8,7 @@ import { ProfileBatchResult } from './ProfileModels';
 import { ProfileStore } from './Profiles';
 import { ProfileResults } from './ProfileResults';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ComponentV2
 export struct ProfileImportSheet {
@@ -80,9 +81,7 @@ export struct ProfileImportSheet {
   @Builder
   ImportActions() {
     Button({ type: ButtonType.Circle }) {
-      SymbolGlyph(this.importingMany ? $r('sys.symbol.doc_text') : $r('sys.symbol.sort'))
-        .fontSize(HEADER_ICON_SIZE)
-        .fontColor([$r('sys.color.font_primary')])
+      SymbolIcon({ symbol: this.importingMany ? $r('sys.symbol.doc_text') : $r('sys.symbol.sort'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
     }
     .attributeModifier(HEADER_ACTION)
     .systemMaterial(this.appStyle.headerMaterial())
@@ -166,7 +165,7 @@ export struct ProfileImportSheet {
     }
     .height('100%')
     .width('100%')
-    .bindSheet($$this.resultShown, this.BatchResults(), { title: { title: $r('app.string.profile_import_batch') },
+    .bindSheet($$this.resultShown, this.BatchResults(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_import_batch') },
       preferType: SheetType.BOTTOM, height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
   }
 }

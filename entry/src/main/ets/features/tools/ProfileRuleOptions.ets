@@ -11,6 +11,7 @@ import { yamlPath } from '../../shared/profiles/Store';
 import { analyze, ProfileSummary, readSummary, SummaryGroup, SummaryProxy } from '../../shared/profiles/Summary';
 import { readConfigScripts, scriptBinding } from '../../shared/profiles/Scripts';
 import { SettingsSection } from './SettingsSection';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 interface MatchChoice {
   name: string;
@@ -162,7 +163,7 @@ export struct ProfileRuleOptions {
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.selectedTarget() === name) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([this.appStyle.palette.brand])
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: 18, iconColor: this.appStyle.palette.brand })
         }
       }.width('100%').padding({ left: 16, right: 16 })
     }.width('100%').height(56).accessibilitySelected(this.selectedTarget() === name)
@@ -200,7 +201,7 @@ export struct ProfileRuleOptions {
           }.width('100%').layoutWeight(1).scrollBar(BarState.Off).cachedCount(2)
         }
       }
-    }.width('100%').height('100%').enabled(!this.saving).padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
+    }.width('100%').height('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
   }
 
   @Builder
@@ -220,10 +221,9 @@ export struct ProfileRuleOptions {
                 Row({ space: 12 }) {
                   Text(addedRuleText(rule, this.label(rule))).fontFamily('monospace').fontSize(14).maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                  SymbolGlyph(this.standard.disabled.includes(rule.id) ?
-                    $r('sys.symbol.circle') : $r('sys.symbol.checkmark_circle_fill'))
-                    .fontSize(20).fontColor([this.standard.disabled.includes(rule.id) ?
-                      $r('sys.color.font_secondary') : this.appStyle.palette.brand])
+                  SymbolIcon({ symbol: this.standard.disabled.includes(rule.id) ?
+                    $r('sys.symbol.circle') : $r('sys.symbol.checkmark_circle_fill'), iconSize: 20, iconColor: this.standard.disabled.includes(rule.id) ?
+                      $r('sys.color.font_secondary') : this.appStyle.palette.brand })
                 }.width('100%')
               }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 12, right: 12 })
                 .accessibilitySelected(!this.standard.disabled.includes(rule.id))
@@ -236,7 +236,7 @@ export struct ProfileRuleOptions {
         this.openGlobalRules = true;
         this.globalsShown = false;
       })
-    }.width('100%').height('100%').enabled(!this.saving)
+    }.width('100%').height('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 20 })
   }
 
@@ -272,8 +272,9 @@ export struct ProfileRuleOptions {
 
   build() {
     Column() {
-      SettingsSection({ rows: (): void => this.Options() }).enabled(!this.saving)
+      SettingsSection({ rows: (): void => this.Options() })
       Column().bindSheet($$this.exitsShown, this.ExitSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.added_rules_exits') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onDisappear: (): void => {
@@ -283,10 +284,12 @@ export struct ProfileRuleOptions {
         }
       })
       Column().bindSheet($$this.targetShown, this.TargetSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: this.activeExit || $r('app.string.standard_match_target') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial()
       })
       Column().bindSheet($$this.globalsShown, this.GlobalSheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         title: { title: $r('app.string.standard_global_rules') }, height: SheetSize.LARGE,
         showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } },

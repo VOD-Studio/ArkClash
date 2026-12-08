@@ -69,7 +69,7 @@ async function fetchStatus(secret: string, timeoutMs: number): Promise<RuntimeSt
 }
 
 /** 只读取核心提交后的运行事实，controller 可达不等于转发已就绪。 */
-export async function probeCore(context: common.UIAbilityContext): Promise<RuntimeStatus | undefined> {
+export async function probeCore(context: common.Context): Promise<RuntimeStatus | undefined> {
   const runtime = await readRuntime(context.filesDir);
   return runtime === undefined ? undefined : fetchCurrentStatus(context.filesDir, runtime.secret, 1000);
 }

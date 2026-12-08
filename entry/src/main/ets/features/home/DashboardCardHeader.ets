@@ -7,24 +7,28 @@ export struct DashboardCardHeader {
   @Param title: ResourceStr = '';
   @Param glyph: string = 'profiles';
   @Param chevron: boolean = false;
+  // 卡片有跳转箭头但在编辑态需隐藏时，用 Visibility.Hidden 保留占位。
+  @Param chevronVisible: boolean = true;
 
   build() {
-    Row({ space: 8 }) {
-      AppGlyph({ name: this.glyph, iconSize: 18, iconColor: $r('sys.color.font_secondary') })
+    Row({ space: 6 }) {
+      AppGlyph({ name: this.glyph, iconSize: 16, iconColor: $r('sys.color.font_secondary') })
       Text(this.title)
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(15)
-        .lineHeight(20)
+        .fontSize(13)
+        .lineHeight(18)
+        .height(18)
         .fontWeight(600)
-        .fontColor($r('sys.color.font_primary'))
+        .fontColor($r('sys.color.font_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.chevron) {
-        AppGlyph({ name: 'chevronForward', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
+        AppGlyph({ name: 'chevronForward', iconSize: 14, iconColor: $r('sys.color.font_tertiary') })
+          .visibility(this.chevronVisible ? Visibility.Visible : Visibility.Hidden)
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 26 })
+    .height(18)
   }
 }

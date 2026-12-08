@@ -4,37 +4,45 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
-import { AppGlyph } from '../../components/AppGlyph';
+import { DiagnosticDnsRecord } from '../../client/Diagnostics';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
-import { DnsFilterSheet } from './DnsFilterSheet';
+import { EmptyKind } from '../../components/IllustratedEmpty';
+import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { LatestPill } from './LatestPill';
 import { DnsRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
 import { recordErrorText } from './RecordLabels';
 import { DnsRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
-import { RecordFacets } from './RecordLogic';
 import { dnsRecords, DnsRecordsStore } from './RecordStores';
+import { menuIcon } from '../../components/MenuIcon';
 
 @ComponentV2
 export struct DnsPage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param foreground: boolean = true;
+  @Event onAddRule: (target: string) => void = () => {};
+  @Event onRuleTest: (target: string) => void = () => {};
   @Local store: DnsRecordsStore = dnsRecords;
   @Local conn: Connection = connection;
   @Local shown: boolean = false;
   @Local searchShown: boolean = false;
   @Local detailsShown: boolean = false;
+  @Local actionsShown: boolean = false;
+  @Local actionRecord: DiagnosticDnsRecord | undefined = undefined;
   @Local preferencePending: boolean = false;
-  @Local filtersShown: boolean = false;
   @Local reduceMotion: boolean = true;
   private active: boolean = false;
   private generation: number = 0;
   private consumedNotice: number = 0;
-  private filterOpen: boolean = false;
   private detailOpen: boolean = false;
+  private actionOpen: boolean = false;
   private runtimeBoot: string = '';
   private runtimeRevision: number = 0;
   private runtimeReady: boolean = false;
@@ -50,6 +58,7 @@ export struct DnsPage {
     accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
     this.shown = false;
     this.syncLifecycle();
+    this.store.releaseRecords();
   }
 
   @Monitor('foreground', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision',
@@ -62,13 +71,14 @@ export struct DnsPage {
     const entering = visible && !this.active;
     if (visible !== this.active || changed || ready !== this.runtimeReady) {
       ++this.generation;
-      this.filtersShown = false;
     }
     this.active = visible;
     this.runtimeReady = ready;
     if (changed) { this.runtimeBoot = this.conn.bootId; this.runtimeRevision = this.conn.configRevision; }
     if (!visible || changed) {
       this.detailsShown = false;
+      this.actionsShown = false;
+      this.actionRecord = undefined;
       this.store.select('');
       this.store.clearNotice();
     }
@@ -133,6 +143,12 @@ export struct DnsPage {
   }
 
   @Computed
+  get emptyKind(): EmptyKind {
+    if (this.store.ready && (this.store.error !== '' || this.store.streamState === 'failed')) { return 'failed'; }
+    return this.store.ready && this.store.synced && this.store.totalRecords > 0 ? 'noMatch' : 'empty';
+  }
+
+  @Computed
   get emptyHint(): ResourceStr {
     if (!this.store.ready) { return $r('app.string.diagnostics_connect_hint'); }
     if (this.store.totalRecords > 0 && this.store.error === '' && this.store.synced) {
@@ -147,25 +163,63 @@ export struct DnsPage {
       $r('app.string.diagnostics_retry') : '';
   }
 
+  // 旧版本留下的筛选条件仍显示成可移除的胶囊，界面上不再提供新增入口。
   @Computed
   get hasActiveFilters(): boolean {
     return Object.keys(this.store.facets).some((key: string): boolean => this.store.facets[key].length > 0);
   }
 
-  @Computed
-  get filterSheetHeight(): Length {
-    return this.store.totalRecords > 0 || this.hasActiveFilters ? '70%' : 228;
-  }
-
-  private openFilters(): void {
-    if (!this.active || this.filtersShown || this.filterOpen || this.detailsShown || this.detailOpen) { return; }
-    this.filtersShown = true;
-  }
-
   private openDetails(id: string): void {
-    if (!this.active || this.filtersShown || this.filterOpen || this.detailsShown || this.detailOpen) { return; }
+    if (!this.active || this.detailsShown ||
+      this.detailOpen || this.actionsShown || this.actionOpen) { return; }
     this.store.select(id);
     this.detailsShown = this.store.selected !== undefined;
+  }
+
+  private openRowActions(record: DiagnosticDnsRecord): void {
+    if (!this.active || this.detailsShown ||
+      this.detailOpen || this.actionsShown || this.actionOpen) { return; }
+    this.actionRecord = record;
+    this.actionsShown = true;
+  }
+
+  private dnsActionHeader(record: DiagnosticDnsRecord): SheetObjectHeader {
+    return {
+      badgeText: record.domain !== '' ? record.domain.charAt(0).toUpperCase() : 'D',
+      badgeTint: 'brand',
+      title: record.domain,
+      subtitle: record.cached ? $r('app.string.diagnostics_cached') : (record.upstream || '—')
+    };
+  }
+
+  private dnsActionItems(record: DiagnosticDnsRecord): SheetActionItem[] {
+    const items: SheetActionItem[] = [
+      { key: 'copy', label: $r('app.string.records_action_copy_target'), icon: $r('sys.symbol.rectangle_on_rectangle') }
+    ];
+    if (record.answers.length > 0) {
+      items.push({ key: 'copyAnswers', label: $r('app.string.records_action_copy_answers'),
+        icon: $r('sys.symbol.doc_plaintext') });
+    }
+    if (record.domain !== '') {
+      items.push({ key: 'rule', label: $r('app.string.records_action_add_rule'), icon: $r('sys.symbol.list_bullet') });
+      items.push({ key: 'test', label: $r('app.string.records_action_test_address'), icon: $r('sys.symbol.scope') });
+    }
+    return items;
+  }
+
+  private handleActionSheet(key: string): void {
+    const record = this.actionRecord;
+    this.actionsShown = false;
+    if (record === undefined) { return; }
+    if (key === 'copy') {
+      this.copyText(record.domain);
+    } else if (key === 'copyAnswers') {
+      this.copyText(record.answers.join('\n'));
+    } else if (key === 'rule' && record.domain !== '') {
+      this.onAddRule(record.domain);
+    } else if (key === 'test' && record.domain !== '') {
+      this.onRuleTest(record.domain);
+    }
   }
 
   private async copyText(text: string): Promise<void> {
@@ -180,7 +234,7 @@ export struct DnsPage {
   }
 
   private async clearCache(): Promise<void> {
-    if (!this.active || !this.store.canAct || this.filtersShown || this.filterOpen || this.detailsShown || this.detailOpen) { return; }
+    if (!this.active || !this.store.canAct || this.detailsShown || this.detailOpen) { return; }
     await this.store.clearCache();
   }
 
@@ -200,35 +254,67 @@ export struct DnsPage {
   }
 
   @Builder
+  SearchHeading() {
+    // 搜索圆键原地向左伸展到返回键旁，盖住标题；标题栏高度、筛选条件和列表都不动。
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown || this.store.query !== '',
+      query: this.store.query,
+      placeholder: $r('app.string.diagnostics_search'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.store.query.trim() !== '' ? this.store.visibleRecords : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.closeSearch(); },
+      onQuery: (query: string): void => { this.store.setQuery(query); }
+    })
+  }
+
+  private closeSearch(): void {
+    this.searchShown = false;
+    if (this.store.query !== '') {
+      this.store.setQuery('');
+    }
+  }
+
+  // 系统返回：搜索开着时先收起搜索。
+  private closeSearchOnBack(): boolean {
+    if (!this.searchShown && this.store.query === '') {
+      return false;
+    }
+    this.closeSearch();
+    return true;
+  }
+
+  // 菜单内容按设计稿：只有「清空 DNS 缓存」。
+  @Builder
+  MoreMenu() {
+    Menu() {
+      MenuItem({
+        content: $r('app.string.diagnostics_clear_cache'),
+        startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath'))
+      })
+        .enabled(this.store.canAct)
+        .onClick((): void => { this.clearCache(); })
+    }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+  }
+
+  @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        if (this.store.actionPending) {
-          LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
-        } else {
-          AppGlyph({ name: 'sync', iconSize: HEADER_ICON_SIZE })
-        }
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .enabled(this.store.canAct)
-      .accessibilityText($r('app.string.diagnostics_clear_cache'))
-      .onClick((): void => { this.clearCache(); })
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({ name: 'search', iconSize: HEADER_ICON_SIZE })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_search'))
-      .onClick((): void => { this.searchShown = !this.searchShown; })
-      Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.slider_horizontal_2')).fontSize(HEADER_ICON_SIZE)
-          .fontColor([this.hasActiveFilters ? this.appStyle.palette.brand : $r('sys.color.font_primary')])
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.diagnostics_filters'))
-      .onClick((): void => { this.openFilters(); })
+      HeaderMoreButton({
+        menu: (): void => this.MoreMenu(),
+        label: $r('app.string.diagnostics_more'),
+        busy: this.store.actionPending,
+        motionEnabled: !this.reduceMotion
+      })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -236,22 +322,33 @@ export struct DnsPage {
   }
 
   @Builder
-  FilterSheet() {
-    DnsFilterSheet({ store: this.store, reduceMotion: this.reduceMotion,
-      onClose: (): void => { this.filtersShown = false; },
-      onApply: (facets: RecordFacets): void => {
-        if (this.active && this.filtersShown) {
-          this.store.setFacets(facets);
-          this.filtersShown = false;
-        }
-      } })
+  DetailSheet() {
+    DnsRecordDetails({
+      record: this.store.selected,
+      interruptions: this.store.interruptions,
+      dropped: this.store.dropped,
+      evicted: this.store.evicted,
+      onCopy: (text: string): void => { this.copyText(text); },
+      onAddRule: (target: string): void => {
+        this.detailsShown = false;
+        this.onAddRule(target);
+      },
+      onRuleTest: (target: string): void => {
+        this.detailsShown = false;
+        this.onRuleTest(target);
+      }
+    })
   }
 
   @Builder
-  DetailSheet() {
-    DnsRecordDetails({ record: this.store.selected, interruptions: this.store.interruptions,
-      dropped: this.store.dropped, evicted: this.store.evicted,
-      onCopy: (text: string): void => { this.copyText(text); } })
+  ActionSheetContent() {
+    if (this.actionRecord !== undefined) {
+      ObjectActionSheet({
+        header: this.dnsActionHeader(this.actionRecord),
+        actions: this.dnsActionItems(this.actionRecord),
+        onAction: (key: string): void => { this.handleActionSheet(key); }
+      })
+    }
   }
 
   @Builder
@@ -292,13 +389,6 @@ export struct DnsPage {
   @Builder
   FilterControls() {
     Column() {
-      if (this.searchShown || this.store.query !== '') {
-        Search({ value: this.store.query, placeholder: $r('app.string.diagnostics_search_hint') })
-          .textFont({ size: 16, family: this.appStyle.fontFamily }).placeholderFont({ size: 16, family: this.appStyle.fontFamily })
-          .accessibilityText($r('app.string.diagnostics_search'))
-          .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 6 })
-          .onChange((query: string): void => { this.store.setQuery(query); })
-      }
       if (this.hasActiveFilters) {
         RecordFilterChips({ facets: this.store.facets,
           onRemove: (field: string, option: string): void => { this.store.toggleFacet(field, option); } })
@@ -310,7 +400,8 @@ export struct DnsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
+      handleBack: (): boolean => this.closeSearchOnBack(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.syncLifecycle(); },
       pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.syncLifecycle(); }
@@ -318,11 +409,12 @@ export struct DnsPage {
       ScrollControls({ controls: (): void => this.FilterControls() }) {
         Stack({ alignContent: Alignment.Bottom }) {
           DnsRecordList({ store: this.store, active: this.shown && this.foreground, reduceMotion: this.reduceMotion,
-            onOpen: (id: string): void => { this.openDetails(id); } })
+            onOpen: (id: string): void => { this.openDetails(id); },
+            onActions: (record: DiagnosticDnsRecord): void => { this.openRowActions(record); } })
             .width('100%').height('100%')
           if (this.store.visibleRecords === 0) {
             Scroll() {
-              EmptyState({ icon: $r('sys.symbol.connection'), title: this.emptyTitle, hint: this.emptyHint,
+              EmptyState({ icon: $r('sys.symbol.connection'), kind: this.emptyKind, title: this.emptyTitle, hint: this.emptyHint,
                 actionLabel: this.emptyAction, onAction: (): void => { this.store.retry(); } })
             }
             .width('100%').height('100%')
@@ -339,16 +431,18 @@ export struct DnsPage {
           })
         }
         .layoutWeight(1).width('100%')
-        Column().bindSheet($$this.filtersShown, this.FilterSheet, {
-          detents: [this.filterSheetHeight, SheetSize.LARGE],
-          preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
-          onWillAppear: (): void => { this.filterOpen = true; },
-          onDisappear: (): void => { this.filterOpen = false; }
-        })
         Column().bindSheet($$this.detailsShown, this.DetailSheet, {
-          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
+        })
+        Column().bindSheet($$this.actionsShown, this.ActionSheetContent, {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          onWillAppear: (): void => { this.actionOpen = true; },
+          onDisappear: (): void => { this.actionOpen = false; this.actionRecord = undefined; }
         })
       }
     }

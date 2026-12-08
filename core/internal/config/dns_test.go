@@ -90,3 +90,39 @@ func TestDNSExtraOverridesKeepPolicyOrderAndUnsetFallbackFields(t *testing.T) {
 		t.Fatal("IPv4 prefix accepted in the IPv6 field")
 	}
 }
+
+func TestDNSOverrideMasterToggleAndDelayTimeout(t *testing.T) {
+	raw := mihomoConfig.DefaultRawConfig()
+	raw.DNS.NameServer = []string{"8.8.8.8"}
+	disabled := false
+	overrideServers := []string{"223.5.5.5"}
+	ApplyOverrides(raw, StartOptions{
+		Profile: "p1",
+		DNS: DNSOverrideSettings{
+			Revision: "rev-off",
+			Enabled:  &disabled,
+			Entries:  DNSOverrideEntries{Servers: &overrideServers},
+		},
+	})
+	if !slices.Equal(raw.DNS.NameServer, []string{"8.8.8.8"}) {
+		t.Fatalf("disabled DNS override must not modify profile servers, got %v", raw.DNS.NameServer)
+	}
+	enabled := true
+	ApplyOverrides(raw, StartOptions{
+		Profile: "p1",
+		DNS: DNSOverrideSettings{
+			Revision: "rev-on",
+			Enabled:  &enabled,
+			Entries:  DNSOverrideEntries{Servers: &overrideServers},
+		},
+	})
+	if !slices.Equal(raw.DNS.NameServer, overrideServers) {
+		t.Fatalf("enabled DNS override should apply servers, got %v", raw.DNS.NameServer)
+	}
+	for _, timeout := range []int{3000, 10000} {
+		general := GeneralSettings{Revision: "rev-timeout", DelayTimeout: timeout, LogLevel: "error"}
+		if err := general.Validate(); err != nil {
+			t.Fatalf("delay timeout %d should be valid: %v", timeout, err)
+		}
+	}
+}

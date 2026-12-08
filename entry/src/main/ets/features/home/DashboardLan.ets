@@ -1,28 +1,23 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
-import { getAllowLan, getProxyPort } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
-import { lanAddress } from './LanAddress';
-import { AppGlyph } from '../../components/AppGlyph';
-import { DashboardHeaderAction } from './DashboardHeaderAction';
-import { DASHBOARD_COOKIE6 } from './DashboardShapePaths';
+import { DashboardCardHeader } from './DashboardCardHeader';
+import { copyText } from './DashboardCopy';
+import { dashboardSettings, DashboardSettings } from './DashboardSettings';
+import { LanNetwork, lanNetwork } from '../../client/LanAddress';
 
 @ComponentV2
 export struct DashboardLan {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = false;
   @Param routeRevision: string = '';
   @Local conn: Connection = connection;
-  @Local address: string = '';
-  @Local port: number = 0;
-  @Local effectiveAllow: boolean = false;
-  @Local initialized: boolean = false;
-  @Local loading: boolean = false;
+  @Local settings: DashboardSettings = dashboardSettings;
+  @Local network?: LanNetwork = undefined;
   @Local failed: boolean = false;
-  @Local changing: boolean = false;
   private generation: number = 0;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
@@ -34,7 +29,7 @@ export struct DashboardLan {
     this.generation++;
   }
 
-  @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.configRevision')
+  @Monitor('visible', 'conn.state', 'routeRevision')
   sync(): void {
     this.refresh();
   }
@@ -44,180 +39,133 @@ export struct DashboardLan {
     if (!this.visible) {
       return;
     }
-    const cold = !this.initialized;
-    if (cold) {
-      this.loading = true;
-    }
     this.failed = false;
     try {
-      const address = await lanAddress();
-      if (generation !== this.generation) {
-        return;
-      }
-      this.address = address;
-      this.initialized = true;
-      if (this.conn.connected) {
-        const port = await getProxyPort(this.context.filesDir);
-        const allow = await getAllowLan(this.context.filesDir);
-        if (generation === this.generation) {
-          this.port = port;
-          this.effectiveAllow = allow;
-        }
-      } else {
-        this.port = 0;
-        this.effectiveAllow = false;
+      const network = await lanNetwork();
+      if (generation === this.generation) {
+        this.network = network;
       }
     } catch (e) {
       if (generation === this.generation) {
         this.failed = true;
-        this.initialized = true;
-      }
-    } finally {
-      if (generation === this.generation) {
-        this.loading = false;
       }
     }
   }
 
-  private async changeAllow(allow: boolean): Promise<void> {
-    if (!this.interactive || this.changing || allow === this.desired()) {
+  private address(): ResourceStr {
+    // 隐藏 IP 开关同时遮蔽内网 IP；刷新失败时保留已有的内网地址。
+    if (this.settings.hideIp) {
+      return '*****';
+    }
+    if (this.network !== undefined) {
+      return this.network.address || $r('app.string.no_network');
+    }
+    return this.failed ? $r('app.string.dash_lan_failed') : '';
+  }
+
+  private networkName(): ResourceStr {
+    if (this.failed) {
+      return $r('app.string.dash_retry');
+    }
+    if (this.network?.bearer === 'wifi') {
+      return this.network.ssid === '' ? 'Wi-Fi' : `Wi-Fi · ${this.network.ssid}`;
+    }
+    if (this.network?.bearer === 'ethernet') {
+      return $r('app.string.dash_lan_ethernet');
+    }
+    return this.network?.bearer === 'cellular' ? $r('app.string.dash_lan_cellular') : '—';
+  }
+
+  private tap(): void {
+    if (!this.interactive) {
       return;
     }
-    const previous = this.effectiveAllow;
-    this.changing = true;
-    this.effectiveAllow = allow;
-    try {
-      await this.conn.changeAllowLan(allow);
-      if (this.conn.connected) {
-        if (this.port <= 0) {
-          this.port = await getProxyPort(this.context.filesDir);
-        }
-        const effective = await getAllowLan(this.context.filesDir);
-        this.effectiveAllow = effective;
-        if (effective !== allow) {
-          throw new Error('allow-lan not applied');
-        }
-      }
-    } catch (e) {
-      this.effectiveAllow = previous;
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_lan_failed') });
-    } finally {
-      this.changing = false;
-    }
-  }
-
-  private desired(): boolean {
-    return this.conn.allowLan ?? this.effectiveAllow;
-  }
-
-  private proxyReady(): boolean {
-    return this.conn.connected && this.effectiveAllow && this.port > 0 && !this.failed;
-  }
-
-  private async copy(): Promise<void> {
-    if (!this.interactive || this.address === '' || (!this.initialized && this.loading) || this.failed) {
-      return;
-    }
-    const text = this.proxyReady() ? `${this.address}:${this.port}` : this.address;
-    try {
-      await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.copied') });
-    } catch (e) {
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_copy_failed') });
+    if (this.failed) {
+      this.refresh();
+    } else if (!this.settings.hideIp && this.network !== undefined && this.network.address !== '') {
+      copyText(this.getUIContext(), this.network.address);
     }
   }
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        AppGlyph({ name: 'devices', iconSize: 18, iconColor: $r('sys.color.font_secondary') })
-        Text($r('app.string.card_lan_ip'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .lineHeight(20)
-          .fontWeight(600)
-          .layoutWeight(1)
-        DashboardHeaderAction({ glyph: 'copy', actionLabel: $r('app.string.dash_copy_address'), xShift: 8,
-          active: this.interactive && this.address !== '' && !this.failed,
-          onPress: (): void => { this.copy(); } })
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 26 })
-      if (!this.initialized && this.loading) {
-        Row()
-          .width('58%')
-          .height(28)
-          .borderRadius(6)
-          .backgroundColor(this.appStyle.palette.track)
-          .opacity(0.55)
-          .margin({ top: 15, bottom: 3 })
-      } else {
-        Text(this.failed && this.address === '' ? $r('app.string.dash_lan_failed') :
-          this.address || $r('app.string.no_network'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(28)
-          .minFontSize(21)
-          .maxFontSize(28)
-          .lineHeight(34)
-          .fontWeight(FontWeight.Bold)
-          .fontFeature('"tnum" on')
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 12 })
-      }
+      DashboardCardHeader({ title: $r('app.string.card_lan_ip'), glyph: 'devices' })
       Row({ space: 12 }) {
-        Stack() {
-          if (this.desired()) {
-            Shape() {
-              Path().commands(DASHBOARD_COOKIE6).fill(this.appStyle.palette.brand).strokeWidth(0)
-            }
-            .viewPort({ x: '0px', y: '0px', width: '100px', height: '100px' })
-            .width(38)
-            .height(38)
-          } else {
-            Circle({ width: 38, height: 38 }).fill(this.appStyle.palette.cardBackground).strokeWidth(0)
-          }
-          AppGlyph({ name: 'wifi', iconSize: 19,
-            iconColor: this.desired() ? Color.White : $r('sys.color.font_secondary') })
-        }
-        .width(38)
-        .height(38)
         Column() {
-          Text($r('app.string.lan_proxy'))
+          if (this.network === undefined && !this.failed && !this.settings.hideIp) {
+            Row() {
+              Row()
+                .width(148)
+                .height(18)
+                .borderRadius(4)
+                .backgroundColor(this.appStyle.palette.track)
+                .opacity(0.55)
+            }
+            .width('100%')
+            .height(24)
+            .alignItems(VerticalAlign.Center)
+          } else {
+            Text(this.address())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(19)
+              .minFontSize(14)
+              .maxFontSize(19)
+              .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+              .lineHeight(24)
+              .height(24)
+              .width('100%')
+              .fontWeight(600)
+              .letterSpacing(-0.2)
+              .fontFeature('"tnum" on')
+              .fontColor(this.failed && this.network === undefined && !this.settings.hideIp ?
+                $r('app.color.status_error') : $r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          Text(this.networkName())
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(600)
-          Text(this.proxyReady() ? `${this.address}:${this.port}` : this.desired() ?
-            $r('app.string.lan_proxy_pending') : $r('app.string.lan_proxy_off'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontSize(13)
+            .lineHeight(18)
+            .height(18)
+            .width('100%')
+            .fontColor(this.failed ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 3 })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.desired() })
-          .enabled(this.interactive && !this.changing)
-          .onChange((allow: boolean): void => { this.changeAllow(allow); })
+        // 右侧 IPv6 状态胶囊：整行布局下与地址并排，完整展示 Wi-Fi 名称且高度紧凑。
+        Row({ space: 5 }) {
+          Row()
+            .width(6)
+            .height(6)
+            .borderRadius(3)
+            .backgroundColor(this.network?.ipv6 ? $r('app.color.success_foreground') : $r('sys.color.font_tertiary'))
+            .animation({ duration: this.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
+          Text(this.network?.ipv6 ? $r('app.string.dash_lan_ipv6') : $r('app.string.dash_lan_no_ipv6'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(16)
+            .height(16)
+            .fontWeight(600)
+            .fontColor(this.network?.ipv6 ? $r('app.color.success_foreground') : $r('sys.color.font_tertiary'))
+            .maxLines(1)
+        }
+        .height(26)
+        .padding({ left: 10, right: 10 })
+        .borderRadius(13)
+        .backgroundColor(this.network?.ipv6 ? $r('app.color.success_soft') : this.appStyle.palette.tileBackground)
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .padding({ left: 10, right: 12, top: 10, bottom: 10 })
-      .borderRadius(20)
-      .backgroundColor(this.appStyle.palette.tileBackground)
-      .margin({ top: 14 })
-      if (this.failed && this.address === '') {
-        Button($r('app.string.dash_retry'))
-          .fontFamily(this.appStyle.fontFamily)
-          .enabled(this.interactive && !this.loading)
-          .onClick((): void => { this.refresh(); })
-          .margin({ top: 8 })
-      }
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: 12 })
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
+    .accessibilityDescription($r('app.string.dash_copy_address'))
+    .onClick((): void => { this.tap(); })
   }
 }

@@ -297,10 +297,6 @@
       "value": "Download failed: %s"
     },
     {
-      "name": "proxies_empty",
-      "value": "Proxy groups are on the way"
-    },
-    {
       "name": "proxies_empty_hint",
       "value": "Choose nodes and run delay tests here."
     },
@@ -525,16 +521,16 @@
       "value": "Available after connecting"
     },
     {
-      "name": "card_status",
-      "value": "Status"
+      "name": "dash_last_latency",
+      "value": "Last latency"
     },
     {
-      "name": "card_speed",
-      "value": "Network speed"
+      "name": "dash_latency",
+      "value": "Latency"
     },
     {
-      "name": "card_mode",
-      "value": "Outbound mode"
+      "name": "card_exit",
+      "value": "Exit"
     },
     {
       "name": "card_profile",
@@ -593,12 +589,8 @@
       "value": "Tap the button to connect"
     },
     {
-      "name": "chip_running",
-      "value": "Running"
-    },
-    {
-      "name": "uptime_label",
-      "value": "Uptime"
+      "name": "bar_traffic_stale",
+      "value": "Traffic not updated"
     },
     {
       "name": "connect_time_label",
@@ -663,10 +655,6 @@
     {
       "name": "usage_warn_expired",
       "value": "Subscription expired"
-    },
-    {
-      "name": "group_count_unit",
-      "value": "groups"
     },
     {
       "name": "exit_local",
@@ -739,6 +727,14 @@
     {
       "name": "card_memory",
       "value": "Memory"
+    },
+    {
+      "name": "card_traffic_usage",
+      "value": "Data usage"
+    },
+    {
+      "name": "dash_usage_today",
+      "value": "Today"
     },
     {
       "name": "mem_core",
@@ -973,16 +969,12 @@
       "value": "Copy IP"
     },
     {
-      "name": "dash_delay_timeout",
-      "value": "Node check timed out"
-    },
-    {
       "name": "dash_done",
       "value": "Done"
     },
     {
       "name": "dash_drag_hint",
-      "value": "Drag to reorder, or use the Move up and Move down buttons"
+      "value": "Touch and hold a card, then drag to reorder"
     },
     {
       "name": "dash_edit_cards",
@@ -1014,7 +1006,7 @@
     },
     {
       "name": "dash_hide_ip",
-      "value": "Hide exit IP"
+      "value": "Hide IP"
     },
     {
       "name": "dash_lan_failed",
@@ -1027,10 +1019,6 @@
     {
       "name": "dash_mode_failed",
       "value": "Mode change failed. The last confirmed mode is shown."
-    },
-    {
-      "name": "dash_mode_pending",
-      "value": "Applying mode…"
     },
     {
       "name": "dash_move_down",
@@ -1061,20 +1049,12 @@
       "value": "Subscription profile"
     },
     {
-      "name": "dash_profile_switch",
-      "value": "Switch"
-    },
-    {
       "name": "dash_profile_updated",
       "value": "Updated %s"
     },
     {
       "name": "dash_profile_usage",
       "value": "%d%% used"
-    },
-    {
-      "name": "dash_proxy_running",
-      "value": "Local proxy running"
     },
     {
       "name": "dash_remove",
@@ -1197,10 +1177,6 @@
       "value": "Last 30 seconds · blank sections were not sampled"
     },
     {
-      "name": "dash_tun_running",
-      "value": "VPN running"
-    },
-    {
       "name": "dash_ui_pss_swap",
       "value": "UI PSS + SwapPss"
     },
@@ -1283,6 +1259,10 @@
     {
       "name": "dash_vpn_open",
       "value": "Open"
+    },
+    {
+      "name": "dash_vpn_pss_swap",
+      "value": "VPN process PSS + SwapPss"
     },
     {
       "name": "dash_vpn_rss",
@@ -1517,10 +1497,6 @@
       "value": "The node changed, but connection cleanup failed. Existing connections may still use the previous node."
     },
     {
-      "name": "proxy_clear_search",
-      "value": "Clear search"
-    },
-    {
       "name": "proxy_collapse_group",
       "value": "Collapse group"
     },
@@ -1539,10 +1515,6 @@
     {
       "name": "proxy_density_standard",
       "value": "Standard"
-    },
-    {
-      "name": "proxy_direct_empty",
-      "value": "Direct mode is active. Change outbound mode on the dashboard."
     },
     {
       "name": "proxy_dynamic_offline",
@@ -1585,10 +1557,6 @@
       "value": "Icon only"
     },
     {
-      "name": "proxy_jump_group",
-      "value": "Jump to group"
-    },
-    {
       "name": "proxy_layout_density",
       "value": "Grid layout"
     },
@@ -1599,10 +1567,6 @@
     {
       "name": "proxy_load_failed",
       "value": "Could not load proxy groups"
-    },
-    {
-      "name": "proxy_load_failed_hint",
-      "value": "Check the connection or profile and retry."
     },
     {
       "name": "proxy_loading",
@@ -1658,7 +1622,7 @@
     },
     {
       "name": "proxy_search_empty_hint",
-      "value": "Search by name and type; all words must match."
+      "value": "Search by name or type"
     },
     {
       "name": "proxy_selection_failed",
@@ -1905,18 +1869,6 @@
       "value": "IP organization"
     },
     {
-      "name": "dash_card_description_status",
-      "value": "Outbound IP and runtime status"
-    },
-    {
-      "name": "dash_card_description_connections",
-      "value": "Active connections, recent requests, and DNS query counts"
-    },
-    {
-      "name": "dash_card_description_memory",
-      "value": "UI and core memory measurements"
-    },
-    {
       "name": "proxy_menu_size",
       "value": "Size"
     },
@@ -1933,16 +1885,16 @@
       "value": "Tight"
     },
     {
-      "name": "proxy_groups",
-      "value": "Proxy group"
-    },
-    {
       "name": "proxy_search_close",
       "value": "Cancel search"
     },
     {
       "name": "dash_rules",
       "value": "Rules"
+    },
+    {
+      "name": "dash_total_pss_swap",
+      "value": "Total PSS + SwapPss"
     },
     {
       "name": "dash_total_rss",
@@ -1999,10 +1951,6 @@
     {
       "name": "dash_used_short",
       "value": "used"
-    },
-    {
-      "name": "dash_profile_updated_prefix",
-      "value": "Updated "
     },
     {
       "name": "dash_service_shown",
@@ -2238,7 +2186,7 @@
     },
     {
       "name": "diagnostics_close_all",
-      "value": "Close all"
+      "value": "Close all connections"
     },
     {
       "name": "diagnostics_close_all_hint",
@@ -3886,7 +3834,7 @@
     },
     {
       "name": "local_proxy_title",
-      "value": "Proxies"
+      "value": "Local nodes"
     },
     {
       "name": "local_proxy_add",
@@ -4054,7 +4002,7 @@
     },
     {
       "name": "proxy_filters_title",
-      "value": "Filters"
+      "value": "Proxy filters"
     },
     {
       "name": "proxy_filter_label",
@@ -4154,7 +4102,7 @@
     },
     {
       "name": "icon_sets_title",
-      "value": "Icon Sets"
+      "value": "Icon library"
     },
     {
       "name": "icon_sets_empty",
@@ -5633,6 +5581,14 @@
       "value": "DNS"
     },
     {
+      "name": "dash_conn_failed",
+      "value": "Failed %d"
+    },
+    {
+      "name": "dash_conn_cached",
+      "value": "Cached %s"
+    },
+    {
       "name": "tools_run",
       "value": "Run"
     },
@@ -5643,6 +5599,102 @@
     {
       "name": "run_keep_alive",
       "value": "Background keep-alive"
+    },
+    {
+      "name": "run_keep_mode",
+      "value": "Keep-alive mode"
+    },
+    {
+      "name": "run_keep_mode_notice",
+      "value": "Notice"
+    },
+    {
+      "name": "run_keep_mode_audio",
+      "value": "Audio"
+    },
+    {
+      "name": "run_keep_mode_location",
+      "value": "Location"
+    },
+    {
+      "name": "run_keep_mode_pip",
+      "value": "PiP"
+    },
+    {
+      "name": "run_keep_preview_audio_sub",
+      "value": "Silent mix · Media session"
+    },
+    {
+      "name": "run_keep_preview_location_sub",
+      "value": "Low-power background location"
+    },
+    {
+      "name": "run_keep_preview_location_off",
+      "value": "System location service is off"
+    },
+    {
+      "name": "run_keep_preview_pip_sub",
+      "value": "Auto on background"
+    },
+    {
+      "name": "run_keep_pip_active",
+      "value": "PiP keep-alive active"
+    },
+    {
+      "name": "run_keep_pip_open",
+      "value": "Open PiP"
+    },
+    {
+      "name": "run_keep_pip_close",
+      "value": "Close PiP"
+    },
+    {
+      "name": "run_keep_pip_failed",
+      "value": "PiP is unavailable or disabled in system settings"
+    },
+    {
+      "name": "run_keep_pip_removed",
+      "value": "PiP closed; restores on next connection"
+    },
+    {
+      "name": "run_keep_audio_removed",
+      "value": "Paused in media controls; restores on next connection"
+    },
+    {
+      "name": "run_keep_audio_unsupported",
+      "value": "Audio keep-alive is unsupported on this device"
+    },
+    {
+      "name": "run_keep_location_unsupported",
+      "value": "Location keep-alive is unsupported on this device"
+    },
+    {
+      "name": "run_keep_location_service_off",
+      "value": "Turn on system location services first"
+    },
+    {
+      "name": "run_keep_suspended_low_speed",
+      "value": "Paused by system due to low traffic"
+    },
+    {
+      "name": "run_keep_suspended_audio_idle",
+      "value": "Paused by system while audio is inactive"
+    },
+    {
+      "name": "run_keep_suspended_audio_mute",
+      "value": "Paused by system for silent playback"
+    },
+    {
+      "name": "run_keep_suspended_location_idle",
+      "value": "Paused by system while location is inactive"
+    },
+    {
+      "name": "run_keep_suspended_not_moved",
+      "value": "Paused by system while device is stationary"
+    },
+    {
+      "name": "run_keep_suspended_unauthorized",
+      "value": "Paused by system due to missing permission"
     },
     {
       "name": "run_channel_task_keeping",
@@ -5673,8 +5725,296 @@
       "value": "Required for progress notification"
     },
     {
+      "name": "run_permission_location",
+      "value": "Background location"
+    },
+    {
+      "name": "run_permission_location_hint",
+      "value": "Set to Always allow for background keep-alive"
+    },
+    {
+      "name": "run_permission_foreground_only",
+      "value": "While in use"
+    },
+    {
+      "name": "run_permission_location_denied",
+      "value": "Background location permission (Always allow) is required"
+    },
+    {
+      "name": "permission_location_reason",
+      "value": "Used to keep the proxy connection alive in location keep-alive mode without recording or uploading coordinates"
+    },
+    {
+      "name": "permission_location_bg_reason",
+      "value": "Used to keep the proxy connection alive via low-power location updates while the app is in the background"
+    },
+    {
       "name": "run_permission_authorize",
       "value": "Allow"
+    },
+    {
+      "name": "dash_quota_total",
+      "value": "%s total"
+    },
+    {
+      "name": "dash_groups_more",
+      "value": "%d more groups"
+    },
+    {
+      "name": "dash_node_count",
+      "value": "%d nodes"
+    },
+    {
+      "name": "dash_test_all",
+      "value": "Test all"
+    },
+    {
+      "name": "dash_test_after_connect",
+      "value": "Connect before testing"
+    },
+    {
+      "name": "dash_connect_failed",
+      "value": "Connection failed"
+    },
+    {
+      "name": "dash_svc_untested",
+      "value": "Untested"
+    },
+    {
+      "name": "dash_svc_restricted",
+      "value": "Limited"
+    },
+    {
+      "name": "dash_svc_blocked",
+      "value": "Blocked"
+    },
+    {
+      "name": "dash_svc_region",
+      "value": "No region"
+    },
+    {
+      "name": "dash_svc_originals",
+      "value": "Originals"
+    },
+    {
+      "name": "dash_svc_soon",
+      "value": "Soon"
+    },
+    {
+      "name": "dash_svc_unavailable",
+      "value": "Unavailable"
+    },
+    {
+      "name": "dash_svc_available",
+      "value": "OK"
+    },
+    {
+      "name": "dash_svc_busy",
+      "value": "Busy"
+    },
+    {
+      "name": "dash_svc_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "dash_check_after_connect",
+      "value": "Connect before checking"
+    },
+    {
+      "name": "dash_service_count",
+      "value": "%d checks"
+    },
+    {
+      "name": "dash_service_manage_title",
+      "value": "Manage services"
+    },
+    {
+      "name": "dash_service_manage_hint",
+      "value": "The first 4 show on the home page"
+    },
+    {
+      "name": "dash_exit_after_connect",
+      "value": "Shown after connecting"
+    },
+    {
+      "name": "dash_exit_hint",
+      "value": "Tap to view exit IP details"
+    },
+    {
+      "name": "dash_copied_value",
+      "value": "Copied %s"
+    },
+    {
+      "name": "dash_vpn_off",
+      "value": "Off"
+    },
+    {
+      "name": "dash_quota_with_days",
+      "value": "of %s · %d d"
+    },
+    {
+      "name": "dash_profile_hint",
+      "value": "Tap to view profile details"
+    },
+    {
+      "name": "dash_lan_port",
+      "value": "Port %d"
+    },
+    {
+      "name": "dash_lan_no_port",
+      "value": "No port open"
+    },
+    {
+      "name": "dash_lan_on",
+      "value": "On"
+    },
+    {
+      "name": "dash_lan_ethernet",
+      "value": "Ethernet"
+    },
+    {
+      "name": "dash_lan_cellular",
+      "value": "Cellular"
+    },
+    {
+      "name": "dash_lan_ipv6",
+      "value": "IPv6 available"
+    },
+    {
+      "name": "dash_lan_no_ipv6",
+      "value": "IPv6 unavailable"
+    },
+    {
+      "name": "dash_lan_proxy_hint",
+      "value": "Tap to copy the proxy address when active"
+    },
+    {
+      "name": "dash_all_added",
+      "value": "All cards added"
+    },
+    {
+      "name": "dash_records",
+      "value": "Connection log"
+    },
+    {
+      "name": "proxy_select_node",
+      "value": "Select this node"
+    },
+    {
+      "name": "proxy_pin_node",
+      "value": "Pin as preferred"
+    },
+    {
+      "name": "proxy_type_selector",
+      "value": "Manual"
+    },
+    {
+      "name": "proxy_type_urltest",
+      "value": "Auto test"
+    },
+    {
+      "name": "proxy_type_fallback",
+      "value": "Fallback"
+    },
+    {
+      "name": "proxy_type_loadbalance",
+      "value": "Load balance"
+    },
+    {
+      "name": "proxy_direct_node",
+      "value": "No proxy"
+    },
+    {
+      "name": "proxy_delay_short",
+      "value": "%d ms"
+    },
+    {
+      "name": "proxy_region_groups",
+      "value": "Groups and direct"
+    },
+    {
+      "name": "proxy_region_other",
+      "value": "Other regions"
+    },
+    {
+      "name": "proxy_region_count",
+      "value": "%d"
+    },
+    {
+      "name": "proxy_direct_title",
+      "value": "Direct mode is on"
+    },
+    {
+      "name": "proxy_direct_hint",
+      "value": "Selections apply in rule mode"
+    },
+    {
+      "name": "proxy_switch_rule",
+      "value": "Use rules"
+    },
+    {
+      "name": "proxy_rule_switched",
+      "value": "Switched to rule mode"
+    },
+    {
+      "name": "proxy_offline_title",
+      "value": "Not connected"
+    },
+    {
+      "name": "proxy_offline_hint",
+      "value": "Saved now, applied on connect"
+    },
+    {
+      "name": "proxy_no_profile_hint",
+      "value": "Import a subscription or file"
+    },
+    {
+      "name": "proxy_core_idle",
+      "value": "Core is not running"
+    },
+    {
+      "name": "proxy_core_idle_hint",
+      "value": "Start it to read proxy groups"
+    },
+    {
+      "name": "proxy_read_failed",
+      "value": "Could not load"
+    },
+    {
+      "name": "proxy_read_failed_hint",
+      "value": "Check the connection or profile"
+    },
+    {
+      "name": "proxy_groups_empty",
+      "value": "No proxy groups"
+    },
+    {
+      "name": "proxy_groups_empty_hint",
+      "value": "Try another profile"
+    },
+    {
+      "name": "proxy_toast_tested",
+      "value": "Test finished"
+    },
+    {
+      "name": "proxy_toast_test_offline",
+      "value": "Connect before testing"
+    },
+    {
+      "name": "proxy_toast_on_connect",
+      "value": "Applies on connect"
+    },
+    {
+      "name": "proxy_toast_on_rule",
+      "value": "Applies in rule mode"
+    },
+    {
+      "name": "proxy_toast_pinned",
+      "value": "Pinned as preferred"
+    },
+    {
+      "name": "proxy_toast_unpinned",
+      "value": "Preference cleared"
     },
     {
       "name": "event_app_launch",
@@ -6375,6 +6715,1510 @@
     {
       "name": "event_field_build",
       "value": "Core build-id"
+    },
+    {
+      "name": "header_search_clear",
+      "value": "Clear search"
+    },
+    {
+      "name": "header_search_close",
+      "value": "Close search"
+    },
+    {
+      "name": "tools_search_placeholder",
+      "value": "Search settings"
+    },
+    {
+      "name": "tools_search_empty_title",
+      "value": "No matching settings"
+    },
+    {
+      "name": "tools_search_empty_hint",
+      "value": "Try a different keyword"
+    },
+    {
+      "name": "tools_group_records",
+      "value": "Records"
+    },
+    {
+      "name": "tools_group_daily",
+      "value": "Daily"
+    },
+    {
+      "name": "tools_group_rules",
+      "value": "Rules"
+    },
+    {
+      "name": "tools_group_network_kernel",
+      "value": "Network & Core"
+    },
+    {
+      "name": "tools_requests",
+      "value": "Requests"
+    },
+    {
+      "name": "tools_traffic_stats",
+      "value": "Traffic Stats"
+    },
+    {
+      "name": "tools_lan_sharing",
+      "value": "LAN Sharing"
+    },
+    {
+      "name": "tools_rule_test",
+      "value": "Rule Test"
+    },
+    {
+      "name": "tools_extensions",
+      "value": "Extensions"
+    },
+    {
+      "name": "tools_dns_settings",
+      "value": "DNS"
+    },
+    {
+      "name": "tools_speed_sub",
+      "value": "Latency & Subscription"
+    },
+    {
+      "name": "tools_kernel_resources",
+      "value": "Core & Resources"
+    },
+    {
+      "name": "tools_failed_count",
+      "value": "%d failed"
+    },
+    {
+      "name": "tools_today_usage",
+      "value": "Today %s"
+    },
+    {
+      "name": "tools_run_foreground_only",
+      "value": "Foreground only"
+    },
+    {
+      "name": "tools_access_whitelist",
+      "value": "Allowlist · %d"
+    },
+    {
+      "name": "tools_access_blacklist",
+      "value": "Blocklist · %d"
+    },
+    {
+      "name": "tools_state_off",
+      "value": "Off"
+    },
+    {
+      "name": "tools_lan_enabled",
+      "value": "On · %d"
+    },
+    {
+      "name": "tools_count_rules",
+      "value": "%d"
+    },
+    {
+      "name": "tools_count_items",
+      "value": "%d items"
+    },
+    {
+      "name": "tools_count_units",
+      "value": "%d"
+    },
+    {
+      "name": "tools_count_sets",
+      "value": "%d sets"
+    },
+    {
+      "name": "tools_dns_overridden",
+      "value": "Overridden"
+    },
+    {
+      "name": "tools_dns_follow",
+      "value": "Follow profile"
+    },
+    {
+      "name": "tools_backup_webdav_bound",
+      "value": "WebDAV bound"
+    },
+    {
+      "name": "tools_about_update_available",
+      "value": "Update available"
+    },
+    {
+      "name": "tools_coming_soon",
+      "value": "Coming soon"
+    },
+    {
+      "name": "tools_search_item_auto_connect",
+      "value": "Connect on launch"
+    },
+    {
+      "name": "tools_search_item_background_keep",
+      "value": "Background keepalive"
+    },
+    {
+      "name": "tools_search_item_trusted_wifi",
+      "value": "Trusted Wi-Fi"
+    },
+    {
+      "name": "tools_search_item_live_window",
+      "value": "Live window"
+    },
+    {
+      "name": "tools_search_item_whitelist",
+      "value": "Allowlist & Blocklist"
+    },
+    {
+      "name": "tools_search_item_lan_allow",
+      "value": "Allow LAN"
+    },
+    {
+      "name": "tools_search_item_port",
+      "value": "Port"
+    },
+    {
+      "name": "tools_search_item_auth",
+      "value": "Authentication"
+    },
+    {
+      "name": "tools_search_item_display_mode",
+      "value": "Display mode"
+    },
+    {
+      "name": "tools_search_item_accent_color",
+      "value": "Accent color"
+    },
+    {
+      "name": "tools_search_item_font_size",
+      "value": "Text size"
+    },
+    {
+      "name": "tools_search_item_glass",
+      "value": "Glass material"
+    },
+    {
+      "name": "tools_search_item_ipv6",
+      "value": "IPv6"
+    },
+    {
+      "name": "tools_search_item_dns_hijack",
+      "value": "DNS hijacking"
+    },
+    {
+      "name": "tools_search_item_mtu",
+      "value": "MTU"
+    },
+    {
+      "name": "tools_search_item_stack",
+      "value": "TUN stack"
+    },
+    {
+      "name": "tools_search_item_fakeip",
+      "value": "Fake-IP"
+    },
+    {
+      "name": "tools_search_item_hosts",
+      "value": "Hosts"
+    },
+    {
+      "name": "tools_search_item_test_url",
+      "value": "Latency test URL"
+    },
+    {
+      "name": "tools_search_item_test_timeout",
+      "value": "Latency test timeout"
+    },
+    {
+      "name": "tools_search_item_ua",
+      "value": "User-Agent"
+    },
+    {
+      "name": "tools_search_item_sub_auto",
+      "value": "Subscription auto-update"
+    },
+    {
+      "name": "tools_search_item_log_level",
+      "value": "Log level"
+    },
+    {
+      "name": "tools_search_item_capture_log",
+      "value": "Capture logs"
+    },
+    {
+      "name": "tools_search_item_controller",
+      "value": "External controller"
+    },
+    {
+      "name": "tools_search_item_geo",
+      "value": "Geo data"
+    },
+    {
+      "name": "tools_search_item_export_diag",
+      "value": "Export diagnostics"
+    },
+    {
+      "name": "tools_search_item_webdav",
+      "value": "WebDAV"
+    },
+    {
+      "name": "tools_search_item_auto_update",
+      "value": "Auto-check updates"
+    },
+    {
+      "name": "records_filter_only",
+      "value": "Show"
+    },
+    {
+      "name": "records_filter_status",
+      "value": "Status"
+    },
+    {
+      "name": "records_only_all",
+      "value": "All"
+    },
+    {
+      "name": "records_only_proxy",
+      "value": "Proxy"
+    },
+    {
+      "name": "records_only_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "records_only_failed",
+      "value": "Failed only"
+    },
+    {
+      "name": "records_menu_sort",
+      "value": "Sort"
+    },
+    {
+      "name": "records_sort_speed",
+      "value": "By speed"
+    },
+    {
+      "name": "records_sort_start_time",
+      "value": "By start time"
+    },
+    {
+      "name": "records_sort_traffic",
+      "value": "By traffic"
+    },
+    {
+      "name": "records_exit_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "records_exit_reject",
+      "value": "Reject"
+    },
+    {
+      "name": "records_rejected_by_rule",
+      "value": "Blocked by rule"
+    },
+    {
+      "name": "records_dns_blocked",
+      "value": "Blocked"
+    },
+    {
+      "name": "records_dns_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "records_new_connections",
+      "value": "%d new connections"
+    },
+    {
+      "name": "records_search_connections",
+      "value": "Search domain or IP"
+    },
+    {
+      "name": "records_search_requests",
+      "value": "Search domain"
+    },
+    {
+      "name": "records_clear_filters",
+      "value": "Clear filters"
+    },
+    {
+      "name": "records_clear_requests",
+      "value": "Clear records"
+    },
+    {
+      "name": "records_clear_requests_title",
+      "value": "Clear request records?"
+    },
+    {
+      "name": "records_clear_requests_hint",
+      "value": "History shown on this screen will be cleared."
+    },
+    {
+      "name": "records_confirm_close",
+      "value": "Close"
+    },
+    {
+      "name": "records_confirm_clear",
+      "value": "Clear"
+    },
+    {
+      "name": "records_cleared",
+      "value": "Cleared"
+    },
+    {
+      "name": "records_detail_route",
+      "value": "Route"
+    },
+    {
+      "name": "records_detail_location",
+      "value": "Location"
+    },
+    {
+      "name": "records_detail_failure",
+      "value": "Failure"
+    },
+    {
+      "name": "records_detail_reason",
+      "value": "Reason"
+    },
+    {
+      "name": "records_detail_query",
+      "value": "Query"
+    },
+    {
+      "name": "records_action_copy_target",
+      "value": "Copy target"
+    },
+    {
+      "name": "records_action_copy_answers",
+      "value": "Copy answers"
+    },
+    {
+      "name": "records_action_add_rule",
+      "value": "Add rule for target"
+    },
+    {
+      "name": "records_action_test_address",
+      "value": "Test this address"
+    },
+    {
+      "name": "records_log_pause",
+      "value": "Pause"
+    },
+    {
+      "name": "records_log_resume",
+      "value": "Resume"
+    },
+    {
+      "name": "records_log_copy_line",
+      "value": "Copy entry"
+    },
+    {
+      "name": "records_log_same_source",
+      "value": "Filter same source"
+    },
+    {
+      "name": "rule_test_placeholder",
+      "value": "Domain, URL, or IP"
+    },
+    {
+      "name": "rule_test_run",
+      "value": "Test"
+    },
+    {
+      "name": "rule_test_core_offline",
+      "value": "Start the core to run rule tests."
+    },
+    {
+      "name": "rule_test_failed",
+      "value": "Rule test failed. Check the address and try again."
+    },
+    {
+      "name": "rule_test_verdict_blocked",
+      "value": "Will be blocked"
+    },
+    {
+      "name": "rule_test_verdict_direct",
+      "value": "Direct"
+    },
+    {
+      "name": "rule_test_verdict_proxy",
+      "value": "Via proxy"
+    },
+    {
+      "name": "rule_test_step_dns",
+      "value": "DNS"
+    },
+    {
+      "name": "rule_test_step_rule",
+      "value": "Matched rule"
+    },
+    {
+      "name": "rule_test_step_exit",
+      "value": "Outbound"
+    },
+    {
+      "name": "rule_test_dns_skipped",
+      "value": "Skipped"
+    },
+    {
+      "name": "rule_test_dns_skipped_hint",
+      "value": "Blocked before resolution"
+    },
+    {
+      "name": "rule_test_dns_none",
+      "value": "Not resolved"
+    },
+    {
+      "name": "rule_test_rule_position",
+      "value": "Rule #%d of %d"
+    },
+    {
+      "name": "rule_test_copy_result",
+      "value": "Copy result"
+    },
+    {
+      "name": "rule_test_recent",
+      "value": "Recent"
+    },
+    {
+      "name": "traffic_range_today",
+      "value": "Today"
+    },
+    {
+      "name": "traffic_range_week",
+      "value": "7 days"
+    },
+    {
+      "name": "traffic_range_month",
+      "value": "30 days"
+    },
+    {
+      "name": "traffic_by_outbound",
+      "value": "By outbound"
+    },
+    {
+      "name": "traffic_by_domain",
+      "value": "By domain"
+    },
+    {
+      "name": "traffic_total_note",
+      "value": "Total %s"
+    },
+    {
+      "name": "traffic_breakdown_empty",
+      "value": "No traffic recorded in this range yet"
+    },
+    {
+      "name": "run_section_connection",
+      "value": "Connection"
+    },
+    {
+      "name": "run_section_on_demand",
+      "value": "On demand"
+    },
+    {
+      "name": "run_trusted_wifi_toggle",
+      "value": "Disconnect on trusted Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_keep_enabled",
+      "value": "Background keep-alive enabled"
+    },
+    {
+      "name": "run_trusted_wifi_current",
+      "value": "Current network"
+    },
+    {
+      "name": "run_trusted_wifi_add",
+      "value": "Add Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_add_title",
+      "value": "Add trusted Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_placeholder",
+      "value": "Wi-Fi name (SSID)"
+    },
+    {
+      "name": "run_trusted_wifi_nearby",
+      "value": "Nearby Wi-Fi"
+    },
+    {
+      "name": "run_trusted_wifi_confirm_add",
+      "value": "Add"
+    },
+    {
+      "name": "run_trusted_wifi_added",
+      "value": "Wi-Fi added"
+    },
+    {
+      "name": "run_trusted_wifi_duplicate",
+      "value": "Wi-Fi already added"
+    },
+    {
+      "name": "run_trusted_wifi_remove_title",
+      "value": "Remove \"%s\"?"
+    },
+    {
+      "name": "run_trusted_wifi_remove_action",
+      "value": "Remove"
+    },
+    {
+      "name": "run_trusted_wifi_removed",
+      "value": "Wi-Fi removed"
+    },
+    {
+      "name": "run_permission_allowed",
+      "value": "Allowed"
+    },
+    {
+      "name": "run_permission_pending",
+      "value": "Not allowed"
+    },
+    {
+      "name": "lan_sharing_off",
+      "value": "Off"
+    },
+    {
+      "name": "lan_sharing_off_hint",
+      "value": "Other devices cannot connect"
+    },
+    {
+      "name": "lan_sharing_no_address",
+      "value": "Waiting for LAN address"
+    },
+    {
+      "name": "lan_sharing_proto_hint",
+      "value": "Shared by HTTP and SOCKS5"
+    },
+    {
+      "name": "lan_sharing_copy",
+      "value": "Copy address"
+    },
+    {
+      "name": "lan_sharing_copied",
+      "value": "Address copied"
+    },
+    {
+      "name": "lan_sharing_allow",
+      "value": "Allow LAN connections"
+    },
+    {
+      "name": "lan_sharing_port",
+      "value": "Port"
+    },
+    {
+      "name": "lan_sharing_port_hint",
+      "value": "Valid range: 1024–49151"
+    },
+    {
+      "name": "lan_sharing_port_invalid",
+      "value": "Enter an available port between 1024 and 49151"
+    },
+    {
+      "name": "lan_sharing_port_conflict",
+      "value": "Conflicts with another configured port"
+    },
+    {
+      "name": "lan_sharing_auth",
+      "value": "Require authentication"
+    },
+    {
+      "name": "lan_sharing_username",
+      "value": "Username"
+    },
+    {
+      "name": "lan_sharing_password",
+      "value": "Password"
+    },
+    {
+      "name": "lan_sharing_unset",
+      "value": "Not set"
+    },
+    {
+      "name": "lan_sharing_auth_invalid",
+      "value": "Username (without colon) and password are required"
+    },
+    {
+      "name": "lan_sharing_saved",
+      "value": "Saved"
+    },
+    {
+      "name": "lan_sharing_devices_heading",
+      "value": "Active devices"
+    },
+    {
+      "name": "lan_sharing_devices_heading_count",
+      "value": "Active devices (%d)"
+    },
+    {
+      "name": "lan_sharing_devices_empty",
+      "value": "No other devices connected"
+    },
+    {
+      "name": "lan_sharing_devices_offline",
+      "value": "Connect proxy to view active LAN devices"
+    },
+    {
+      "name": "lan_sharing_device_conns",
+      "value": "%d connections"
+    },
+    {
+      "name": "theme_section_appearance",
+      "value": "Appearance"
+    },
+    {
+      "name": "theme_section_color",
+      "value": "Color"
+    },
+    {
+      "name": "theme_section_text",
+      "value": "Typography"
+    },
+    {
+      "name": "theme_section_interface",
+      "value": "Interface"
+    },
+    {
+      "name": "theme_scale_small",
+      "value": "Small"
+    },
+    {
+      "name": "theme_scale_large",
+      "value": "Large"
+    },
+    {
+      "name": "rule_kind_suffix",
+      "value": "Domain suffix"
+    },
+    {
+      "name": "rule_kind_domain",
+      "value": "Domain"
+    },
+    {
+      "name": "rule_kind_keyword",
+      "value": "Keyword"
+    },
+    {
+      "name": "rule_kind_ip",
+      "value": "IP CIDR"
+    },
+    {
+      "name": "rule_kind_ruleset",
+      "value": "Rule set"
+    },
+    {
+      "name": "added_rules_write_preview",
+      "value": "Rule: %s"
+    },
+    {
+      "name": "added_rules_from_source",
+      "value": "From %s"
+    },
+    {
+      "name": "added_rules_import_clipboard",
+      "value": "Import from clipboard"
+    },
+    {
+      "name": "added_rules_import_empty",
+      "value": "No valid rules found in clipboard"
+    },
+    {
+      "name": "added_rules_import_duplicate",
+      "value": "All rules from clipboard already exist"
+    },
+    {
+      "name": "added_rules_copy_all",
+      "value": "Copy all rules"
+    },
+    {
+      "name": "added_rules_copy_one",
+      "value": "Copy rule"
+    },
+    {
+      "name": "added_rules_copied",
+      "value": "Copied"
+    },
+    {
+      "name": "added_rules_move_top",
+      "value": "Move to top"
+    },
+    {
+      "name": "ext_sync_all",
+      "value": "Sync all"
+    },
+    {
+      "name": "ext_no_remote_to_sync",
+      "value": "No remote items to sync"
+    },
+    {
+      "name": "ext_search_hint",
+      "value": "Search"
+    },
+    {
+      "name": "ext_copy_expression",
+      "value": "Copy expression"
+    },
+    {
+      "name": "action_done",
+      "value": "Done"
+    },
+    {
+      "name": "network_stack_system",
+      "value": "System"
+    },
+    {
+      "name": "network_stack_mixed",
+      "value": "Mixed"
+    },
+    {
+      "name": "network_advanced",
+      "value": "Advanced"
+    },
+    {
+      "name": "network_advanced_hint",
+      "value": "MTU, route addresses"
+    },
+    {
+      "name": "network_value_default",
+      "value": "Default"
+    },
+    {
+      "name": "network_value_none",
+      "value": "None"
+    },
+    {
+      "name": "dns_override_master",
+      "value": "Override profile DNS"
+    },
+    {
+      "name": "dns_mode_title",
+      "value": "Resolution mode"
+    },
+    {
+      "name": "dns_mode_real_ip",
+      "value": "Real IP"
+    },
+    {
+      "name": "dns_section_upstream",
+      "value": "Upstream"
+    },
+    {
+      "name": "dns_section_fallback",
+      "value": "Fallback"
+    },
+    {
+      "name": "dns_add_server",
+      "value": "Add server"
+    },
+    {
+      "name": "dns_append_system",
+      "value": "Append system DNS"
+    },
+    {
+      "name": "dns_more_overrides",
+      "value": "More DNS override fields"
+    },
+    {
+      "name": "dns_hosts_hint",
+      "value": "One entry per line: domain address"
+    },
+    {
+      "name": "dns_hosts_saved",
+      "value": "Hosts saved"
+    },
+    {
+      "name": "dns_hosts_invalid",
+      "value": "Invalid hosts format"
+    },
+    {
+      "name": "speed_section_speed",
+      "value": "Speed test"
+    },
+    {
+      "name": "speed_section_subscription",
+      "value": "Subscription"
+    },
+    {
+      "name": "speed_test_url",
+      "value": "Test URL"
+    },
+    {
+      "name": "speed_test_url_invalid",
+      "value": "Enter a valid http or https URL"
+    },
+    {
+      "name": "speed_ua_invalid",
+      "value": "Invalid User-Agent"
+    },
+    {
+      "name": "speed_timeout",
+      "value": "Timeout"
+    },
+    {
+      "name": "speed_timeout_3s",
+      "value": "3 s"
+    },
+    {
+      "name": "speed_timeout_5s",
+      "value": "5 s"
+    },
+    {
+      "name": "speed_timeout_10s",
+      "value": "10 s"
+    },
+    {
+      "name": "speed_unified_delay",
+      "value": "Unified delay"
+    },
+    {
+      "name": "speed_close_on_switch",
+      "value": "Close connections on switch"
+    },
+    {
+      "name": "speed_tcp_concurrent",
+      "value": "TCP concurrent"
+    },
+    {
+      "name": "speed_verify_tls",
+      "value": "Verify TLS certificates"
+    },
+    {
+      "name": "speed_sub_auto_update",
+      "value": "Default auto-update"
+    },
+    {
+      "name": "speed_sub_off",
+      "value": "Off"
+    },
+    {
+      "name": "speed_sub_6h",
+      "value": "6 h"
+    },
+    {
+      "name": "speed_sub_12h",
+      "value": "12 h"
+    },
+    {
+      "name": "speed_sub_daily",
+      "value": "Daily"
+    },
+    {
+      "name": "kernel_section_core",
+      "value": "Core"
+    },
+    {
+      "name": "kernel_section_resources",
+      "value": "Resources"
+    },
+    {
+      "name": "kernel_section_diagnostics",
+      "value": "Diagnostics"
+    },
+    {
+      "name": "kernel_capture_logs",
+      "value": "Capture logs"
+    },
+    {
+      "name": "kernel_log_started",
+      "value": "Log capture enabled"
+    },
+    {
+      "name": "kernel_log_stopped",
+      "value": "Log capture disabled"
+    },
+    {
+      "name": "kernel_external_controller",
+      "value": "External controller"
+    },
+    {
+      "name": "kernel_controller_address",
+      "value": "Address"
+    },
+    {
+      "name": "kernel_controller_secret",
+      "value": "Secret"
+    },
+    {
+      "name": "kernel_secret_regenerate",
+      "value": "Regenerate"
+    },
+    {
+      "name": "kernel_geo_builtin",
+      "value": "Built-in"
+    },
+    {
+      "name": "kernel_geo_update_now",
+      "value": "Update now"
+    },
+    {
+      "name": "kernel_geo_updating",
+      "value": "Updating Geo databases"
+    },
+    {
+      "name": "kernel_diag_hint",
+      "value": "Choose whether to redact URLs and IPs before exporting"
+    },
+    {
+      "name": "kernel_runtime_events",
+      "value": "Runtime events"
+    },
+    {
+      "name": "backup_cloud_synced",
+      "value": "Synced with Cloud Space"
+    },
+    {
+      "name": "backup_cloud_title",
+      "value": "Sync to Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_huawei",
+      "value": "Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_off",
+      "value": "Not backed up yet"
+    },
+    {
+      "name": "backup_cloud_unavailable",
+      "value": "Unavailable on this device"
+    },
+    {
+      "name": "backup_cloud_enable",
+      "value": "Enable"
+    },
+    {
+      "name": "backup_cloud_manage",
+      "value": "Manage Cloud Space"
+    },
+    {
+      "name": "backup_cloud_pending",
+      "value": "Waiting to sync"
+    },
+    {
+      "name": "backup_cloud_waiting",
+      "value": "Backup written; waiting for upload"
+    },
+    {
+      "name": "backup_cloud_found",
+      "value": "Cloud backup found"
+    },
+    {
+      "name": "backup_cloud_sync_now",
+      "value": "Sync now"
+    },
+    {
+      "name": "backup_cloud_restore",
+      "value": "Restore from Cloud Space"
+    },
+    {
+      "name": "backup_cloud_open_failed",
+      "value": "Unable to open Huawei Cloud Space; check System Settings"
+    },
+    {
+      "name": "backup_cloud_err_switch_off",
+      "value": "Turn on sync for ArkClash in Huawei Cloud Space"
+    },
+    {
+      "name": "backup_cloud_err_network",
+      "value": "Network unavailable"
+    },
+    {
+      "name": "backup_cloud_err_wifi",
+      "value": "Waiting for Wi-Fi to sync"
+    },
+    {
+      "name": "backup_cloud_err_battery",
+      "value": "Low battery; sync paused by system"
+    },
+    {
+      "name": "backup_cloud_err_storage_full",
+      "value": "Huawei Cloud Space storage is full"
+    },
+    {
+      "name": "backup_cloud_err_local_full",
+      "value": "Local device storage is full"
+    },
+    {
+      "name": "backup_cloud_err_overheat",
+      "value": "Device temperature too high; sync paused"
+    },
+    {
+      "name": "backup_cloud_err_server",
+      "value": "Cloud Space service unavailable"
+    },
+    {
+      "name": "backup_cloud_err_empty",
+      "value": "No backup found in Cloud Space"
+    },
+    {
+      "name": "backup_cloud_err_download",
+      "value": "Failed to download backup from Cloud Space"
+    },
+    {
+      "name": "backup_cloud_contents",
+      "value": "Synced contents"
+    },
+    {
+      "name": "backup_cloud_profiles",
+      "value": "Subscriptions & profiles"
+    },
+    {
+      "name": "backup_cloud_rules",
+      "value": "Added rules & extensions"
+    },
+    {
+      "name": "backup_cloud_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "backup_other_methods",
+      "value": "Other methods"
+    },
+    {
+      "name": "backup_export_file",
+      "value": "Export to file"
+    },
+    {
+      "name": "backup_restore_file",
+      "value": "Restore from file"
+    },
+    {
+      "name": "backup_dav_bound",
+      "value": "Connected"
+    },
+    {
+      "name": "contributors_title",
+      "value": "Contributors"
+    },
+    {
+      "name": "contributors_replay_title",
+      "value": "Contributor replay"
+    },
+    {
+      "name": "contributors_replay_subtitle",
+      "value": "ArkClash · Contributor Replay"
+    },
+    {
+      "name": "contributors_replay_desc",
+      "value": "%d contributors · %d commits"
+    },
+    {
+      "name": "contributors_replay_play",
+      "value": "Play"
+    },
+    {
+      "name": "contributors_replay_skip",
+      "value": "Skip"
+    },
+    {
+      "name": "contributors_replay_again",
+      "value": "Replay"
+    },
+    {
+      "name": "contributors_tab_code",
+      "value": "Code"
+    },
+    {
+      "name": "contributors_tab_issues",
+      "value": "Issues"
+    },
+    {
+      "name": "contributors_stat_people",
+      "value": "Contributors"
+    },
+    {
+      "name": "contributors_stat_commits",
+      "value": "Commits"
+    },
+    {
+      "name": "contributors_stat_issues",
+      "value": "Issues"
+    },
+    {
+      "name": "contributors_thank_title",
+      "value": "Thanks to %d contributors"
+    },
+    {
+      "name": "contributors_totals",
+      "value": "%d commits · %d issues"
+    },
+    {
+      "name": "contributors_commits_count",
+      "value": "%d commits"
+    },
+    {
+      "name": "contributors_issues_count",
+      "value": "%d issues"
+    },
+    {
+      "name": "contributors_empty",
+      "value": "No records yet"
+    },
+    {
+      "name": "contributors_join",
+      "value": "Become a contributor"
+    },
+    {
+      "name": "contributors_solo_title",
+      "value": "Only 1 contributor"
+    },
+    {
+      "name": "contributors_card_play",
+      "value": "Play replay"
+    },
+    {
+      "name": "contributors_more_count",
+      "value": "+%d"
+    },
+    {
+      "name": "contributors_replay_join",
+      "value": "%s joined"
+    },
+    {
+      "name": "contributors_replay_days",
+      "value": "ArkClash · %d days"
+    },
+    {
+      "name": "contributors_replay_pause",
+      "value": "Pause"
+    },
+    {
+      "name": "contributors_replay_close",
+      "value": "Close"
+    },
+    {
+      "name": "contributors_replay_sound_on",
+      "value": "Turn sound on"
+    },
+    {
+      "name": "contributors_replay_sound_off",
+      "value": "Turn sound off"
+    },
+    {
+      "name": "contributors_replay_timeline",
+      "value": "Timeline"
+    },
+    {
+      "name": "contributors_sheet_first",
+      "value": "First seen"
+    },
+    {
+      "name": "contributors_sheet_blocks",
+      "value": "%d tiles in the icon"
+    },
+    {
+      "name": "contributors_sheet_github",
+      "value": "Open GitHub profile"
+    },
+    {
+      "name": "contributors_sheet_prev",
+      "value": "Previous"
+    },
+    {
+      "name": "contributors_sheet_next",
+      "value": "Next"
+    },
+    {
+      "name": "contributors_sheet_commits",
+      "value": "Commits"
+    },
+    {
+      "name": "contributors_sheet_issues",
+      "value": "Issues"
+    },
+    {
+      "name": "about_channel_stable",
+      "value": "Stable"
+    },
+    {
+      "name": "about_channel_prerelease",
+      "value": "Pre-release"
+    },
+    {
+      "name": "about_dev_unlocked",
+      "value": "Developer mode enabled"
+    },
+    {
+      "name": "about_dev_countdown",
+      "value": "Tap %d more times for developer mode"
+    },
+    {
+      "name": "about_dev_disable",
+      "value": "Disable developer mode"
+    },
+    {
+      "name": "about_update_available",
+      "value": "%s available"
+    },
+    {
+      "name": "about_update_new",
+      "value": "New version"
+    },
+    {
+      "name": "about_update_latest",
+      "value": "Up to date"
+    },
+    {
+      "name": "about_update_action",
+      "value": "Update"
+    },
+    {
+      "name": "about_update_check",
+      "value": "Check"
+    },
+    {
+      "name": "about_update_failed",
+      "value": "Failed to check for updates"
+    },
+    {
+      "name": "about_auto_check",
+      "value": "Check for updates automatically"
+    },
+    {
+      "name": "about_update_channel",
+      "value": "Update channel"
+    },
+    {
+      "name": "about_section_community",
+      "value": "Community & contact"
+    },
+    {
+      "name": "about_community_group",
+      "value": "Group"
+    },
+    {
+      "name": "about_feedback",
+      "value": "Feedback"
+    },
+    {
+      "name": "about_feedback_sub",
+      "value": "Report issue"
+    },
+    {
+      "name": "about_email",
+      "value": "Email"
+    },
+    {
+      "name": "about_email_sub",
+      "value": "Contact"
+    },
+    {
+      "name": "about_email_copied",
+      "value": "Email address copied"
+    },
+    {
+      "name": "about_oss_components",
+      "value": "Open-source libraries"
+    },
+    {
+      "name": "about_disclaimer",
+      "value": "Disclaimer"
+    },
+    {
+      "name": "about_disclaimer_body",
+      "value": "ArkClash is an open-source network utility licensed under GPL-3.0. It does not provide proxy servers or subscription services. Users are solely responsible for complying with applicable local laws and regulations."
+    },
+    {
+      "name": "about_developer",
+      "value": "Developer"
+    },
+    {
+      "name": "records_detail_address",
+      "value": "Address"
+    },
+    {
+      "name": "records_source_local",
+      "value": "This device"
+    },
+    {
+      "name": "records_detail_answer",
+      "value": "Answer"
+    },
+    {
+      "name": "records_detail_initiator",
+      "value": "Initiator"
+    },
+    {
+      "name": "records_duration_sec",
+      "value": "%ds"
+    },
+    {
+      "name": "records_duration_min",
+      "value": "%dm %ss"
+    },
+    {
+      "name": "records_duration_hour",
+      "value": "%dh %sm"
+    },
+    {
+      "name": "theme_icon_set",
+      "value": "Icon style"
+    },
+    {
+      "name": "icon_set_line",
+      "value": "Thin"
+    },
+    {
+      "name": "icon_set_solid",
+      "value": "Solid"
+    },
+    {
+      "name": "icon_set_glass",
+      "value": "Glass"
+    },
+    {
+      "name": "icon_set_bold",
+      "value": "Rounded"
+    },
+    {
+      "name": "icon_set_flow",
+      "value": "Glow"
+    },
+    {
+      "name": "icon_set_sticker",
+      "value": "Sticker"
+    },
+    {
+      "name": "records_close_all_title",
+      "value": "Close all connections?"
+    },
+    {
+      "name": "records_close_all_message",
+      "value": "%d connections will be closed. The app reconnects automatically."
+    },
+    {
+      "name": "records_confirm_close_all",
+      "value": "Close all"
+    },
+    {
+      "name": "theme_run_button",
+      "value": "Connection button"
+    },
+    {
+      "name": "theme_run_button_hint",
+      "value": "Round switch next to the floating bar; when off, connect from the mask on Home"
+    },
+    {
+      "name": "card_mode",
+      "value": "Outbound mode"
+    },
+    {
+      "name": "dash_exit_off",
+      "value": "Not connected"
+    },
+    {
+      "name": "dash_exit_off_hint",
+      "value": "Exit IP and origin appear after connecting"
+    },
+    {
+      "name": "theme_custom_hue",
+      "value": "Hue"
+    },
+    {
+      "name": "theme_custom_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "theme_custom_value",
+      "value": "Brightness"
+    },
+    {
+      "name": "theme_custom_hex",
+      "value": "Hex"
+    },
+    {
+      "name": "theme_custom_apply",
+      "value": "Apply"
+    },
+    {
+      "name": "theme_custom_contrast",
+      "value": "White text contrast"
+    },
+    {
+      "name": "theme_custom_too_light",
+      "value": "Too light, white text on buttons would be hard to read"
+    },
+    {
+      "name": "source_viewer_meta",
+      "value": "%1$s lines · %2$s"
+    },
+    {
+      "name": "source_viewer_empty",
+      "value": "Source file is empty"
+    },
+    {
+      "name": "source_viewer_search_hint",
+      "value": "Search in source"
+    },
+    {
+      "name": "source_viewer_search_action",
+      "value": "Search source"
+    },
+    {
+      "name": "source_viewer_search_prev",
+      "value": "Previous match"
+    },
+    {
+      "name": "source_viewer_search_next",
+      "value": "Next match"
+    },
+    {
+      "name": "source_viewer_search_clear",
+      "value": "Clear search"
+    },
+    {
+      "name": "source_viewer_line_numbers",
+      "value": "Line numbers"
+    },
+    {
+      "name": "source_viewer_font_compact",
+      "value": "Compact"
+    },
+    {
+      "name": "source_viewer_copy_short",
+      "value": "Copy"
+    },
+    {
+      "name": "source_viewer_copied_line",
+      "value": "Copied line %s"
+    },
+    {
+      "name": "source_viewer_scroll_top",
+      "value": "Back to top"
+    },
+    {
+      "name": "source_viewer_no_matches",
+      "value": "No matches"
+    },
+    {
+      "name": "source_editor_replace_hint",
+      "value": "Replace with"
+    },
+    {
+      "name": "source_editor_replace",
+      "value": "Replace"
+    },
+    {
+      "name": "source_editor_replace_all",
+      "value": "Replace all"
+    },
+    {
+      "name": "source_editor_toggle_replace",
+      "value": "Toggle replace"
+    },
+    {
+      "name": "source_editor_replaced",
+      "value": "Replaced %s matches"
+    },
+    {
+      "name": "rule_set_edit_source",
+      "value": "Edit rule content"
+    },
+    {
+      "name": "rule_set_content_empty",
+      "value": "Tap to edit rules"
     }
   ]
 }

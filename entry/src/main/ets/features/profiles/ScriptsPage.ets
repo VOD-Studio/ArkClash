@@ -1,7 +1,10 @@
 import { common } from '@kit.AbilityKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+} from '../../components/HeaderMenu';
+import { HeaderSearch } from '../../components/HeaderSearch';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { SETTLE_SPRING } from '../../components/SheetParts';
@@ -17,6 +20,8 @@ import { ScriptDeleteSheet } from './ScriptDeleteSheet';
 import { ScriptRow } from './ScriptRow';
 import { ScriptsEmpty } from './ScriptsEmpty';
 import { ScriptUrlDraft, ScriptUrlSheet } from './ScriptUrlSheet';
+import { SymbolIcon } from '../../components/SymbolIcon';
+import { menuIcon } from '../../components/MenuIcon';
 
 /**
  * 列表里的一项。重新读取后按 id 复用同一个对象、只替换 script：
@@ -49,6 +54,9 @@ export struct ScriptsPage {
   @Local private loadFailed: boolean = false;
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
+  @Local private searchShown: boolean = false;
+  @Local private query: string = '';
+  @Local private visibleCount: number = 0;
   // 正在同步的脚本；从链接或文件导入新脚本时为空。
   @Local private activeScript: string = '';
   @Local private now: number = Date.now();
@@ -105,12 +113,37 @@ export struct ScriptsPage {
       return row;
     });
     this.count = rows.length;
-    this.firstId = rows[0]?.key ?? '';
-    this.lastId = rows[rows.length - 1]?.key ?? '';
-    if (rows.length < 2) { this.sorting = false; }
-    this.rows.replace(rows, animate && this.animated() ?
-      (apply: () => void): void => this.getUIContext().animateTo({ curve: SETTLE_SPRING }, apply) : undefined);
+    this.filterRows(rows, animate);
     this.now = Date.now();
+  }
+
+  private filterRows(sourceRows?: ScriptListItem[], animate: boolean = false): void {
+    const all = sourceRows ?? this.snapshot.scripts.map((script: ConfigScript): ScriptListItem =>
+      new ScriptListItem(script));
+    const keyword = this.query.trim().toLowerCase();
+    const filtered = keyword === '' ? all : all.filter((item: ScriptListItem): boolean =>
+      item.script.name.toLowerCase().includes(keyword) || item.script.url.toLowerCase().includes(keyword));
+    this.visibleCount = filtered.length;
+    this.firstId = filtered[0]?.key ?? '';
+    this.lastId = filtered[filtered.length - 1]?.key ?? '';
+    if (this.snapshot.scripts.length < 2) { this.sorting = false; }
+    this.rows.replace(filtered, animate && this.animated() ?
+      (apply: () => void): void => this.getUIContext().animateTo({ curve: SETTLE_SPRING }, apply) : undefined);
+  }
+
+  private async syncAllRemote(): Promise<void> {
+    if (this.busy) { return; }
+    const remotes = this.snapshot.scripts.filter((item: ConfigScript): boolean => item.url !== '');
+    if (remotes.length === 0) {
+      this.toast($r('app.string.ext_no_remote_to_sync'));
+      return;
+    }
+    for (const item of remotes) {
+      const latest = this.snapshot.scripts.find((entry: ConfigScript): boolean => entry.id === item.id);
+      if (latest !== undefined && latest.url !== '') {
+        await this.sync(latest.url, latest);
+      }
+    }
   }
 
   private async refresh(): Promise<void> {
@@ -245,16 +278,62 @@ export struct ScriptsPage {
   HeaderTitle() { DestinationTitle({ titleText: $r('app.string.script_title') }) }
 
   @Builder
+  SearchHeading() {
+    HeaderSearch({
+      title: (): void => this.HeaderTitle(),
+      open: this.searchShown,
+      query: this.query,
+      placeholder: $r('app.string.ext_search_hint'),
+      searchLabel: $r('app.string.diagnostics_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
+      leadingGap: HEADER_GAP,
+      trailingGap: HEADER_GAP,
+      available: !this.loading && !this.loadFailed && !this.sorting,
+      motionEnabled: !this.reduceMotion,
+      onOpen: (): void => { this.searchShown = true; },
+      onClose: (): void => { this.searchShown = false; this.query = ''; this.filterRows(); },
+      onQuery: (text: string): void => { this.query = text; this.filterRows(); }
+    })
+  }
+
+  private hasMoreActions(): boolean {
+    return this.snapshot.scripts.some((item: ConfigScript): boolean => item.url !== '') ||
+      (this.count > 1 && this.query.trim() === '');
+  }
+
+  @Builder
+  MoreMenu() {
+    Menu() {
+      if (this.snapshot.scripts.some((item: ConfigScript): boolean => item.url !== '')) {
+        MenuItem({ content: $r('app.string.ext_sync_all'), startIcon: menuIcon($r('sys.symbol.arrow_2_circlepath')) })
+          .onClick((): void => { this.syncAllRemote(); })
+      }
+      if (this.count > 1 && this.query.trim() === '') {
+        MenuItem({
+          content: this.sorting ? $r('app.string.action_done') : $r('app.string.profile_sort'),
+          startIcon: menuIcon(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
+        })
+          .onClick((): void => this.settle((): void => { this.sorting = !this.sorting; }))
+      }
+    }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
+  }
+
+  @Builder
   AddMenu() {
     Menu() {
       MenuItem({ content: $r('app.string.script_new'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')) })
+        startIcon: menuIcon($r('sys.symbol.square_and_pencil')) })
         .onClick((): void => this.createScript())
       MenuItem({ content: $r('app.string.script_import_url'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')) })
+        startIcon: menuIcon($r('sys.symbol.link')) })
         .onClick((): void => this.openUrl())
       MenuItem({ content: $r('app.string.script_import_file'),
-        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')) })
+        startIcon: menuIcon($r('sys.symbol.folder')) })
         .onClick((): void => { this.importFile(); })
     }
   }
@@ -262,31 +341,35 @@ export struct ScriptsPage {
   @Builder
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
-      if (this.count > 1) {
+      if (this.sorting) {
         Button({ type: ButtonType.Circle }) {
-          SymbolGlyph(this.sorting ? $r('sys.symbol.checkmark') : $r('sys.symbol.sort'))
-            .fontSize(HEADER_ICON_SIZE)
-            .fontColor([$r('sys.color.font_primary')])
-            .symbolEffect(this.sortSwap, this.reduceMotion ? 0 : (this.sorting ? 1 : 2))
+          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
         }
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.profile_sort'))
+        .accessibilityText($r('app.string.action_done'))
         .enabled(!this.busy)
-        .onClick((): void => this.settle((): void => { this.sorting = !this.sorting; }))
-      }
-      Button({ type: ButtonType.Circle }) {
-        if (this.busy && this.activeScript === '') {
-          LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-        } else {
-          SymbolGlyph($r('sys.symbol.plus')).fontSize(HEADER_ICON_SIZE).fontColor([$r('sys.color.font_primary')])
+        .onClick((): void => this.settle((): void => { this.sorting = false; }))
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          if (this.busy && this.activeScript === '') {
+            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
+          } else {
+            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+          }
+        }
+        .attributeModifier(HEADER_ACTION)
+        .systemMaterial(this.appStyle.headerMaterial())
+        .accessibilityText($r('app.string.action_add'))
+        .enabled(!this.busy && !this.loading && !this.loadFailed)
+        .bindMenu(this.AddMenu)
+        if (this.hasMoreActions()) {
+          HeaderMoreButton({
+            menu: (): void => this.MoreMenu(),
+            available: !this.busy && !this.loading && !this.loadFailed
+          })
         }
       }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.action_add'))
-      .enabled(!this.busy && !this.loading && !this.loadFailed && !this.sorting)
-      .bindMenu(this.AddMenu)
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -386,17 +469,26 @@ export struct ScriptsPage {
 
   build() {
     ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
+      heading: (): void => this.SearchHeading(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; this.refresh(); },
       pageHidden: (): void => { this.shown = false; },
-      handleBack: (): boolean => this.handleBack()
+      handleBack: (): boolean => {
+        if (this.searchShown) {
+          this.searchShown = false;
+          this.query = '';
+          this.filterRows();
+          return true;
+        }
+        return this.handleBack();
+      }
     }) {
       Stack() {
         this.Content()
         Column()
           // 两个抽屉的标题区由内容自己绘制，不用系统标题和关闭按钮，高度跟随内容。
           .bindSheet($$this.urlShown, this.UrlSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             // 键盘弹起时整个抽屉抬到键盘上方并压缩高度，主按钮滚动可达，不被键盘挡住。
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
@@ -405,6 +497,7 @@ export struct ScriptsPage {
           })
         Column()
           .bindSheet($$this.deleteShown, this.DeleteSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }

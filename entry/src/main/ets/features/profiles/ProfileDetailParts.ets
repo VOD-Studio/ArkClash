@@ -1,5 +1,6 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 export type DetailTone = 'brand' | 'neutral' | 'error';
 
@@ -44,7 +45,7 @@ export struct DetailChip {
         } else if (this.dot) {
           Circle({ width: 6, height: 6 }).fill(this.ink())
         } else if (this.icon !== undefined) {
-          SymbolGlyph(this.icon).fontSize(13).fontColor([this.ink()])
+          SymbolIcon({ symbol: this.icon, iconSize: 13, iconColor: this.ink() })
         }
         Text(this.label)
           .fontFamily(this.appStyle.fontFamily)
@@ -186,7 +187,7 @@ export struct DetailInfoRow {
 
   build() {
     Row({ space: 12 }) {
-      SymbolGlyph(this.icon).fontSize(20).fontColor([$r('sys.color.font_secondary')])
+      SymbolIcon({ symbol: this.icon, iconSize: 20, iconColor: $r('sys.color.font_secondary') })
       Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(15)
@@ -222,12 +223,10 @@ export struct DetailAction {
   build() {
     Row({ space: 14 }) {
       Stack() {
-        SymbolGlyph(this.icon).fontSize(18).fontColor([this.appStyle.palette.brand])
+        SymbolIcon({ symbol: this.icon, iconSize: 22, iconColor: this.appStyle.palette.brand })
       }
       .width(34)
       .height(34)
-      .borderRadius(17)
-      .backgroundColor(this.appStyle.palette.brandSoft)
       Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(16)
@@ -239,7 +238,7 @@ export struct DetailAction {
       if (this.busy) {
         LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
       } else {
-        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('sys.color.font_tertiary')])
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
       }
     }
     .width('100%')

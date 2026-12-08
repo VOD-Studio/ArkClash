@@ -1000,6 +1000,8 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 	second := newDiagnosticStreamTracker(t, "second.stats.test")
 	diagnosticTestQuery(t, rs, "one.stats.test.")
 	diagnosticTestQuery(t, rs, "two.stats.test.")
+	diagnosticTestQuery(t, rs, "one.stats.test.")
+	statistic.NotifyDialFailure()
 
 	connections.mu.Lock()
 	noSampling := len(connections.sessions) == 0 && connections.sampleDue.IsZero() && connections.timer == nil &&
@@ -1012,12 +1014,13 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 	var updated StatsFrame
 	for attempt := 0; attempt < 3; attempt++ {
 		updated = readDiagnosticStatsFrame(t, conn, reader)
-		if updated.Live == 2 && updated.Recent == 2 && updated.DNS == 2 {
+		if updated.Failed == 1 {
 			break
 		}
 	}
-	if updated.Live != 2 || updated.Recent != 2 || updated.DNS != 2 {
-		t.Fatalf("coalesced stats=%+v want live=2 recent=2 dns=2", updated)
+	if updated.Live != 2 || updated.Recent != 2 || updated.Opened != 2 || updated.Failed != 1 ||
+		updated.DNS != 3 || updated.Queried != 3 || updated.DNSCached != 1 {
+		t.Fatalf("coalesced stats=%+v want live=2 recent=2 opened=2 failed=1 dns=3 queried=3 cached=1", updated)
 	}
 
 	// 无变化期间不推送冗余帧，ping 应直接收到 pong。
@@ -1040,8 +1043,8 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 			break
 		}
 	}
-	if closedFrame.Live != 0 || closedFrame.Recent != 2 || closedFrame.DNS != 2 {
-		t.Fatalf("post-close stats=%+v want live=0 recent=2 dns=2", closedFrame)
+	if closedFrame.Live != 0 || closedFrame.Recent != 2 || closedFrame.DNS != 3 {
+		t.Fatalf("post-close stats=%+v want live=0 recent=2 dns=3", closedFrame)
 	}
 
 	closeDiagnosticClient(t, conn, reader)

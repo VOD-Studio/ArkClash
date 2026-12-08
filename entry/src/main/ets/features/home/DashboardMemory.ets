@@ -2,7 +2,8 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
 import { memoryStats, MemoryStats, uiMemoryStats, UiMemoryStats } from '../../client/Stats';
-import { dashboardTraffic, dashboardTrafficValue, DashboardTrafficValue } from './DashboardFormat';
+import { dashboardTraffic } from './DashboardFormat';
+import { AppGlyph } from '../../components/AppGlyph';
 import { LabeledValue } from '../../components/Labels';
 import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
@@ -74,40 +75,65 @@ export struct DashboardMemory {
       (this.conn.coreReady && this.core.sampledAt > 0 && this.clock - coreAnchor > 5000);
   }
 
+  private usePss(): boolean {
+    return !this.conn.coreReady || !this.core.received || this.core.corePssSwapBytes > 0;
+  }
 
   private totalRss(): number {
     return this.ui.rssBytes + (this.conn.coreReady && this.core.received ? this.core.coreBytes : 0);
   }
 
-  private rssReady(): boolean {
-    return this.ui.sampledAt > 0 && (this.conn.coreReady ? this.core.received :
-      this.conn.hostState === 'stopped');
+  private totalPssSwap(): number {
+    return this.ui.pssSwapBytes + (this.conn.coreReady && this.core.received ? this.core.corePssSwapBytes : 0);
   }
 
-  @Computed
-  get totalRssValue(): DashboardTrafficValue {
-    return dashboardTrafficValue(this.totalRss());
+  private appMetricBytes(): number {
+    return this.usePss() ? this.ui.pssSwapBytes : this.ui.rssBytes;
+  }
+
+  private coreMetricBytes(): number {
+    if (!this.conn.coreReady || !this.core.received) {
+      return 0;
+    }
+    return this.usePss() ? this.core.corePssSwapBytes : this.core.coreBytes;
+  }
+
+  private totalMetricBytes(): number {
+    return this.appMetricBytes() + this.coreMetricBytes();
+  }
+
+  private memoryReady(): boolean {
+    return this.ui.sampledAt > 0 && (this.conn.coreReady ? this.core.received :
+      this.conn.hostState === 'stopped');
   }
 
   @Builder
   Details() {
     Scroll() {
       Column({ space: 16 }) {
-        LabeledValue({ label: $r('app.string.dash_total_rss'),
-          value: this.rssReady() ? dashboardTraffic(this.totalRss()) : '—' })
-          .width('100%')
-          .padding({ left: 5, right: 5, top: 8 })
+        Column({ space: 8 }) {
+          if (this.usePss()) {
+            LabeledValue({ label: $r('app.string.dash_total_pss_swap'),
+              value: this.memoryReady() ? dashboardTraffic(this.totalPssSwap()) : '—' })
+              .width('100%')
+          }
+          LabeledValue({ label: $r('app.string.dash_total_rss'),
+            value: this.memoryReady() ? dashboardTraffic(this.totalRss()) : '—' })
+            .width('100%')
+        }
+        .width('100%')
+        .padding({ left: 5, right: 5, top: 8 })
         Column({ space: 12 }) {
           Text($r('app.string.dash_memory_app'))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15)
             .lineHeight(20)
             .fontWeight(600)
-          LabeledValue({ label: $r('app.string.dash_ui_rss'),
-            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—' })
-            .width('100%')
           LabeledValue({ label: $r('app.string.dash_ui_pss_swap'),
             value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.pssSwapBytes) : '—' })
+            .width('100%')
+          LabeledValue({ label: $r('app.string.dash_ui_rss'),
+            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—' })
             .width('100%')
           Text(this.ui.sampledAt > 0 ? new Date(this.ui.sampledAt).toLocaleString() : '—')
             .fontFamily(this.appStyle.fontFamily)
@@ -127,6 +153,11 @@ export struct DashboardMemory {
             .fontSize(15)
             .lineHeight(20)
             .fontWeight(600)
+          if (this.core.corePssSwapBytes > 0) {
+            LabeledValue({ label: $r('app.string.dash_vpn_pss_swap'),
+              value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.corePssSwapBytes) : '—' })
+              .width('100%')
+          }
           LabeledValue({ label: $r('app.string.dash_vpn_rss'),
             value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.coreBytes) : '—' })
             .width('100%')
@@ -142,14 +173,16 @@ export struct DashboardMemory {
         .padding(16)
         .borderRadius(22)
         .backgroundColor(this.appStyle.palette.tileBackground)
-        if (this.stale()) {
-          Text($r('app.string.dash_memory_stale'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('app.color.warning'))
-            .width('100%')
-        }
+        Text($r('app.string.dash_memory_stale'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12)
+          .lineHeight(16)
+          .height(16)
+          .fontColor($r('app.color.warning'))
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .visibility(this.stale() ? Visibility.Visible : Visibility.Hidden)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -161,74 +194,47 @@ export struct DashboardMemory {
     .scrollBar(BarState.Off)
   }
 
+  private appShare(): number {
+    const total = this.totalMetricBytes();
+    return this.ui.sampledAt > 0 && total > 0 ? this.appMetricBytes() / total : 0;
+  }
+
+  private coreShare(): number {
+    const total = this.totalMetricBytes();
+    return this.conn.coreReady && this.core.received && total > 0 ?
+      this.coreMetricBytes() / total : 0;
+  }
+
   build() {
     Column({ space: 12 }) {
-      DashboardCardHeader({ title: $r('app.string.card_memory'), glyph: 'memory', chevron: true })
-      Column() {
-        Text() {
-          Span(this.rssReady() ? this.totalRssValue.amount : '—')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(28)
-            .fontWeight(FontWeight.Bold)
-            .letterSpacing(-0.56)
-          Span(` ${this.totalRssValue.unit}`)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_secondary'))
+      // 过期提示与详情箭头放在标题行右侧占位，不为错误态或编辑态改动布局高度。
+      Row({ space: 8 }) {
+        Row() {
+          DashboardCardHeader({ title: $r('app.string.card_memory'), glyph: 'memory' })
         }
-        .lineHeight(34)
-        .fontFeature('"tnum" on')
-        Text($r('app.string.dash_total_rss'))
+        .layoutWeight(1)
+        Text($r('app.string.dash_memory_stale'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(12)
-          .lineHeight(16)
-          .fontColor($r('sys.color.font_secondary'))
-        Row({ space: 2 }) {
-          if (this.rssReady() && this.totalRss() > 0) {
-            Row().height(8).layoutWeight(Math.max(1, this.ui.rssBytes)).backgroundColor(this.appStyle.palette.brand)
-            if (this.conn.coreReady && this.core.coreBytes > 0) {
-              Row().height(8).layoutWeight(this.core.coreBytes).backgroundColor(this.appStyle.palette.dashSeriesSecondary)
-            }
-          }
-        }
-        .width('100%')
-        .height(8)
-        .borderRadius(4)
-        .backgroundColor(this.appStyle.palette.track)
-        .clip(true)
-        .margin({ top: 14 })
-        Flex({ wrap: FlexWrap.Wrap }) {
-          Row({ space: 6 }) {
-            Circle({ width: 8, height: 8 }).fill(this.appStyle.palette.brand).strokeWidth(0)
-            Text($r('app.string.dash_memory_app')).fontFamily(this.appStyle.fontFamily).fontSize(12).fontColor($r('sys.color.font_secondary'))
-            Text(this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—')
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .fontWeight(600)
-              .fontFeature('"tnum" on')
-          }
-          .margin({ right: 16, bottom: 4 })
-          Row({ space: 6 }) {
-            Circle({ width: 8, height: 8 }).fill(this.appStyle.palette.dashSeriesSecondary).strokeWidth(0)
-            Text($r('app.string.dash_memory_core')).fontFamily(this.appStyle.fontFamily).fontSize(12).fontColor($r('sys.color.font_secondary'))
-            Text(this.conn.coreReady && this.core.received ? dashboardTraffic(this.core.coreBytes) : '—')
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(13)
-              .fontWeight(600)
-              .fontFeature('"tnum" on')
-          }
-          .margin({ right: 16, bottom: 4 })
-        }
-        .width('100%')
-        .margin({ top: 10 })
-        if (this.stale()) {
-          Text($r('app.string.dash_memory_stale'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .fontColor($r('app.color.warning'))
-            .margin({ top: 8 })
-        }
+          .lineHeight(18)
+          .height(18)
+          .fontColor($r('app.color.warning'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '52%' })
+          .visibility(this.stale() ? Visibility.Visible : Visibility.Hidden)
+        AppGlyph({ name: 'chevronForward', iconSize: 14, iconColor: $r('sys.color.font_tertiary') })
+          .visibility(this.interactive ? Visibility.Visible : Visibility.Hidden)
+      }
+      .width('100%')
+      .height(18)
+      Column({ space: 10 }) {
+        DashboardMemoryMeter({ label: $r('app.string.dash_memory_app'), share: this.appShare(),
+          amount: this.ui.sampledAt > 0 ? dashboardTraffic(this.appMetricBytes()) : '—',
+          color: this.appStyle.palette.brand })
+        DashboardMemoryMeter({ label: $r('app.string.dash_memory_core'), share: this.coreShare(),
+          amount: this.conn.coreReady && this.core.received ? dashboardTraffic(this.coreMetricBytes()) : '—',
+          color: this.appStyle.palette.dashSeriesSecondary })
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
@@ -238,8 +244,56 @@ export struct DashboardMemory {
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.card_memory') }, detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: $r('app.string.card_memory') },
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: true
     })
+  }
+}
+
+/** 内存卡的一行：名称、占两者合计比例的细条和内存占用数值（优先 PSS + SwapPss）。 */
+@ComponentV2
+struct DashboardMemoryMeter {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require label: ResourceStr;
+  @Param share: number = 0;
+  @Param amount: string = '—';
+  @Param color: ResourceColor = Color.Transparent;
+
+  build() {
+    Row({ space: 10 }) {
+      Text(this.label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(13)
+        .minFontSize(9)
+        .maxFontSize(13)
+        .fontColor($r('sys.color.font_secondary'))
+        .maxLines(1)
+        .width(34)
+      Row() {
+        Row()
+          .width(`${this.share * 100}%`)
+          .height(6)
+          .borderRadius(3)
+          .backgroundColor(this.color)
+      }
+      .layoutWeight(1)
+      .height(6)
+      .borderRadius(3)
+      .backgroundColor(this.appStyle.palette.track)
+      .clip(true)
+      Text(this.amount)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(13)
+        .minFontSize(9)
+        .maxFontSize(13)
+        .fontWeight(600)
+        .fontFeature('"tnum" on')
+        .textAlign(TextAlign.End)
+        .maxLines(1)
+        .width(72)
+    }
+    .width('100%')
+    .height(18)
   }
 }

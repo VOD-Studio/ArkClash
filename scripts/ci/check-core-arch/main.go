@@ -35,6 +35,7 @@ const (
 	diagnosticsPkg    = internalPrefix + "diagnostics"
 	geoPkg            = internalPrefix + "geo"
 	configPkg         = internalPrefix + "config"
+	usagePkg          = internalPrefix + "usage"
 	platformPkg       = internalPrefix + "platform"
 	enginePkg         = internalPrefix + "engine"
 	apiPkg            = internalPrefix + "api"
@@ -43,8 +44,8 @@ const (
 
 var (
 	cmdClashOhosCgoFiles = []string{"lib.go"}
-	platformOhosCgoFiles = []string{"hilog.go", "socket.go", "system_dns.go", "tailscale_network.go"}
-	platformOhosAllFiles = []string{"hilog.go", "loopback.go", "socket.go", "system_dns.go", "tailscale_network.go"}
+	platformOhosCgoFiles = []string{"hilog.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
+	platformOhosAllFiles = []string{"hilog.go", "loopback.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
 	hostCgoPkgs          = map[string]bool{
 		cmdBackupStorePkg: true,
 		scriptPkg:         true,
@@ -81,10 +82,11 @@ var (
 		probePkg:       {ctrlPkg, ruletunnelPkg},
 		subfetchPkg:    {proxylinkPkg, ruletunnelPkg},
 		diagnosticsPkg: {ctrlPkg},
+		usagePkg:       {ctrlPkg},
 		geoPkg:         {backupPkg, ctrlPkg, ruletunnelPkg},
 		configPkg:      {backupPkg, geoPkg, proxylinkPkg, rulesetPkg, ruletunnelPkg, scriptPkg},
 		// L2 核心引擎（唯一持有 core.mu / lifecycle）
-		enginePkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, geoPkg, providersPkg, ruletunnelPkg},
+		enginePkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, geoPkg, providersPkg, ruletunnelPkg, usagePkg},
 		// L1 控制面路由装配
 		apiPkg: {backupPkg, configPkg, ctrlPkg, diagnosticsPkg, enginePkg, geoPkg, probePkg, providersPkg, subfetchPkg},
 	}
@@ -120,6 +122,7 @@ var (
 		"internal/geo/settings.go:IDs":                          true,
 		"internal/platform/hilog.go:hilogOnce":                  true,
 		"internal/platform/loopback.go:disableLoopBackDetector": true,
+		"internal/platform/socket.go:protectSlots":              true,
 		"internal/platform/system_dns.go:systemDNSWatcher":      true,
 		"internal/platform/tailscale_network.go:tailnetWatches": true,
 		"internal/script/script.go:statusCodes":                 true,

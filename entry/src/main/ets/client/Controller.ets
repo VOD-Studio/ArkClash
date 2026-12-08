@@ -42,6 +42,11 @@ interface ReloadBody {
 
 interface DelayHistory {
   delay: number;
+  time?: string;
+}
+
+interface DelayExtra {
+  history?: DelayHistory[];
 }
 
 interface ProxyInfo {
@@ -50,8 +55,8 @@ interface ProxyInfo {
   testUrl?: string;
   url?: string;
   history?: DelayHistory[];
+  extra?: Record<string, DelayExtra>;
   hidden?: boolean;
-  icon?: string;
 }
 
 interface ProxySummaryReference {
@@ -60,6 +65,7 @@ interface ProxySummaryReference {
 }
 
 interface ProxiesResponse {
+  groups?: string[];
   proxies: Record<string, ProxySummaryReference>;
   nodes: Record<string, ProxyInfo>;
   members: Record<string, ProxySummaryReference[]>;
@@ -71,10 +77,10 @@ interface ProxiesResponse {
 export interface GroupSummary {
   group: string;
   node: string;
+  type: string; // 节点协议
   delay: number;
   retired: boolean;
   groups: string[]; // 按配置顺序
-  groupIcons?: Record<string, string>;
 }
 
 // /configs 的字段名带连字符（mixed-port），按 Record 读。
@@ -132,7 +138,13 @@ export async function getProxyPort(filesDir: string): Promise<number> {
   return mixed > 0 ? mixed : (c['port'] as number | undefined) ?? 0;
 }
 
-export async function getMainGroup(filesDir: string): Promise<GroupSummary | undefined> {
+/** 代理组及其选中节点的快照：getMainGroup、getGroupRows 共用同一份 /arkclash/proxies 解析。 */
+interface GroupGraph {
+  graph: ProxiesResponse;
+  groups: string[]; // 当前模式下可见的组，按配置顺序
+}
+
+async function loadGroupGraph(filesDir: string): Promise<GroupGraph | undefined> {
   const mode = await getMode(filesDir);
   if (mode === 'direct') {
     return undefined;
@@ -142,39 +154,91 @@ export async function getMainGroup(filesDir: string): Promise<GroupSummary | und
     const ref = graph.proxies[name];
     return ref !== undefined && GROUP_TYPES.includes(graph.nodes[ref.id]?.type ?? '');
   };
-  const order = graph.members['GLOBAL']?.map((ref: ProxySummaryReference): string => ref.name) ?? Object.keys(graph.proxies);
+  const order = graph.groups ?? graph.members['GLOBAL']?.map((ref: ProxySummaryReference): string => ref.name) ??
+    Object.keys(graph.proxies);
   const visible = order.filter((name: string): boolean => name !== 'GLOBAL' && isGroup(name) &&
     graph.nodes[graph.proxies[name].id].hidden !== true);
   const groups = mode === 'global' && isGroup('GLOBAL') ? ['GLOBAL', ...visible] : visible;
-  if (groups.length === 0) {
-    return undefined;
-  }
-  let groupIcons: Record<string, string> | undefined;
-  for (const name of groups) {
-    const icon = graph.nodes[graph.proxies[name].id].icon;
-    if (icon !== undefined && icon !== '') {
-      if (groupIcons === undefined) { groupIcons = {}; }
-      groupIcons[name] = icon;
-    }
-  }
-  const group = groups[0];
+  return groups.length === 0 ? undefined : { graph: graph, groups: groups };
+}
+
+interface ResolvedNode {
+  node?: ProxyInfo;
+  // 链条停在没有当前节点的组上（如负载均衡）时，记下这个组，界面用它代替节点名。
+  through?: ProxyInfo;
+  retired: boolean;
+}
+
+/** 顺着嵌套的组一路找到真正选中的节点；成环或断链时 node 为空。 */
+function resolveSelectedNode(graph: ProxiesResponse, group: string): ResolvedNode {
   let actualId = graph.actual[group] ?? '';
   let node: ProxyInfo | undefined = graph.nodes[actualId];
   let retired = graph.retired?.[actualId] === true;
   const seen: Set<string> = new Set<string>([group]);
+  let through: ProxyInfo | undefined = undefined;
   while (node !== undefined && GROUP_TYPES.includes(node.type)) {
     if (seen.has(node.name)) {
       node = undefined;
+      through = undefined;
       break;
     }
     seen.add(node.name);
     actualId = graph.actual[node.name] ?? '';
     retired = retired || graph.retired?.[actualId] === true;
+    through = node;
     node = graph.nodes[actualId];
   }
-  const history = node?.history ?? [];
-  const delay = history.length > 0 ? history[history.length - 1].delay : 0;
-  const summary: GroupSummary = { group: group, node: node?.name ?? '', delay: delay, retired: retired, groups: groups };
-  if (groupIcons !== undefined) { summary.groupIcons = groupIcons; }
-  return summary;
+  return { node: node, through: node === undefined ? through : undefined, retired: retired };
+}
+
+// 测速结果按测试地址分开记在 extra 里（代理页也读它），默认 history 往往是空的；取时间最新的一条。
+// time 是同一进程写出的 RFC 3339 时间，按字符串比较即按时间先后。
+function lastDelay(node: ProxyInfo | undefined): number {
+  if (node === undefined) {
+    return 0;
+  }
+  let latest: DelayHistory | undefined = undefined;
+  const histories: DelayHistory[][] = [node.history ?? []];
+  const extra = node.extra ?? {};
+  for (const url of Object.keys(extra)) {
+    histories.push(extra[url].history ?? []);
+  }
+  for (const history of histories) {
+    const last = history.length > 0 ? history[history.length - 1] : undefined;
+    if (last !== undefined && (latest === undefined || (last.time ?? '') > (latest.time ?? ''))) {
+      latest = last;
+    }
+  }
+  return latest?.delay ?? 0;
+}
+
+export async function getMainGroup(filesDir: string): Promise<GroupSummary | undefined> {
+  const loaded = await loadGroupGraph(filesDir);
+  if (loaded === undefined) {
+    return undefined;
+  }
+  const group = loaded.groups[0];
+  const resolved = resolveSelectedNode(loaded.graph, group);
+  const shown = resolved.node ?? resolved.through;
+  return { group: group, node: shown?.name ?? '', type: shown?.type ?? '',
+    delay: lastDelay(shown), retired: resolved.retired, groups: loaded.groups };
+}
+
+/** 首页代理组卡的一行：组名、当前选中的节点和它最近一次的延迟（0 表示没测过或超时）。 */
+export interface GroupRow {
+  name: string;
+  node: string;
+  delay: number;
+}
+
+export async function getGroupRows(filesDir: string): Promise<GroupRow[] | undefined> {
+  const loaded = await loadGroupGraph(filesDir);
+  if (loaded === undefined) {
+    return undefined;
+  }
+  return loaded.groups.map((name: string): GroupRow => {
+    const resolved = resolveSelectedNode(loaded.graph, name);
+    const shown = resolved.node ?? resolved.through;
+    return { name: name, node: shown?.name ?? '', delay: lastDelay(shown) };
+  });
 }

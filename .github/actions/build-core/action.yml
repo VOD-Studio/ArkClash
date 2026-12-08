@@ -1,0 +1,86 @@
+name: 构建内核
+description: 使用公开 OpenHarmony NDK 交叉编译转发内核与独立备份库；支持产物缓存、补丁工具链与 Go 增量编译缓存，以及同机免 artifact 倒手
+inputs:
+  fresh-tools:
+    description: 不读写 Go 模块与 OpenHarmony NDK 下载缓存（每周无缓存验证用）
+    default: "false"
+  fresh-build:
+    description: 不读写 .so、.toolchain 补丁工具链与 Go 编译缓存（发版与每周验证用）
+    default: "false"
+  lint:
+    description: 同时运行 make lint CHECKS=go（gofmt、Go 架构门禁与 go vet）
+    default: "true"
+  upload-artifact:
+    description: 是否上传 libclash artifact（同机紧接 build-hap 时设为 false 避免 73 MB 倒手）
+    default: "true"
+  retention-days:
+    description: libclash artifact 保留天数
+    default: "7"
+runs:
+  using: composite
+  steps:
+    - id: libs
+      if: inputs.fresh-build != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          entry/libs/arm64-v8a/libclash.so
+          entry/libs/arm64-v8a/libarkstore_impl.so
+        key: core-libs-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile') }}
+    - if: steps.libs.outputs.cache-hit != 'true' || inputs.lint == 'true'
+      uses: ./.github/actions/setup-core-toolchain
+      with:
+        fresh: ${{ inputs.fresh-tools }}
+    # 缓存打过补丁的 Go 工具链与 QuickJS 源码（patched-arm64 由 prepare-deps.sh 现场生成，不占缓存体积）。
+    - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .toolchain/go*-ohos-arm64
+          .toolchain/quickjs*
+        key: core-patched-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'scripts/core/patches/go/**', 'scripts/core/prepare-quickjs.sh') }}
+    # Go 增量编译缓存：按 core 源码哈希更新，通过 prefix restore-key 复用上游已编好的 mihomo/gVisor 对象。
+    - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-${{ hashFiles('core/**/*.go') }}
+        restore-keys: |
+          go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-
+    - if: steps.libs.outputs.cache-hit != 'true'
+      shell: bash
+      run: make core
+    - if: inputs.lint == 'true'
+      shell: bash
+      run: make lint CHECKS=go
+    - name: 摘要
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.libs.outputs.cache-hit }}
+      run: |
+        go_ver="$(tr -d '[:space:]' < .go-version)"
+        mihomo_ver="$(awk '$1 == "github.com/metacubex/mihomo" { print $2; exit }' core/go.mod)"
+        source_label="重新编译"
+        if [[ "$CACHE_HIT" == "true" ]]; then
+          source_label="命中缓存"
+        fi
+        {
+          echo "### 内核"
+          echo
+          echo "| 项 | 值 |"
+          echo "|---|---|"
+          echo "| 来源 | ${source_label} |"
+          echo "| Go | go${go_ver} |"
+          echo "| mihomo | ${mihomo_ver} |"
+          echo "| libclash.so | $(du -h entry/libs/arm64-v8a/libclash.so | cut -f1) |"
+          echo "| libarkstore_impl.so | $(du -h entry/libs/arm64-v8a/libarkstore_impl.so | cut -f1) |"
+        } >> "$GITHUB_STEP_SUMMARY"
+    - if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: libclash
+        path: |
+          entry/libs/arm64-v8a/libclash.so
+          entry/libs/arm64-v8a/libarkstore_impl.so
+        retention-days: ${{ fromJSON(inputs.retention-days) }}
+        if-no-files-found: error

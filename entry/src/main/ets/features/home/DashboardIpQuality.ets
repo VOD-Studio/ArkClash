@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ExitIpQuality } from '../../client/ExitIpQuality';
+import { uiResourceText } from '../../components/ResourceText';
 
 export function exitIpTypeLabel(quality: ExitIpQuality | undefined, busy: boolean = false): ResourceStr {
   if (quality === undefined) {
@@ -53,55 +54,52 @@ export struct DashboardIpQuality {
     Row({ space: 6 }) {
       Text(exitIpTypeLabel(this.quality, this.busy))
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(11)
-        .fontWeight(500)
+        .fontSize(11.5)
+        .fontWeight(600)
         .fontColor($r('sys.color.font_secondary'))
-        .padding({ left: 9, right: 9 })
-        .height(24)
-        .constraintSize({ maxWidth: '48%' })
-        .borderRadius(12)
+        .padding({ left: 8, right: 8 })
+        .height(22)
+        .borderRadius(11)
         .backgroundColor(this.appStyle.palette.tileBackground)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text() {
-        Span($r('app.string.dash_ip_quality'))
+        .flexShrink(1)
+      // 没有质量结果时只留类型标签：单独的「未知」看不出指代对象。
+      if (this.quality !== undefined) {
+        Text(`${uiResourceText(this.getUIContext(), $r('app.string.dash_ip_quality'))} ${uiResourceText(this.getUIContext(), exitIpQualityLabel(this.quality, this.busy))}`)
           .fontFamily(this.appStyle.fontFamily)
-        Span(' ')
-          .fontFamily(this.appStyle.fontFamily)
-        Span(exitIpQualityLabel(this.quality, this.busy))
-          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(11.5)
+          .fontWeight(600)
+          .fontColor(this.qualityTextColor())
+          .padding({ left: 8, right: 8 })
+          .height(22)
+          .borderRadius(11)
+          .backgroundColor(this.qualityBackgroundColor())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
       }
-      .fontSize(11)
-      .fontWeight(600)
-      .fontColor(this.qualityTextColor())
-      .padding({ left: 9, right: 9 })
-      .height(24)
-      .constraintSize({ maxWidth: '48%' })
-      .borderRadius(12)
-      .backgroundColor(this.qualityBackgroundColor())
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
-    .height(24)
+    .height(22)
   }
 
   build() {
     if (this.busy) {
       Row({ space: 6 }) {
         Row()
-          .width('38%')
-          .height(24)
-          .borderRadius(12)
+          .width(72)
+          .height(22)
+          .borderRadius(11)
           .backgroundColor(this.appStyle.palette.track)
         Row()
-          .width('44%')
-          .height(24)
-          .borderRadius(12)
+          .width(56)
+          .height(22)
+          .borderRadius(11)
           .backgroundColor(this.appStyle.palette.track)
       }
       .width('100%')
-      .height(24)
+      .height(22)
       .opacity(0.55)
     } else {
       this.Labels()
