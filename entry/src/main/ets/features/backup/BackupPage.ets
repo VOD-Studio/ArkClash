@@ -315,8 +315,9 @@ export struct BackupPage {
 
   private cloudSubtitle(): ResourceStr {
     if (this.cloud.status === 'synced') {
-      return this.cloud.lastSyncedAt > 0 ?
-        formatUpdatedAgo(this.cloud.lastSyncedAt, Date.now()) : $r('app.string.backup_cloud_huawei');
+      const stamp = Math.max(this.cloud.lastSyncedAt, this.cloud.archiveUpdatedAt);
+      return stamp > 0 ?
+        formatUpdatedAgo(stamp, Date.now()) : $r('app.string.backup_cloud_huawei');
     }
     if (this.cloud.status === 'pending') {
       return this.cloud.lastError !== '' ?
@@ -325,8 +326,8 @@ export struct BackupPage {
     if (this.cloud.status === 'unavailable') {
       return $r('app.string.backup_cloud_unavailable');
     }
-    if (this.cloud.lastError === 'switch_off') {
-      return $r('app.string.backup_cloud_err_switch_off');
+    if (this.cloud.lastError !== '') {
+      return this.cloudErrorText(this.cloud.lastError);
     }
     if (this.cloud.archiveExists) {
       return $r('app.string.backup_cloud_found');
@@ -395,7 +396,7 @@ export struct BackupPage {
             symbol: this.cloud.status === 'synced' ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.cloud'),
             iconSize: 26,
             iconColor: this.cloud.status === 'synced' ? $r('app.color.success_foreground') :
-              (this.cloud.status === 'pending' && this.cloud.lastError !== '' ?
+              (this.cloud.lastError !== '' ?
                 $r('app.color.warning') : this.appStyle.palette.brand)
           })
         }
@@ -426,7 +427,7 @@ export struct BackupPage {
               LoadingProgress().width(16).height(16).color(
                 this.cloud.status === 'disabled' ? this.appStyle.palette.onBrand : this.appStyle.palette.brand)
             } else {
-              Text(this.cloud.status === 'disabled' ?
+              Text(this.cloud.status === 'disabled' && this.cloud.lastError === 'switch_off' ?
                 $r('app.string.backup_cloud_enable') : $r('app.string.backup_cloud_sync_now'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13)

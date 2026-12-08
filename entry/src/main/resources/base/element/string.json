@@ -7670,7 +7670,7 @@
     },
     {
       "name": "backup_cloud_off",
-      "value": "Off"
+      "value": "Not backed up yet"
     },
     {
       "name": "backup_cloud_unavailable",

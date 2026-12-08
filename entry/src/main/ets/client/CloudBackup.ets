@@ -29,6 +29,8 @@ const CLOUD_ARCHIVE_NAME = 'arkclash-backup.zip';
 // 系统设置 com.huawei.hmos.settings 无 cloud_space_settings 子页，传无效 uri 会显示空白页。
 const CLOUD_DRIVE_LINK = 'hicloud://cloudDrive/getInfo?path=MainActivity';
 const SYNC_WAIT_TIMEOUT_MS = 15000;
+// 注册 progress 后若 SA 5204 未在窗口内进入 UPLOADING/DOWNLOADING（例如回放旧态或系统延后调度），及时回退核验文件真实上云位。
+const NO_ACTIVITY_SETTLE_MS = 2500;
 const DOWNLOAD_TIMEOUT_MS = 60000;
 const ERR_CLOUD_NOT_READY = 22400001;
 const ERR_CLOUD_NO_NETWORK = 22400002;
@@ -87,6 +89,7 @@ export class CloudBackupState {
   @Trace archiveUpdatedAt: number = 0;
   @Trace archiveCloudOnly: boolean = false;
   @Trace archiveInCloud: boolean = false;
+  private archiveUploaded: boolean = false;
   @Trace profilesCount: number = 0;
   @Trace rulesCount: number = 0;
   @Trace busy: boolean = false;
@@ -146,7 +149,7 @@ export class CloudBackupState {
       this.status = 'disabled';
       return;
     }
-    if (this.archiveInCloud || (this.lastSyncedAt > 0 && this.lastSyncedAt >= this.archiveUpdatedAt)) {
+    if (this.archiveUploaded) {
       this.status = 'synced';
       this.lastError = '';
     } else {
@@ -176,7 +179,7 @@ export class CloudBackupState {
       const targetPath = `${dir}/${CLOUD_ARCHIVE_NAME}`;
       await exportBackupToFile(context, scope, targetPath, control);
       await this.inspectArchive(targetPath);
-      const inCloudBeforeSync = this.archiveInCloud;
+      const uploadedBeforeSync = this.archiveUploaded;
 
       const result = await this.runFileSync();
       await this.inspectArchive(targetPath);
@@ -195,7 +198,7 @@ export class CloudBackupState {
         return false;
       }
 
-      if (result.completed || (!inCloudBeforeSync && this.archiveInCloud)) {
+      if (result.completed || (!uploadedBeforeSync && this.archiveUploaded)) {
         const now = Date.now();
         this.lastSyncedAt = now;
         this.prefs.putSync(PREF_CLOUD_SYNCED_AT, now);
@@ -287,6 +290,15 @@ export class CloudBackupState {
     this.archiveUpdatedAt = 0;
     this.archiveCloudOnly = false;
     this.archiveInCloud = false;
+    this.archiveUploaded = false;
+  }
+
+  private readFileSyncState(path: string): number {
+    try {
+      return Number(cloudSync.getCoreFileSyncState(fileUri.getUriFromPath(path)));
+    } catch (_error) {
+      return -1;
+    }
   }
 
   private async inspectArchive(path: string): Promise<void> {
@@ -297,11 +309,25 @@ export class CloudBackupState {
         return;
       }
       const loc = Number(info.location);
+      const fileState = this.readFileSyncState(path);
       this.archiveExists = true;
       this.archiveSize = info.size;
       this.archiveUpdatedAt = info.mtime > 0 ? (info.mtime > 1e12 ? info.mtime : info.mtime * 1000) : 0;
       this.archiveInCloud = (loc & FILE_LOCATION_CLOUD) !== 0;
       this.archiveCloudOnly = this.archiveInCloud && (loc & FILE_LOCATION_LOCAL) === 0;
+      if (fileState === cloudSync.FileState.UPLOAD_SUCCESS ||
+        fileState === cloudSync.FileState.INITIAL_AFTER_DOWNLOAD) {
+        this.archiveUploaded = true;
+      } else if (fileState === cloudSync.FileState.UPLOADING ||
+        fileState === cloudSync.FileState.TO_BE_UPLOADED ||
+        fileState === cloudSync.FileState.STOPPED ||
+        fileState === cloudSync.FileState.UPLOAD_FAILURE) {
+        this.archiveUploaded = false;
+      } else {
+        this.archiveUploaded = this.archiveInCloud;
+      }
+      hilog.info(DOMAIN, TAG, 'inspect archive loc=%{public}d state=%{public}d uploaded=%{public}d',
+        loc, fileState, this.archiveUploaded ? 1 : 0);
     } catch (_error) {
       this.clearArchiveState();
     }
@@ -315,12 +341,24 @@ export class CloudBackupState {
     const sync = new cloudSync.FileSync();
     return await new Promise<CloudSyncRunResult>((resolve: (value: CloudSyncRunResult) => void): void => {
       let settled = false;
+      let startInvoked = false;
+      let startResolved = false;
+      let sawActive = false;
+      let pendingResult: CloudSyncRunResult | undefined = undefined;
       let timerId: number = -1;
+      let settleTimerId: number = -1;
+      const clearSettleTimer = (): void => {
+        if (settleTimerId !== -1) {
+          clearTimeout(settleTimerId);
+          settleTimerId = -1;
+        }
+      };
       const finish = (result: CloudSyncRunResult): void => {
         if (settled) {
           return;
         }
         settled = true;
+        clearSettleTimer();
         if (timerId !== -1) {
           clearTimeout(timerId);
           timerId = -1;
@@ -328,18 +366,64 @@ export class CloudBackupState {
         try {
           sync.off('progress', onProgress);
         } catch (_error) {}
+        hilog.info(DOMAIN, TAG, 'FileSync finished completed=%{public}d active=%{public}d',
+          result.completed ? 1 : 0, sawActive ? 1 : 0);
         resolve(result);
       };
+      const armIdleSettle = (): void => {
+        if (settled || sawActive || !startResolved || settleTimerId !== -1) {
+          return;
+        }
+        settleTimerId = setTimeout((): void => {
+          finish({ completed: false, errorKey: '' });
+        }, NO_ACTIVITY_SETTLE_MS);
+      };
+      const deliver = (result: CloudSyncRunResult): void => {
+        if (startResolved) {
+          finish(result);
+        } else {
+          pendingResult = result;
+        }
+      };
       const onProgress = (progress: cloudSync.SyncProgress): void => {
-        if (progress.state === cloudSync.SyncState.COMPLETED) {
-          finish({ completed: progress.error === cloudSync.ErrorType.NO_ERROR,
-            errorKey: mapCloudErrorType(progress.error) });
-        } else if (progress.state === cloudSync.SyncState.UPLOAD_FAILED ||
+        if (settled) {
+          return;
+        }
+        if (progress.state === cloudSync.SyncState.UPLOADING ||
+          progress.state === cloudSync.SyncState.DOWNLOADING) {
+          sawActive = true;
+          clearSettleTimer();
+          return;
+        }
+        // SA 5204 在 on('progress') 注册时会立即回放历史 COMPLETED/STOPPED 粘性态；
+        // 忽略 start() 调用前的终态回调，避免提前解绑并吞掉 start() 异常。
+        if (!startInvoked) {
+          return;
+        }
+        if (progress.state === cloudSync.SyncState.UPLOAD_FAILED ||
           progress.state === cloudSync.SyncState.DOWNLOAD_FAILED) {
           const mapped = mapCloudErrorType(progress.error);
-          finish({ completed: false, errorKey: mapped !== '' ? mapped : 'io' });
-        } else if (progress.state === cloudSync.SyncState.STOPPED) {
-          finish({ completed: false, errorKey: mapCloudErrorType(progress.error) });
+          deliver({ completed: false, errorKey: mapped !== '' ? mapped : 'io' });
+          return;
+        }
+        if (progress.state === cloudSync.SyncState.COMPLETED) {
+          const errorKey = mapCloudErrorType(progress.error);
+          if (errorKey !== '') {
+            deliver({ completed: false, errorKey: errorKey });
+          } else if (sawActive) {
+            deliver({ completed: true, errorKey: '' });
+          } else {
+            armIdleSettle();
+          }
+          return;
+        }
+        if (progress.state === cloudSync.SyncState.STOPPED) {
+          const errorKey = mapCloudErrorType(progress.error);
+          if (errorKey !== '' || sawActive) {
+            deliver({ completed: false, errorKey: errorKey });
+          } else {
+            armIdleSettle();
+          }
         }
       };
       try {
@@ -348,7 +432,15 @@ export class CloudBackupState {
       timerId = setTimeout((): void => {
         finish({ completed: false, errorKey: '' });
       }, SYNC_WAIT_TIMEOUT_MS);
-      sync.start().catch((error: BusinessError): void => {
+      startInvoked = true;
+      sync.start().then((): void => {
+        startResolved = true;
+        if (pendingResult !== undefined) {
+          finish(pendingResult);
+        } else if (!sawActive) {
+          armIdleSettle();
+        }
+      }).catch((error: BusinessError): void => {
         const code = error.code ?? 0;
         hilog.warn(DOMAIN, TAG, 'FileSync.start rejected %{public}d', code);
         finish({ completed: false, errorKey: mapStartExceptionCode(code) });

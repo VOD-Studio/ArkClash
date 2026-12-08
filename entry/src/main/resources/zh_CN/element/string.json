@@ -7650,7 +7650,7 @@
     },
     {
       "name": "backup_cloud_off",
-      "value": "未开启"
+      "value": "尚未备份到云空间"
     },
     {
       "name": "backup_cloud_unavailable",

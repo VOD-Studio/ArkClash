@@ -25,7 +25,12 @@ function loadCloudBackup(options = {}) {
     saved: { ...(options.saved ?? {}) },
     exported: [],
     syncStarts: 0,
-    syncAction: options.syncAction ?? (async (emit) => { emit({ state: 4, error: 0 }); }),
+    stickyOnRegister: options.stickyOnRegister ?? null,
+    fileSyncState: options.fileSyncState ?? null,
+    syncAction: options.syncAction ?? (async (emit) => {
+      emit({ state: 0, error: 0 });
+      emit({ state: 4, error: 0 });
+    }),
     downloadAction: options.downloadAction ?? (async (uri, emit, files) => {
       const p = uri.replace(/^file:\/\//, '');
       const prev = files.get(p);
@@ -46,7 +51,11 @@ function loadCloudBackup(options = {}) {
 
   class FileSync {
     constructor() { this.listener = null; }
-    on(event, cb) { assert.equal(event, 'progress'); this.listener = cb; }
+    on(event, cb) {
+      assert.equal(event, 'progress');
+      this.listener = cb;
+      if (env.stickyOnRegister) cb(env.stickyOnRegister);
+    }
     off(event) { assert.equal(event, 'progress'); this.listener = null; }
     async start() {
       env.syncStarts++;
@@ -79,7 +88,15 @@ function loadCloudBackup(options = {}) {
           BATTERY_LEVEL_WARNING: 4, CLOUD_STORAGE_FULL: 5, LOCAL_STORAGE_FULL: 6,
           DEVICE_TEMPERATURE_TOO_HIGH: 7, REMOTE_SERVER_ABNORMAL: 8
         },
-        State: { RUNNING: 0, COMPLETED: 1, FAILED: 2, STOPPED: 3 }
+        State: { RUNNING: 0, COMPLETED: 1, FAILED: 2, STOPPED: 3 },
+        FileState: {
+          INITIAL_AFTER_DOWNLOAD: 0, UPLOADING: 1, STOPPED: 2,
+          TO_BE_UPLOADED: 3, UPLOAD_SUCCESS: 4, UPLOAD_FAILURE: 5
+        },
+        getCoreFileSyncState(uri) {
+          if (env.fileSyncState) return env.fileSyncState(uri, env.files);
+          throw Object.assign(new Error('not implemented'), { code: 13900031 });
+        }
       },
       fileIo: {
         async access(p) { return p === env.cloudFileDir ? env.dirExists : env.files.has(p); },
@@ -161,6 +178,7 @@ test('syncNow 先写入真实 arkclash-backup.zip 再触发 FileSync，完成后
     syncAction: async (emit, files) => {
       const p = '/data/storage/el2/cloud/arkclash-backup.zip';
       assert.equal(files.has(p), true);
+      emit({ state: 0, error: 0 });
       files.set(p, { ...files.get(p), location: 3 });
       emit({ state: 4, error: 0 });
     }
@@ -196,6 +214,44 @@ test('FileSync 报错 22400001 / 云空间已满 / 22400002 / 22400003 时准确
   });
   assert.equal(await lowBat.state.syncNow(lowBat.context), false);
   assert.equal(lowBat.state.lastError, 'battery');
+});
+
+test('忽略 on(progress) 粘性历史 COMPLETED：不吞 start() 报错，且未真实上云时保持 pending', async () => {
+  // 1) 注册监听瞬间回放历史 COMPLETED，随后 start() 抛 22400001：必须报 switch_off 而不是误标 synced。
+  const off = loadCloudBackup({
+    stickyOnRegister: { state: 4, error: 0 },
+    syncAction: async () => { throw Object.assign(new Error('not ready'), { code: 22400001 }); }
+  });
+  assert.equal(await off.state.syncNow(off.context), false);
+  assert.equal(off.state.lastError, 'switch_off');
+  assert.equal(off.state.status, 'disabled');
+
+  // 2) start() 成功但仅有粘性 COMPLETED（无 UPLOADING）且文件仍为本地 TO_BE_UPLOADED：超时后诚实标记 pending。
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const deferred = loadCloudBackup({
+    stickyOnRegister: { state: 4, error: 0 },
+    fileSyncState: () => 3,
+    syncAction: async (emit) => { emit({ state: 4, error: 0 }); }
+  });
+  const pendingRun = deferred.state.syncNow(deferred.context);
+  await new Promise((r) => setImmediate(r));
+  const settleTimer = deferred.timers.find((t) => !t.cleared && t.ms === 2500);
+  assert.ok(settleTimer, '应设置短窗口等待真实上传启动');
+  settleTimer.fn();
+  assert.equal(await pendingRun, true);
+  assert.equal(deferred.state.status, 'pending');
+  assert.equal(deferred.state.archiveExists, true);
+
+  // 3) 即使 preferences 里留有旧时间戳，只要真实文件仍在待上传态，refresh 也不伪装 synced。
+  deferred.env.saved.cloudLastSyncedAt = Date.now() + 60000;
+  await deferred.state.refresh(deferred.context);
+  assert.equal(deferred.state.status, 'pending');
+
+  // 4) 后台上传完成后（location=3, UPLOAD_SUCCESS=4），refresh 自动转为 synced。
+  deferred.env.files.set(target, { ...deferred.env.files.get(target), location: 3 });
+  deferred.env.fileSyncState = () => 4;
+  await deferred.state.refresh(deferred.context);
+  assert.equal(deferred.state.status, 'synced');
 });
 
 test('prepareRestoreFile 对仅云端归档自动调用 CloudFileCache 下载后再返回路径', async () => {
