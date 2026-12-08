@@ -297,8 +297,9 @@ export struct ProxyGroupHeader {
     .borderRadius({ topLeft: PROXY_GROUP_RADIUS, topRight: PROXY_GROUP_RADIUS,
       bottomLeft: this.bottomRadius(), bottomRight: this.bottomRadius() })
     .backgroundColor(this.appStyle.palette.cardBackground)
-    // 与配置页一致去掉卡片阴影；仅在吸顶浮于节点行上方时用细线区分边界。
-    .border({ width: this.group.lift > 0 ? 0.5 : 0, color: this.appStyle.palette.divider })
+    // 常态分组卡与配置页一致无外阴影；吸顶浮于节点行上方时按 lift 渐显阴影区分层级。
+    .shadow(this.group.lift > 0 ? { radius: 16 * this.group.lift, offsetY: 4 * this.group.lift,
+      color: $r('app.color.dashboard_shadow') } : undefined)
     .bindContextMenu(this.groupMenu, ResponseType.LongPress)
   }
 }
