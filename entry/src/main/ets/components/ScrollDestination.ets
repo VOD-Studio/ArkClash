@@ -52,6 +52,8 @@ struct DestinationToolbar {
   @BuilderParam heading: () => void = emptyActions;
   @BuilderParam actions: () => void = emptyActions;
   @Local private appStyle: AppearanceState = appAppearance;
+  // 标题栏挂上之后才启用出入场过渡：首帧的操作键直接显示，不跟着 190ms 延迟淡入，比搜索键晚出现。
+  @Local private motionReady: boolean = false;
   private search: DestinationSearchState = destinationSearch;
 
   build() {
@@ -75,17 +77,18 @@ struct DestinationToolbar {
         // 与原来的操作键一样，右边留出页面边距，✕ 才会落在 ⋯ 原来的位置。
         .padding({ right: PAGE_GUTTER })
         // ✕ 先藏在搜索框右端，再鼓出来滑到原位，像从框里分裂出去。
-        .transition(TransitionEffect.asymmetric(SPLIT_IN, SPLIT_OUT))
+        .transition(this.motionReady ? TransitionEffect.asymmetric(SPLIT_IN, SPLIT_OUT) : TransitionEffect.IDENTITY)
       } else {
         // 其余操作键先快速淡掉，不和 ✕ 叠在一起；收起时最后淡回。
         Row() { this.actions() }
           .height('100%')
-          .transition(ACTIONS_TRANSITION)
+          .transition(this.motionReady ? ACTIONS_TRANSITION : TransitionEffect.IDENTITY)
       }
     }
     .width('100%').height('100%')
     .padding({ left: PAGE_GUTTER + HEADER_ACTION_SIZE })
     .hitTestBehavior(HitTestMode.Transparent)
+    .onAppear((): void => { this.motionReady = true; })
   }
 }
 
