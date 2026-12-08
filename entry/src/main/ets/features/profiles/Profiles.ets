@@ -48,6 +48,7 @@ export class ProfileStore {
   @Trace coreReady: boolean = false;
   @Trace offlineWritable: boolean = false;
   @Trace summary: ProfileSummary | undefined = undefined;
+  @Trace summaryPending: boolean = false;
   @Trace updatingAll: boolean = false;
   @Trace pending: string = '';
   @Trace loaded: boolean = false;
@@ -61,6 +62,7 @@ export class ProfileStore {
   private routeGeneration: number = 0;
   private refreshGeneration: number = 0;
   private summaryGeneration: number = 0;
+  private summaryProfile: string = '';
   private runningQueryGeneration: number = 0;
   private runtimeBootId: string = '';
   private runtimeConfigRevision: number = -1;
@@ -380,7 +382,12 @@ export class ProfileStore {
       return undefined;
     } catch (e) {
       const failure = errorString(e as Object);
-      if (failure === 'apply_failed') { this.applyError = failure; this.summary = undefined; }
+      if (failure === 'apply_failed') {
+        this.applyError = failure;
+        this.summaryProfile = '';
+        this.summaryPending = false;
+        this.summary = undefined;
+      }
       return failure;
     }
   }
@@ -734,11 +741,30 @@ export class ProfileStore {
   private refreshSummary(): void {
     const generation = ++this.summaryGeneration;
     const id = this.coreReady ? this.running : this.current;
-    if (id === '' || (this.coreReady && this.applyError === 'apply_failed')) { this.summary = undefined; return; }
+    if (id === '' || (this.coreReady && this.applyError === 'apply_failed')) {
+      this.summaryProfile = '';
+      this.summaryPending = false;
+      this.summary = undefined;
+      return;
+    }
+    if (this.summaryProfile !== id) {
+      this.summaryProfile = id;
+      this.summary = undefined;
+      this.summaryPending = true;
+    }
     readSummary(this.filesDir, id).then((summary: ProfileSummary | undefined): void => {
-      if (generation === this.summaryGeneration && id === (this.coreReady ? this.running : this.current)) { this.summary = summary; }
+      if (generation === this.summaryGeneration) {
+        this.summaryPending = false;
+        if (id === (this.coreReady ? this.running : this.current)) {
+          this.summaryProfile = id;
+          this.summary = summary;
+        }
+      }
     }).catch((error: Error): void => {
-      if (generation === this.summaryGeneration) { this.loadError = errorString(error); }
+      if (generation === this.summaryGeneration) {
+        this.summaryPending = false;
+        this.loadError = errorString(error);
+      }
     });
   }
 }

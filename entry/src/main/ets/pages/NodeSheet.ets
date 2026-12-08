@@ -322,7 +322,7 @@ export struct NodeSheet {
         this.SkeletonChips()
       }
       if (this.browser.groups.length === 0) {
-        if (this.browser.loading) {
+        if (!this.browser.loadError && (this.browser.loading || (!this.browser.settled && this.profileId !== ''))) {
           this.SkeletonList()
         } else {
           Column() {

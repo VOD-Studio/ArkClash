@@ -146,6 +146,8 @@ struct Index {
   private scrollers: Scroller[] = [new Scroller(), new ListScroller(), new ListScroller(), new Scroller()];
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private warmRequested: boolean = false;
+  private proxiesPreloaded: boolean = false;
+  private proxiesPreloadTimer: number = -1;
   private pipHost?: PipKeepHost;
 
   aboutToAppear(): void {
@@ -164,6 +166,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.cancelProxiesPreload();
     this.rowTransition.cancelImmediately();
     this.pendingToolOrigin = undefined;
     this.activeRootOrigin = undefined;
@@ -230,6 +233,38 @@ struct Index {
     return this.profiles.active();
   }
 
+  private proxyProfileResolving(): boolean {
+    if (!this.profiles.loaded) {
+      return true;
+    }
+    return this.profiles.coreReady && this.profiles.running === '' &&
+      this.profiles.current !== '' && this.profiles.applyError === '';
+  }
+
+  private cancelProxiesPreload(): void {
+    if (this.proxiesPreloadTimer !== -1) {
+      clearTimeout(this.proxiesPreloadTimer);
+      this.proxiesPreloadTimer = -1;
+    }
+  }
+
+  // 首屏就绪后延后挂载代理页签，让 ProxyBrowser 能在用户选完配置时后台预热，不影响冷启动耗时。
+  private scheduleProxiesPreload(): void {
+    if (this.proxiesPreloaded || this.proxiesPreloadTimer !== -1 || this.tab === Tab.Proxies) {
+      return;
+    }
+    this.proxiesPreloadTimer = setTimeout((): void => {
+      this.proxiesPreloadTimer = -1;
+      if (!this.foreground || this.proxiesPreloaded) {
+        return;
+      }
+      this.proxiesPreloaded = true;
+      this.tabs.preloadItems([Tab.Proxies]).catch((): void => {
+        this.proxiesPreloaded = false;
+      });
+    }, 350);
+  }
+
   @Monitor('conn.state', 'conn.hostState', 'conn.allowLan', 'conn.configRevision', 'conn.forward', 'profiles.current')
   updateDesktopForms(): void {
     syncDesktopWidgets(this.context);
@@ -254,9 +289,11 @@ struct Index {
     }
     this.foreground = true;
     appUpdateState.setForeground(this.context, true);
+    this.scheduleProxiesPreload();
   }
 
   onPageHide(): void {
+    this.cancelProxiesPreload();
     this.warmRequested = false;
     this.foreground = false;
     appUpdateState.setForeground(this.context, false);
@@ -314,6 +351,10 @@ struct Index {
       ui.animateTo({ duration: 220, curve: Curve.EaseOut }, () => { this.tabAlpha = 1; });
     } else {
       this.tab = index;
+    }
+    if (index === Tab.Proxies) {
+      this.proxiesPreloaded = true;
+      this.cancelProxiesPreload();
     }
     if (index !== Tab.Home && this.homeEditing) { ++this.closeEditSignal; }
     if (index !== Tab.Tools && this.toolsSearching) { ++this.closeToolsSearchSignal; }
@@ -696,7 +737,8 @@ struct Index {
               topInset: this.topInset(),
               visible: this.foreground && this.tab === Tab.Proxies,
               profileId: this.activeProfile()?.id ?? '',
-              profileReady: this.profiles.ready,
+              profileReady: this.profiles.ready && (this.conn.coreReady || !this.profiles.summaryPending),
+              profileResolving: this.proxyProfileResolving(),
               summary: this.profiles.summary,
               online: this.conn.coreReady,
               offlineWritable: this.conn.offlineWritable,
@@ -747,6 +789,12 @@ struct Index {
         .barBackgroundColor(this.appStyle.floating ? Color.Transparent : this.appStyle.palette.cardBackground)
         .vertical(false)
         .barFloatingStyle(this.floatingStyle())
+        .onAnimationStart((_index: number, targetIndex: number): void => {
+          // 滑动转场开始即同步目标页签可见态，避免 300ms 动画期间目标页仍停在未加载状态。
+          if (this.appStyle.motion !== 'fade' && targetIndex !== this.tab) {
+            this.switchTab(targetIndex);
+          }
+        })
         .onChange((index: number) => this.switchTab(index))
         // 不避让键盘：输入法弹出时页签栏留在键盘后面，不被顶到屏幕中间。
         .expandSafeArea([SafeAreaType.KEYBOARD])

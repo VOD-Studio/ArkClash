@@ -25,6 +25,8 @@ export interface ProxyBrowserInput {
   picker: boolean;
   initialGroup: string;
   defaultTestUrl?: string;
+  /** 配置列表尚未读完，或核心刚就绪正在查询当前运行配置 ID；此时 profile 为空不视为「暂无配置」。 */
+  resolving?: boolean;
 }
 
 export interface ProxyPendingSelection {

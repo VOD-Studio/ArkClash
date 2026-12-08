@@ -1098,7 +1098,7 @@ async function warmBrowserHarness() {
     `import { proxyColumnCount, proxyGroupNames, validProxyView } from ${JSON.stringify(logicUrl)};\n` +
     `import { applyProxyDelayViews, buildProxyViews } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
-    `let current; export function setSnapshot(next) { current = next; }\n` +
+    `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
     `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
     `export const connection = { coreReady: true, coreStarting: false, connected: false, busy: false,
       offlineWritable: false, bootId: 'warm', configRevision: 7, mode: 'rule',
@@ -1109,7 +1109,7 @@ async function warmBrowserHarness() {
       } };\n` +
     `function assertExplicit(automatic) { if (automatic !== false) throw new Error('not_explicit'); }\n` +
     `class ProfileEvents { constructor(onEvent) { this.onEvent = onEvent; } start() { eventListener = this.onEvent; } stop() { if (eventListener === this.onEvent) eventListener = null; } }\n` +
-    `async function readOnlineProxies() { reads++; return current; }\n` +
+    `async function readOnlineProxies() { reads++; if (readError) throw readError; return current; }\n` +
     `async function readOfflineProxies() { return { ...current, online: false }; }\n`);
   const module = await import(browserUrl);
   const current = snapshot();
@@ -1462,4 +1462,73 @@ test('台湾地区旗在展示文本中替换为中国国旗，保留地区码�
   assert.equal(region.nodeRegionCode(raw), 'TW');
   assert.equal(region.displayNodeText('🇦🇹🇼🇸 跨边界不误替'), '🇦🇹🇼🇸 跨边界不误替');
   assert.equal(region.displayNodeText('🇯🇵 东京'), '🇯🇵 东京');
+});
+
+test('离屏选中配置后延迟预热代理组且不订阅事件，切入首帧即有数据且未完成前不置 settled', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  browser.configure({ ...input, visible: false });
+  assert.equal(browser.settled, false);
+  assert.equal(browser.loading, false);
+  assert.equal(browser.groups.length, 0);
+  assert.equal(module.eventListener, null);
+
+  await new Promise(resolve => setTimeout(resolve, 180));
+  await drainConsumers();
+  assert.equal(browser.settled, true);
+  assert.ok(browser.groups.length > 0);
+  assert.equal(module.reads, 1);
+  assert.equal(module.eventListener, null, '离屏预热期间不得订阅事件流');
+
+  // 切入可见页签复用已预热快照，转场首帧不重复发同步请求。
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(module.reads, 1);
+  assert.ok(browser.groups.length > 0);
+  browser.suspend();
+});
+
+test('核心切换 running 瞬态为空时保留已有代理组且拦截写入，真正清空配置后才复位', async () => {
+  const { browser, input } = await warmBrowserHarness();
+  browser.configure(input);
+  await drainConsumers();
+  assert.ok(browser.groups.length > 0);
+
+  // coreReady 刚就绪、running 尚未返回：保留画面不闪空状态，但写入必须拒绝。
+  browser.configure({ ...input, profile: '', ready: false, resolving: true });
+  assert.ok(browser.groups.length > 0);
+  browser.choose('Main', 'beta HK');
+  assert.equal(browser.notice, 'notReady');
+
+  // running 恢复为原配置后原地升级，不清空列表也不进入 loading 骨架屏。
+  browser.configure({ ...input, resolving: false });
+  assert.equal(browser.loading, false);
+  assert.ok(browser.groups.length > 0);
+  await drainConsumers();
+  assert.ok(browser.groups.length > 0);
+
+  // 真正删光配置（resolving=false）：清空列表并置 settled=true 以显示无配置空态。
+  browser.configure({ ...input, profile: '', ready: false, resolving: false });
+  assert.equal(browser.groups.length, 0);
+  assert.equal(browser.settled, true);
+  browser.suspend();
+});
+
+test('在线热切换遇 proxy_profile_changed 且已有摘要时先展示只读预览，不闪失败空态', async () => {
+  const { module, browser, input } = await warmBrowserHarness();
+  module.setReadError(new Error('proxy_profile_changed'));
+  browser.configure({ ...input, summary: { revision: 's1', groups: [], nodes: [] } });
+  await drainConsumers();
+  assert.equal(browser.loadError, false);
+  assert.equal(browser.settled, true);
+  assert.ok(browser.groups.length > 0);
+  browser.choose('Main', 'beta HK');
+  assert.equal(browser.notice, 'notReady', '只读预览期间禁止提交选择');
+
+  // 核心热切换完成后自动恢复为可写的在线快照。
+  module.setReadError(null);
+  browser.configure({ ...input, configRevision: 8, summary: { revision: 's1', groups: [], nodes: [] } });
+  await drainConsumers();
+  assert.equal(browser.loadError, false);
+  assert.ok(browser.groups.length > 0);
+  browser.suspend();
 });

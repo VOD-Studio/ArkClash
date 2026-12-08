@@ -30,6 +30,7 @@ export struct ProxiesPage {
   @Param profileId: string = '';
   @Param summary: ProfileSummary | undefined = undefined;
   @Param profileReady: boolean = false;
+  @Param profileResolving: boolean = false;
   @Param online: boolean = false;
   @Param offlineWritable: boolean = false;
   @Event onScrollDirection: (down: boolean) => void = () => {};
@@ -80,10 +81,11 @@ export struct ProxiesPage {
     this.browser.suspend();
   }
 
-  @Monitor('visible', 'profileId', 'summary', 'profileReady', 'online', 'offlineWritable',
+  @Monitor('visible', 'profileId', 'summary', 'profileReady', 'profileResolving', 'online', 'offlineWritable',
     'link.mode', 'link.bootId', 'link.coreReady', 'link.configRevision', 'general.saved')
   configureBrowser(): void {
-    if (this.savedProfile !== this.profileId) {
+    const transientEmpty = this.profileId === '' && this.profileResolving;
+    if (!transientEmpty && this.savedProfile !== this.profileId) {
       this.savedProfile = this.profileId;
       this.restoreListPending = true;
       this.setSearchShown(false);
@@ -98,7 +100,8 @@ export struct ProxiesPage {
       bootId: this.link.bootId, mode: this.link.mode === '' ? 'rule' : this.link.mode,
       configRevision: this.link.configRevision,
       picker: false, initialGroup: '',
-      defaultTestUrl: generalTestUrl(this.general.saved)
+      defaultTestUrl: generalTestUrl(this.general.saved),
+      resolving: this.profileResolving
     });
   }
 
@@ -480,7 +483,11 @@ export struct ProxiesPage {
       if (this.browser.groups.length === 0) {
         List({ scroller: this.scroller }) {
           ListItem() {
-            if (!this.browser.loadError && (this.browser.loading || !this.profileReady) && this.profileId !== '') {
+            if (!this.browser.loadError && (
+              this.browser.loading ||
+              (this.profileId === '' && this.profileResolving) ||
+              (this.profileId !== '' && (!this.browser.settled || !this.profileReady))
+            )) {
               ProxySkeleton({ motionEnabled: this.motionEnabled() })
             } else {
               Column() {
