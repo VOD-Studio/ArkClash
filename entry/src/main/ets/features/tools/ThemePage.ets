@@ -71,8 +71,11 @@ const SCALE_OPTIONS: CapsuleSegOption[] = [
 
 const GLASS_OPTIONS: CapsuleSegOption[] = [
   { key: 'none', label: $r('app.string.theme_none') },
-  { key: 'on', label: $r('app.string.theme_ultra') }
+  { key: 'standard', label: $r('app.string.theme_standard') },
+  { key: 'ultra', label: $r('app.string.theme_ultra') }
 ];
+
+const GLASS_KEYS: AppearanceGlass[] = ['none', 'standard', 'ultra'];
 
 // 分段行：选中项由自己从外观设置里读，设置一变就刷新；
 // 之前由父级把下标传进来，设置保存后下标不更新，界面看起来像没点中。
@@ -98,7 +101,10 @@ struct ThemeSegRow {
       }
       case 'nav': return this.appStyle.floating ? 0 : 1;
       case 'motion': return this.appStyle.motion === 'fade' ? 1 : 0;
-      default: return this.appStyle.glass === 'none' ? 0 : 1;
+      default: {
+        const index = GLASS_KEYS.indexOf(this.appStyle.glass);
+        return index >= 0 ? index : 1;
+      }
     }
   }
 
@@ -401,7 +407,7 @@ export struct ThemePage {
     this.Rule()
     this.SegmentRow($r('app.string.theme_glass'), GLASS_OPTIONS, 'glass',
       (index: number): void => {
-        const glass: AppearanceGlass = index === 0 ? 'none' : (this.appStyle.glass === 'ultra' ? 'ultra' : 'standard');
+        const glass: AppearanceGlass = GLASS_KEYS[index] ?? 'standard';
         this.change((config: AppearanceSettings): void => { config.glass = glass; });
       })
   }
