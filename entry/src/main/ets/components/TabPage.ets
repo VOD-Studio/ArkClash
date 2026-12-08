@@ -35,6 +35,8 @@ export struct TabPage {
   @Param listLanes: number = 1;
   @Param listGutter: number = 0;
   @Param contentOwnsScroll: boolean = false;
+  // 首页的卡片面板要一路铺到屏幕底边，避免底部留白露出面板底沿阴影，由页面自己留出底部安全距离。
+  @Param contentOwnsBottomInset: boolean = false;
   // 正文左右留白；首页的卡片面板要铺满整宽，由页面自己留白。
   @Param gutter: number = PAGE_GUTTER;
   @Param customTitle: boolean = false;
@@ -149,7 +151,7 @@ export struct TabPage {
           left: this.gutter,
           right: this.gutter,
           top: this.topInset + TAB_HEADER_HEIGHT,
-          bottom: (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
+          bottom: this.contentOwnsBottomInset ? 0 : (this.appStyle.floating ? FLOATING_BAR_INSET : 16)
         })
       }
       .width('100%')

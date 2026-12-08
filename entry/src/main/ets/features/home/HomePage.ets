@@ -30,7 +30,7 @@ import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
 import { connection, Connection } from '../../client/Connection';
 import {
-  DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
+  DASHBOARD_CARD, FLOATING_BAR_INSET, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -104,6 +104,7 @@ export struct HomePage {
   @Local private link: DashboardLink = dashboardLink;
   @Local heroScroll: number = 0;
   @Local pageWidth: number = 0;
+  @Local pageHeight: number = 0;
   @Local entering: boolean = false;
   @Local private sheetShown: boolean = true;
   // 首屏展开时的高度；编辑态首屏收起后仍保留，用于高度过渡与滚动位置换算。
@@ -556,6 +557,21 @@ export struct HomePage {
     }
   }
 
+  // 卡片全部关闭且不在编辑态时不画卡片面板，避免首屏下方残留圆角空白横条。
+  private hasCardSheet(): boolean {
+    return this.editing || !this.settings.ready || this.displayedCards.length > 0;
+  }
+
+  // 仅剩少数卡片时将面板底色一路撑到屏幕底边，避免天色色晕硬切或面板底沿阴影落在悬浮栏上方。
+  private sheetMinHeight(): number {
+    if (this.pageHeight <= 0 || this.heroCollapsed) { return 0; }
+    return Math.max(0, this.pageHeight - this.topInset - TAB_HEADER_HEIGHT - this.heroHeight);
+  }
+
+  private sheetBottomPadding(): number {
+    return this.appStyle.floating ? FLOATING_BAR_INSET : 16;
+  }
+
   @Builder
   DashboardContent() {
     Column() {
@@ -587,31 +603,34 @@ export struct HomePage {
       .clip(true)
       .hitTestBehavior(this.heroCollapsed ? HitTestMode.None : HitTestMode.Default)
       .accessibilityLevel(this.heroCollapsed ? 'no-hide-descendants' : 'auto')
-      Column() {
-        this.Cards()
-      }
-      .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER })
-      .borderRadius({ topLeft: this.heroCollapsed ? 0 : SHEET_RADIUS, topRight: this.heroCollapsed ? 0 : SHEET_RADIUS })
-      .backgroundColor(this.appStyle.palette.pageBackground)
-      // 上沿发丝线加柔影只在首屏展开时区分层级；编辑态把 offsetY 与颜色一并归零，否则 radius:0 会画出硬边灰弧。
-      .border({ width: { top: this.heroCollapsed ? 0 : 0.5 },
-        color: this.heroCollapsed ? Color.Transparent : (this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C') })
-      .shadow(this.heroCollapsed ? { radius: 0, offsetY: 0, color: Color.Transparent } : {
-        radius: 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C'
-      })
-      .opacity(this.sheetShown ? 1 : 0)
-      .translate({ y: this.sheetShown ? 0 : 28 })
-      .onAppear((): void => {
-        if (this.sheetShown) { return; }
-        if (this.entering) {
-          this.getUIContext().animateTo({ duration: 600, delay: 360, curve: ENTER_SHEET_CURVE }, (): void => {
-            this.sheetShown = true;
-          });
-        } else {
-          this.sheetShown = true;
+      if (this.hasCardSheet()) {
+        Column() {
+          this.Cards()
         }
-      })
+        .width('100%')
+        .constraintSize({ minHeight: this.sheetMinHeight() })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER, bottom: this.sheetBottomPadding() })
+        .borderRadius({ topLeft: this.heroCollapsed ? 0 : SHEET_RADIUS, topRight: this.heroCollapsed ? 0 : SHEET_RADIUS })
+        .backgroundColor(this.appStyle.palette.pageBackground)
+        // 上沿发丝线加柔影只在首屏展开时区分层级；编辑态把 offsetY 与颜色一并归零，否则 radius:0 会画出硬边灰弧。
+        .border({ width: { top: this.heroCollapsed ? 0 : 0.5 },
+          color: this.heroCollapsed ? Color.Transparent : (this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C') })
+        .shadow(this.heroCollapsed ? { radius: 0, offsetY: 0, color: Color.Transparent } : {
+          radius: 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C'
+        })
+        .opacity(this.sheetShown ? 1 : 0)
+        .translate({ y: this.sheetShown ? 0 : 28 })
+        .onAppear((): void => {
+          if (this.sheetShown) { return; }
+          if (this.entering && !this.editing) {
+            this.getUIContext().animateTo({ duration: 600, delay: 360, curve: ENTER_SHEET_CURVE }, (): void => {
+              this.sheetShown = true;
+            });
+          } else {
+            this.sheetShown = true;
+          }
+        })
+      }
     }
     .width('100%')
   }
@@ -834,11 +853,15 @@ export struct HomePage {
         .opacity(this.heroCollapsed ? 0 : 1)
       TabPage({ customTitle: true, titleContent: (): void => this.HomeTitleBar(),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),
-        gutter: 0, onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
+        gutter: 0, contentOwnsBottomInset: true,
+        onScrollOffset: (offset: number): void => { this.trackScroll(offset); } })
     }
     .id(PAGE_ID)
     .width('100%')
     .height('100%')
-    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => { this.pageWidth = Number(current.width); })
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
+      this.pageWidth = Number(current.width);
+      this.pageHeight = Number(current.height);
+    })
   }
 }

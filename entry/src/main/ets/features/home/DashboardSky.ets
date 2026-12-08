@@ -172,6 +172,19 @@ export struct DashboardSky {
     Stack({ alignContent: Alignment.TopStart }) {
       this.Layer(false)
       this.Layer(true)
+      // 卡片全部关闭时色晕底边直接露出；叠加底部淡出，避免漂移放大后在 SKY_HEIGHT 处被硬裁切。
+      Column()
+        .width('100%')
+        .height(96)
+        .position({ x: 0, y: this.contentTop + SKY_HEIGHT - 96 })
+        .linearGradient({
+          angle: 180,
+          colors: [
+            [clearColor(this.appStyle.palette.pageBackground), 0],
+            [alphaColor(this.appStyle.palette.pageBackground, 0.55), 0.55],
+            [this.appStyle.palette.pageBackground, 1]
+          ]
+        })
     }
     .width('100%')
     .height(this.contentTop + SKY_HEIGHT)
