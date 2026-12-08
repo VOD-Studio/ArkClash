@@ -4,6 +4,7 @@ import { connection, Connection } from '../../client/Connection';
 import { getGroupRows, GroupRow } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { AppGlyph } from '../../components/AppGlyph';
 import {
   DASHBOARD_GROUP_DELAY_MIN_WIDTH, DashboardGroupItem, DashboardGroupRow, DashboardGroupRowContext
@@ -31,6 +32,8 @@ export struct DashboardGroups {
   // 组名为空时节点抽屉停在第一个组。
   @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
+  // 行的亮暗跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local link: DashboardLink = dashboardLink;
   @Local rows: GroupRow[] | undefined = undefined;
   // 按组名复用的可观测行列表：节点与延迟变化时原地刷新，不重建行组件。
   @Local private visibleItems: DashboardGroupItem[] = [];
@@ -53,9 +56,9 @@ export struct DashboardGroups {
     this.generation++;
   }
 
-  @Monitor('interactive', 'motionEnabled', 'conn.state', 'conn.mode')
+  @Monitor('interactive', 'motionEnabled', 'link.connected', 'conn.mode')
   syncRowContext(): void {
-    this.rowContext.active = this.conn.connected && !this.isDirect();
+    this.rowContext.active = this.link.connected && !this.isDirect();
     this.rowContext.interactive = this.interactive && !this.isDirect();
     this.rowContext.motionEnabled = this.motionEnabled;
   }

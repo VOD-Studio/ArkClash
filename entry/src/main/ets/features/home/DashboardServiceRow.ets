@@ -3,6 +3,7 @@ import { connection, Connection } from '../../client/Connection';
 import { ServiceResult } from '../../client/ServiceCheck';
 import { ServiceAvailability } from '../../client/ServiceRuleTypes';
 import { uiResourceText } from '../../components/ResourceText';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { ServiceSlot, serviceInfo } from './Services';
@@ -106,6 +107,8 @@ export struct DashboardServiceRow {
   @Local private appStyle: AppearanceState = appAppearance;
   // 直接订阅共享的 @ObservedV2 状态：列表行按 slotId 稳定复用，开关与检测结果到达后原地刷新。
   @Local private conn: Connection = connection;
+  // 与卡片一致看隔帧的连接状态，检测结果也是按它清空和发起的。
+  @Local private link: DashboardLink = dashboardLink;
   @Local private settings: DashboardSettings = dashboardSettings;
   @Local private state: DashboardServiceState = dashboardServiceState;
   @Param slotId: string = '';
@@ -126,7 +129,7 @@ export struct DashboardServiceRow {
   }
 
   private off(): boolean {
-    return !this.conn.connected;
+    return !this.link.connected;
   }
 
   private canRun(): boolean {

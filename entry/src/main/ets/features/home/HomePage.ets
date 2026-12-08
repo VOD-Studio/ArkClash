@@ -25,10 +25,10 @@ import { DashboardLiveStatus } from './DashboardLiveStatus';
 import { DashboardExit } from './DashboardExit';
 import { DashboardModeCard } from './DashboardModeCard';
 import { DashboardHero } from './DashboardHero';
-import { MaskPower } from './DashboardHeroColors';
+import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
 import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
-import { connection, Connection, ConnectionState } from '../../client/Connection';
+import { connection, Connection } from '../../client/Connection';
 import {
   DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER, TAB_HEADER_HEIGHT,
   TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
@@ -101,6 +101,7 @@ export struct HomePage {
   @Local reduceMotion: boolean = true;
   @Local loadingSettings: boolean = false;
   @Local conn: Connection = connection;
+  @Local private link: DashboardLink = dashboardLink;
   @Local heroScroll: number = 0;
   @Local pageWidth: number = 0;
   @Local entering: boolean = false;
@@ -145,6 +146,7 @@ export struct HomePage {
       }
     }
     this.displayedCards = this.settings.cards;
+    this.link.sync(connectionPower(this.conn));
     this.drag.attach(this.getUIContext(), this.scroller, (cards: string[]): void => { this.reorder(cards); });
     this.loadSettings();
   }
@@ -171,6 +173,18 @@ export struct HomePage {
     heroPin.pinned = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.onEditingChanged(false);
+  }
+
+  // 天色和卡片隔帧跟上连接状态（DashboardLink），连接、断开那一帧只重算首屏和眼罩。
+  // 首页不可见时没有要保护的帧，直接对齐。
+  @Monitor('conn.state', 'conn.coreReady', 'conn.forward', 'conn.vpnCreated', 'conn.tunAttached', 'visible')
+  followLink(): void {
+    const power = connectionPower(this.conn);
+    if (this.visible) {
+      this.link.follow(this.getUIContext(), power);
+    } else {
+      this.link.sync(power);
+    }
   }
 
   @Monitor('closeEditSignal')
@@ -530,11 +544,6 @@ export struct HomePage {
     }
   }
 
-  private power(): MaskPower {
-    if (this.conn.connected) { return 'on'; }
-    return this.conn.busy && this.conn.state !== ConnectionState.Disconnecting ? 'busy' : 'off';
-  }
-
   private trackScroll(offset: number): void {
     const pinned = this.heroHeight > 0 && offset > this.heroHeight - HERO_PIN_MARGIN;
     if (pinned !== heroPin.pinned) {
@@ -820,7 +829,7 @@ export struct HomePage {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      DashboardSky({ power: this.power(), contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
+      DashboardSky({ power: this.link.power, contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
         motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scrollOffset: this.heroScroll })
         .opacity(this.heroCollapsed ? 0 : 1)
       TabPage({ customTitle: true, titleContent: (): void => this.HomeTitleBar(),

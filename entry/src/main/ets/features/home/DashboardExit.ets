@@ -6,6 +6,7 @@ import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { LeafBadge } from '../../components/LeafBadge';
 
 /** 出口卡：整行展示当前出口 IP、完整归属与类型质量；点按打开详情抽屉。探测由首屏统一驱动。 */
@@ -16,6 +17,8 @@ export struct DashboardExit {
   @Param interactive: boolean = true;
   @Param motionEnabled: boolean = false;
   @Local conn: Connection = connection;
+  // 卡片和出口探测都跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local link: DashboardLink = dashboardLink;
   @Local settings: DashboardSettings = dashboardSettings;
   @Local probe: ExitIpProbe = exitIpProbe;
   @Local details: boolean = false;
@@ -37,7 +40,7 @@ export struct DashboardExit {
   }
 
   private address(): ResourceStr {
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       return $r('app.string.dash_exit_off');
     }
     if (this.settings.hideIp) {
@@ -50,7 +53,7 @@ export struct DashboardExit {
   }
 
   private origin(): ResourceStr {
-    if (!this.conn.connected) { return $r('app.string.dash_exit_off_hint'); }
+    if (!this.link.connected) { return $r('app.string.dash_exit_off_hint'); }
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
     const parts: string[] = [];
@@ -85,7 +88,7 @@ export struct DashboardExit {
   }
 
   private countryCode(): string {
-    if (!this.conn.connected) { return ''; }
+    if (!this.link.connected) { return ''; }
     const code = this.probe.result?.countryCode ?? '';
     return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
   }
@@ -96,7 +99,7 @@ export struct DashboardExit {
   }
 
   private loadingExit(): boolean {
-    return this.conn.connected && this.probe.result === undefined && !this.probe.failed;
+    return this.link.connected && this.probe.result === undefined && !this.probe.failed;
   }
 
   @Builder
@@ -159,7 +162,7 @@ export struct DashboardExit {
               .fontWeight(600)
               .letterSpacing(-0.2)
               .fontFeature('"tnum" on')
-              .fontColor(!this.conn.connected ? $r('sys.color.font_tertiary') :
+              .fontColor(!this.link.connected ? $r('sys.color.font_tertiary') :
                 this.probe.failed && this.probe.result === undefined && !this.settings.hideIp ?
                 $r('app.color.status_error') : $r('sys.color.font_primary'))
               .maxLines(1)
@@ -185,7 +188,7 @@ export struct DashboardExit {
               .lineHeight(18)
               .height(18)
               .width('100%')
-              .fontColor(this.conn.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
+              .fontColor(this.link.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ top: 3 })
@@ -195,7 +198,7 @@ export struct DashboardExit {
         .layoutWeight(1)
         // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
         Stack() {
-          if (!this.conn.connected) {
+          if (!this.link.connected) {
             LeafBadge({ leafSize: 40, ghost: true })
           } else if (this.countryCode() !== '') {
             LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: true })
@@ -209,7 +212,7 @@ export struct DashboardExit {
       .margin({ top: 12 })
       // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动：未连接时画成空心标签，连上后原位变实。
       Stack({ alignContent: Alignment.TopStart }) {
-        if (this.conn.connected) {
+        if (this.link.connected) {
           DashboardIpQuality({ quality: this.probe.quality,
             busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
         } else {

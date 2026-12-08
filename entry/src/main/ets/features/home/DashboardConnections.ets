@@ -7,6 +7,7 @@ import { DASHBOARD_CARD } from '../../components/Theme';
 import { AppGlyph } from '../../components/AppGlyph';
 import { traffic, Traffic, TrafficSample } from '../../client/Traffic';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { dashboardCount, dashboardRateValue } from './DashboardFormat';
 import { DashboardSparkline } from './DashboardSparkline';
 
@@ -22,6 +23,8 @@ export struct DashboardConnections {
   @Param interactive: boolean = true;
   @Event onOpen: (target: DiagnosticFeedTarget) => void = (_target: DiagnosticFeedTarget): void => {};
   @Local private conn: Connection = connection;
+  // 卡片和采样都跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local private link: DashboardLink = dashboardLink;
   @Local private stats: DiagnosticStats = diagnosticStats;
   @Local private flow: Traffic = traffic;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -37,14 +40,15 @@ export struct DashboardConnections {
 
   @Monitor('flow.sampledAt')
   sample(): void {
-    if (this.visible && this.conn.connected) { this.stats.sample(); }
+    if (this.visible && this.link.connected) { this.stats.sample(); }
   }
 
-  @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision')
+  @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision',
+    'link.connected')
   sync(): void {
     const ready = this.conn.coreReady && this.conn.hostState === 'running';
     this.stats.observe(this.context.filesDir, this.visible, ready, this.conn.bootId, this.conn.configRevision);
-    if (this.visible && this.conn.connected) {
+    if (this.visible && this.link.connected) {
       this.flow.start(this.context.filesDir, 'dashboard-connections');
     } else {
       this.flow.stop('dashboard-connections');
@@ -52,7 +56,7 @@ export struct DashboardConnections {
   }
 
   private liveCaption(): ResourceStr {
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       return $r('app.string.status_disconnected');
     }
     if (this.flow.stale) {
@@ -63,18 +67,18 @@ export struct DashboardConnections {
   }
 
   private liveTrend(): number[] {
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       return [];
     }
     return this.flow.samples.map((sample: TrafficSample): number => sample.available ? sample.down : 0);
   }
 
   private failedCaption(): ResourceStr {
-    return this.conn.connected ? $r('app.string.dash_conn_failed', this.stats.failed) : '—';
+    return this.link.connected ? $r('app.string.dash_conn_failed', this.stats.failed) : '—';
   }
 
   private cachedCaption(): ResourceStr {
-    if (!this.conn.connected || this.stats.dns === 0) {
+    if (!this.link.connected || this.stats.dns === 0) {
       return '—';
     }
     // 两个计数分别读取，极端时缓存数可能比总数多一条。
@@ -83,7 +87,7 @@ export struct DashboardConnections {
   }
 
   private trendColor(connected: ResourceColor): ResourceColor {
-    return this.conn.connected ? connected : $r('sys.color.font_tertiary');
+    return this.link.connected ? connected : $r('sys.color.font_tertiary');
   }
 
   build() {
@@ -96,7 +100,7 @@ export struct DashboardConnections {
           caption: this.liveCaption(),
           captionColor: this.trendColor(this.appStyle.palette.brand),
           trendColor: this.trendColor(this.appStyle.palette.brand),
-          filled: this.conn.connected,
+          filled: this.link.connected,
           trend: this.liveTrend(),
           minPeak: MIN_RATE_PEAK,
           interactive: this.interactive,
@@ -107,11 +111,11 @@ export struct DashboardConnections {
           label: $r('app.string.dash_conn_recent'),
           count: this.stats.recent,
           caption: this.failedCaption(),
-          captionColor: this.conn.connected && this.stats.failed > 0 ? $r('app.color.status_error') :
+          captionColor: this.link.connected && this.stats.failed > 0 ? $r('app.color.status_error') :
             $r('sys.color.font_tertiary'),
           trendColor: this.trendColor($r('app.color.warning')),
-          filled: this.conn.connected,
-          trend: this.conn.connected ? this.stats.requestTrend : [],
+          filled: this.link.connected,
+          trend: this.link.connected ? this.stats.requestTrend : [],
           minPeak: MIN_COUNT_PEAK,
           interactive: this.interactive,
           onPress: (): void => { this.onOpen('recent'); }
@@ -123,8 +127,8 @@ export struct DashboardConnections {
           caption: this.cachedCaption(),
           captionColor: $r('sys.color.font_tertiary'),
           trendColor: this.trendColor(this.appStyle.palette.brand),
-          filled: this.conn.connected,
-          trend: this.conn.connected ? this.stats.dnsTrend : [],
+          filled: this.link.connected,
+          trend: this.link.connected ? this.stats.dnsTrend : [],
           minPeak: MIN_COUNT_PEAK,
           interactive: this.interactive,
           onPress: (): void => { this.onOpen('dns'); }

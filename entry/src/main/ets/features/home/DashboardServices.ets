@@ -6,6 +6,7 @@ import { DASHBOARD_CARD, HEADER_ACTION, HEADER_GAP,
   HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { DashboardServiceRow, serviceFailed, serviceLatency, serviceShortLabel } from './DashboardServiceRow';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
@@ -22,6 +23,8 @@ export struct DashboardServices {
   @Param motionEnabled: boolean = false;
   @Param profileId: string = '';
   @Local conn: Connection = connection;
+  // 卡片和检测都跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local link: DashboardLink = dashboardLink;
   @Local settings: DashboardSettings = dashboardSettings;
   @Local state: DashboardServiceState = dashboardServiceState;
   @Local details: boolean = false;
@@ -39,15 +42,17 @@ export struct DashboardServices {
   }
 
   @Monitor('visible', 'interactive', 'details', 'managing', 'settings.ready', 'settings.revision', 'profileId',
-    'conn.routeRevision', 'conn.mode', 'conn.modePending', 'conn.sessionMode', 'conn.forward', 'conn.state')
+    'conn.routeRevision', 'conn.mode', 'conn.modePending', 'conn.sessionMode', 'conn.forward', 'conn.state',
+    'link.connected')
   sync(): void {
     this.manualGeneration++;
     const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
       `${this.conn.sessionMode}:${this.conn.forward}`;
     const ids = this.enabledIds();
-    // 未连接时不检测，卡片和抽屉都显示未测。
-    this.state.observe(this.context.filesDir, route, this.conn.connected,
-      this.visible && this.interactive && this.conn.connected && this.settings.ready && !this.conn.busy &&
+    // 未连接时不检测，卡片和抽屉都显示未测。link.connected 为真时连接一定不在切换中，不另看 conn.busy：
+    // 断开那一帧还看 busy 会立刻中止进行中的检测，服务格跟着在眼罩那一帧重算。
+    this.state.observe(this.context.filesDir, route, this.link.connected,
+      this.visible && this.interactive && this.link.connected && this.settings.ready &&
         !this.conn.modePending && !this.managing,
       this.details ? ids : ids.slice(0, 4));
     if (!this.visible) {
@@ -94,7 +99,7 @@ export struct DashboardServices {
     if (!this.visible || !this.details || !this.interactive || this.conn.busy || this.conn.modePending || this.state.busy) {
       return;
     }
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_check_after_connect') });
       return;
     }
@@ -209,21 +214,21 @@ export struct DashboardServices {
 
   // 仅首次尚无结果时显示转圈；已有结果后再次刷新保留旧读数，新结果到位原地替换。
   private initialChecking(slot: ServiceSlot): boolean {
-    return this.conn.connected && this.state.busyIds.includes(slot.id) && this.state.results[slot.id] === undefined;
+    return this.link.connected && this.state.busyIds.includes(slot.id) && this.state.results[slot.id] === undefined;
   }
 
   private latencyOf(slot: ServiceSlot): number {
-    return this.conn.connected && !this.initialChecking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
+    return this.link.connected && !this.initialChecking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
   }
 
   private statusWord(slot: ServiceSlot): ResourceStr {
-    if (!this.conn.connected) { return $r('app.string.dash_svc_untested'); }
+    if (!this.link.connected) { return $r('app.string.dash_svc_untested'); }
     return this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_svc_failed') :
       serviceShortLabel(this.state.results[slot.id]);
   }
 
   private dotColor(slot: ServiceSlot): ResourceColor {
-    if (!this.conn.connected || this.initialChecking(slot)) { return $r('sys.color.font_tertiary'); }
+    if (!this.link.connected || this.initialChecking(slot)) { return $r('sys.color.font_tertiary'); }
     const result = this.state.results[slot.id];
     if (result?.reachability === 'reachable') { return $r('app.color.status_connected'); }
     return result === undefined && !this.state.failed ? $r('sys.color.font_tertiary') : $r('app.color.warning');
@@ -235,7 +240,7 @@ export struct DashboardServices {
       return latency < SLOW_LATENCY_MS ? $r('sys.color.font_primary') : $r('app.color.warning');
     }
     const result = this.state.results[slot.id];
-    if (!this.conn.connected || result === undefined) { return $r('sys.color.font_tertiary'); }
+    if (!this.link.connected || result === undefined) { return $r('sys.color.font_tertiary'); }
     return serviceFailed(result) ? $r('app.color.status_error') : $r('app.color.warning');
   }
 
@@ -270,8 +275,8 @@ export struct DashboardServices {
       }
       .width(40)
       .height(40)
-      .grayscale(this.conn.connected ? 0 : 1)
-      .opacity(this.conn.connected ? 1 : 0.55)
+      .grayscale(this.link.connected ? 0 : 1)
+      .opacity(this.link.connected ? 1 : 0.55)
       Row({ space: 1 }) {
         if (this.initialChecking(slot)) {
           LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)

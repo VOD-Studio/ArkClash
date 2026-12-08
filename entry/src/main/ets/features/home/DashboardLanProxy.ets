@@ -4,6 +4,7 @@ import { connection, Connection } from '../../client/Connection';
 import { getAllowLan, getProxyPort } from '../../client/Controller';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { dashboardLink, DashboardLink } from './DashboardLink';
 import { copyText } from './DashboardCopy';
 import { lanNetwork } from '../../client/LanAddress';
 
@@ -14,6 +15,8 @@ export struct DashboardLanProxy {
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
   @Local conn: Connection = connection;
+  // 卡片跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
+  @Local link: DashboardLink = dashboardLink;
   @Local port: number = 0;
   @Local effectiveAllow: boolean = false;
   @Local changing: boolean = false;
@@ -28,7 +31,7 @@ export struct DashboardLanProxy {
     this.generation++;
   }
 
-  @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.configRevision')
+  @Monitor('visible', 'conn.state', 'conn.coreReady', 'conn.configRevision', 'link.connected')
   sync(): void {
     this.refresh();
   }
@@ -38,7 +41,7 @@ export struct DashboardLanProxy {
     if (!this.visible) {
       return;
     }
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       this.port = 0;
       this.effectiveAllow = false;
       return;
@@ -87,14 +90,14 @@ export struct DashboardLanProxy {
   }
 
   private detail(): ResourceStr {
-    if (!this.conn.connected) {
+    if (!this.link.connected) {
       return this.desired() ? $r('app.string.lan_proxy_pending') : '—';
     }
     return this.port > 0 ? $r('app.string.dash_lan_port', this.port) : $r('app.string.dash_lan_no_port');
   }
 
   private async copy(): Promise<void> {
-    if (!this.interactive || !this.conn.connected || !this.effectiveAllow || this.port <= 0) {
+    if (!this.interactive || !this.link.connected || !this.effectiveAllow || this.port <= 0) {
       return;
     }
     try {

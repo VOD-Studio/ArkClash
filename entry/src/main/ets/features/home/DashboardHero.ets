@@ -12,6 +12,7 @@ import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { traffic, Traffic } from '../../client/Traffic';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
 import { MaskPower } from './DashboardHeroColors';
+import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
 import { PulseDots } from '../../components/PulseDots';
 import { DashboardMask } from './DashboardMask';
 import { displayNodeText, NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
@@ -75,6 +76,7 @@ export struct DashboardHero {
   @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
   @Event onTestLatency: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
+  @Local private link: DashboardLink = dashboardLink;
   @Local stats: Traffic = traffic;
   @Local probe: ExitIpProbe = exitIpProbe;
   @Local group: GroupSummary | undefined = lastGroup;
@@ -115,14 +117,14 @@ export struct DashboardHero {
   }
 
   @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.forward', 'conn.mode', 'conn.sessionMode', 'conn.state',
-    'conn.intent')
+    'conn.intent', 'link.connected')
   sync(): void {
     if (!this.appeared) { return; }
     const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
       `${this.conn.sessionMode}:${this.conn.forward}`;
-    // 出口只在连接后探测，未连接时出口卡显示连接后获取。
-    this.probe.observe(this.context.filesDir, route, this.conn.connected,
-      this.visible && this.conn.connected && !this.conn.busy);
+    // 出口只在连接后探测，未连接时出口卡显示连接后获取。探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧
+    // 不动出口结果。link.connected 为真时连接一定不在切换中，不另看 conn.busy，免得断开那一帧就中止探测。
+    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible && this.link.connected);
     if (this.visible && this.conn.connected) {
       this.stats.start(this.context.filesDir, 'dashboard-hero');
     } else {
@@ -165,8 +167,7 @@ export struct DashboardHero {
   }
 
   private power(): MaskPower {
-    if (this.conn.connected) { return 'on'; }
-    return this.conn.busy && this.conn.state !== ConnectionState.Disconnecting ? 'busy' : 'off';
+    return connectionPower(this.conn);
   }
 
   private cleanupPending(): boolean {
