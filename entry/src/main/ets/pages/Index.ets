@@ -146,12 +146,14 @@ struct Index {
   private scrollers: Scroller[] = [new Scroller(), new ListScroller(), new ListScroller(), new Scroller()];
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private warmRequested: boolean = false;
+  private pipHost?: PipKeepHost;
 
   aboutToAppear(): void {
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     accessibility.onAnimationReduceStateChange(this.reductionListener);
     this.profiles.load(this.context);
-    backgroundKeep.setPipHost(new PipKeepHost(this.context, this.getUIContext()));
+    this.pipHost = new PipKeepHost(this.context, this.getUIContext());
+    backgroundKeep.setPipHost(this.pipHost);
     this.conn.restore(this.context);
     applyBackupPreferences(this.context).then((changed: boolean): void => {
       if (changed) { this.backupChanged(); }
@@ -176,6 +178,13 @@ struct Index {
     this.installInbox.finish();
     appUpdateState.setForeground(this.context, false);
     backgroundKeep.setPipHost(undefined);
+    this.pipHost = undefined;
+  }
+
+  // 画中画状态卡由 BuilderNode 构建，不随系统深浅色切换刷新，需手动下发。
+  @Monitor('appStyle.colorEpoch')
+  refreshPipColors(): void {
+    this.pipHost?.refreshColors();
   }
 
   @Monitor('installInbox.pending', 'foreground', 'profiles.loaded', 'profiles.loadError')

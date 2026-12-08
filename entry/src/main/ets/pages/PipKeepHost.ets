@@ -14,6 +14,8 @@ const PIP_HEIGHT_PX = 200;
 
 interface PipKeepCardParams {
   traffic: string;
+  // 底色经参数传入：BuilderNode 里的全局 @Builder 不追踪色板变化，只随 update() 刷新。
+  background: number;
 }
 
 @Builder
@@ -56,7 +58,7 @@ function buildPipKeepCard(params: PipKeepCardParams) {
   .height('100%')
   .padding({ left: 18, right: 18, top: 12, bottom: 12 })
   .alignItems(VerticalAlign.Center)
-  .backgroundColor(appAppearance.palette.cardBackground)
+  .backgroundColor(params.background)
 }
 
 class PipKeepNodeController extends NodeController {
@@ -66,7 +68,7 @@ class PipKeepNodeController extends NodeController {
   makeNode(uiContext: UIContext): FrameNode | null {
     if (this.node === null) {
       this.node = new BuilderNode<[PipKeepCardParams]>(uiContext);
-      this.node.build(wrapBuilder<[PipKeepCardParams]>(buildPipKeepCard), { traffic: this.traffic });
+      this.node.build(wrapBuilder<[PipKeepCardParams]>(buildPipKeepCard), this.params());
     }
     return this.node.getFrameNode();
   }
@@ -74,8 +76,20 @@ class PipKeepNodeController extends NodeController {
   updateTraffic(text: string): void {
     this.traffic = text;
     if (this.node !== null) {
-      this.node.update({ traffic: text });
+      this.node.update(this.params());
     }
+  }
+
+  // 自建节点收不到系统深浅色变化：先下发配置刷新 sys.color 资源，再按新色板更新底色。
+  refreshColors(): void {
+    if (this.node !== null) {
+      this.node.updateConfiguration();
+      this.node.update(this.params());
+    }
+  }
+
+  private params(): PipKeepCardParams {
+    return { traffic: this.traffic, background: appAppearance.palette.cardBackground };
   }
 
   dispose(): void {
@@ -231,6 +245,10 @@ export class PipKeepHost implements KeepPipHost {
   updateTraffic(text: string): void {
     this.lastTraffic = text;
     this.customUi?.updateTraffic(text);
+  }
+
+  refreshColors(): void {
+    this.customUi?.refreshColors();
   }
 
   private handleStateChange(state: PiPWindow.PiPState, reason: string): void {
