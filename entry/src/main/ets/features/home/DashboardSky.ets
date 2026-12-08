@@ -10,6 +10,8 @@ const MASK_CENTER = 134;
 const SCROLL_FADE = 0.6;
 // 入场：光晕从 1.08 倍收回并淡入，像眼罩的光亮起来。
 const ENTER_CURVE = curves.cubicBezierCurve(0.2, 0.7, 0.2, 1);
+// 色晕漂移每秒只走二十来 vp，30 帧看不出差别；不限帧时首页静止着也按 120Hz 一直重画。
+const DRIFT_FRAME_RATE: ExpectedFrameRateRange = { min: 0, max: 30, expected: 30 };
 
 /**
  * 一团会漂移的色晕：径向渐变（中心有色、向外透明），没有模糊滤镜。active 时在原位附近缓慢往返漂移，
@@ -46,7 +48,8 @@ struct SkyBloom {
       this.timer = -1;
       const ui = this.getUIContext();
       if (this.active) {
-        ui.animateTo({ duration: this.period, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate },
+        ui.animateTo({ duration: this.period, curve: Curve.EaseInOut, iterations: -1, playMode: PlayMode.Alternate,
+          expectedFrameRateRange: DRIFT_FRAME_RATE },
           (): void => { this.offsetX = this.driftX; this.offsetY = this.driftY; this.grow = 1.3; });
       } else {
         ui.animateTo({ duration: 0 }, (): void => { this.offsetX = 0; this.offsetY = 0; this.grow = 1; });

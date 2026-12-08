@@ -32,6 +32,8 @@ const DRAW_CURVE = curves.cubicBezierCurve(0.3, 0.7, 0.2, 1);
 const ENTER_DRAW_DELAY = 400;
 const ENTER_ETCH_DELAY = 350;
 const ENTER_NOSE_DELAY = 500;
+// 波浪匀速平移，60 帧已经顺滑；不限帧时首页静止着也按 120Hz 一直重画。
+const WAVE_FRAME_RATE: ExpectedFrameRateRange = { min: 0, max: 60, expected: 60 };
 
 /** 液面波浪：每个实例只按一种速度循环，速度变化时由父组件换实例，避免改写进行中的无限动画。 */
 @ComponentV2
@@ -53,7 +55,8 @@ struct MaskWave {
     .animation({
       duration: this.looping ? this.duration : 0,
       curve: Curve.Linear,
-      iterations: this.looping ? -1 : 1
+      iterations: this.looping ? -1 : 1,
+      expectedFrameRateRange: WAVE_FRAME_RATE
     })
     .onAppear((): void => { this.looping = this.duration > 0; })
     .onDisAppear((): void => { this.looping = false; })
