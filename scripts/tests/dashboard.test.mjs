@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
@@ -31,6 +32,7 @@ let updateDeviceTypes = ['phone', 'tablet', '2in1'];
 let galleryUpdates = 0;
 let saveTarget = '';
 const transfers = new Map();
+const transferEvents = new EventEmitter();
 const packageBytes = Buffer.from('synthetic HAP');
 const appGallery = {
   UpdateAvailableCode: { LATER_VERSION_EXIST: 1 }, ShowUpdateResultCode: { SHOW_DIALOG_SUCCESS: 0 },
@@ -43,7 +45,7 @@ const transfer = { agent: {
     const events = new Map();
     const task = { tid: String(transfers.size + 1), options,
       on: (event, callback) => events.set(event, callback),
-      start: async () => {},
+      start: async () => { transferEvents.emit('started', task); },
       emit: (event, value) => events.get(event)?.(value)
     };
     transfers.set(task.tid, task);
@@ -160,13 +162,13 @@ function load(file) {
 }
 const plain = (subject) => JSON.parse(JSON.stringify(subject));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-async function activeUpdateTransfer() {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const task = transfers.values().next().value;
-    if (task) { return task; }
-    await flush();
-  }
-  assert.fail('预期文件下载已开始');
+async function startUpdateDownload(updates, context, name) {
+  const started = once(transferEvents, 'started');
+  const finished = updates.download(context, name);
+  const startArgs = await Promise.race([started, finished]);
+  assert.ok(startArgs, '预期文件下载已开始');
+  const [task] = startArgs;
+  return { task, finished };
 }
 function respond(request, payload, code = 200) {
   assert.ok(request && !request.settled, '预期存在一个待返回的请求');
@@ -236,30 +238,27 @@ try {
   assert.equal(updates.release.assets.length, 1);
   const asset = updates.release.assets[0];
   assert.equal(asset.url, `https://github.com/VOD-Studio/ArkClash/releases/download/v0.6.0/${packageName}`);
-  let download = updates.download(updateContext, asset.name);
-  await activeUpdateTransfer();
+  const canceledDownload = await startUpdateDownload(updates, updateContext, asset.name);
   await updates.cancel();
-  await download;
+  await canceledDownload.finished;
   assert.equal(updates.phase, 'idle');
   assert.equal(transfers.size, 0);
-  download = updates.download(updateContext, asset.name);
-  let updateTask = await activeUpdateTransfer();
-  await fs.writeFile(updateTask.options.saveas, Buffer.alloc(packageBytes.length));
-  updateTask.emit('completed');
-  await assert.rejects(download, /app_update_checksum/);
-  assert.equal(await io.access(updateTask.options.saveas), false);
-  download = updates.download(updateContext, asset.name);
-  updateTask = await activeUpdateTransfer();
-  await fs.writeFile(updateTask.options.saveas, packageBytes);
-  updateTask.emit('completed');
-  await download;
+  const corruptDownload = await startUpdateDownload(updates, updateContext, asset.name);
+  await fs.writeFile(corruptDownload.task.options.saveas, Buffer.alloc(packageBytes.length));
+  corruptDownload.task.emit('completed');
+  await assert.rejects(corruptDownload.finished, /app_update_checksum/);
+  assert.equal(await io.access(corruptDownload.task.options.saveas), false);
+  const validDownload = await startUpdateDownload(updates, updateContext, asset.name);
+  await fs.writeFile(validDownload.task.options.saveas, packageBytes);
+  validDownload.task.emit('completed');
+  await validDownload.finished;
   assert.equal(updates.phase, 'ready');
   assert.equal(await updates.save(updateContext), false);
   assert.equal(updates.phase, 'ready');
   saveTarget = path.join(sandbox, packageName);
   assert.equal(await updates.save(updateContext), true);
   assert.deepEqual(await fs.readFile(saveTarget), packageBytes);
-  assert.equal(await io.access(updateTask.options.saveas), false);
+  assert.equal(await io.access(validDownload.task.options.saveas), false);
   updateDistribution = 'app_gallery';
   await updates.check(updateContext);
   assert.equal(updates.release.galleryUpdate, true);
