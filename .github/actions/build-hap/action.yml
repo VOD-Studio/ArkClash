@@ -74,7 +74,7 @@ runs:
           ~/.ohpm
           oh_modules
           entry/oh_modules
-        key: ohpm-${{ runner.os }}-${{ hashFiles('oh-package.json5', 'oh-package-lock.json5', 'entry/oh-package.json5') }}
+        key: ohpm-${{ runner.os }}-${{ hashFiles('oh-package.json5', 'oh-package-lock.json5', 'entry/oh-package.json5', 'entry/oh-package-lock.json5') }}
     - name: 安装 ohpm 依赖
       if: steps.ohpm-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -100,7 +100,7 @@ runs:
           ~/.hvigor
           .hvigor
           entry/.cxx
-        key: hvigor-${{ runner.os }}-${{ inputs.mode }}-${{ hashFiles('hvigor/**', 'hvigorfile.ts', 'entry/hvigorfile.ts', 'entry/src/main/cpp/**', 'build-profile.json5', 'oh-package-lock.json5') }}
+        key: hvigor-${{ runner.os }}-${{ inputs.mode }}-${{ hashFiles('hvigor/**', 'hvigorfile.ts', 'entry/hvigorfile.ts', 'entry/src/main/cpp/**', 'build-profile.json5', 'oh-package-lock.json5', 'entry/oh-package-lock.json5') }}
         restore-keys: |
           hvigor-${{ runner.os }}-${{ inputs.mode }}-
     - if: inputs.lint == 'true'
