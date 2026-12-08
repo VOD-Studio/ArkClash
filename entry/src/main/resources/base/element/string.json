@@ -1261,6 +1261,10 @@
       "value": "Open"
     },
     {
+      "name": "dash_vpn_pss_swap",
+      "value": "VPN process PSS + SwapPss"
+    },
+    {
       "name": "dash_vpn_rss",
       "value": "VPN process RSS"
     },
@@ -1887,6 +1891,10 @@
     {
       "name": "dash_rules",
       "value": "Rules"
+    },
+    {
+      "name": "dash_total_pss_swap",
+      "value": "Total PSS + SwapPss"
     },
     {
       "name": "dash_total_rss",

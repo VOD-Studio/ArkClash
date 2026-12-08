@@ -151,6 +151,14 @@ export struct LogsPage {
   aboutToDisappear(): void {
     this.shown = false;
     this.sync();
+    // 离页销毁后释放模块级日志缓存与列表行，重进日志页时由内核环形缓冲重新下发快照。
+    cachedLogsState = undefined;
+    this.labels.clear();
+    this.selected = undefined;
+    this.actionRow = undefined;
+    this.history.clear();
+    this.eventHistory.clear();
+    this.rows.replace([]);
   }
 
   @Computed

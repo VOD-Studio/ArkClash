@@ -319,6 +319,12 @@ export class ConnectionRecordsStore {
     else { this.syncStream(); }
   }
 
+  // 页面销毁时释放界面侧有界历史和视图缓存，重进页面后由内核环形缓冲重新下发快照。
+  releaseRecords(): void {
+    this.session.visible = false;
+    this.stopStream(true);
+  }
+
   setConnection(ready: boolean, bootId: string, configRevision: number, forwardingReady: boolean): void {
     this.forwardingReady = forwardingReady;
     if (!forwardingReady && this.actionPending) {
@@ -823,6 +829,12 @@ export class DnsRecordsStore {
     this.session.visible = visible;
     if (!visible) { this.stopStream(); this.clearNotice(); }
     else { this.syncStream(); }
+  }
+
+  // 页面销毁时释放界面侧有界历史和列表行，重进页面后由内核环形缓冲重新下发快照。
+  releaseRecords(): void {
+    this.session.visible = false;
+    this.stopStream(true);
   }
 
   setConnection(ready: boolean, bootId: string, configRevision: number, forwardingReady: boolean): void {

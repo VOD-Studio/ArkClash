@@ -827,12 +827,16 @@ try {
   const { MemoryStats, UiMemoryStats } = load(path.join(ets, 'client/Stats.ets'));
   const coreMemory = new MemoryStats();
   coreMemory.start('/unused', 'dashboard-memory');
-  sockets.at(-1).emit({ inuse: 64 * 1024 * 1024 });
-  assert.equal(coreMemory.received, true); assert.equal(coreMemory.coreBytes, 64 * 1024 * 1024);
+  assert.equal(sockets.at(-1).route, '/arkclash/memory');
+  sockets.at(-1).emit({ pssSwap: 48 * 1024 * 1024, rss: 64 * 1024 * 1024 });
+  assert.equal(coreMemory.received, true);
+  assert.equal(coreMemory.coreBytes, 64 * 1024 * 1024);
+  assert.equal(coreMemory.corePssSwapBytes, 48 * 1024 * 1024);
   coreMemory.stop('dashboard-memory');
   assert.equal(coreMemory.received, true, '隐藏退订不清空核心内存缓存');
   coreMemory.reset();
   assert.equal(coreMemory.received, false); assert.equal(coreMemory.coreBytes, 0);
+  assert.equal(coreMemory.corePssSwapBytes, 0);
   const memory = new UiMemoryStats(); await memory.refresh();
   assert.equal(memory.pssSwapBytes, 11 * 1024); assert.equal(memory.rssBytes, 17 * 1024);
   console.log('dashboard host: defaults, lossless migration, atomic failure, conflict recovery, traffic gaps, cancellation and route isolation passed');

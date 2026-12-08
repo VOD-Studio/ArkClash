@@ -67,7 +67,7 @@ export class ContributorAvatarStore {
           ready = await this.download(login, path);
         }
         if (ready && generation === this.generation) {
-          await this.decode(login, path);
+          await this.decode(login, path, generation);
         }
       }
     } finally {
@@ -77,6 +77,16 @@ export class ContributorAvatarStore {
 
   stop(): void {
     this.generation++;
+  }
+
+  /** 离页销毁时释放全部解码后的 PixelMap；沙箱磁盘文件保留，重进页面直接本地解码。 */
+  releaseAll(): void {
+    this.generation++;
+    for (const pixels of this.maps.values()) {
+      pixels.release().catch((): void => {});
+    }
+    this.maps.clear();
+    this.version++;
   }
 
   private exists(path: string): boolean {
@@ -120,12 +130,21 @@ export class ContributorAvatarStore {
     }
   }
 
-  private async decode(login: string, path: string): Promise<void> {
+  private async decode(login: string, path: string, generation: number): Promise<void> {
     try {
       const source = image.createImageSource(path);
       const pixels = await source.createPixelMap({ desiredSize: { width: AVATAR_PX, height: AVATAR_PX } });
       await source.release();
-      this.maps.set(login.toLowerCase(), pixels);
+      if (generation !== this.generation) {
+        pixels.release().catch((): void => {});
+        return;
+      }
+      const key = login.toLowerCase();
+      const previous = this.maps.get(key);
+      if (previous !== undefined) {
+        previous.release().catch((): void => {});
+      }
+      this.maps.set(key, pixels);
       this.version++;
     } catch (e) {
       // 文件损坏：删掉，下次重新取

@@ -75,11 +75,34 @@ export struct DashboardMemory {
       (this.conn.coreReady && this.core.sampledAt > 0 && this.clock - coreAnchor > 5000);
   }
 
+  private usePss(): boolean {
+    return !this.conn.coreReady || !this.core.received || this.core.corePssSwapBytes > 0;
+  }
+
   private totalRss(): number {
     return this.ui.rssBytes + (this.conn.coreReady && this.core.received ? this.core.coreBytes : 0);
   }
 
-  private rssReady(): boolean {
+  private totalPssSwap(): number {
+    return this.ui.pssSwapBytes + (this.conn.coreReady && this.core.received ? this.core.corePssSwapBytes : 0);
+  }
+
+  private appMetricBytes(): number {
+    return this.usePss() ? this.ui.pssSwapBytes : this.ui.rssBytes;
+  }
+
+  private coreMetricBytes(): number {
+    if (!this.conn.coreReady || !this.core.received) {
+      return 0;
+    }
+    return this.usePss() ? this.core.corePssSwapBytes : this.core.coreBytes;
+  }
+
+  private totalMetricBytes(): number {
+    return this.appMetricBytes() + this.coreMetricBytes();
+  }
+
+  private memoryReady(): boolean {
     return this.ui.sampledAt > 0 && (this.conn.coreReady ? this.core.received :
       this.conn.hostState === 'stopped');
   }
@@ -88,21 +111,29 @@ export struct DashboardMemory {
   Details() {
     Scroll() {
       Column({ space: 16 }) {
-        LabeledValue({ label: $r('app.string.dash_total_rss'),
-          value: this.rssReady() ? dashboardTraffic(this.totalRss()) : '—' })
-          .width('100%')
-          .padding({ left: 5, right: 5, top: 8 })
+        Column({ space: 8 }) {
+          if (this.usePss()) {
+            LabeledValue({ label: $r('app.string.dash_total_pss_swap'),
+              value: this.memoryReady() ? dashboardTraffic(this.totalPssSwap()) : '—' })
+              .width('100%')
+          }
+          LabeledValue({ label: $r('app.string.dash_total_rss'),
+            value: this.memoryReady() ? dashboardTraffic(this.totalRss()) : '—' })
+            .width('100%')
+        }
+        .width('100%')
+        .padding({ left: 5, right: 5, top: 8 })
         Column({ space: 12 }) {
           Text($r('app.string.dash_memory_app'))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(15)
             .lineHeight(20)
             .fontWeight(600)
-          LabeledValue({ label: $r('app.string.dash_ui_rss'),
-            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—' })
-            .width('100%')
           LabeledValue({ label: $r('app.string.dash_ui_pss_swap'),
             value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.pssSwapBytes) : '—' })
+            .width('100%')
+          LabeledValue({ label: $r('app.string.dash_ui_rss'),
+            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—' })
             .width('100%')
           Text(this.ui.sampledAt > 0 ? new Date(this.ui.sampledAt).toLocaleString() : '—')
             .fontFamily(this.appStyle.fontFamily)
@@ -122,6 +153,11 @@ export struct DashboardMemory {
             .fontSize(15)
             .lineHeight(20)
             .fontWeight(600)
+          if (this.core.corePssSwapBytes > 0) {
+            LabeledValue({ label: $r('app.string.dash_vpn_pss_swap'),
+              value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.corePssSwapBytes) : '—' })
+              .width('100%')
+          }
           LabeledValue({ label: $r('app.string.dash_vpn_rss'),
             value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.coreBytes) : '—' })
             .width('100%')
@@ -159,12 +195,14 @@ export struct DashboardMemory {
   }
 
   private appShare(): number {
-    return this.ui.sampledAt > 0 && this.totalRss() > 0 ? this.ui.rssBytes / this.totalRss() : 0;
+    const total = this.totalMetricBytes();
+    return this.ui.sampledAt > 0 && total > 0 ? this.appMetricBytes() / total : 0;
   }
 
   private coreShare(): number {
-    return this.conn.coreReady && this.core.received && this.totalRss() > 0 ?
-      this.core.coreBytes / this.totalRss() : 0;
+    const total = this.totalMetricBytes();
+    return this.conn.coreReady && this.core.received && total > 0 ?
+      this.coreMetricBytes() / total : 0;
   }
 
   build() {
@@ -192,10 +230,10 @@ export struct DashboardMemory {
       .height(18)
       Column({ space: 10 }) {
         DashboardMemoryMeter({ label: $r('app.string.dash_memory_app'), share: this.appShare(),
-          amount: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—',
+          amount: this.ui.sampledAt > 0 ? dashboardTraffic(this.appMetricBytes()) : '—',
           color: this.appStyle.palette.brand })
         DashboardMemoryMeter({ label: $r('app.string.dash_memory_core'), share: this.coreShare(),
-          amount: this.conn.coreReady && this.core.received ? dashboardTraffic(this.core.coreBytes) : '—',
+          amount: this.conn.coreReady && this.core.received ? dashboardTraffic(this.coreMetricBytes()) : '—',
           color: this.appStyle.palette.dashSeriesSecondary })
       }
       .alignItems(HorizontalAlign.Start)
@@ -213,7 +251,7 @@ export struct DashboardMemory {
   }
 }
 
-/** 内存卡的一行：名称、占两者合计比例的细条和 RSS 数值。 */
+/** 内存卡的一行：名称、占两者合计比例的细条和内存占用数值（优先 PSS + SwapPss）。 */
 @ComponentV2
 struct DashboardMemoryMeter {
   @Local private appStyle: AppearanceState = appAppearance;

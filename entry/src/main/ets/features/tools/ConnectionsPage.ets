@@ -67,6 +67,7 @@ export struct ConnectionsPage {
     accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
     this.shown = false;
     this.syncLifecycle();
+    this.store.releaseRecords();
   }
 
   @Monitor('foreground', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision',

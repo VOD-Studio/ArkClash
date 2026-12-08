@@ -58,6 +58,10 @@ export struct ContributorsPage {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
   }
 
+  aboutToDisappear(): void {
+    contributorAvatars.releaseAll();
+  }
+
   private async load(): Promise<void> {
     this.bundle = await loadContributors(this.context());
     this.people = buildContributorPeople(this.bundle);

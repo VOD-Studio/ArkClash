@@ -1241,6 +1241,10 @@
       "value": "已开启"
     },
     {
+      "name": "dash_vpn_pss_swap",
+      "value": "VPN 进程 PSS + SwapPss"
+    },
+    {
       "name": "dash_vpn_rss",
       "value": "VPN 进程 RSS"
     },
@@ -1867,6 +1871,10 @@
     {
       "name": "dash_rules",
       "value": "规则"
+    },
+    {
+      "name": "dash_total_pss_swap",
+      "value": "实际占用合计（PSS + SwapPss）"
     },
     {
       "name": "dash_total_rss",

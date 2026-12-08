@@ -653,6 +653,31 @@ test('DNS3000/暂停6000边界、reset保留暂停头，新流重建canonical与
   assert.equal(store.selectedId, '');
 }));
 
+test('离页销毁释放连接与DNS界面侧记录缓存，重进后可重新订阅恢复', async () => toolsCase(async h => {
+  const conn = await onlineTools(h, 'connections');
+  conn.socket.emit(toolFrame('connections', 'delta', 2, { opened: [toolConnection('c1', { upload: 10 })] }));
+  conn.store.setFeed('recent');
+  assert.equal(conn.store.totalRecords, 1);
+  conn.store.releaseRecords();
+  assert.equal(conn.store.totalRecords, 0);
+  assert.equal(conn.store.source.totalCount(), 0);
+  assert.equal(conn.store.streamState, 'closed');
+
+  const dns = await onlineTools(h, 'dns');
+  dns.socket.emit(toolFrame('dns', 'delta', 2, { added: [toolDns('d1')] }));
+  assert.equal(dns.store.totalRecords, 1);
+  dns.store.releaseRecords();
+  assert.equal(dns.store.totalRecords, 0);
+  assert.equal(dns.store.source.totalCount(), 0);
+  assert.equal(dns.store.streamState, 'closed');
+  dns.store.setVisible(true);
+  await h.flush();
+  const reconnected = h.sockets.at(-1);
+  reconnected.open();
+  reconnected.emit(toolFrame('dns', 'snapshot', 1, { sessionId: 'session-reopen', records: [toolDns('d2')] }));
+  assert.deepEqual(dnsIds(dns.store), ['d2']);
+}));
+
 test('DNS断流拒绝动作和seq缺口，隐藏或新代次的旧HTTP响应不能回放通知', async () => toolsCase(async h => {
   const { store, socket } = await onlineTools(h, 'dns');
   socket.emit(toolFrame('dns', 'delta', 2, { added: [toolDns('seen')] }));
