@@ -288,10 +288,17 @@ export struct DashboardMask {
       // 凹槽：比背景略深，上沿内阴影、下沿接光；液体也盛在里面，上沿仍压着阴影。
       Stack({ alignContent: Alignment.TopStart }) {
         this.Liquid()
-        this.Etch()
-        this.Swoosh()
-        this.Outline(true)
-        this.Outline(false)
+        // 刻痕、笔触和九层内阴影与接光描边只在状态切换时变；液面波浪一直在动，会让整块眼罩每帧重画。
+        // 把这几层合成一组缓存成位图，滚动和波浪动画时直接贴图，不再每帧重新光栅化这些路径。
+        Stack({ alignContent: Alignment.TopStart }) {
+          this.Etch()
+          this.Swoosh()
+          this.Outline(true)
+          this.Outline(false)
+        }
+        .width(this.maskWidth)
+        .height(MASK_VIEW_HEIGHT * this.unit())
+        .renderGroup(true)
       }
       .width(this.maskWidth)
       .height(MASK_VIEW_HEIGHT * this.unit())
