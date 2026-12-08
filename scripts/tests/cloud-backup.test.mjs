@@ -290,3 +290,136 @@ test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，�
     assert.equal('uri' in call, false);
   }
 });
+
+test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归档，无旧归档时清理半截文件', async () => {
+  const file = new URL('../../entry/src/main/ets/client/BackupService.ets', import.meta.url);
+  const source = readFileSync(file, 'utf8');
+  const code = ts.transpileModule(source, {
+    fileName: 'BackupService.ets',
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+
+  const runCase = async (initialContent) => {
+    const store = new Map();
+    if (initialContent !== null) store.set('/cloud/arkclash-backup.zip', Buffer.from(initialContent));
+    let nextFd = 1;
+    const fds = new Map();
+    let targetWriteAttempts = 0;
+    const OpenMode = { READ_ONLY: 1, WRITE_ONLY: 2, CREATE: 4, TRUNC: 8 };
+    const fsMock = {
+      OpenMode,
+      async mkdir() {},
+      async rmdir(dir) {
+        for (const k of [...store.keys()]) {
+          if (k.startsWith(dir + '/')) store.delete(k);
+        }
+      },
+      async access(p) { return store.has(p); },
+      async unlink(p) { store.delete(p); },
+      async rename() { throw Object.assign(new Error('EXDEV'), { code: 13900018 }); },
+      async open(p, mode) {
+        if ((mode & OpenMode.WRITE_ONLY) !== 0) {
+          if ((mode & OpenMode.TRUNC) !== 0) store.set(p, Buffer.alloc(0));
+          const fd = nextFd++;
+          fds.set(fd, { path: p, pos: 0, mode });
+          return { fd };
+        }
+        if (!store.has(p)) throw Object.assign(new Error('ENOENT'), { code: 13900002 });
+        const fd = nextFd++;
+        fds.set(fd, { path: p, pos: 0, mode });
+        return { fd };
+      },
+      async stat(fd) {
+        const entry = fds.get(fd);
+        return { size: store.get(entry.path).length };
+      },
+      async read(fd, ab) {
+        const entry = fds.get(fd);
+        const buf = store.get(entry.path);
+        const rem = buf.length - entry.pos;
+        if (rem <= 0) return 0;
+        const n = Math.min(rem, ab.byteLength);
+        buf.copy(Buffer.from(ab), 0, entry.pos, entry.pos + n);
+        entry.pos += n;
+        return n;
+      },
+      async write(fd, ab, opts) {
+        const entry = fds.get(fd);
+        if (entry.path === '/cloud/arkclash-backup.zip') {
+          targetWriteAttempts++;
+          if (targetWriteAttempts === 1) {
+            store.set(entry.path, Buffer.from('PARTIAL'));
+            throw Object.assign(new Error('ENOSPC'), { code: 13900028 });
+          }
+        }
+        const chunk = Buffer.from(ab, 0, opts.length);
+        store.set(entry.path, Buffer.concat([store.get(entry.path), Buffer.from(chunk)]));
+        return opts.length;
+      },
+      async fsync() {},
+      async close(f) { fds.delete(f.fd); }
+    };
+    const mod = { exports: {} };
+    const bindings = {
+      '@kit.AbilityKit': {},
+      '@kit.CoreFileKit': { fileIo: fsMock, picker: {} },
+      '@kit.NetworkKit': { http: { RequestMethod: { POST: 'POST' } } },
+      '@kit.PerformanceAnalysisKit': { hilog: { warn() {} } },
+      'libarkstore.so': {
+        default: {
+          async run(raw) {
+            const req = JSON.parse(raw);
+            if (req.action === 'pack') {
+              store.set(`${req.home}/${req.work}/archive.zip`, Buffer.from('NEW-ARCHIVE-DATA'));
+            }
+            return JSON.stringify({ revision: 'r1' });
+          }
+        }
+      },
+      '../shared/backup/BackupModel': {},
+      '../shared/Runtime': { async readRuntime() { return undefined; } },
+      '../shared/profiles/Summary': { analyze() {} },
+      '../shared/profiles/Store': {
+        newId: () => 'backup-test',
+        profileDataPath: (h, f) => `${h}/${f}`,
+        readListAsync: async () => ({ profiles: [] }),
+        readOptionalText: async () => undefined,
+        readProfileListFile: async () => ({ profiles: [] }),
+        withProfileStorage: async (_h, fn) => await fn(),
+        writeProfileText: async () => {}
+      },
+      './BackupPreferences': {
+        applyBackupPreferences: async () => {},
+        exportBackupPreferences: async () => {},
+        exportBackupViews: async () => {},
+        planBackupViews: async () => ({}),
+        validateBackupPreferences: () => {}
+      },
+      './Connection': { connection: { busy: false, connected: false } },
+      './Controller': { call: async () => {} },
+      './CoreClient': { readCoreHostStatus: async () => ({ state: 'stopped' }) }
+    };
+    vm.runInNewContext(code, {
+      ArrayBuffer, Buffer, JSON, Error, Promise, Math, Number, String, Date,
+      require: (id) => {
+        if (id in bindings) return bindings[id];
+        assert.fail(`unexpected module ${id}`);
+      },
+      module: mod, exports: mod.exports
+    });
+    const control = { phase() {}, canceled: () => false };
+    await assert.rejects(
+      mod.exports.exportBackupToFile({ filesDir: '/sandbox' }, 'all', '/cloud/arkclash-backup.zip', control),
+      /ENOSPC/
+    );
+    return store;
+  };
+
+  const withOld = await runCase('PREVIOUS-VALID-ZIP');
+  assert.equal(withOld.get('/cloud/arkclash-backup.zip')?.toString(), 'PREVIOUS-VALID-ZIP');
+  assert.equal(withOld.has('/cloud/arkclash-backup.zip.tmp'), false);
+
+  const withoutOld = await runCase(null);
+  assert.equal(withoutOld.has('/cloud/arkclash-backup.zip'), false);
+  assert.equal(withoutOld.has('/cloud/arkclash-backup.zip.tmp'), false);
+});

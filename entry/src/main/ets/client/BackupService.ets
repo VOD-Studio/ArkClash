@@ -214,6 +214,11 @@ async function packBackupWorkspace(context: common.UIAbilityContext, space: Back
   checkCanceled(control);
 }
 
+const NON_CANCELABLE_CONTROL: BackupControl = {
+  phase: (): void => {},
+  canceled: (): boolean => false
+};
+
 /** 生成完整/仅配置备份并写入指定沙箱路径；先写临时文件再原子改名，避免端云同步上传半截归档。 */
 export async function exportBackupToFile(context: common.UIAbilityContext, scope: BackupScope,
   targetPath: string, control: BackupControl): Promise<void> {
@@ -227,8 +232,23 @@ export async function exportBackupToFile(context: common.UIAbilityContext, scope
     try {
       await fs.rename(tempPath, targetPath);
     } catch (_renameError) {
-      // 部分分布式文件系统挂载点不支持 rename 覆盖已有文件，退回直接覆写并清理临时文件。
-      await copyBackupFile(space.file(), targetPath, control);
+      // 部分分布式文件系统挂载点不支持 rename 覆盖已有文件；先在本地工作区保留旧归档副本，
+      // 覆写失败或取消时自动回滚，避免截断后丢失最后一份可用备份。
+      const hadExisting = await fs.access(targetPath).catch((): boolean => false);
+      const rollbackPath = `${space.directory()}/rollback.zip`;
+      if (hadExisting) {
+        await copyBackupFile(targetPath, rollbackPath, control);
+      }
+      try {
+        await copyBackupFile(space.file(), targetPath, control);
+      } catch (copyError) {
+        if (hadExisting) {
+          await copyBackupFile(rollbackPath, targetPath, NON_CANCELABLE_CONTROL).catch((): void => {});
+        } else {
+          await fs.unlink(targetPath).catch((): void => {});
+        }
+        throw copyError as Error;
+      }
     }
   } finally {
     await fs.unlink(tempPath).catch((): void => {});
