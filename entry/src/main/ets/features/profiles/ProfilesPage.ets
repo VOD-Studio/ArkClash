@@ -440,6 +440,7 @@ export struct ProfilesPage {
     ProfileSortSheet({
       store: this.store,
       motion: !this.reduceMotion,
+      compact: this.store.items.length <= 6,
       discardRequested: this.sortDiscardRequested,
       onDirtyChange: (dirty: boolean): void => { this.sortDirty = dirty; },
       onSavingChange: (saving: boolean): void => { this.sortSaving = saving; },
@@ -517,7 +518,8 @@ export struct ProfilesPage {
         .width('100%').height('100%')
         .bindSheet($$this.sortShown, this.SortSheet(), {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
+          height: this.store.items.length <= 6 ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
+          preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillDismiss: (action: DismissSheetAction): void => this.requestSortDismiss((): void => action.dismiss()),
           onDisappear: (): void => {

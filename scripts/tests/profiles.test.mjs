@@ -2250,25 +2250,21 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
     onDataReloaded: () => { listenerEvents++; },
     onDatasetChange: () => { listenerEvents++; },
   });
-  assert.equal(sheet.firstId, 'p1');
-  assert.equal(sheet.lastId, 'p3');
+  assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p1', 'p2', 'p3']);
   assert.equal(sheet.dirty, false);
 
-  // 拖拽后通过 moveQuietly 同步，不触达数据源监听器，首尾边界与脏态正确更新。
+  // 拖拽后通过 moveQuietly 同步，不触达数据源监听器，顺序与脏态正确更新。
   sheet.discardRequested = true;
   sheet.move(0, 2);
   assert.equal(listenerEvents, 0);
   assert.equal(resumed, 1);
-  assert.equal(sheet.firstId, 'p2');
-  assert.equal(sheet.lastId, 'p1');
   assert.equal(sheet.dirty, true);
   assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p2', 'p3', 'p1']);
 
   // 拖回原位后自动恢复非脏态。
   sheet.move(2, 0);
   assert.equal(sheet.dirty, false);
-  assert.equal(sheet.firstId, 'p1');
-  assert.equal(sheet.lastId, 'p3');
+  assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p1', 'p2', 'p3']);
 
   // 再次改序并验证保存失败时保留抽屉并展示错误，重试成功后关闭。
   sheet.move(2, 0);
