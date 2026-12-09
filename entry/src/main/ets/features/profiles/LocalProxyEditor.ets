@@ -3,6 +3,7 @@ import { decodeProxyLinks, encodeProxyLinks, validateProxyDefinitions } from '..
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
+import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { checkProxyName, emptyLocalProxies, LOCAL_PROXY_LIMIT, LocalProxy, LocalProxySnapshot,
   localProxyName, localProxyProblem, mergeProxyLink, nameProxyFromLink } from '../../shared/profiles/LocalProxies';
@@ -499,16 +500,35 @@ export struct LocalProxyEditor {
 
   @Builder
   DecisionSheet() {
-    Column({ space: 12 }) {
-      Text(this.decision === 'delete' && this.proxy !== undefined ? localProxyName(this.proxy) :
-        $r('app.string.added_rules_unsaved')).width('100%')
-      Button(this.decision === 'delete' ? $r('app.string.action_delete') : $r('app.string.added_rules_discard'),
-        { role: ButtonRole.ERROR }).width('100%').height(48).enabled(!this.busy).onClick((): void => {
-        if (this.decision === 'delete') { this.remove(); } else { this.onClose(); }
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.decision === 'delete' ? $r('app.string.action_delete') : $r('app.string.profile_unsaved_title'),
+        subheading: this.decision === 'delete' && this.proxy !== undefined ? localProxyName(this.proxy) :
+          $r('app.string.added_rules_unsaved'),
+        closable: !this.busy,
+        onClose: (): void => { this.decision = ''; }
       })
-      Button(this.decision === 'delete' ? $r('app.string.action_cancel') : $r('app.string.added_rules_resume'))
-        .width('100%').height(48).enabled(!this.busy).onClick((): void => { this.decision = ''; })
-    }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: this.decision === 'delete' ? $r('app.string.action_cancel') : $r('app.string.added_rules_resume'),
+          available: !this.busy,
+          onPress: (): void => { this.decision = ''; }
+        }).layoutWeight(1)
+        PrimaryButton({
+          label: this.decision === 'delete' ? $r('app.string.action_delete') : $r('app.string.added_rules_discard'),
+          busyLabel: this.decision === 'delete' ? $r('app.string.action_delete') : $r('app.string.added_rules_discard'),
+          danger: true,
+          busy: this.busy,
+          onPress: (): void => {
+            if (this.decision === 'delete') { this.remove(); } else { this.onClose(); }
+          }
+        }).layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   @Builder
@@ -583,8 +603,7 @@ export struct LocalProxyEditor {
       })
       Column().bindSheet(this.decision !== '', this.DecisionSheet, {
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT, title: { title: this.decision === 'delete' ?
-          $r('app.string.action_delete') : $r('app.string.added_rules_unsaved') }, showClose: true,
+        height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
         systemMaterial: this.appStyle.sheetMaterial(),
         onWillDismiss: (action: DismissSheetAction): void => {
           if (!this.busy) { this.decision = ''; action.dismiss(); }

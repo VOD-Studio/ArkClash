@@ -4869,8 +4869,16 @@
       "value": "仅配置及资源"
     },
     {
+      "name": "backup_profiles_hint",
+      "value": "订阅、脚本、规则与本地节点，保留本机设置"
+    },
+    {
       "name": "backup_all",
       "value": "全部数据"
+    },
+    {
+      "name": "backup_all_hint",
+      "value": "包含配置、资源与本机全部应用设置"
     },
     {
       "name": "backup_restore_hint",

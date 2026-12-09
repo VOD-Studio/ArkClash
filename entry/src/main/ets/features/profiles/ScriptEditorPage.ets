@@ -4,14 +4,17 @@ import { applyConfigScript } from '../../shared/profiles/ScriptApply';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
+import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
 import { SourceCodeEditor, SourceCodeEditorController } from '../../components/SourceCodeEditor';
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ConfigScript, readConfigScripts, saveConfigScript, SCRIPT_TEMPLATE } from '../../shared/profiles/Scripts';
 import { configScriptError } from './ScriptMessages';
 
 @ComponentV2
 export struct ScriptEditorPage {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Param scriptId: string = '';
   @Param foreground: boolean = true;
   @Event onClose: () => void = (): void => {};
@@ -138,26 +141,77 @@ export struct ScriptEditorPage {
 
   @Builder
   NameSheet() {
-    Column({ space: 16 }) {
-      TextInput({ text: this.draftName, placeholder: $r('app.string.script_name_hint') }).maxLength(64)
-        .width('100%').onChange((text: string): void => { this.draftName = text; })
-      Button($r('app.string.action_save')).width('100%').height(48).enabled(this.draftName.trim() !== '')
-        .onClick((): void => this.confirmName())
-    }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: $r('app.string.script_name_hint'),
+        onClose: (): void => {
+          this.saveAfterName = false;
+          this.nameShown = false;
+        }
+      })
+      TextInput({ text: this.draftName, placeholder: $r('app.string.script_name_hint') })
+        .id('script-editor-name-input')
+        .defaultFocus(true)
+        .maxLength(64)
+        .width('100%')
+        .height(48)
+        .borderRadius(14)
+        .backgroundColor(this.appStyle.palette.cardBackground)
+        .caretColor(this.appStyle.palette.brand)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus('script-editor-name-input');
+        })
+        .onChange((text: string): void => { this.draftName = text; })
+        .onSubmit((): void => {
+          if (this.draftName.trim() !== '') {
+            this.confirmName();
+          }
+        })
+      PrimaryButton({
+        label: $r('app.string.action_save'),
+        available: this.draftName.trim() !== '',
+        onPress: (): void => this.confirmName()
+      })
+    }
+    .width('100%')
+    .padding({
+      left: PAGE_GUTTER,
+      right: PAGE_GUTTER,
+      top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
   CloseSheet() {
-    Column({ space: 12 }) {
-      Button($r('app.string.action_save')).width('100%').height(48).onClick((): void => {
-        this.saveAfterName = true;
-        this.closeShown = false;
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: $r('app.string.profile_unsaved_title'),
+        subheading: $r('app.string.profile_unsaved_message'),
+        onClose: (): void => {
+          this.saveAfterName = false;
+          this.closeShown = false;
+        }
       })
-      Button($r('app.string.profile_discard'), { role: ButtonRole.ERROR }).width('100%').height(48)
-        .onClick((): void => { this.closeShown = false; this.close(); })
-      Button($r('app.string.profile_keep_editing')).width('100%').height(48)
-        .onClick((): void => { this.saveAfterName = false; this.closeShown = false; })
-    }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.profile_discard'),
+          danger: true,
+          onPress: (): void => { this.closeShown = false; this.close(); }
+        }).layoutWeight(1)
+        PrimaryButton({
+          label: $r('app.string.action_save'),
+          onPress: (): void => {
+            this.saveAfterName = true;
+            this.closeShown = false;
+          }
+        }).layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   build() {
@@ -196,16 +250,21 @@ export struct ScriptEditorPage {
             }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
           }
         }.width('100%').height('100%')
-        .bindSheet($$this.nameShown, this.NameSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
-          title: { title: $r('app.string.script_name_hint') }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
+        .bindSheet($$this.nameShown, this.NameSheet(), {
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+          systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { this.saveAfterName = false; action.dismiss(); },
           onDisappear: (): void => {
             if (this.saveAfterName && this.scriptName !== '') { this.saveAfterName = false; this.save(); }
-          } })
+          }
+        })
       }.width('100%').height('100%')
-      .bindSheet($$this.closeShown, this.CloseSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
-        title: { title: $r('app.string.profile_unsaved_title') }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
-        onDisappear: (): void => { if (this.saveAfterName) { this.saveAfterName = false; this.save(); } } })
+      .bindSheet($$this.closeShown, this.CloseSheet(), {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
+        onDisappear: (): void => { if (this.saveAfterName) { this.saveAfterName = false; this.save(); } }
+      })
     }
   }
 }

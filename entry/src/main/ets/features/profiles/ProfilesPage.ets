@@ -5,7 +5,9 @@ import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { qrScanSupported, readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
-import { SETTLE_SPRING } from '../../components/SheetParts';
+import {
+  PrimaryButton, SecondaryButton, SETTLE_SPRING, SheetOptionCard, SheetOptionItem, SheetTitleBar
+} from '../../components/SheetParts';
 import { TabPage } from '../../components/TabPage';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { errorString } from '../../shared/profiles/Errors';
@@ -282,34 +284,30 @@ export struct ProfilesPage {
   @Builder
   RemoveSheet() {
     if (this.removeItem !== undefined) {
-      Column({ space: 16 }) {
-        Text($r('app.string.delete_confirm_title', this.removeItem.name))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(20).fontWeight(600).fontColor($r('sys.color.font_primary'))
-          .width('100%')
-        Text($r('app.string.delete_confirm_message'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15).fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-        Button({ type: ButtonType.Normal, role: ButtonRole.ERROR, stateEffect: true }) {
-          Row({ space: 8 }) {
-            if (this.removing) {
-              LoadingProgress().width(20).height(20).color($r('app.color.status_error'))
-            }
-            Text($r('app.string.action_delete')).fontFamily(this.appStyle.fontFamily).fontSize(17).fontColor($r('app.color.status_error'))
-          }
-          .justifyContent(FlexAlign.Center)
+      Column({ space: 14 }) {
+        SheetTitleBar({
+          heading: $r('app.string.delete_confirm_title', this.removeItem.name),
+          subheading: $r('app.string.delete_confirm_message'),
+          closable: !this.removing,
+          onClose: (): void => { this.removeShown = false; }
+        })
+        Row({ space: 10 }) {
+          SecondaryButton({
+            label: $r('app.string.action_cancel'),
+            available: !this.removing,
+            onPress: (): void => { this.removeShown = false; }
+          }).layoutWeight(1)
+          PrimaryButton({
+            label: $r('app.string.action_delete'),
+            busyLabel: $r('app.string.action_delete'),
+            danger: true,
+            busy: this.removing,
+            available: this.store.canRemove(this.removeItem.id),
+            onPress: (): void => { this.remove(); }
+          }).layoutWeight(1)
         }
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .width('100%').height(48).borderRadius(24)
-        .enabled(!this.removing && this.store.canRemove(this.removeItem.id))
-        .onClick((): void => { this.remove(); })
-        Button($r('app.string.action_cancel'))
-          .fontFamily(this.appStyle.fontFamily)
-          .buttonStyle(ButtonStyleMode.NORMAL)
-          .width('100%').height(48)
-          .enabled(!this.removing)
-          .onClick((): void => { this.removeShown = false; })
+        .width('100%')
+        .margin({ top: 4 })
       }
       .width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
@@ -379,32 +377,38 @@ export struct ProfilesPage {
     }
   }
 
-  @Builder
-  AddOption(label: Resource, icon: Resource, choice: ProfileAddChoice) {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
-      Row({ space: 12 }) {
-        SymbolIcon({ symbol: icon, iconSize: 24, iconColor: $r('sys.color.font_primary') })
-        Text(label).fontFamily(this.appStyle.fontFamily).fontSize(17).fontColor($r('sys.color.font_primary')).layoutWeight(1)
-      }
-      .width('100%')
+  private addOptions(): SheetOptionItem[] {
+    const items: SheetOptionItem[] = [
+      { key: 'file', title: $r('app.string.profile_import_file'), icon: $r('sys.symbol.doc_text') },
+      { key: 'link', title: $r('app.string.profile_import_link'), icon: $r('sys.symbol.link') }
+    ];
+    if (this.canScanQr) {
+      items.push(
+        { key: 'camera', title: $r('app.string.profile_qr_scan'), icon: $r('sys.symbol.qrcode') },
+        { key: 'photo', title: $r('app.string.profile_qr_photo'), icon: $r('sys.symbol.picture') }
+      );
     }
-    .width('100%').height(56).padding({ left: 16, right: 16 })
-    .backgroundColor(this.appStyle.palette.cardBackground).borderRadius(24)
-    .onClick((): void => { this.addChoice = choice; this.addMenuShown = false; })
+    items.push({ key: 'custom', title: $r('app.string.custom_create'), icon: $r('sys.symbol.plus') });
+    return items;
   }
 
   @Builder
   AddMenu() {
-    Column({ space: 8 }) {
-      this.AddOption($r('app.string.profile_import_file'), $r('sys.symbol.doc_text'), 'file')
-      this.AddOption($r('app.string.profile_import_link'), $r('sys.symbol.link'), 'link')
-      if (this.canScanQr) {
-        this.AddOption($r('app.string.profile_qr_scan'), $r('sys.symbol.qrcode'), 'camera')
-        this.AddOption($r('app.string.profile_qr_photo'), $r('sys.symbol.picture'), 'photo')
-      }
-      this.AddOption($r('app.string.custom_create'), $r('sys.symbol.plus'), 'custom')
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: $r('app.string.action_add'),
+        onClose: (): void => { this.addMenuShown = false; }
+      })
+      SheetOptionCard({
+        options: this.addOptions(),
+        onSelect: (key: string): void => {
+          this.addChoice = key as ProfileAddChoice;
+          this.addMenuShown = false;
+        }
+      })
     }
-    .width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 24 })
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   @Builder
@@ -560,9 +564,8 @@ export struct ProfilesPage {
       .width('100%').height('100%')
       .bindSheet($$this.addMenuShown, this.AddMenu(), {
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        title: { title: $r('app.string.action_add') },
         height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
-        systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+        systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         onDisappear: (): void => this.finishAddMenu()
       })
     }

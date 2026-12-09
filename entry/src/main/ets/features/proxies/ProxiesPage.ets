@@ -4,6 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { Connection, connection } from '../../client/Connection';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { TabPage } from '../../components/TabPage';
+import { SheetOptionCard, SheetOptionItem, SheetTitleBar } from '../../components/SheetParts';
 import { FLOATING_BAR_INSET, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
 import { generalTestUrl } from '../../shared/GeneralSettings';
 import { proxyNoticeLabel } from './ProxyNotice';
@@ -176,61 +177,45 @@ export struct ProxiesPage {
     this.finishSaveConflict(conflict, choice, generation);
   }
 
-  @Builder
-  private SaveConflictOption(label: ResourceStr, icon: Resource, mode: 'overwrite' | 'rename') {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
-      Row({ space: 12 }) {
-        SymbolIcon({ symbol: icon, iconSize: 22, iconColor: $r('sys.color.font_primary') })
-        Text(label)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(17)
-          .lineHeight(24)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Start)
+  private saveConflictOptions(conflict: SaveProxyConflict): SheetOptionItem[] {
+    return [
+      {
+        key: 'overwrite',
+        title: $r('app.string.proxy_save_conflict_overwrite'),
+        icon: $r('sys.symbol.arrow_clockwise')
+      },
+      {
+        key: 'rename',
+        title: $r('app.string.proxy_save_conflict_rename', conflict.suggestedName),
+        icon: $r('sys.symbol.plus_circle')
       }
-      .width('100%')
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 56 })
-    .padding({ left: 16, right: 16, top: 16, bottom: 16 })
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(20)
-    .onClick((): void => {
-      this.saveConflictChoice = mode;
-      this.saveConflictShown = false;
-    })
+    ];
   }
 
   @Builder
   private SaveConflictSheet() {
-    Column({ space: 10 }) {
-      if (this.saveConflict !== undefined) {
-        Text($r('app.string.proxy_save_conflict_message', this.saveConflict.existingName))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(14)
-          .lineHeight(20)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-          .padding({ left: 4, right: 4, bottom: 4 })
-        this.SaveConflictOption($r('app.string.proxy_save_conflict_overwrite'),
-          $r('sys.symbol.arrow_clockwise'), 'overwrite')
-        this.SaveConflictOption($r('app.string.proxy_save_conflict_rename', this.saveConflict.suggestedName),
-          $r('sys.symbol.plus_circle'), 'rename')
-      }
-      Button($r('app.string.action_cancel'))
-        .fontFamily(this.appStyle.fontFamily)
-        .width('100%')
-        .constraintSize({ minHeight: 48 })
-        .margin({ top: 4 })
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .onClick((): void => {
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: $r('app.string.proxy_save_conflict_title'),
+        subheading: this.saveConflict !== undefined ?
+          $r('app.string.proxy_save_conflict_message', this.saveConflict.existingName) : '',
+        onClose: (): void => {
           this.saveConflictChoice = '';
           this.saveConflictShown = false;
+        }
+      })
+      if (this.saveConflict !== undefined) {
+        SheetOptionCard({
+          options: this.saveConflictOptions(this.saveConflict),
+          onSelect: (key: string): void => {
+            this.saveConflictChoice = key === 'rename' ? 'rename' : 'overwrite';
+            this.saveConflictShown = false;
+          }
         })
+      }
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 24 })
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   private async finishSaveConflict(conflict: SaveProxyConflict, mode: 'overwrite' | 'rename',
@@ -569,9 +554,8 @@ export struct ProxiesPage {
     .backgroundColor(this.appStyle.palette.pageBackground)
     .bindSheet($$this.saveConflictShown, this.SaveConflictSheet, {
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      title: { title: $r('app.string.proxy_save_conflict_title') },
       height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
-      systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+      systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.handleSaveConflictDisappear(); }
     })
   }

@@ -7,6 +7,7 @@ import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { emptyLocalProxies, LOCAL_PROXY_COUNT, LOCAL_PROXY_LIMIT, LocalProxy,
@@ -415,13 +416,44 @@ export struct LocalProxiesPage {
   @Builder
   DeleteSheet() {
     Column({ space: 14 }) {
-      Text(this.deleted.map(localProxyName).join(', ')).width('100%').maxLines(5)
-        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontSize(15)
-      Button($r('app.string.action_delete'), { role: ButtonRole.ERROR }).width('100%').height(48)
-        .enabled(!this.busy).onClick((): void => { this.remove(); })
-      Button($r('app.string.action_cancel')).width('100%').height(48)
-        .enabled(!this.busy).onClick((): void => { this.deleteShown = false; })
-    }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
+      SheetTitleBar({
+        heading: $r('app.string.action_delete'),
+        subheading: $r('app.string.added_rules_delete_hint'),
+        closable: !this.busy,
+        onClose: (): void => { this.deleteShown = false; }
+      })
+      if (this.deleted.length > 0) {
+        Text(this.deleted.map(localProxyName).join(', '))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(20)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(5)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding(14)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .borderRadius(SHEET_CARD_RADIUS)
+      }
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.action_cancel'),
+          available: !this.busy,
+          onPress: (): void => { this.deleteShown = false; }
+        }).layoutWeight(1)
+        PrimaryButton({
+          label: $r('app.string.action_delete'),
+          busyLabel: $r('app.string.action_delete'),
+          danger: true,
+          busy: this.busy,
+          onPress: (): void => { this.remove(); }
+        }).layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ top: 4 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   @Builder
@@ -529,7 +561,7 @@ export struct LocalProxiesPage {
         })
         Column().bindSheet($$this.deleteShown, this.DeleteSheet, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          title: { title: $r('app.string.action_delete') }, height: SheetSize.FIT_CONTENT, showClose: true,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
         })

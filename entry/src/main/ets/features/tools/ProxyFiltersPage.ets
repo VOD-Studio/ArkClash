@@ -9,6 +9,7 @@ import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
@@ -357,16 +358,22 @@ export struct ProxyFiltersPage {
 
   @Builder
   SheetBody() {
-    Column({ space: 16 }) {
-      if (this.deleting) {
-        Text($r('app.string.proxy_filter_delete', this.visibleSelection().length)).width('100%')
-      } else {
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.deleting ? $r('app.string.action_delete') :
+          this.editing === undefined ? $r('app.string.action_add') : $r('app.string.action_edit'),
+        subheading: this.deleting ? $r('app.string.proxy_filter_delete', this.visibleSelection().length) : '',
+        closable: !this.saving,
+        onClose: (): void => this.closeSheet((): void => { this.sheetShown = false; })
+      })
+      if (!this.deleting) {
         Column() {
           Row({ space: 12 }) {
             Text($r('app.string.proxy_filter_label')).fontSize(16)
             TextInput({ text: this.labelDraft, placeholder: $r('app.string.profile_field_required') })
               .layoutWeight(1).backgroundColor(Color.Transparent).textAlign(TextAlign.End)
               .maxLength(PROXY_FILTER_LABEL_LIMIT).height(52).enterKeyType(EnterKeyType.Next)
+              .caretColor(this.appStyle.palette.brand)
               .onChange((text: string): void => { this.labelDraft = text; this.issue = ''; })
           }.width('100%').padding({ left: 16, right: 12 })
           Divider().margin({ left: 16, right: 16 }).color(this.appStyle.palette.divider)
@@ -375,39 +382,56 @@ export struct ProxyFiltersPage {
             TextInput({ text: this.expressionDraft, placeholder: '(?i)hk|hong\\s*kong' })
               .layoutWeight(1).backgroundColor(Color.Transparent).textAlign(TextAlign.End).fontFamily('monospace')
               .height(52).maxLength(PROXY_FILTER_EXPRESSION_LIMIT)
+              .caretColor(this.appStyle.palette.brand)
               .onChange((text: string): void => { this.expressionDraft = text; this.issue = ''; })
               .onSubmit((): void => { this.saveEditor(); })
           }.width('100%').padding({ left: 16, right: 12 })
-        }.width('100%').backgroundColor(this.appStyle.palette.cardBackground).borderRadius(16)
+        }.width('100%').backgroundColor(this.appStyle.palette.cardBackground).borderRadius(SHEET_CARD_RADIUS).clip(true)
         if (this.issue !== '') {
           Text(this.issue).fontSize(14).fontColor($r('app.color.status_error')).width('100%')
         }
       }
       if (this.discardRequested && !this.deleting) {
-        Text($r('app.string.added_rules_unsaved')).width('100%')
-        Row({ space: 12 }) {
-          Button($r('app.string.added_rules_resume')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-            .onClick((): void => { this.discardRequested = false; })
-          Button($r('app.string.added_rules_discard')).role(ButtonRole.ERROR).layoutWeight(1)
-            .onClick((): void => { this.sheetShown = false; })
+        Text($r('app.string.added_rules_unsaved'))
+          .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
+        Row({ space: 10 }) {
+          SecondaryButton({
+            label: $r('app.string.added_rules_resume'),
+            onPress: (): void => { this.discardRequested = false; }
+          }).layoutWeight(1)
+          PrimaryButton({
+            label: $r('app.string.added_rules_discard'),
+            danger: true,
+            onPress: (): void => { this.sheetShown = false; }
+          }).layoutWeight(1)
         }.width('100%')
       } else {
-        Row({ space: 12 }) {
-          Button($r('app.string.action_cancel')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-            .onClick((): void => this.closeSheet((): void => { this.sheetShown = false; }))
-          if (this.saving) {
-            LoadingProgress().width(24).height(24).layoutWeight(1).color(this.appStyle.palette.brand)
-          } else if (this.deleting) {
-            Button($r('app.string.action_delete')).role(ButtonRole.ERROR).layoutWeight(1)
-              .onClick((): void => this.deleteSelected())
+        Row({ space: 10 }) {
+          SecondaryButton({
+            label: $r('app.string.action_cancel'),
+            available: !this.saving,
+            onPress: (): void => this.closeSheet((): void => { this.sheetShown = false; })
+          }).layoutWeight(1)
+          if (this.deleting) {
+            PrimaryButton({
+              label: $r('app.string.action_delete'),
+              busyLabel: $r('app.string.action_delete'),
+              danger: true,
+              busy: this.saving,
+              onPress: (): void => { this.deleteSelected(); }
+            }).layoutWeight(1)
           } else {
-            Button($r('app.string.action_save')).layoutWeight(1).onClick((): void => { this.saveEditor(); })
+            PrimaryButton({
+              label: $r('app.string.action_save'),
+              busy: this.saving,
+              onPress: (): void => { this.saveEditor(); }
+            }).layoutWeight(1)
           }
         }.width('100%')
       }
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   private async copyExpression(expression: string): Promise<void> {
@@ -478,9 +502,9 @@ export struct ProxyFiltersPage {
         .width('100%').height('100%')
         .bindSheet($$this.sheetShown, this.SheetBody, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          title: { title: this.deleting ? $r('app.string.action_delete') :
-            this.editing === undefined ? $r('app.string.action_add') : $r('app.string.action_edit') },
-          height: SheetSize.FIT_CONTENT, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.closeSheet((): void => action.dismiss())
         })
     }

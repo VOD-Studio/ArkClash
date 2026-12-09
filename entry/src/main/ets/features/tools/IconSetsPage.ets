@@ -14,6 +14,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { IconSetGrid, IconSetThumbnail } from '../../components/IconSetGrid';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { IconSetSnapshot, ProfileIconSet } from '../../shared/profiles/IconSetModel';
 import { commitIconSets, emptyIconSets, importIconSetFile, readIconSets } from '../../shared/profiles/IconSets';
@@ -396,45 +397,76 @@ export struct IconSetsPage {
 
   @Builder
   Sheet() {
-    Column({ space: 12 }) {
-      if (this.deleting) {
-        Text($r('app.string.icon_set_delete', this.current?.name ?? '')).width('100%')
-      } else {
-        TextInput({ text: this.labelDraft, placeholder: this.current === undefined ?
-          $r('app.string.icon_set_name_optional') : $r('app.string.field_name') })
-          .width('100%').height(48).maxLength(80)
-          .onChange((text: string): void => { this.labelDraft = text; this.issue = ''; })
-        if (this.current === undefined || this.current.url !== '') {
-          TextInput({ text: this.urlDraft, placeholder: 'https://' }).type(InputType.URL)
-            .width('100%').height(48).maxLength(2048)
-            .onChange((text: string): void => { this.urlDraft = text; this.issue = ''; })
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.deleting ? $r('app.string.action_delete') : this.current !== undefined ?
+          $r('app.string.network_options') : $r('app.string.script_import_url'),
+        subheading: this.deleting ? $r('app.string.icon_set_delete', this.current?.name ?? '') : '',
+        closable: !this.busy,
+        onClose: (): void => this.close((): void => { this.sheetShown = false; })
+      })
+      if (!this.deleting) {
+        Column() {
+          TextInput({ text: this.labelDraft, placeholder: this.current === undefined ?
+            $r('app.string.icon_set_name_optional') : $r('app.string.field_name') })
+            .width('100%').height(48).padding({ left: 16, right: 16 }).maxLength(80)
+            .backgroundColor(Color.Transparent).caretColor(this.appStyle.palette.brand)
+            .onChange((text: string): void => { this.labelDraft = text; this.issue = ''; })
+          if (this.current === undefined || this.current.url !== '') {
+            Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+            TextInput({ text: this.urlDraft, placeholder: 'https://' }).type(InputType.URL)
+              .width('100%').height(48).padding({ left: 16, right: 16 }).maxLength(2048)
+              .backgroundColor(Color.Transparent).caretColor(this.appStyle.palette.brand)
+              .onChange((text: string): void => { this.urlDraft = text; this.issue = ''; })
+          }
         }
+        .width('100%')
+        .backgroundColor(this.appStyle.palette.cardBackground)
+        .borderRadius(SHEET_CARD_RADIUS)
+        .clip(true)
       }
       if (this.issue !== '') { Text(this.issue).fontSize(14).fontColor($r('app.color.status_error')).width('100%') }
       if (this.discard) {
-        Text($r('app.string.added_rules_unsaved')).width('100%')
-        Row({ space: 12 }) {
-          Button($r('app.string.added_rules_resume')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-            .onClick((): void => { this.discard = false; })
-          Button($r('app.string.added_rules_discard')).role(ButtonRole.ERROR).layoutWeight(1)
-            .onClick((): void => { this.sheetShown = false; })
+        Text($r('app.string.added_rules_unsaved'))
+          .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
+        Row({ space: 10 }) {
+          SecondaryButton({
+            label: $r('app.string.added_rules_resume'),
+            onPress: (): void => { this.discard = false; }
+          }).layoutWeight(1)
+          PrimaryButton({
+            label: $r('app.string.added_rules_discard'),
+            danger: true,
+            onPress: (): void => { this.sheetShown = false; }
+          }).layoutWeight(1)
         }.width('100%')
       } else {
-        Row({ space: 12 }) {
-          Button($r('app.string.action_cancel')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-            .onClick((): void => this.close((): void => { this.sheetShown = false; }))
-          if (this.busy) {
-            LoadingProgress().width(22).height(22).layoutWeight(1).color(this.appStyle.palette.brand)
-          } else if (this.deleting) {
-            Button($r('app.string.action_delete')).role(ButtonRole.ERROR).layoutWeight(1)
-              .onClick((): void => this.remove())
+        Row({ space: 10 }) {
+          SecondaryButton({
+            label: $r('app.string.action_cancel'),
+            available: !this.busy,
+            onPress: (): void => this.close((): void => { this.sheetShown = false; })
+          }).layoutWeight(1)
+          if (this.deleting) {
+            PrimaryButton({
+              label: $r('app.string.action_delete'),
+              busyLabel: $r('app.string.action_delete'),
+              danger: true,
+              busy: this.busy,
+              onPress: (): void => { this.remove(); }
+            }).layoutWeight(1)
           } else {
-            Button($r('app.string.action_save')).layoutWeight(1).onClick((): void => this.save())
+            PrimaryButton({
+              label: $r('app.string.action_save'),
+              busy: this.busy,
+              onPress: (): void => { this.save(); }
+            }).layoutWeight(1)
           }
         }.width('100%')
       }
-    }.width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 14, bottom: 24 })
+    }
+    .width('100%')
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
   }
 
   build() {
@@ -467,9 +499,9 @@ export struct IconSetsPage {
         }
         Column().bindSheet($$this.sheetShown, this.Sheet, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          title: { title: this.deleting ? $r('app.string.action_delete') : this.current !== undefined ?
-            $r('app.string.network_options') : $r('app.string.script_import_url') },
-          height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.close((): void => action.dismiss())
         })
         Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {

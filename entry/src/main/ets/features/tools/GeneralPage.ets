@@ -9,6 +9,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
+import { SheetTitleBar } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
 import {
   compactGeneralCoreOverrides, DEFAULT_GENERAL_TEST_URL, defaultGeneralPorts, GeneralCoreOverrides,
@@ -707,17 +708,21 @@ export struct GeneralPage {
   @Builder
   CoreOverridePicker() {
     Scroll() {
-      Column({ space: 16 }) {
+      Column({ space: 14 }) {
+        SheetTitleBar({
+          heading: $r('app.string.general_core_override_add'),
+          closable: !this.isSaving,
+          onClose: (): void => { this.corePickerOpen = false; }
+        })
         SettingsSection({
           footer: this.availableCoreOverrides().includes('ipv6') ? $r('app.string.general_core_ipv6_hint') : '',
           rows: (): void => this.CoreOverridePickerRows()
         })
       }
       .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
     }
     .width('100%')
-    .height('100%')
     .align(Alignment.Top)
     .nestedScroll(SHEET_NESTED_SCROLL)
   }
@@ -929,8 +934,8 @@ export struct GeneralPage {
         Column()
           .bindSheet($$this.corePickerOpen, this.CoreOverridePicker, {
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            title: { title: $r('app.string.general_core_override_add') }, height: SheetSize.MEDIUM,
-            preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.isSaving) { action.dismiss(); } },
             onDisappear: (): void => this.openPendingCoreEditor()
           })

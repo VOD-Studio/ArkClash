@@ -4889,8 +4889,16 @@
       "value": "Profiles and resources"
     },
     {
+      "name": "backup_profiles_hint",
+      "value": "Subscriptions, scripts, rules, and local proxies"
+    },
+    {
       "name": "backup_all",
       "value": "All data"
+    },
+    {
+      "name": "backup_all_hint",
+      "value": "Profiles, resources, and all app settings"
     },
     {
       "name": "backup_restore_hint",
