@@ -11,7 +11,7 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
-import { InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
@@ -684,7 +684,7 @@ export struct KernelResourcesPage {
                       .fontSize(13)
                       .fontColor($r('sys.color.font_secondary'))
                   }
-                  SymbolIcon({ symbol: this.geoOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
+                  ExpandChevron({ expanded: this.geoOpen, reduceMotion: this.reduceMotion })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })
