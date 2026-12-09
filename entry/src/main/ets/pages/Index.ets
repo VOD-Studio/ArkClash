@@ -761,6 +761,7 @@ struct Index {
               store: this.profiles,
               topInset: this.topInset(),
               visible: this.foreground && this.tab === Tab.Profiles,
+              reduceMotion: this.reduceMotion,
               onExtension: (profile: string): void => this.openProfileExtension(profile),
               onRuntimePreview: (profile: string, name: string): void => this.openProfileRuntimePreview(profile, name),
             })

@@ -2195,3 +2195,122 @@ test('无详情配置错误不传空参数，中英文文案无多余末尾冒�
     }
   }
 });
+
+test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失败留页与未保存放弃保护', async () => {
+  const { KeyedListSource } = load(path.join(etsDir, 'components/KeyedListSource.ets'));
+  const resources = (key) => key;
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
+  const sortModule = load(path.join(featureDir, 'ProfileSortSheet.ets'),
+    fs.readFileSync(path.join(featureDir, 'ProfileSortSheet.ets'), 'utf8').replace(/^@ComponentV2[\s\S]*$/m, ''),
+    { KeyedListSource, describeError, $r: resources, appAppearance: testAppearance });
+
+  assert.deepEqual(sortModule.profileSortMove(['a', 'b', 'c'], 0, 2), ['b', 'c', 'a']);
+  const same = ['a', 'b'];
+  assert.equal(sortModule.profileSortMove(same, 1, 1), same);
+  assert.equal(sortModule.profileSortMove(same, -1, 1), same);
+  assert.equal(sortModule.profileSortDirty(['a', 'b'], ['a', 'b']), false);
+  assert.equal(sortModule.profileSortDirty(['a', 'b'], ['b', 'a']), true);
+
+  const Sheet = componentControl('ProfileSortSheet', {
+    KeyedListSource,
+    describeError,
+    profileSortMove: sortModule.profileSortMove,
+    profileSortDirty: sortModule.profileSortDirty,
+    $r: resources,
+    appAppearance: testAppearance,
+  });
+
+  const dirtyEvents = [];
+  const savingEvents = [];
+  let resumed = 0;
+  let saved = 0;
+  let reorderResult = 'io';
+  const reorderedCalls = [];
+  const sheet = new Sheet();
+  sheet.store = {
+    items: [
+      { id: 'p1', name: 'Alpha', isSubscription: true, type: 'subscription', url: 'https://a.test' },
+      { id: 'p2', name: 'Beta', isSubscription: false, type: 'local', url: '' },
+      { id: 'p3', name: 'Gamma', isSubscription: false, type: 'custom', url: '' },
+    ],
+    selectedId: () => 'p1',
+    reorder: async (ids) => {
+      reorderedCalls.push(ids);
+      return reorderResult;
+    },
+  };
+  sheet.onDirtyChange = (dirty) => dirtyEvents.push(dirty);
+  sheet.onSavingChange = (saving) => savingEvents.push(saving);
+  sheet.onResume = () => { resumed++; sheet.discardRequested = false; };
+  sheet.onSaved = () => { saved++; };
+
+  let listenerEvents = 0;
+  sheet.aboutToAppear();
+  sheet.rows.registerDataChangeListener({
+    onDataReloaded: () => { listenerEvents++; },
+    onDatasetChange: () => { listenerEvents++; },
+  });
+  assert.equal(sheet.firstId, 'p1');
+  assert.equal(sheet.lastId, 'p3');
+  assert.equal(sheet.dirty, false);
+
+  // 拖拽后通过 moveQuietly 同步，不触达数据源监听器，首尾边界与脏态正确更新。
+  sheet.discardRequested = true;
+  sheet.move(0, 2);
+  assert.equal(listenerEvents, 0);
+  assert.equal(resumed, 1);
+  assert.equal(sheet.firstId, 'p2');
+  assert.equal(sheet.lastId, 'p1');
+  assert.equal(sheet.dirty, true);
+  assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p2', 'p3', 'p1']);
+
+  // 拖回原位后自动恢复非脏态。
+  sheet.move(2, 0);
+  assert.equal(sheet.dirty, false);
+  assert.equal(sheet.firstId, 'p1');
+  assert.equal(sheet.lastId, 'p3');
+
+  // 再次改序并验证保存失败时保留抽屉并展示错误，重试成功后关闭。
+  sheet.move(2, 0);
+  await sheet.save();
+  assert.deepEqual(reorderedCalls[0], ['p3', 'p1', 'p2']);
+  assert.equal(sheet.issue, 'app.string.err_io');
+  assert.equal(saved, 0);
+  assert.equal(sheet.dirty, true);
+
+  reorderResult = undefined;
+  await sheet.save();
+  assert.equal(sheet.issue, '');
+  assert.equal(saved, 1);
+  assert.equal(sheet.dirty, false);
+  assert.deepEqual(savingEvents, [true, false, true, false]);
+  assert.deepEqual(dirtyEvents, [true, false, true, false]);
+
+  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出内联放弃确认，保存中拒绝关闭。
+  const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const Page = componentControl('ProfilesPage', {
+    ListSource,
+    describeError,
+    SETTLE_SPRING: {},
+    qrScanSupported: () => true,
+    $r: resources,
+    appAppearance: testAppearance,
+    setInterval: () => 1,
+    clearInterval: () => {},
+  });
+  const page = new Page();
+  page.reduceMotion = true;
+  let dismissed = 0;
+  page.sortDirty = false;
+  page.requestSortDismiss(() => { dismissed++; });
+  assert.equal(dismissed, 1);
+  page.sortDirty = true;
+  page.requestSortDismiss(() => { dismissed++; });
+  assert.equal(dismissed, 1);
+  assert.equal(page.sortDiscardRequested, true);
+  page.sortSaving = true;
+  page.sortDiscardRequested = false;
+  page.requestSortDismiss(() => { dismissed++; });
+  assert.equal(dismissed, 1);
+  assert.equal(page.sortDiscardRequested, false);
+});

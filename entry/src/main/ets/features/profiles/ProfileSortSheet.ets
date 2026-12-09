@@ -1,74 +1,260 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ListSource } from '../../components/ListSource';
+import { KeyedListSource } from '../../components/KeyedListSource';
+import {
+  ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition, SETTLE_SPRING,
+  SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET, SHEET_TILE_SIZE, SheetHeader
+} from '../../components/SheetParts';
+import { SymbolIcon } from '../../components/SymbolIcon';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
-import { ProfileSheetHeader } from './ProfileSheetHeader';
-import { SymbolIcon } from '../../components/SymbolIcon';
 
+export interface ProfileSortRowItem {
+  readonly key: string;
+  readonly item: ProfileItem;
+}
+
+/** 返回将下标 from 移动到 to 后的新列表；下标越界或未变化时原样返回原引用。 */
+export function profileSortMove<T>(items: T[], from: number, to: number): T[] {
+  if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) {
+    return items;
+  }
+  const next = items.slice();
+  const moved = next.splice(from, 1)[0];
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** 比较当前顺序与打开抽屉时的初始顺序是否发生变化。 */
+export function profileSortDirty(initialIds: string[], currentIds: string[]): boolean {
+  if (initialIds.length !== currentIds.length) {
+    return true;
+  }
+  for (let index = 0; index < initialIds.length; index++) {
+    if (initialIds[index] !== currentIds[index]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 配置排序抽屉：遵循抽屉统一版式，固定标题与底部保存栏，中间列表经 KeyedListSource.moveQuietly
+ * 静默同步拖拽结果，避免全量重载造成的跳动，并支持未保存修改的内联放弃确认。
+ */
 @ComponentV2
 export struct ProfileSortSheet {
+  @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require store: ProfileStore;
+  @Param motion: boolean = true;
+  @Param discardRequested: boolean = false;
+  @Event onDirtyChange: (dirty: boolean) => void = (_dirty: boolean): void => {};
+  @Event onSavingChange: (saving: boolean) => void = (_saving: boolean): void => {};
+  @Event onResume: () => void = (): void => {};
+  @Event onDiscard: () => void = (): void => {};
   @Event onSaved: () => void = (): void => {};
-  @Event onClose: () => void = (): void => {};
-  @Local saving: boolean = false;
-  @Local order: ProfileItem[] = [];
-  @Local draggingId: string = '';
-  private rows: ListSource<ProfileItem> = new ListSource<ProfileItem>();
+  @Event onCancel: () => void = (): void => {};
+  @Local private entered: boolean = false;
+  @Local private saving: boolean = false;
+  @Local private dirty: boolean = false;
+  @Local private firstId: string = '';
+  @Local private lastId: string = '';
+  @Local private draggingId: string = '';
+  @Local private issue: ResourceStr = '';
+  private initialIds: string[] = [];
+  private order: ProfileSortRowItem[] = [];
+  private rows: KeyedListSource<ProfileSortRowItem> = new KeyedListSource<ProfileSortRowItem>();
   private visible: boolean = false;
 
   aboutToAppear(): void {
     this.visible = true;
-    this.order = this.store.items.slice();
+    this.entered = !this.motion;
+    this.order = this.store.items.map((item: ProfileItem): ProfileSortRowItem => ({ key: item.id, item: item }));
+    this.initialIds = this.order.map((row: ProfileSortRowItem): string => row.key);
     this.rows.replace(this.order);
+    this.syncBoundaries();
   }
-  aboutToDisappear(): void { this.visible = false; }
+
+  aboutToDisappear(): void {
+    this.visible = false;
+  }
+
+  private syncBoundaries(): void {
+    this.firstId = this.order[0]?.key ?? '';
+    this.lastId = this.order[this.order.length - 1]?.key ?? '';
+    const nextDirty = profileSortDirty(this.initialIds, this.order.map((row: ProfileSortRowItem): string => row.key));
+    if (this.dirty !== nextDirty) {
+      this.dirty = nextDirty;
+      this.onDirtyChange(nextDirty);
+    }
+  }
 
   private move(from: number, to: number): void {
-    if (from < 0 || to < 0 || from >= this.order.length || to >= this.order.length || from === to) { return; }
-    const moved = this.order.splice(from, 1)[0];
-    this.order.splice(to, 0, moved);
-    this.rows.replace(this.order);
+    if (this.saving) {
+      return;
+    }
+    const next = profileSortMove<ProfileSortRowItem>(this.order, from, to);
+    if (next === this.order) {
+      return;
+    }
+    // List 拖拽已完成视觉移位，只静默同步数据源，不触发全量重载。
+    this.order = next;
+    this.rows.moveQuietly(from, to);
+    if (this.issue !== '') {
+      this.issue = '';
+    }
+    if (this.discardRequested) {
+      this.onResume();
+    }
+    this.syncBoundaries();
   }
 
   private async save(): Promise<void> {
-    if (this.saving) { return; }
+    if (this.saving) {
+      return;
+    }
+    if (!this.dirty) {
+      this.onSaved();
+      return;
+    }
+    this.issue = '';
     this.saving = true;
-    const failure = await this.store.reorder(this.order.map((item: ProfileItem): string => item.id));
+    this.onSavingChange(true);
+    const failure = await this.store.reorder(this.order.map((row: ProfileSortRowItem): string => row.key));
     this.saving = false;
-    if (!this.visible) { return; }
-    if (failure === undefined) { this.onSaved(); }
-    else { this.getUIContext().getPromptAction().showToast({ message: describeError(failure) }); }
+    this.onSavingChange(false);
+    if (!this.visible) {
+      return;
+    }
+    if (failure === undefined) {
+      this.dirty = false;
+      this.onDirtyChange(false);
+      this.onSaved();
+    } else {
+      this.issue = describeError(failure);
+    }
+  }
+
+  @Builder
+  Actions() {
+    // 两套操作叠在同一格里交替出现，避免切换时先撑出两份高度。
+    Stack({ alignContent: Alignment.Bottom }) {
+      if (this.discardRequested) {
+        Column({ space: 12 }) {
+          NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: $r('app.string.profile_unsaved_message') })
+          Row({ space: 10 }) {
+            SecondaryButton({ label: $r('app.string.profile_keep_editing'), onPress: (): void => this.onResume() })
+              .layoutWeight(1)
+            SecondaryButton({
+              label: $r('app.string.profile_discard'),
+              danger: true,
+              onPress: (): void => this.onDiscard()
+            })
+              .layoutWeight(1)
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .transition(sectionTransition(this.motion))
+      } else {
+        Column() {
+          PrimaryButton({
+            label: $r('app.string.action_save'),
+            busy: this.saving,
+            available: this.dirty,
+            onPress: (): void => { this.save(); }
+          })
+        }
+        .width('100%')
+        .transition(sectionTransition(this.motion))
+      }
+    }
+    .width('100%')
   }
 
   build() {
     Column() {
-      ProfileSheetHeader({ titleText: $r('app.string.profile_sort'), saving: this.saving,
-        onSave: (): void => { this.save(); }, onClose: (): void => this.onClose() })
-      List({ space: 0 }) {
-        LazyForEach(this.rows, (item: ProfileItem) => {
-          ListItem() {
-            ProfileSortRow({ item: item, first: this.order[0]?.id === item.id,
-              last: this.order[this.order.length - 1]?.id === item.id, dragging: this.draggingId === item.id })
-          }
-        }, (item: ProfileItem): string => item.id)
-          .onMove((from: number, to: number): void => this.move(from, to), {
-            onLongPress: (index: number): void => { this.draggingId = this.order[index]?.id ?? ''; },
-            onDrop: (_index: number): void => { this.draggingId = ''; }
-          })
+      Column() {
+        SheetHeader({
+          icon: $r('sys.symbol.sort'),
+          heading: $r('app.string.profile_sort'),
+          subheading: $r('app.string.profile_sort_hint'),
+          closable: !this.saving,
+          onClose: (): void => this.onCancel()
+        })
       }
-      .layoutWeight(1)
       .width('100%')
-      .enabled(!this.saving)
-      .scrollBar(BarState.Off)
-      .cachedCount(2)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-      .contentStartOffset(8)
-      .contentEndOffset(32)
-      .accessibilityText($r('app.string.profile_sort_hint'))
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 14 })
+      .opacity(this.entered ? 1 : 0)
+      .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+      .animation(enterMotion(this.motion, 0))
+
+      Column() {
+        List({ space: 0 }) {
+          LazyForEach(this.rows, (row: ProfileSortRowItem) => {
+            ListItem() {
+              ProfileSortRow({
+                item: row.item,
+                active: this.store.selectedId() === row.key,
+                first: row.key === this.firstId,
+                last: row.key === this.lastId,
+                dragging: row.key === this.draggingId,
+                motion: this.motion
+              })
+            }
+          }, (row: ProfileSortRowItem): string => row.key)
+            .onMove((from: number, to: number): void => this.move(from, to), {
+              onLongPress: (index: number): void => {
+                if (!this.saving) {
+                  this.draggingId = this.order[index]?.key ?? '';
+                }
+              },
+              onDrop: (_index: number): void => {
+                this.draggingId = '';
+              }
+            })
+        }
+        .width('100%')
+        .height('100%')
+        .enabled(!this.saving)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .cachedCount(2, true)
+        .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(16) })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+        .contentStartOffset(4)
+        .contentEndOffset(16)
+        .accessibilityText($r('app.string.profile_sort_hint'))
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .opacity(this.entered ? 1 : 0)
+      .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+      .animation(enterMotion(this.motion, 1))
+
+      if (this.issue !== '') {
+        Column() {
+          NoteCard({ icon: $r('sys.symbol.exclamationmark_triangle'), text: this.issue, error: true })
+        }
+        .width('100%')
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
+        .transition(sectionTransition(this.motion))
+      }
+
+      Column() {
+        this.Actions()
+      }
+      .width('100%')
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8, bottom: 24 })
+      .opacity(this.entered ? 1 : 0)
+      .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+      .animation(enterMotion(this.motion, 2))
     }
-    .height('100%')
     .width('100%')
+    .height('100%')
+    .onAppear((): void => { this.entered = true; })
   }
 }
 
@@ -77,33 +263,104 @@ export struct ProfileSortSheet {
 struct ProfileSortRow {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require item: ProfileItem;
+  @Param active: boolean = false;
   @Param first: boolean = false;
   @Param last: boolean = false;
   @Param dragging: boolean = false;
+  @Param motion: boolean = true;
+
+  private titleText(): string {
+    return this.item.name || hostOf(this.item.url) || this.item.id;
+  }
+
+  private typeGlyph(): Resource {
+    if (this.item.isSubscription) {
+      return $r('sys.symbol.cloud');
+    }
+    return this.item.type === 'custom' ? $r('sys.symbol.square_and_pencil') : $r('sys.symbol.doc_text');
+  }
+
+  private sourceLabel(): ResourceStr {
+    if (this.item.isSubscription) {
+      return $r('app.string.profile_source_subscription');
+    }
+    return this.item.type === 'custom' ? $r('app.string.dash_profile_custom_type') :
+      $r('app.string.profile_source_local');
+  }
+
+  private settle(): AnimateParam {
+    return this.motion ? { curve: SETTLE_SPRING } : { duration: 0 };
+  }
 
   build() {
     Column() {
-      Row({ space: 16 }) {
-        Text(this.item.name)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(17).lineHeight(22)
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontColor($r('sys.color.font_primary'))
-        SymbolIcon({ symbol: $r('sys.symbol.sort'), iconSize: 24, iconColor: $r('sys.color.font_secondary') })
-          .width(40)
-          .height(56)
+      Row({ space: 12 }) {
+        Stack() {
+          SymbolIcon({
+            symbol: this.typeGlyph(),
+            iconSize: 20,
+            iconColor: this.active ? this.appStyle.palette.onBrand : this.appStyle.palette.brand
+          })
+        }
+        .width(SHEET_TILE_SIZE)
+        .height(SHEET_TILE_SIZE)
+        .borderRadius(SHEET_TILE_SIZE / 2)
+        .backgroundColor(this.active ? this.appStyle.palette.brand : this.appStyle.palette.brandSoft)
+
+        Column({ space: 2 }) {
+          Text(this.titleText())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(16)
+            .lineHeight(22)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.sourceLabel())
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .lineHeight(18)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Stack() {
+          SymbolIcon({
+            symbol: $r('sys.symbol.line_3_horizontal'),
+            iconSize: 20,
+            iconColor: this.dragging ? this.appStyle.palette.brand : $r('sys.color.font_secondary')
+          })
+        }
+        .width(40)
+        .height(40)
+        .accessibilityText($r('app.string.profile_sort'))
       }
-      .width('100%').constraintSize({ minHeight: 56 })
+      .width('100%')
+      .height(SHEET_ROW_HEIGHT)
+      .padding({ left: 16, right: 8 })
+      .alignItems(VerticalAlign.Center)
+
       if (!this.last) {
-        Divider().strokeWidth(0.5).color(this.appStyle.palette.divider).opacity(this.dragging ? 0 : 1)
+        Divider()
+          .color(this.appStyle.palette.divider)
+          .margin({ left: SHEET_TEXT_INSET, right: 16 })
+          .opacity(this.dragging ? 0 : 1)
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16 })
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius({ topLeft: this.first || this.dragging ? 24 : 0, topRight: this.first || this.dragging ? 24 : 0,
-      bottomLeft: this.last || this.dragging ? 24 : 0, bottomRight: this.last || this.dragging ? 24 : 0 })
+    .backgroundColor(this.dragging ? this.appStyle.palette.selectionTonal : this.appStyle.palette.cardBackground)
+    .borderRadius({
+      topLeft: this.first || this.dragging ? SHEET_CARD_RADIUS : 0,
+      topRight: this.first || this.dragging ? SHEET_CARD_RADIUS : 0,
+      bottomLeft: this.last || this.dragging ? SHEET_CARD_RADIUS : 0,
+      bottomRight: this.last || this.dragging ? SHEET_CARD_RADIUS : 0
+    })
+    .scale(this.dragging ? { x: 1.015, y: 1.015 } : { x: 1, y: 1 })
+    .shadow(this.dragging ? { radius: 20, offsetY: 6, color: $r('app.color.dashboard_shadow') } : undefined)
+    .animation(this.settle())
+    .clip(true)
   }
 }

@@ -5,6 +5,7 @@ import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { qrScanSupported, readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
+import { SETTLE_SPRING } from '../../components/SheetParts';
 import { TabPage } from '../../components/TabPage';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { errorString } from '../../shared/profiles/Errors';
@@ -34,6 +35,7 @@ export struct ProfilesPage {
   @Event onScrollDirection: (down: boolean) => void = (): void => {};
   @Param topInset: number = 0;
   @Param visible: boolean = true;
+  @Param reduceMotion: boolean = false;
   @Local detailShown: boolean = false;
   @Local detailItem: ProfileItem | undefined = undefined;
   @Local addShown: boolean = false;
@@ -47,6 +49,9 @@ export struct ProfilesPage {
   @Local draft: ProfileDraft | undefined = undefined;
   @Local customDraft: CustomProfileDraft | undefined = undefined;
   @Local sortShown: boolean = false;
+  @Local private sortDirty: boolean = false;
+  @Local private sortSaving: boolean = false;
+  @Local private sortDiscardRequested: boolean = false;
   @Local resultShown: boolean = false;
   @Local result: ProfileBatchResult | undefined = undefined;
   @Local removeShown: boolean = false;
@@ -153,9 +158,14 @@ export struct ProfilesPage {
       menus.push({ content: { label: $r('app.string.action_update_all'), icon: $r('sys.symbol.arrow_clockwise'),
         isEnabled: !this.store.updatingAll, action: (): void => { this.updateAll(); } } });
     }
-    if (this.store.items.length > 0) {
+    if (this.store.items.length > 1) {
       menus.push({ content: { label: $r('app.string.profile_sort'), icon: $r('sys.symbol.sort'),
-        action: (): void => { this.sortShown = true; } } });
+        action: (): void => {
+          this.sortDirty = false;
+          this.sortSaving = false;
+          this.sortDiscardRequested = false;
+          this.sortShown = true;
+        } } });
     }
     menus.push({ content: { label: $r('app.string.action_add'), icon: $r('sys.symbol.plus'),
       isEnabled: this.store.loaded && this.store.loadError === '' && !this.scanningQr,
@@ -404,10 +414,53 @@ export struct ProfilesPage {
     }, onBusy: (busy: boolean): void => { this.adding = busy; },
       onClose: (): void => { if (!this.adding) { this.addShown = false; } } })
   }
+  private settleSort(apply: () => void): void {
+    if (!this.reduceMotion) {
+      this.getUIContext().animateTo({ curve: SETTLE_SPRING }, apply);
+    } else {
+      apply();
+    }
+  }
+
+  private requestSortDismiss(dismiss: () => void): void {
+    if (this.sortSaving) {
+      return;
+    }
+    if (this.sortDirty) {
+      if (!this.sortDiscardRequested) {
+        this.settleSort((): void => { this.sortDiscardRequested = true; });
+      }
+      return;
+    }
+    dismiss();
+  }
+
   @Builder
   SortSheet() {
-    ProfileSortSheet({ store: this.store, onSaved: (): void => { this.sortShown = false; },
-      onClose: (): void => { this.sortShown = false; } })
+    ProfileSortSheet({
+      store: this.store,
+      motion: !this.reduceMotion,
+      discardRequested: this.sortDiscardRequested,
+      onDirtyChange: (dirty: boolean): void => { this.sortDirty = dirty; },
+      onSavingChange: (saving: boolean): void => { this.sortSaving = saving; },
+      onResume: (): void => {
+        if (this.sortDiscardRequested) {
+          this.settleSort((): void => { this.sortDiscardRequested = false; });
+        }
+      },
+      onDiscard: (): void => {
+        this.sortDirty = false;
+        this.sortDiscardRequested = false;
+        this.sortShown = false;
+      },
+      onSaved: (): void => {
+        this.sortDirty = false;
+        this.sortSaving = false;
+        this.sortDiscardRequested = false;
+        this.sortShown = false;
+      },
+      onCancel: (): void => this.requestSortDismiss((): void => { this.sortShown = false; })
+    })
   }
   @Builder
   ResultSheet() {
@@ -464,7 +517,15 @@ export struct ProfilesPage {
         .width('100%').height('100%')
         .bindSheet($$this.sortShown, this.SortSheet(), {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false })
+          height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
+          systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          onWillDismiss: (action: DismissSheetAction): void => this.requestSortDismiss((): void => action.dismiss()),
+          onDisappear: (): void => {
+            this.sortDirty = false;
+            this.sortSaving = false;
+            this.sortDiscardRequested = false;
+          }
+        })
       }
       .width('100%').height('100%')
       .bindSheet($$this.resultShown, this.ResultSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.action_update_all') },
