@@ -8,6 +8,7 @@ import { ConfigScript, readConfigScripts } from '../../shared/profiles/Scripts';
 import { formatUpdatedAgo } from '../../components/Format';
 import { connection, Connection } from '../../client/Connection';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { EmptyState } from '../../components/EmptyState';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE,
@@ -763,6 +764,16 @@ export struct ResourcesPage {
     return $r('app.string.provider_empty_hint');
   }
 
+  private scopedProviderPlaceholder(): boolean {
+    return this.scope !== 'all' &&
+      (!this.providers.ready ||
+        (this.providers.loaded && (this.providers.error !== '' || this.scopedProviderItems().length === 0)));
+  }
+
+  private scopedProviderIcon(): Resource {
+    return this.scope === 'proxy' ? $r('sys.symbol.connection') : $r('sys.symbol.list_bullet');
+  }
+
   @Builder
   private RuntimeProvidersSection() {
     if (!this.providers.ready) {
@@ -878,100 +889,113 @@ export struct ResourcesPage {
       pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.syncLifecycle(); }
     }) {
       Column() {
-        Scroll() {
-          Column({ space: 16 }) {
-            if (this.scope === 'all') {
-              if (!this.store.loaded) {
-                this.ResourceSkeletonCard(4)
-              } else {
-                Column() {
-                  Row({ space: 16 }) {
-                    Text($r('app.string.geo_auto_update')).fontFamily(this.appStyle.fontFamily).fontSize(17)
-                      .fontColor($r('sys.color.font_primary')).layoutWeight(1)
-                    Toggle({ type: ToggleType.Switch,
-                      isOn: this.automaticDraft ?? this.store.settings.autoUpdate })
+        if (this.scopedProviderPlaceholder()) {
+          EmptyState({
+            icon: this.scopedProviderIcon(),
+            kind: this.providers.ready && this.providers.error !== '' ? 'failed' : 'empty',
+            title: !this.providers.ready ? $r('app.string.provider_not_ready_title') :
+              this.providers.error !== '' ? providerErrorText(this.providers.error) : this.scopedEmptyTitle(),
+            hint: !this.providers.ready ? $r('app.string.provider_not_ready_hint') :
+              this.providers.error !== '' ? '' : this.scopedEmptyHint()
+          })
+            .layoutWeight(1)
+            .width('100%')
+        } else {
+          Scroll() {
+            Column({ space: 16 }) {
+              if (this.scope === 'all') {
+                if (!this.store.loaded) {
+                  this.ResourceSkeletonCard(4)
+                } else {
+                  Column() {
+                    Row({ space: 16 }) {
+                      Text($r('app.string.geo_auto_update')).fontFamily(this.appStyle.fontFamily).fontSize(17)
+                        .fontColor($r('sys.color.font_primary')).layoutWeight(1)
+                      Toggle({ type: ToggleType.Switch,
+                        isOn: this.automaticDraft ?? this.store.settings.autoUpdate })
+                        .enabled(this.store.loaded && !this.store.saving && this.store.settingsError === '')
+                        .accessibilityText($r('app.string.geo_auto_update'))
+                        .onChange((enabled: boolean): void => { this.saveAutomatic(enabled); })
+                    }
+                    .width('100%')
+                    .constraintSize({ minHeight: 64 })
+                    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                    if (this.automaticDraft ?? this.store.settings.autoUpdate) {
+                      Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+                      Button({ type: ButtonType.Normal }) {
+                        Row({ space: 12 }) {
+                          Text($r('app.string.geo_interval')).fontFamily(this.appStyle.fontFamily).fontSize(17)
+                            .fontColor($r('sys.color.font_primary')).layoutWeight(1)
+                          Text($r('app.string.geo_interval_value', this.store.settings.intervalHours)).fontFamily(this.appStyle.fontFamily).fontSize(14)
+                            .fontColor($r('sys.color.font_secondary'))
+                          SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
+                        }
+                        .width('100%')
+                        .constraintSize({ minHeight: 64 })
+                        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                      }
+                      .width('100%').borderRadius(0).buttonStyle(ButtonStyleMode.NORMAL)
+                      .backgroundColor(Color.Transparent)
                       .enabled(this.store.loaded && !this.store.saving && this.store.settingsError === '')
-                      .accessibilityText($r('app.string.geo_auto_update'))
-                      .onChange((enabled: boolean): void => { this.saveAutomatic(enabled); })
+                      .accessibilityText($r('app.string.geo_interval'))
+                      .onClick((): void => { this.openInterval(); })
+                    }
+                  }
+                  .width('100%').borderRadius(22).clip(true).backgroundColor(this.appStyle.palette.cardBackground)
+                  Text($r('app.string.geo_section_title')).fontFamily(this.appStyle.fontFamily).fontSize(14).fontWeight(FontWeight.Medium)
+                    .fontColor($r('sys.color.font_secondary')).padding({ left: 16, right: 16 })
+                  Column() {
+                    ForEach(this.store.items, (item: GeoResourceItem, index: number) => {
+                      if (index > 0) {
+                        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+                      }
+                      GeoResourceRow({ item: item, now: this.store.now, canSync: this.store.canSync,
+                        onEdit: (): void => { this.openUrl(item.id); },
+                        onActions: (): void => { this.rowActions(item); } })
+                    }, (item: GeoResourceItem): string => item.id)
                   }
                   .width('100%')
-                  .constraintSize({ minHeight: 64 })
-                  .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-                  if (this.automaticDraft ?? this.store.settings.autoUpdate) {
-                    Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-                    Button({ type: ButtonType.Normal }) {
-                      Row({ space: 12 }) {
-                        Text($r('app.string.geo_interval')).fontFamily(this.appStyle.fontFamily).fontSize(17)
-                          .fontColor($r('sys.color.font_primary')).layoutWeight(1)
-                        Text($r('app.string.geo_interval_value', this.store.settings.intervalHours)).fontFamily(this.appStyle.fontFamily).fontSize(14)
-                          .fontColor($r('sys.color.font_secondary'))
-                        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
-                      }
-                      .width('100%')
-                      .constraintSize({ minHeight: 64 })
-                      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-                    }
-                    .width('100%').borderRadius(0).buttonStyle(ButtonStyleMode.NORMAL)
-                    .backgroundColor(Color.Transparent)
-                    .enabled(this.store.loaded && !this.store.saving && this.store.settingsError === '')
-                    .accessibilityText($r('app.string.geo_interval'))
-                    .onClick((): void => { this.openInterval(); })
+                  .borderRadius(22)
+                  .clip(true)
+                  .backgroundColor(this.appStyle.palette.cardBackground)
+                }
+              }
+              this.RuntimeProvidersSection()
+              if (this.scope === 'all') {
+                this.ScriptResources()
+                if (this.store.settingsError !== '') {
+                  Column({ space: 12 }) {
+                    Text(geoErrorText(this.store.settingsError)).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('app.color.status_error'))
+                    Button($r('app.string.geo_reset_settings'))
+                      .fontFamily(this.appStyle.fontFamily)
+                      .buttonStyle(ButtonStyleMode.NORMAL)
+                      .enabled(!this.store.saving)
+                      .onClick((): void => { this.confirmReset(); })
                   }
+                  .width('100%')
+                  .alignItems(HorizontalAlign.Start)
                 }
-                .width('100%').borderRadius(22).clip(true).backgroundColor(this.appStyle.palette.cardBackground)
-                Text($r('app.string.geo_section_title')).fontFamily(this.appStyle.fontFamily).fontSize(14).fontWeight(FontWeight.Medium)
-                  .fontColor($r('sys.color.font_secondary')).padding({ left: 16, right: 16 })
-                Column() {
-                  ForEach(this.store.items, (item: GeoResourceItem, index: number) => {
-                    if (index > 0) {
-                      Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-                    }
-                    GeoResourceRow({ item: item, now: this.store.now, canSync: this.store.canSync,
-                      onEdit: (): void => { this.openUrl(item.id); },
-                      onActions: (): void => { this.rowActions(item); } })
-                  }, (item: GeoResourceItem): string => item.id)
+                if (this.store.error !== '') {
+                  Text(geoErrorText(this.store.error)).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('app.color.status_error')).width('100%')
                 }
-                .width('100%')
-                .borderRadius(22)
-                .clip(true)
-                .backgroundColor(this.appStyle.palette.cardBackground)
+                if (this.store.pendingApply) {
+                  Text($r('app.string.geo_saved_pending')).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
+                }
+                if (!this.store.canSync) {
+                  Text($r('app.string.geo_connect_to_update')).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
+                }
               }
             }
-            this.RuntimeProvidersSection()
-            if (this.scope === 'all') {
-              this.ScriptResources()
-              if (this.store.settingsError !== '') {
-                Column({ space: 12 }) {
-                  Text(geoErrorText(this.store.settingsError)).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('app.color.status_error'))
-                  Button($r('app.string.geo_reset_settings'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .buttonStyle(ButtonStyleMode.NORMAL)
-                    .enabled(!this.store.saving)
-                    .onClick((): void => { this.confirmReset(); })
-                }
-                .width('100%')
-                .alignItems(HorizontalAlign.Start)
-              }
-              if (this.store.error !== '') {
-                Text(geoErrorText(this.store.error)).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('app.color.status_error')).width('100%')
-              }
-              if (this.store.pendingApply) {
-                Text($r('app.string.geo_saved_pending')).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
-              }
-              if (!this.store.canSync) {
-                Text($r('app.string.geo_connect_to_update')).fontFamily(this.appStyle.fontFamily).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
-              }
-            }
+            .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 32 })
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
           }
-          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 32 })
+          .layoutWeight(1)
           .width('100%')
-          .alignItems(HorizontalAlign.Start)
+          .align(Alignment.Top)
+          .clipContent(ContentClipMode.SAFE_AREA)
         }
-        .layoutWeight(1)
-        .width('100%')
-        .align(Alignment.Top)
-        .clipContent(ContentClipMode.SAFE_AREA)
-        .bindSheet($$this.editing, this.EditorSheet, {
+        Column().bindSheet($$this.editing, this.EditorSheet, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
