@@ -12,7 +12,8 @@ import { ProxyViewPatch } from './ProxyPreferences';
 import { ProxySelectionSession } from './ProxySelection';
 import { ProxyTestSession } from './ProxyTests';
 import {
-  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView
+  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow,
+  ProxyNodeView, syncProxyGroupRows
 } from './ProxyView';
 
 // 定位到的节点高亮这么久后自己褪去。
@@ -357,6 +358,14 @@ export class ProxyBrowser {
       this.view.expanded.filter((candidate: string): boolean => candidate !== name) : [...this.view.expanded, name];
     this.view = { expanded: expanded, currentGroup: this.view.currentGroup };
     this.persistView(expanded, undefined);
+    // 仅原地更新目标分组的展开态与行列表，避免折叠首帧重算全部代理组并触发 groups 监听。
+    const target = this.groups.find((group: ProxyGroupView): boolean => group.name === name);
+    if (this.snapshot !== undefined && target !== undefined) {
+      const picker = this.input?.picker ?? false;
+      target.expanded = picker || this.query.trim() !== '' || expanded.includes(name);
+      syncProxyGroupRows(target, proxyColumnCount(this.availableWidth, this.style.layout), this.style, picker);
+      return;
+    }
     this.rebuild();
   }
 

@@ -219,7 +219,8 @@ test('独立定位和测速操作保留重复失败通知', async () => {
     `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
-    `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n`);
+    `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n` +
+    `import { syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n`);
   const { ProxyBrowser } = await import(browserUrl);
   const browser = new ProxyBrowser();
   browser.groups = view.buildProxyViews({
@@ -1096,7 +1097,7 @@ async function warmBrowserHarness() {
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
     `import { proxyColumnCount, proxyGroupNames, validProxyView } from ${JSON.stringify(logicUrl)};\n` +
-    `import { applyProxyDelayViews, buildProxyViews } from ${JSON.stringify(viewUrl)};\n` +
+    `import { applyProxyDelayViews, buildProxyViews, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
     `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
     `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
@@ -1552,7 +1553,7 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
     cubicBezierCurve: () => ({ kind: 'bezier' }),
     responsiveSpringMotion: (response, damping) => ({ kind: 'responsiveSpring', response, damping })
   };
-  const PROXY_FOLD_CURVE = curves.responsiveSpringMotion(0.32, 0.96);
+  const PROXY_FOLD_CURVE = curves.responsiveSpringMotion(0.25, 1.0);
   const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
   const PROXY_FOLD_FRAME_RATE = { min: 60, max: 120, expected: 120 };
   const ProxyGroupList = new Function(
@@ -1646,13 +1647,18 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   assert.equal(list.movingGroup, undefined);
   assert.equal(scrollCalls.length, 0);
 
-  // 2. 展开中途拖动：标记 revealDragged 后收尾不抢滚动位置。
+  // 2. 中下部展开仅按实际可见高度裁剪动画窗口；拖动或滚动期间结束动画统一定点延后，且展开后不二次抢滚。
+  list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 });
   list.toggleGroup(group);
+  assert.equal(group.reveal.rows.length, 3, '仅构建标题下方可见窗口内的行，避免屏幕外多余行空跑');
   const expandAnim = list.foldAnimation(group);
-  list.revealDragged = true;
+  list.listDragging = true;
   expandAnim.onFinish();
+  assert.equal(group.reveal.running, true, '普通展开在拖动中结束也必须延后切换 Repeat，避免手势中重排错位');
+  list.listDragging = false;
+  list.flushPendingFinish();
   assert.equal(group.reveal.running, false);
-  assert.equal(scrollCalls.length, 0, '拖动干预过展开动画时不得再用 settleUnderTitle 抢滚');
+  assert.equal(scrollCalls.length, 0, '展开结束后不再二次强行滚到顶，避免二段跳动');
 
   // 3. 吸顶长组折叠中途反切回展开 + 用户拖动：延后到滚动停稳并按实时偏移复位，不跳回旧锚点。
   currentOffset = 500;

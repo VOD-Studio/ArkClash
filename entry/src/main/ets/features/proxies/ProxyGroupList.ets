@@ -44,7 +44,6 @@ export struct ProxyGroupList {
   private listBound: boolean = false;
   private listDragging: boolean = false;
   private listScrolling: boolean = false;
-  private revealDragged: boolean = false;
   private pendingFinishGroup: ProxyGroupView | undefined = undefined;
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
@@ -177,18 +176,12 @@ export struct ProxyGroupList {
   }
 
   private onRevealFinished(group: ProxyGroupView): void {
-    const reveal = group.reveal;
-    const needsRestore = group.expanded && (reveal.firstRow > 0 || reveal.crop > 0);
-    // 吸顶折叠反切回展开且仍在拖动或惯性滚动时，延后到停稳再复位虚拟列表偏移，避免抢夺手势。
-    if (needsRestore && (this.listDragging || this.listScrolling)) {
+    // 动画停稳时若仍在拖动或惯性滚动，延后到列表静止再切换虚拟列表，避免手势中重排错位。
+    if (this.listDragging || this.listScrolling) {
       this.pendingFinishGroup = group;
       return;
     }
-    const dragged = this.revealDragged;
     this.finishReveal(true);
-    if (group.expanded && !needsRestore && !dragged) {
-      this.settleUnderTitle(group);
-    }
   }
 
   private flushPendingFinish(): void {
@@ -291,11 +284,13 @@ export struct ProxyGroupList {
     const reveal = group.reveal;
     reveal.version++;
     if (this.movingGroup !== group) {
-      this.revealDragged = false;
       this.pendingFinishGroup = undefined;
       const expanded = group.expanded;
       const rows = group.rows.values();
       const distance = expanded ? Math.max(0, this.contentInset - rect.y) : 0;
+      // 仅按分组标题下方实际可见高度裁剪动画窗口，避免屏幕外多余行造成收起起手空跑和首帧过重。
+      const headerTop = Math.max(this.contentInset, rect.y);
+      const visibleBelow = Math.max(1, this.viewportHeight - headerTop - this.headerExtent());
       const offset = this.scroller.currentOffset().yOffset;
       // 只绘制当前视口内的节点，ListItem 的真实高度驱动后续分组布局。
       this.getUIContext().animateToImmediately({ duration: 0 }, (): void => {
@@ -307,7 +302,7 @@ export struct ProxyGroupList {
           const list = expanded ? rows : group.rows.values();
           const extents = list.map((row: ProxyNodeRow): number => this.rowExtent(group, row));
           reveal.seek(extents, distance);
-          reveal.begin(list, extents, this.viewportHeight - this.contentInset - this.headerExtent(), expanded);
+          reveal.begin(list, extents, visibleBelow, expanded, false);
           if (expanded) {
             this.browser.toggleGroup(group.name);
             this.resetFloating(group);
@@ -333,7 +328,6 @@ export struct ProxyGroupList {
 
   private finishReveal(commit: boolean): void {
     this.pendingFinishGroup = undefined;
-    this.revealDragged = false;
     const group = this.movingGroup;
     if (group === undefined) {
       return;
@@ -406,19 +400,6 @@ export struct ProxyGroupList {
     const above = group.rows.values().slice(0, target.rowIndex)
       .reduce((total: number, row: ProxyNodeRow): number => total + this.rowExtent(group, row), 0);
     this.scrollWithin(currentOffset, Math.max(0, currentOffset + rect.y - this.contentInset + above));
-  }
-
-  // 展开后把分组标题滚到页面标题下方，节点尽量多露出来。
-  private settleUnderTitle(group: ProxyGroupView): void {
-    const rect = this.groupRect(group);
-    if (!this.canUse(group) || rect === undefined) {
-      return;
-    }
-    const distance = rect.y - this.contentInset;
-    if (distance > 1) {
-      const currentOffset = this.scroller.currentOffset().yOffset;
-      this.scrollWithin(currentOffset, currentOffset + distance);
-    }
   }
 
   private scrollWithin(currentOffset: number, targetOffset: number): void {
@@ -590,7 +571,6 @@ export struct ProxyGroupList {
       this.listDragging = false;
       this.listScrolling = false;
       this.pendingFinishGroup = undefined;
-      this.revealDragged = false;
       this.locateTargetOffset = undefined;
       this.onScrollerRelease();
     })
@@ -622,10 +602,6 @@ export struct ProxyGroupList {
     })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
       if (this.listBound) {
-        // 动画中途拖动不强行瞬切回虚拟列表，避免高度骤变与首帧卡顿；仅标记已手势干预。
-        if (source === ScrollSource.DRAG && this.movingGroup !== undefined) {
-          this.revealDragged = true;
-        }
         this.onListScroll(offset, source);
       }
     })
