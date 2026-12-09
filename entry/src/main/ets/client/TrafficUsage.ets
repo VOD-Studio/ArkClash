@@ -1,10 +1,15 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { http } from '@kit.NetworkKit';
+import { call } from '../shared/ControllerRequest';
 import { ControllerSocket } from './ControllerSocket';
 
 // 文件名和字段与内核 core/internal/usage 一致，两边一起改。
 const USAGE_FILE = 'traffic-usage.json';
 const HOUR_MS = 3600000;
-const DAY_MS = 86400000;
+const OUTBOUND_LIMIT = 12;
+const DOMAIN_LIMIT = 16;
+const BREAKDOWN_CACHE_LIMIT = 6;
+const BREAKDOWN_CONSUMER = 'traffic-stats';
 export const USAGE_DAYS = 7;
 
 export type TrafficRange = 'today' | 'week' | 'month';
@@ -21,6 +26,12 @@ export interface TrafficNamedUsage {
   download: number;
 }
 
+export interface TrafficHourBreakdown {
+  hour: number;
+  outbounds: TrafficNamedUsage[];
+  domains: TrafficNamedUsage[];
+}
+
 export interface TrafficDayBreakdown {
   day: number;
   outbounds: TrafficNamedUsage[];
@@ -29,7 +40,24 @@ export interface TrafficDayBreakdown {
 
 export interface TrafficUsageSnapshot {
   hours: TrafficUsageHour[];
+  hourBreakdowns: TrafficHourBreakdown[];
   days: TrafficDayBreakdown[];
+  breakdownRev: number;
+}
+
+export interface TrafficBreakdownResult {
+  startHour: number;
+  endHour: number;
+  breakdownRev: number;
+  outbounds: TrafficNamedUsage[];
+  domains: TrafficNamedUsage[];
+}
+
+export interface TrafficRangeWindow {
+  startMs: number;
+  endMs: number;
+  startHour: number;
+  endHour: number;
 }
 
 export interface TrafficBarPoint {
@@ -52,7 +80,17 @@ export interface TrafficRangeReport {
 interface TrafficUsageDocument {
   version: number;
   hours: TrafficUsageHour[];
+  hourBreakdowns?: TrafficHourBreakdown[];
   days?: TrafficDayBreakdown[];
+  breakdownRev?: number;
+}
+
+interface TrafficBreakdownPayload {
+  startHour: number;
+  endHour: number;
+  breakdownRev: number;
+  outbounds?: TrafficNamedUsage[];
+  domains?: TrafficNamedUsage[];
 }
 
 function usageCount(value: number): boolean {
@@ -64,7 +102,33 @@ function validNamedUsage(item: TrafficNamedUsage): boolean {
     usageCount(item.upload) && usageCount(item.download);
 }
 
-function normalizeBreakdowns(raw: TrafficDayBreakdown[] | undefined): TrafficDayBreakdown[] {
+function normalizeNamedList(raw: TrafficNamedUsage[] | undefined): TrafficNamedUsage[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((item: TrafficNamedUsage): boolean =>
+    item !== null && typeof item === 'object' && validNamedUsage(item));
+}
+
+function normalizeHourBreakdowns(raw: TrafficHourBreakdown[] | undefined): TrafficHourBreakdown[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const result: TrafficHourBreakdown[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object' || !usageCount(entry.hour)) {
+      continue;
+    }
+    result.push({
+      hour: entry.hour,
+      outbounds: normalizeNamedList(entry.outbounds),
+      domains: normalizeNamedList(entry.domains)
+    });
+  }
+  return result;
+}
+
+function normalizeDayBreakdowns(raw: TrafficDayBreakdown[] | undefined): TrafficDayBreakdown[] {
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -73,29 +137,76 @@ function normalizeBreakdowns(raw: TrafficDayBreakdown[] | undefined): TrafficDay
     if (entry === null || typeof entry !== 'object' || !usageCount(entry.day)) {
       continue;
     }
-    const outbounds = Array.isArray(entry.outbounds) ?
-      entry.outbounds.filter((item: TrafficNamedUsage): boolean => validNamedUsage(item)) : [];
-    const domains = Array.isArray(entry.domains) ?
-      entry.domains.filter((item: TrafficNamedUsage): boolean => validNamedUsage(item)) : [];
-    result.push({ day: entry.day, outbounds: outbounds, domains: domains });
+    result.push({
+      day: entry.day,
+      outbounds: normalizeNamedList(entry.outbounds),
+      domains: normalizeNamedList(entry.domains)
+    });
   }
   return result;
 }
 
 export function parseTrafficUsageSnapshot(text: string): TrafficUsageSnapshot {
   const parsed = JSON.parse(text) as TrafficUsageDocument;
-  if (parsed.version !== 1 || !Array.isArray(parsed.hours) || !parsed.hours.every((item: TrafficUsageHour): boolean =>
-    usageCount(item.hour) && usageCount(item.upload) && usageCount(item.download))) {
+  if (parsed === null || typeof parsed !== 'object' || parsed.version !== 1 || !Array.isArray(parsed.hours) ||
+    !parsed.hours.every((item: TrafficUsageHour): boolean =>
+      item !== null && typeof item === 'object' &&
+      usageCount(item.hour) && usageCount(item.upload) && usageCount(item.download))) {
+    throw new Error('usage_invalid_data');
+  }
+  const breakdownRev = parsed.breakdownRev !== undefined && usageCount(parsed.breakdownRev) ? parsed.breakdownRev : 0;
+  return {
+    hours: parsed.hours,
+    hourBreakdowns: normalizeHourBreakdowns(parsed.hourBreakdowns),
+    days: normalizeDayBreakdowns(parsed.days),
+    breakdownRev: breakdownRev
+  };
+}
+
+export function parseTrafficBreakdownResponse(text: string): TrafficBreakdownResult {
+  const parsed = JSON.parse(text) as TrafficBreakdownPayload;
+  if (parsed === null || typeof parsed !== 'object' ||
+    !usageCount(parsed.startHour) || !usageCount(parsed.endHour) || parsed.endHour < parsed.startHour ||
+    !usageCount(parsed.breakdownRev)) {
     throw new Error('usage_invalid_data');
   }
   return {
-    hours: parsed.hours,
-    days: normalizeBreakdowns(parsed.days)
+    startHour: parsed.startHour,
+    endHour: parsed.endHour,
+    breakdownRev: parsed.breakdownRev,
+    outbounds: normalizeNamedList(parsed.outbounds),
+    domains: normalizeNamedList(parsed.domains)
   };
 }
 
 export function parseTrafficUsage(text: string): TrafficUsageHour[] {
   return parseTrafficUsageSnapshot(text).hours;
+}
+
+/** 按本地零点计算所选时间范围的毫秒区间与等价 UTC 小时窗口 [startHour, endHour)。 */
+export function trafficRangeWindow(range: TrafficRange, now: number): TrafficRangeWindow {
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(todayStart.getTime());
+  todayEnd.setDate(todayEnd.getDate() + 1);
+  let startMs = todayStart.getTime();
+  const endMs = todayEnd.getTime();
+  if (range === 'week') {
+    const startDate = new Date(todayStart.getTime());
+    startDate.setDate(startDate.getDate() - 6);
+    startMs = startDate.getTime();
+  } else if (range === 'month') {
+    const startDate = new Date(todayStart.getTime());
+    startDate.setDate(startDate.getDate() - 29);
+    startMs = startDate.getTime();
+  }
+  // 整数小时 h 满足 h * HOUR_MS ∈ [startMs, endMs) 等价于 h ∈ [ceil(startMs/HOUR_MS), ceil(endMs/HOUR_MS))。
+  return {
+    startMs: startMs,
+    endMs: endMs,
+    startHour: Math.ceil(startMs / HOUR_MS),
+    endHour: Math.ceil(endMs / HOUR_MS)
+  };
 }
 
 /** 按本地日期汇总最近 7 天的上下行合计，末项是今天。小时桶按起始时刻归属日期，半小时时区的零点前后最多偏半小时。 */
@@ -134,24 +245,47 @@ function sumHoursInWindow(hours: TrafficUsageHour[], startMs: number, endMs: num
   return { name: '', upload: upload, download: download };
 }
 
-function aggregateBreakdowns(days: TrafficDayBreakdown[], startMs: number, endMs: number,
-  pick: (day: TrafficDayBreakdown) => TrafficNamedUsage[], limit: number): TrafficNamedUsage[] {
-  const firstDay = Math.floor(startMs / DAY_MS);
-  const lastDay = Math.floor(Math.max(startMs, endMs - 1) / DAY_MS);
+function mergeNamedUsage(totals: Map<string, TrafficNamedUsage>, items: TrafficNamedUsage[]): void {
+  for (const item of items) {
+    const existing = totals.get(item.name);
+    if (existing === undefined) {
+      totals.set(item.name, { name: item.name, upload: item.upload, download: item.download });
+    } else {
+      existing.upload += item.upload;
+      existing.download += item.download;
+    }
+  }
+}
+
+function aggregateBreakdowns(
+  hourBreakdowns: TrafficHourBreakdown[],
+  legacyDays: TrafficDayBreakdown[],
+  startHour: number,
+  endHour: number,
+  pickHour: (entry: TrafficHourBreakdown) => TrafficNamedUsage[],
+  pickDay: (entry: TrafficDayBreakdown) => TrafficNamedUsage[],
+  limit: number
+): TrafficNamedUsage[] {
   const totals: Map<string, TrafficNamedUsage> = new Map<string, TrafficNamedUsage>();
-  for (const entry of days) {
-    if (entry.day < firstDay || entry.day > lastDay) {
+  const coveredDays: Set<number> = new Set<number>();
+  for (const entry of hourBreakdowns) {
+    coveredDays.add(Math.floor(entry.hour / 24));
+    if (entry.hour < startHour || entry.hour >= endHour) {
       continue;
     }
-    for (const item of pick(entry)) {
-      const existing = totals.get(item.name);
-      if (existing === undefined) {
-        totals.set(item.name, { name: item.name, upload: item.upload, download: item.download });
-      } else {
-        existing.upload += item.upload;
-        existing.download += item.download;
-      }
+    mergeNamedUsage(totals, pickHour(entry));
+  }
+  // 升级前落盘的旧版按 UTC 日明细仅在对应 UTC 日没有任何小时明细时兜底，避免重复累加。
+  for (const entry of legacyDays) {
+    if (coveredDays.has(entry.day)) {
+      continue;
     }
+    const dayStart = entry.day * 24;
+    const dayEnd = dayStart + 24;
+    if (dayEnd <= startHour || dayStart >= endHour) {
+      continue;
+    }
+    mergeNamedUsage(totals, pickDay(entry));
   }
   const list = Array.from<TrafficNamedUsage>(totals.values());
   list.sort((a: TrafficNamedUsage, b: TrafficNamedUsage): number =>
@@ -161,23 +295,23 @@ function aggregateBreakdowns(days: TrafficDayBreakdown[], startMs: number, endMs
 
 const WEEKDAY_SHORT: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 
-/** 按「今天 / 7 天 / 30 天」计算分柱、上下行汇总及按出口/域名 Top-N 排行。 */
-export function trafficRangeReport(hours: TrafficUsageHour[], breakdowns: TrafficDayBreakdown[],
-  range: TrafficRange, now: number): TrafficRangeReport {
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(todayStart.getTime());
-  todayEnd.setDate(todayEnd.getDate() + 1);
-
+/** 按「今天 / 7 天 / 30 天」计算分柱、上下行汇总及按本地时区边界对齐的出口/域名 Top-N 排行。 */
+export function trafficRangeReport(
+  hours: TrafficUsageHour[],
+  hourBreakdowns: TrafficHourBreakdown[],
+  range: TrafficRange,
+  now: number,
+  legacyDays: TrafficDayBreakdown[] = [],
+  remoteBreakdown?: TrafficBreakdownResult
+): TrafficRangeReport {
+  const window = trafficRangeWindow(range, now);
   const bars: TrafficBarPoint[] = [];
-  let windowStart = todayStart.getTime();
-  const windowEnd = todayEnd.getTime();
 
   if (range === 'today') {
     for (let slot = 0; slot < 6; slot++) {
       // 末桶收尾对齐次日本地零点，避免夏令时 23/25 小时切换日多算或漏算 1 小时。
-      const slotStart = Math.min(windowStart + slot * 4 * HOUR_MS, windowEnd);
-      const slotEnd = slot === 5 ? windowEnd : Math.min(slotStart + 4 * HOUR_MS, windowEnd);
+      const slotStart = Math.min(window.startMs + slot * 4 * HOUR_MS, window.endMs);
+      const slotEnd = slot === 5 ? window.endMs : Math.min(slotStart + 4 * HOUR_MS, window.endMs);
       const sum = sumHoursInWindow(hours, slotStart, slotEnd);
       bars.push({
         key: `h-${slot}`,
@@ -188,9 +322,7 @@ export function trafficRangeReport(hours: TrafficUsageHour[], breakdowns: Traffi
       });
     }
   } else if (range === 'week') {
-    const startDate = new Date(todayStart.getTime());
-    startDate.setDate(startDate.getDate() - 6);
-    windowStart = startDate.getTime();
+    const startDate = new Date(window.startMs);
     for (let i = 0; i < 7; i++) {
       const d0 = new Date(startDate.getTime());
       d0.setDate(d0.getDate() + i);
@@ -206,12 +338,9 @@ export function trafficRangeReport(hours: TrafficUsageHour[], breakdowns: Traffi
       });
     }
   } else {
-    const startDate = new Date(todayStart.getTime());
-    startDate.setDate(startDate.getDate() - 29);
-    windowStart = startDate.getTime();
     // 30 天按 4 个周期桶汇总（前 3 桶各 7 天，末桶 9 天覆盖至今日）。
     const spans: number[] = [7, 7, 7, 9];
-    let cursor = new Date(startDate.getTime());
+    let cursor = new Date(window.startMs);
     for (let i = 0; i < spans.length; i++) {
       const next = new Date(cursor.getTime());
       next.setDate(next.getDate() + spans[i]);
@@ -233,26 +362,43 @@ export function trafficRangeReport(hours: TrafficUsageHour[], breakdowns: Traffi
     download += bar.download;
     upload += bar.upload;
   }
+  const hasRemote = remoteBreakdown !== undefined &&
+    remoteBreakdown.startHour === window.startHour && remoteBreakdown.endHour === window.endHour;
   return {
     download: download,
     upload: upload,
     total: download + upload,
     bars: bars,
-    outbounds: aggregateBreakdowns(breakdowns, windowStart, windowEnd,
-      (day: TrafficDayBreakdown): TrafficNamedUsage[] => day.outbounds, 12),
-    domains: aggregateBreakdowns(breakdowns, windowStart, windowEnd,
-      (day: TrafficDayBreakdown): TrafficNamedUsage[] => day.domains, 16)
+    outbounds: hasRemote ? remoteBreakdown!.outbounds.slice(0, OUTBOUND_LIMIT) :
+      aggregateBreakdowns(hourBreakdowns, legacyDays, window.startHour, window.endHour,
+        (entry: TrafficHourBreakdown): TrafficNamedUsage[] => entry.outbounds,
+        (entry: TrafficDayBreakdown): TrafficNamedUsage[] => entry.outbounds,
+        OUTBOUND_LIMIT),
+    domains: hasRemote ? remoteBreakdown!.domains.slice(0, DOMAIN_LIMIT) :
+      aggregateBreakdowns(hourBreakdowns, legacyDays, window.startHour, window.endHour,
+        (entry: TrafficHourBreakdown): TrafficNamedUsage[] => entry.domains,
+        (entry: TrafficDayBreakdown): TrafficNamedUsage[] => entry.domains,
+        DOMAIN_LIMIT)
   };
 }
 
-/** 首页流量使用卡与流量统计页共用数据源：先读内核落盘文件，内核运行时再订阅推送；页面不可见就退订。 */
+/** 首页流量使用卡与流量统计页共用数据源：先读内核落盘文件，在线订阅轻量小时推送，明细仅在统计页按需拉取。 */
 @ObservedV2
 export class TrafficUsage {
   // 空数组表示还没读到数据。
   @Trace days: number[] = [];
   @Trace revision: number = 0;
   private hours?: TrafficUsageHour[];
-  private breakdowns: TrafficDayBreakdown[] = [];
+  private hourBreakdowns: TrafficHourBreakdown[] = [];
+  private legacyDays: TrafficDayBreakdown[] = [];
+  private breakdownCache: Map<string, TrafficBreakdownResult> = new Map<string, TrafficBreakdownResult>();
+  private breakdownRange: TrafficRange = 'today';
+  private latestBreakdownRev: number = -1;
+  private breakdownGeneration: number = 0;
+  private breakdownInFlight: boolean = false;
+  private breakdownDirty: boolean = false;
+  private activeFilesDir: string = '';
+  private coreReady: boolean = false;
   private bootId: string = '';
   private socket?: ControllerSocket;
   private generation: number = 0;
@@ -265,31 +411,72 @@ export class TrafficUsage {
       this.consumers.add(consumer);
     } else {
       this.consumers.delete(consumer);
+      if (consumer === BREAKDOWN_CONSUMER) {
+        this.cancelBreakdowns();
+      }
     }
+    this.activeFilesDir = filesDir;
+    this.coreReady = ready;
     if (this.consumers.size === 0) {
       this.stopStream();
       return;
     }
-    if (!ready || bootId !== this.bootId || this.socket?.state === 'failed') {
+    const bootChanged = bootId !== this.bootId;
+    if (!ready || bootChanged || this.socket?.state === 'failed') {
       this.stopStream();
+    }
+    if (!ready || bootChanged) {
+      this.resetBreakdownCache();
     }
     this.bootId = bootId;
     // 离页期间可能跨天，先用手头的数据重新归类。
     this.publish();
-    if (this.socket !== undefined) { return; }
-    this.load(filesDir);
-    if (ready) { this.start(filesDir); }
+    if (this.socket === undefined) {
+      this.load(filesDir);
+      if (ready) {
+        this.start(filesDir);
+      }
+    }
+    if (ready && this.consumers.has(BREAKDOWN_CONSUMER)) {
+      this.refreshBreakdownIfNeeded(false);
+    }
+  }
+
+  /** 流量统计页切换时间范围时通知数据源按需拉取该本地窗口的排行明细。 */
+  setRange(range: TrafficRange): void {
+    this.breakdownRange = range;
+    ++this.revision;
+    if (this.coreReady && this.activeFilesDir !== '' && this.consumers.has(BREAKDOWN_CONSUMER)) {
+      this.refreshBreakdownIfNeeded(false);
+    }
   }
 
   stop(consumer: string = 'dashboard'): void {
     this.consumers.delete(consumer);
+    if (consumer === BREAKDOWN_CONSUMER) {
+      this.cancelBreakdowns();
+    }
     if (this.consumers.size === 0) {
       this.stopStream();
     }
   }
 
   report(range: TrafficRange, now: number = Date.now()): TrafficRangeReport {
-    return trafficRangeReport(this.hours ?? [], this.breakdowns, range, now);
+    const window = trafficRangeWindow(range, now);
+    const cached = this.breakdownCache.get(`${window.startHour}:${window.endHour}`);
+    return trafficRangeReport(this.hours ?? [], this.hourBreakdowns, range, now, this.legacyDays, cached);
+  }
+
+  private cancelBreakdowns(): void {
+    ++this.breakdownGeneration;
+    this.breakdownDirty = false;
+  }
+
+  private resetBreakdownCache(): void {
+    ++this.breakdownGeneration;
+    this.breakdownDirty = false;
+    this.latestBreakdownRev = -1;
+    this.breakdownCache.clear();
   }
 
   private stopStream(): void {
@@ -303,19 +490,81 @@ export class TrafficUsage {
     const generation = ++this.generation;
     const socket = new ControllerSocket('/arkclash/usage', (text: string): void => {
       if (generation !== this.generation) { return; }
+      let snapshot: TrafficUsageSnapshot;
       try {
-        const snapshot = parseTrafficUsageSnapshot(text);
-        this.hours = snapshot.hours;
-        this.breakdowns = snapshot.days;
+        snapshot = parseTrafficUsageSnapshot(text);
       } catch (_error) {
         socket.fail('usage_invalid_data');
         return;
       }
+      this.hours = snapshot.hours;
+      // 兼容旧内核或测试直接推送完整明细帧，同时支持新内核只推送 breakdownRev。
+      if (snapshot.hourBreakdowns.length > 0) {
+        this.hourBreakdowns = snapshot.hourBreakdowns;
+      }
+      if (snapshot.days.length > 0) {
+        this.legacyDays = snapshot.days;
+      }
+      const revChanged = snapshot.breakdownRev !== this.latestBreakdownRev;
+      this.latestBreakdownRev = snapshot.breakdownRev;
       this.frames++;
       this.publish();
+      if (revChanged && this.consumers.has(BREAKDOWN_CONSUMER)) {
+        this.refreshBreakdownIfNeeded(true);
+      }
     });
     this.socket = socket;
     socket.start(filesDir);
+  }
+
+  private refreshBreakdownIfNeeded(force: boolean): void {
+    if (!this.coreReady || this.activeFilesDir === '' || !this.consumers.has(BREAKDOWN_CONSUMER)) {
+      return;
+    }
+    const window = trafficRangeWindow(this.breakdownRange, Date.now());
+    const key = `${window.startHour}:${window.endHour}`;
+    const cached = this.breakdownCache.get(key);
+    if (!force && cached !== undefined &&
+      (this.latestBreakdownRev < 0 || cached.breakdownRev === this.latestBreakdownRev)) {
+      return;
+    }
+    if (this.breakdownInFlight) {
+      this.breakdownDirty = true;
+      return;
+    }
+    this.fetchBreakdown(this.activeFilesDir, window.startHour, window.endHour, key);
+  }
+
+  private async fetchBreakdown(filesDir: string, startHour: number, endHour: number, key: string): Promise<void> {
+    const generation = this.breakdownGeneration;
+    this.breakdownInFlight = true;
+    this.breakdownDirty = false;
+    try {
+      const query = `/arkclash/usage/breakdown?startHour=${startHour}&endHour=${endHour}` +
+        `&outboundLimit=${OUTBOUND_LIMIT}&domainLimit=${DOMAIN_LIMIT}`;
+      const result = parseTrafficBreakdownResponse(await call(filesDir, http.RequestMethod.GET, query));
+      if (generation !== this.breakdownGeneration || !this.consumers.has(BREAKDOWN_CONSUMER)) {
+        return;
+      }
+      this.breakdownCache.delete(key);
+      this.breakdownCache.set(key, result);
+      while (this.breakdownCache.size > BREAKDOWN_CACHE_LIMIT) {
+        const keys = Array.from<string>(this.breakdownCache.keys());
+        if (keys.length === 0) {
+          break;
+        }
+        this.breakdownCache.delete(keys[0]);
+      }
+      ++this.revision;
+    } catch (_error) {
+      // 在线拉取失败时保留已缓存或落盘的本地小时明细，等待下次修订号变化重试。
+    } finally {
+      this.breakdownInFlight = false;
+      if (this.breakdownDirty && generation === this.breakdownGeneration && this.consumers.has(BREAKDOWN_CONSUMER)) {
+        this.breakdownDirty = false;
+        this.refreshBreakdownIfNeeded(false);
+      }
+    }
   }
 
   private async load(filesDir: string): Promise<void> {
@@ -323,10 +572,12 @@ export class TrafficUsage {
     try {
       const path = `${filesDir}/${USAGE_FILE}`;
       const snapshot: TrafficUsageSnapshot = await fileIo.access(path) ?
-        parseTrafficUsageSnapshot(await fileIo.readText(path)) : { hours: [], days: [] };
+        parseTrafficUsageSnapshot(await fileIo.readText(path)) :
+        { hours: [], hourBreakdowns: [], days: [], breakdownRev: 0 };
       if (frames !== this.frames) { return; }
       this.hours = snapshot.hours;
-      this.breakdowns = snapshot.days;
+      this.hourBreakdowns = snapshot.hourBreakdowns;
+      this.legacyDays = snapshot.days;
       this.publish();
     } catch (_error) {
       // 读不出缓存时保持原样，内核推送到达后覆盖。

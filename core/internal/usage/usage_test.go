@@ -1,11 +1,16 @@
 package usage
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/metacubex/http"
+	"github.com/metacubex/http/httptest"
 	"github.com/metacubex/mihomo/common/atomic"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel/statistic"
@@ -102,7 +107,7 @@ func (f *fakeUsageTracker) ID() string                   { return f.id }
 func (f *fakeUsageTracker) Close() error                 { return nil }
 func (f *fakeUsageTracker) Info() *statistic.TrackerInfo { return f.info }
 
-func TestRecorderTracksOutboundAndDomainBreakdownWithoutDoubleCounting(t *testing.T) {
+func TestRecorderTracksHourlyBreakdownWithoutDoubleCounting(t *testing.T) {
 	home := t.TempDir()
 	now := time.Unix(86400*20500+3600*4, 0)
 	tracker := &fakeUsageTracker{
@@ -131,9 +136,23 @@ func TestRecorderTracksOutboundAndDomainBreakdownWithoutDoubleCounting(t *testin
 	})
 	r.Start(home)
 	snap := r.session().snapshot()
-	if len(snap.Days) != 1 || len(snap.Days[0].Outbounds) != 1 || snap.Days[0].Outbounds[0].Name != "东京 02" ||
-		snap.Days[0].Outbounds[0].Download != 800 || snap.Days[0].Domains[0].Name != "youtube.com" {
-		t.Fatalf("first snapshot days = %+v", snap.Days)
+	wantHour := now.Unix() / 3600
+	if len(snap.HourBreakdowns) != 1 || snap.HourBreakdowns[0].Hour != wantHour ||
+		len(snap.HourBreakdowns[0].Outbounds) != 1 || snap.HourBreakdowns[0].Outbounds[0].Name != "东京 02" ||
+		snap.HourBreakdowns[0].Outbounds[0].Download != 800 || snap.HourBreakdowns[0].Domains[0].Name != "youtube.com" {
+		t.Fatalf("first snapshot hourBreakdowns = %+v", snap.HourBreakdowns)
+	}
+	// 轻量 WebSocket 帧只包含小时总量与修订号，不序列化明细表。
+	frameBytes, err := json.Marshal(r.session().streamSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameText := string(frameBytes)
+	if strings.Contains(frameText, "outbounds") || strings.Contains(frameText, "domains") || strings.Contains(frameText, "hourBreakdowns") {
+		t.Fatalf("stream frame leaked breakdown payload: %s", frameText)
+	}
+	if !strings.Contains(frameText, `"breakdownRev":1`) {
+		t.Fatalf("stream frame missing breakdownRev: %s", frameText)
 	}
 	// 同一连接继续传输并关闭，不能重复计入已上报字节。
 	tracker.info.UploadTotal.Add(30)
@@ -143,11 +162,120 @@ func TestRecorderTracksOutboundAndDomainBreakdownWithoutDoubleCounting(t *testin
 	r.Stop()()
 
 	doc := loadDocument(filepath.Join(home, FileName))
-	if len(doc.Days) != 1 || doc.Days[0].Outbounds[0].Upload != 150 || doc.Days[0].Outbounds[0].Download != 1000 ||
-		doc.Days[0].Domains[0].Download != 1000 {
-		t.Fatalf("persisted days = %+v", doc.Days)
+	if len(doc.HourBreakdowns) != 1 || doc.HourBreakdowns[0].Outbounds[0].Upload != 150 ||
+		doc.HourBreakdowns[0].Outbounds[0].Download != 1000 || doc.HourBreakdowns[0].Domains[0].Download != 1000 {
+		t.Fatalf("persisted hourBreakdowns = %+v", doc.HourBreakdowns)
 	}
 	if got := normalizeDomain("api.video.bilibili.com.cn"); got != "bilibili.com.cn" {
 		t.Fatalf("normalizeDomain = %q", got)
+	}
+}
+
+func TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback(t *testing.T) {
+	home := t.TempDir()
+	// 2026-12-08 15:00Z 是 UTC+8 当天 23:00（前一个本地日），16:00Z 是 UTC+8 次日 00:00（今天）。
+	// 两者位于同一个 UTC 日，但按本地时区小时窗口查询「今天」时不得混入 15:00Z 的流量。
+	utcDay := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC).Unix() / 86400
+	yesterdayHour := utcDay*24 + 15
+	todayStartHour := utcDay*24 + 16
+	todayEndHour := todayStartHour + 24
+
+	// 预先写入一条旧版按天明细（前两天）供升级兼容测试，以及两条同 UTC 日的小时明细。
+	seed := document{
+		Version: 1,
+		Hours: []Hour{
+			{Hour: yesterdayHour, Upload: 10, Download: 90},
+			{Hour: todayStartHour, Upload: 20, Download: 180},
+		},
+		HourBreakdowns: []HourBreakdown{
+			{
+				Hour:      yesterdayHour,
+				Outbounds: []NamedUsage{{Name: "昨日节点", Upload: 10, Download: 90}},
+				Domains:   []NamedUsage{{Name: "yesterday.example", Upload: 10, Download: 90}},
+			},
+			{
+				Hour:      todayStartHour,
+				Outbounds: []NamedUsage{{Name: "今日节点", Upload: 20, Download: 180}},
+				Domains:   []NamedUsage{{Name: "today.example", Upload: 20, Download: 180}},
+			},
+		},
+		Days: []DayBreakdown{
+			{
+				Day:       utcDay - 2,
+				Outbounds: []NamedUsage{{Name: "旧版节点", Upload: 5, Download: 45}},
+				Domains:   []NamedUsage{{Name: "legacy.example", Upload: 5, Download: 45}},
+			},
+			// 同一 UTC 日已有小时明细，不能再重复计入旧版天明细。
+			{
+				Day:       utcDay,
+				Outbounds: []NamedUsage{{Name: "重复旧节点", Upload: 999, Download: 999}},
+			},
+		},
+	}
+	if err := write(filepath.Join(home, FileName), seed); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(todayStartHour*3600+600, 0)
+	r := New(Options{
+		Total:         func() (int64, int64) { return 0, 0 },
+		Now:           func() time.Time { return now },
+		FlushInterval: time.Hour,
+	})
+	// 未启动时返回 503。
+	recNotReady := httptest.NewRecorder()
+	r.ServeBreakdown(recNotReady, httptest.NewRequest(http.MethodGet, "/arkclash/usage/breakdown?startHour=0&endHour=24", nil))
+	if recNotReady.Code != http.StatusServiceUnavailable {
+		t.Fatalf("stopped status = %d, want 503", recNotReady.Code)
+	}
+
+	r.Start(home)
+	defer func() { r.Stop()() }()
+
+	// 参数非法返回 400。
+	recBad := httptest.NewRecorder()
+	r.ServeBreakdown(recBad, httptest.NewRequest(http.MethodGet, "/arkclash/usage/breakdown?startHour=100&endHour=50", nil))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("bad range status = %d, want 400", recBad.Code)
+	}
+
+	// 查询 UTC+8「今天」[todayStartHour, todayEndHour)：只命中今日节点，绝不混入昨日节点与重复旧节点。
+	recToday := httptest.NewRecorder()
+	urlToday := "/arkclash/usage/breakdown?startHour=" + strconv.FormatInt(todayStartHour, 10) + "&endHour=" + strconv.FormatInt(todayEndHour, 10)
+	r.ServeBreakdown(recToday, httptest.NewRequest(http.MethodGet, urlToday, nil))
+	if recToday.Code != http.StatusOK {
+		t.Fatalf("today status = %d body=%s", recToday.Code, recToday.Body.String())
+	}
+	var todayResp BreakdownResponse
+	if err := json.Unmarshal(recToday.Body.Bytes(), &todayResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(todayResp.Outbounds) != 1 || todayResp.Outbounds[0].Name != "今日节点" || todayResp.Outbounds[0].Download != 180 {
+		t.Fatalf("today outbounds = %+v", todayResp.Outbounds)
+	}
+	if len(todayResp.Domains) != 1 || todayResp.Domains[0].Name != "today.example" {
+		t.Fatalf("today domains = %+v", todayResp.Domains)
+	}
+
+	// 查询 7 天窗口：包含没有小时明细的旧版天，但跳过已被小时明细覆盖的 utcDay。
+	recWeek := httptest.NewRecorder()
+	urlWeek := "/arkclash/usage/breakdown?startHour=" + strconv.FormatInt(todayStartHour-6*24, 10) + "&endHour=" + strconv.FormatInt(todayEndHour, 10)
+	r.ServeBreakdown(recWeek, httptest.NewRequest(http.MethodGet, urlWeek, nil))
+	if recWeek.Code != http.StatusOK {
+		t.Fatalf("week status = %d", recWeek.Code)
+	}
+	var weekResp BreakdownResponse
+	if err := json.Unmarshal(recWeek.Body.Bytes(), &weekResp); err != nil {
+		t.Fatal(err)
+	}
+	gotNames := map[string]int64{}
+	for _, item := range weekResp.Outbounds {
+		gotNames[item.Name] = item.Upload + item.Download
+	}
+	if gotNames["今日节点"] != 200 || gotNames["昨日节点"] != 100 || gotNames["旧版节点"] != 50 {
+		t.Fatalf("week outbounds = %+v", weekResp.Outbounds)
+	}
+	if _, dup := gotNames["重复旧节点"]; dup {
+		t.Fatalf("legacy day overlapped with hourly breakdown was double counted: %+v", weekResp.Outbounds)
 	}
 }

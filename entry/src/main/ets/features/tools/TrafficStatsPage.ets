@@ -74,6 +74,7 @@ export struct TrafficStatsPage {
       return;
     }
     this.usage.observe(context.filesDir, true, this.conn.coreReady, this.conn.bootId, 'traffic-stats');
+    this.usage.setRange(TRAFFIC_RANGES[this.rangeIndex] ?? 'today');
   }
 
   @Computed
@@ -495,6 +496,7 @@ export struct TrafficStatsPage {
             onSelect: (index: number): void => {
               this.rangeIndex = index;
               this.selectedBar = -1;
+              this.usage.setRange(TRAFFIC_RANGES[index] ?? 'today');
             }
           })
 

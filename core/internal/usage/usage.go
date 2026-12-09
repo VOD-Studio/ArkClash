@@ -1,4 +1,4 @@
-// Package usage 按小时累计经内核的流量并按天统计出口与域名分布，持久化供首页和流量统计页展示。
+// Package usage 按小时累计经内核的流量并按小时记录出口与域名分布，持久化供首页和流量统计页展示。
 package usage
 
 import (
@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,10 +28,20 @@ const (
 	retainHours = 31 * 24
 	retainDays  = 31
 
-	maxDayOutbounds = 16
-	maxDayDomains   = 24
-	maxMemOutbounds = 64
-	maxMemDomains   = 128
+	// 单小时落盘上限；内存中允许略多以减少高频裁剪。
+	maxHourOutbounds = 12
+	maxHourDomains   = 16
+	maxMemOutbounds  = 48
+	maxMemDomains    = 96
+
+	// 兼容旧版按 UTC 日落盘的上限。
+	maxLegacyDayOutbounds = 16
+	maxLegacyDayDomains   = 24
+
+	defaultOutboundLimit = 12
+	defaultDomainLimit   = 16
+	maxQueryOutbounds    = 64
+	maxQueryDomains      = 128
 
 	flushInterval  = time.Minute
 	streamInterval = 2 * time.Second
@@ -51,7 +62,14 @@ type NamedUsage struct {
 	Download int64  `json:"download"`
 }
 
-// DayBreakdown 是单个 UTC 日（Unix 时间除以 86400）内的出口与域名 Top-N 分布。
+// HourBreakdown 是单个 UTC 小时（Unix 时间除以 3600）内的出口与域名 Top-N 分布。
+type HourBreakdown struct {
+	Hour      int64        `json:"hour"`
+	Outbounds []NamedUsage `json:"outbounds,omitempty"`
+	Domains   []NamedUsage `json:"domains,omitempty"`
+}
+
+// DayBreakdown 仅用于兼容升级前按 UTC 日落盘的旧文件，新数据一律按小时写入 HourBreakdowns。
 type DayBreakdown struct {
 	Day       int64        `json:"day"`
 	Outbounds []NamedUsage `json:"outbounds,omitempty"`
@@ -59,14 +77,27 @@ type DayBreakdown struct {
 }
 
 type document struct {
-	Version int            `json:"version"`
-	Hours   []Hour         `json:"hours"`
-	Days    []DayBreakdown `json:"days,omitempty"`
+	Version        int             `json:"version"`
+	Hours          []Hour          `json:"hours"`
+	HourBreakdowns []HourBreakdown `json:"hourBreakdowns,omitempty"`
+	Days           []DayBreakdown  `json:"days,omitempty"`
 }
 
-type frame struct {
-	Type string `json:"type"`
-	document
+// streamFrame 是 WebSocket 推送的轻量快照：只带小时总量与明细修订号，不随 2 秒心跳序列化整套明细表。
+type streamFrame struct {
+	Type         string `json:"type"`
+	Version      int    `json:"version"`
+	Hours        []Hour `json:"hours"`
+	BreakdownRev uint64 `json:"breakdownRev"`
+}
+
+// BreakdownResponse 是 GET /arkclash/usage/breakdown 按 [startHour, endHour) 聚合后的排行结果。
+type BreakdownResponse struct {
+	StartHour    int64        `json:"startHour"`
+	EndHour      int64        `json:"endHour"`
+	BreakdownRev uint64       `json:"breakdownRev"`
+	Outbounds    []NamedUsage `json:"outbounds"`
+	Domains      []NamedUsage `json:"domains"`
 }
 
 type trafficPair struct {
@@ -74,7 +105,7 @@ type trafficPair struct {
 	download int64
 }
 
-type dayAccumulator struct {
+type breakdownAccumulator struct {
 	outbounds map[string]trafficPair
 	domains   map[string]trafficPair
 }
@@ -97,20 +128,22 @@ type Recorder struct {
 }
 
 type session struct {
-	options      Options
-	path         string
-	useCloseHook bool
-	mu           sync.Mutex
-	stopped      bool
-	hours        []Hour
-	days         map[int64]*dayAccumulator
-	seenTrackers map[string]trafficPair
-	upload       int64
-	download     int64
-	dirty        bool
-	flush        chan struct{}
-	stop         chan struct{}
-	done         chan struct{}
+	options        Options
+	path           string
+	useCloseHook   bool
+	mu             sync.Mutex
+	stopped        bool
+	hours          []Hour
+	hourBreakdowns map[int64]*breakdownAccumulator
+	legacyDays     map[int64]*breakdownAccumulator
+	breakdownRev   uint64
+	seenTrackers   map[string]trafficPair
+	upload         int64
+	download       int64
+	dirty          bool
+	flush          chan struct{}
+	stop           chan struct{}
+	done           chan struct{}
 }
 
 // New 创建未启动的记录器。
@@ -145,16 +178,24 @@ func New(options Options) *Recorder {
 // Start 载入已有用量并开始记录；mihomo 的累计值跨内核启停不清零，以当前值为起点。
 func (r *Recorder) Start(home string) {
 	stored := loadDocument(filepath.Join(home, FileName))
+	hourBreakdowns := hourBreakdownsFromDocument(stored.HourBreakdowns)
+	legacyDays := daysFromDocument(stored.Days)
+	var initialRev uint64
+	if len(hourBreakdowns) > 0 || len(legacyDays) > 0 {
+		initialRev = 1
+	}
 	s := &session{
-		options:      r.options,
-		path:         filepath.Join(home, FileName),
-		useCloseHook: r.options.UseCloseHook != nil && *r.options.UseCloseHook,
-		hours:        stored.Hours,
-		days:         daysFromDocument(stored.Days),
-		seenTrackers: make(map[string]trafficPair),
-		flush:        make(chan struct{}, 1),
-		stop:         make(chan struct{}),
-		done:         make(chan struct{}),
+		options:        r.options,
+		path:           filepath.Join(home, FileName),
+		useCloseHook:   r.options.UseCloseHook != nil && *r.options.UseCloseHook,
+		hours:          stored.Hours,
+		hourBreakdowns: hourBreakdowns,
+		legacyDays:     legacyDays,
+		breakdownRev:   initialRev,
+		seenTrackers:   make(map[string]trafficPair),
+		flush:          make(chan struct{}, 1),
+		stop:           make(chan struct{}),
+		done:           make(chan struct{}),
 	}
 	s.upload, s.download = r.options.Total()
 	r.mu.Lock()
@@ -219,8 +260,8 @@ func (s *session) recordClosed(tracker statistic.Tracker) {
 	if s.stopped {
 		return
 	}
-	day := s.options.Now().Unix() / 86400
-	s.recordTrackerLocked(day, tracker.ID(), tracker.Info(), true)
+	hour := s.options.Now().Unix() / 3600
+	s.recordTrackerLocked(hour, tracker.ID(), tracker.Info(), true)
 }
 
 func (s *session) run() {
@@ -271,7 +312,7 @@ func (s *session) sampleLocked() {
 		}
 		id := tracker.ID()
 		activeIDs[id] = struct{}{}
-		s.recordTrackerLocked(day, id, tracker.Info(), false)
+		s.recordTrackerLocked(hour, id, tracker.Info(), false)
 		return true
 	})
 	for id := range s.seenTrackers {
@@ -279,10 +320,10 @@ func (s *session) sampleLocked() {
 			delete(s.seenTrackers, id)
 		}
 	}
-	s.pruneDaysLocked(day)
+	s.pruneBreakdownsLocked(hour, day)
 }
 
-func (s *session) recordTrackerLocked(day int64, id string, info *statistic.TrackerInfo, closing bool) {
+func (s *session) recordTrackerLocked(hour int64, id string, info *statistic.TrackerInfo, closing bool) {
 	if info == nil || id == "" {
 		return
 	}
@@ -311,20 +352,17 @@ func (s *session) recordTrackerLocked(day int64, id string, info *statistic.Trac
 	if deltaUp == 0 && deltaDown == 0 {
 		return
 	}
-	acc := s.days[day]
+	acc := s.hourBreakdowns[hour]
 	if acc == nil {
-		acc = &dayAccumulator{
-			outbounds: make(map[string]trafficPair),
-			domains:   make(map[string]trafficPair),
-		}
-		s.days[day] = acc
+		acc = newBreakdownAccumulator()
+		s.hourBreakdowns[hour] = acc
 	}
 	outbound := trackerOutbound(info)
 	if outbound != "" {
 		existing := acc.outbounds[outbound]
 		acc.outbounds[outbound] = trafficPair{upload: existing.upload + deltaUp, download: existing.download + deltaDown}
 		if len(acc.outbounds) > maxMemOutbounds {
-			trimTrafficMap(acc.outbounds, maxDayOutbounds*2)
+			trimTrafficMap(acc.outbounds, maxHourOutbounds*2)
 		}
 	}
 	domain := trackerDomain(info)
@@ -332,42 +370,78 @@ func (s *session) recordTrackerLocked(day int64, id string, info *statistic.Trac
 		existing := acc.domains[domain]
 		acc.domains[domain] = trafficPair{upload: existing.upload + deltaUp, download: existing.download + deltaDown}
 		if len(acc.domains) > maxMemDomains {
-			trimTrafficMap(acc.domains, maxDayDomains*2)
+			trimTrafficMap(acc.domains, maxHourDomains*2)
 		}
 	}
+	s.breakdownRev++
 	s.dirty = true
 }
 
-func (s *session) pruneDaysLocked(currentDay int64) {
-	for day := range s.days {
-		if day <= currentDay-retainDays {
-			delete(s.days, day)
+func (s *session) pruneBreakdownsLocked(currentHour, currentDay int64) {
+	pruned := false
+	for hour := range s.hourBreakdowns {
+		if hour <= currentHour-retainHours {
+			delete(s.hourBreakdowns, hour)
+			pruned = true
 		}
+	}
+	for day := range s.legacyDays {
+		if day <= currentDay-retainDays {
+			delete(s.legacyDays, day)
+			pruned = true
+		}
+	}
+	if pruned {
+		s.breakdownRev++
+		s.dirty = true
 	}
 }
 
 func (s *session) buildDocumentLocked() document {
 	return document{
-		Version: 1,
-		Hours:   slices.Clone(s.hours),
-		Days:    s.exportDaysLocked(),
+		Version:        1,
+		Hours:          slices.Clone(s.hours),
+		HourBreakdowns: s.exportHourBreakdownsLocked(),
+		Days:           s.exportLegacyDaysLocked(),
 	}
 }
 
-func (s *session) exportDaysLocked() []DayBreakdown {
-	if len(s.days) == 0 {
+func (s *session) exportHourBreakdownsLocked() []HourBreakdown {
+	if len(s.hourBreakdowns) == 0 {
 		return nil
 	}
-	keys := make([]int64, 0, len(s.days))
-	for day := range s.days {
+	keys := make([]int64, 0, len(s.hourBreakdowns))
+	for hour := range s.hourBreakdowns {
+		keys = append(keys, hour)
+	}
+	slices.Sort(keys)
+	result := make([]HourBreakdown, 0, len(keys))
+	for _, hour := range keys {
+		acc := s.hourBreakdowns[hour]
+		outbounds := topNamedUsage(acc.outbounds, maxHourOutbounds)
+		domains := topNamedUsage(acc.domains, maxHourDomains)
+		if len(outbounds) == 0 && len(domains) == 0 {
+			continue
+		}
+		result = append(result, HourBreakdown{Hour: hour, Outbounds: outbounds, Domains: domains})
+	}
+	return result
+}
+
+func (s *session) exportLegacyDaysLocked() []DayBreakdown {
+	if len(s.legacyDays) == 0 {
+		return nil
+	}
+	keys := make([]int64, 0, len(s.legacyDays))
+	for day := range s.legacyDays {
 		keys = append(keys, day)
 	}
 	slices.Sort(keys)
 	result := make([]DayBreakdown, 0, len(keys))
 	for _, day := range keys {
-		acc := s.days[day]
-		outbounds := topNamedUsage(acc.outbounds, maxDayOutbounds)
-		domains := topNamedUsage(acc.domains, maxDayDomains)
+		acc := s.legacyDays[day]
+		outbounds := topNamedUsage(acc.outbounds, maxLegacyDayOutbounds)
+		domains := topNamedUsage(acc.domains, maxLegacyDayDomains)
 		if len(outbounds) == 0 && len(domains) == 0 {
 			continue
 		}
@@ -383,6 +457,68 @@ func (s *session) snapshot() document {
 	return s.buildDocumentLocked()
 }
 
+func (s *session) streamSnapshot() streamFrame {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sampleLocked()
+	return streamFrame{
+		Type:         "usage",
+		Version:      1,
+		Hours:        slices.Clone(s.hours),
+		BreakdownRev: s.breakdownRev,
+	}
+}
+
+func (s *session) breakdown(startHour, endHour int64, outboundLimit, domainLimit int) BreakdownResponse {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sampleLocked()
+	outbounds := make(map[string]trafficPair)
+	domains := make(map[string]trafficPair)
+	var coveredDays map[int64]struct{}
+	if len(s.legacyDays) > 0 {
+		coveredDays = make(map[int64]struct{}, len(s.hourBreakdowns))
+	}
+	for hour, acc := range s.hourBreakdowns {
+		if coveredDays != nil {
+			coveredDays[hour/24] = struct{}{}
+		}
+		if hour < startHour || hour >= endHour {
+			continue
+		}
+		mergeTrafficMap(outbounds, acc.outbounds)
+		mergeTrafficMap(domains, acc.domains)
+	}
+	// 升级前落盘的旧版按天明细仅在对应 UTC 日没有任何小时明细时作为兜底，避免重复累加。
+	for day, acc := range s.legacyDays {
+		if _, covered := coveredDays[day]; covered {
+			continue
+		}
+		dayStart := day * 24
+		dayEnd := dayStart + 24
+		if dayEnd <= startHour || dayStart >= endHour {
+			continue
+		}
+		mergeTrafficMap(outbounds, acc.outbounds)
+		mergeTrafficMap(domains, acc.domains)
+	}
+	outList := topNamedUsage(outbounds, outboundLimit)
+	if outList == nil {
+		outList = []NamedUsage{}
+	}
+	domList := topNamedUsage(domains, domainLimit)
+	if domList == nil {
+		domList = []NamedUsage{}
+	}
+	return BreakdownResponse{
+		StartHour:    startHour,
+		EndHour:      endHour,
+		BreakdownRev: s.breakdownRev,
+		Outbounds:    outList,
+		Domains:      domList,
+	}
+}
+
 // 只有流量变化时才写盘，空闲时不产生 I/O。写入失败保留脏标记，下次重试。
 func (s *session) save() {
 	s.mu.Lock()
@@ -393,6 +529,23 @@ func (s *session) save() {
 	}
 	if write(s.path, s.buildDocumentLocked()) == nil {
 		s.dirty = false
+	}
+}
+
+func newBreakdownAccumulator() *breakdownAccumulator {
+	return &breakdownAccumulator{
+		outbounds: make(map[string]trafficPair),
+		domains:   make(map[string]trafficPair),
+	}
+}
+
+func mergeTrafficMap(dst, src map[string]trafficPair) {
+	for name, pair := range src {
+		if pair.upload <= 0 && pair.download <= 0 {
+			continue
+		}
+		prev := dst[name]
+		dst[name] = trafficPair{upload: prev.upload + pair.upload, download: prev.download + pair.download}
 	}
 }
 
@@ -442,7 +595,7 @@ func normalizeDomain(raw string) string {
 }
 
 func topNamedUsage(values map[string]trafficPair, limit int) []NamedUsage {
-	if len(values) == 0 {
+	if len(values) == 0 || limit <= 0 {
 		return nil
 	}
 	list := make([]NamedUsage, 0, len(values))
@@ -472,36 +625,48 @@ func trimTrafficMap(values map[string]trafficPair, keep int) {
 	}
 }
 
-func daysFromDocument(days []DayBreakdown) map[int64]*dayAccumulator {
-	result := make(map[int64]*dayAccumulator, len(days))
+func hourBreakdownsFromDocument(entries []HourBreakdown) map[int64]*breakdownAccumulator {
+	result := make(map[int64]*breakdownAccumulator, len(entries))
+	for _, entry := range entries {
+		if entry.Hour <= 0 {
+			continue
+		}
+		acc := result[entry.Hour]
+		if acc == nil {
+			acc = newBreakdownAccumulator()
+			result[entry.Hour] = acc
+		}
+		addNamedUsage(acc.outbounds, entry.Outbounds)
+		addNamedUsage(acc.domains, entry.Domains)
+	}
+	return result
+}
+
+func daysFromDocument(days []DayBreakdown) map[int64]*breakdownAccumulator {
+	result := make(map[int64]*breakdownAccumulator, len(days))
 	for _, entry := range days {
 		if entry.Day <= 0 {
 			continue
 		}
 		acc := result[entry.Day]
 		if acc == nil {
-			acc = &dayAccumulator{
-				outbounds: make(map[string]trafficPair),
-				domains:   make(map[string]trafficPair),
-			}
+			acc = newBreakdownAccumulator()
 			result[entry.Day] = acc
 		}
-		for _, item := range entry.Outbounds {
-			if item.Name == "" || item.Upload < 0 || item.Download < 0 {
-				continue
-			}
-			prev := acc.outbounds[item.Name]
-			acc.outbounds[item.Name] = trafficPair{upload: prev.upload + item.Upload, download: prev.download + item.Download}
-		}
-		for _, item := range entry.Domains {
-			if item.Name == "" || item.Upload < 0 || item.Download < 0 {
-				continue
-			}
-			prev := acc.domains[item.Name]
-			acc.domains[item.Name] = trafficPair{upload: prev.upload + item.Upload, download: prev.download + item.Download}
-		}
+		addNamedUsage(acc.outbounds, entry.Outbounds)
+		addNamedUsage(acc.domains, entry.Domains)
 	}
 	return result
+}
+
+func addNamedUsage(dst map[string]trafficPair, items []NamedUsage) {
+	for _, item := range items {
+		if item.Name == "" || item.Upload < 0 || item.Download < 0 {
+			continue
+		}
+		prev := dst[item.Name]
+		dst[item.Name] = trafficPair{upload: prev.upload + item.Upload, download: prev.download + item.Download}
+	}
 }
 
 // 文件缺失或损坏时从零开始：用量只是展示数据，不能因此挡住内核启动。
@@ -541,7 +706,63 @@ func write(path string, value document) error {
 	return err
 }
 
-// ServeHTTP 推送用量快照：订阅时发一帧，之后只在内容变化时发。仅订阅期间按秒级采样。
+func parseLimit(raw string, fallback, maxVal int) (int, error) {
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0, errors.New("usage_invalid_request")
+	}
+	if n > maxVal {
+		return maxVal, nil
+	}
+	return n, nil
+}
+
+// ServeBreakdown 按客户端指定的本地时区小时窗口 [startHour, endHour) 聚合出口与域名排行。
+func (r *Recorder) ServeBreakdown(w http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		ctrl.WriteError(w, request, http.StatusMethodNotAllowed, errors.New("usage_invalid_request"))
+		return
+	}
+	query := request.URL.Query()
+	startHour, err := strconv.ParseInt(query.Get("startHour"), 10, 64)
+	if err != nil || startHour < 0 {
+		ctrl.WriteError(w, request, http.StatusBadRequest, errors.New("usage_invalid_request"))
+		return
+	}
+	endHour, err := strconv.ParseInt(query.Get("endHour"), 10, 64)
+	if err != nil || endHour < startHour || endHour-startHour > retainHours+24 {
+		ctrl.WriteError(w, request, http.StatusBadRequest, errors.New("usage_invalid_request"))
+		return
+	}
+	outboundLimit, err := parseLimit(query.Get("outboundLimit"), defaultOutboundLimit, maxQueryOutbounds)
+	if err != nil {
+		ctrl.WriteError(w, request, http.StatusBadRequest, err)
+		return
+	}
+	domainLimit, err := parseLimit(query.Get("domainLimit"), defaultDomainLimit, maxQueryDomains)
+	if err != nil {
+		ctrl.WriteError(w, request, http.StatusBadRequest, err)
+		return
+	}
+	s := r.session()
+	if s == nil {
+		ctrl.WriteError(w, request, http.StatusServiceUnavailable, errors.New("usage_not_ready"))
+		return
+	}
+	data, err := json.Marshal(s.breakdown(startHour, endHour, outboundLimit, domainLimit))
+	if err != nil {
+		ctrl.WriteError(w, request, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// ServeHTTP 推送轻量用量快照（仅小时总量与明细修订号）：订阅时发一帧，之后只在内容变化时发。
 func (r *Recorder) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet || !strings.EqualFold(request.Header.Get("Upgrade"), "websocket") ||
 		request.Header.Get("Sec-WebSocket-Key") == "" {
@@ -567,7 +788,7 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	defer ticker.Stop()
 	last := ""
 	for {
-		data, err := json.Marshal(frame{Type: "usage", document: s.snapshot()})
+		data, err := json.Marshal(s.streamSnapshot())
 		if err != nil {
 			return
 		}
