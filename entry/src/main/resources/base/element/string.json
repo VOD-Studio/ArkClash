@@ -5906,7 +5906,7 @@
     },
     {
       "name": "proxy_type_selector",
-      "value": "Manual"
+      "value": "Selector"
     },
     {
       "name": "proxy_type_urltest",
