@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-05",
-  "totalCommits": 498,
-  "totalIssues": 98,
+  "generatedAt": "2026-12-09",
+  "totalCommits": 599,
+  "totalIssues": 105,
   "milestones": [
     {
       "progress": 0,
@@ -27,14 +27,14 @@
   "code": [
     {
       "name": "mizuki",
-      "count": 250,
+      "count": 320,
       "color": "#F59E0B",
       "firstAt": "2026-11-07",
       "login": "xunrua"
     },
     {
       "name": "xfy",
-      "count": 157,
+      "count": 185,
       "color": "#14B8A6",
       "firstAt": "2026-11-16",
       "login": "DefectingCat"
@@ -46,35 +46,42 @@
       "firstAt": "2026-11-06"
     },
     {
+      "name": "promise",
+      "count": 30,
+      "color": "#6366F1",
+      "firstAt": "2026-11-07"
+    },
+    {
       "name": "Yaya Touré",
       "count": 28,
       "color": "#14B8A6",
       "firstAt": "2026-11-27"
     },
     {
-      "name": "promise",
-      "count": 28,
-      "color": "#6366F1",
-      "firstAt": "2026-11-07"
-    },
-    {
       "name": "Sonetto",
       "count": 4,
       "color": "#E8701F",
       "firstAt": "2026-11-16"
+    },
+    {
+      "name": "yzke",
+      "count": 1,
+      "color": "#2563EB",
+      "firstAt": "2026-12-07",
+      "login": "yzke"
     }
   ],
   "issues": [
     {
       "name": "xunrua",
-      "count": 80,
+      "count": 82,
       "color": "#F59E0B",
       "login": "xunrua",
       "firstAt": "2026-11-07"
     },
     {
       "name": "DefectingCat",
-      "count": 9,
+      "count": 14,
       "color": "#EC4899",
       "login": "DefectingCat",
       "firstAt": "2026-11-16"

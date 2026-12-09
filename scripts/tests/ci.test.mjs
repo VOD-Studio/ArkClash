@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CHANGES_PY = path.join(ROOT, 'scripts/ci/changes.py');
 const FORMAT_NOTES_PY = path.join(ROOT, 'scripts/ci/format-release-notes.py');
 const NOTIFY_TG_PY = path.join(ROOT, 'scripts/ci/notify-telegram.py');
+const GEN_ABOUT_DATA_MJS = path.join(ROOT, 'scripts/tools/gen-about-data.mjs');
 
 function runChanges(files) {
   const stdout = execFileSync('python3', [CHANGES_PY, '--files', ...files], {
@@ -271,4 +272,45 @@ test('notify-telegram.py 裁掉折叠技术明细、转义 HTML 并支持话题�
     website: false,
     deps: false,
   });
+});
+
+test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--strict 模式在拉取失败时报错', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-about-'));
+  try {
+    const seed = {
+      generatedAt: '2026-12-05',
+      totalCommits: 10,
+      totalIssues: 98,
+      milestones: [],
+      code: [{ name: 'mizuki', count: 10, color: '#F59E0B', firstAt: '2026-11-07', login: 'xunrua' }],
+      issues: [{ name: 'xunrua', count: 80, color: '#F59E0B', login: 'xunrua', firstAt: '2026-11-07' }],
+    };
+    writeFileSync(path.join(dir, 'contributors.json'), JSON.stringify(seed, null, 2) + '\n', 'utf8');
+
+    // 使用不存在的仓库触发 gh 失败，验证本地非严格模式不会清空已有 issues 与 login。
+    const offlineEnv = { ...process.env, GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test', GH_HOST: '127.0.0.1:1' };
+    execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--out-dir', dir], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: offlineEnv,
+    });
+    const merged = JSON.parse(readFileSync(path.join(dir, 'contributors.json'), 'utf8'));
+    assert.ok(merged.totalCommits > 100);
+    assert.equal(merged.totalIssues, 98);
+    assert.deepEqual(merged.issues, seed.issues);
+    assert.equal(merged.code.find((entry) => entry.name === 'mizuki')?.login, 'xunrua');
+
+    assert.throws(
+      () =>
+        execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--strict', '--out-dir', dir], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          env: offlineEnv,
+          stdio: 'pipe',
+        }),
+      /拉取 GitHub/
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

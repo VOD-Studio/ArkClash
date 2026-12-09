@@ -24,6 +24,9 @@ geodata: ## 按 geodata.lock 下载 Geo 数据到 rawfile/geo/，随 HAP 打包
 geodata-update: ## 把上游最新 Geo 数据镜像到 Release 并更新 geodata.lock（需要写权限，平时由每周任务做）
 	scripts/geodata/update.sh
 
+about-data: ## 刷新关于页与贡献回顾内置的贡献者及开源组件清单
+	node scripts/tools/gen-about-data.mjs
+
 hap: ## 打包 HAP 到 dist/（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
 	scripts/build-hap.sh $(MODE)
 
@@ -60,4 +63,4 @@ site-check: ## 检查官网与文档站点类型及内容契约
 clean: ## 清理构建产物（保留 .toolchain/ 里的补丁工具链）
 	rm -rf entry/build entry/.cxx .hvigor dist entry/libs website/dist website/.astro
 
-.PHONY: help core core-smoke core-codeql geodata geodata-update hap install run log vpn-exits lint test bench site-dev site-build site-check clean
+.PHONY: help core core-smoke core-codeql geodata geodata-update about-data hap install run log vpn-exits lint test bench site-dev site-build site-check clean

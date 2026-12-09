@@ -109,7 +109,7 @@ lint_arch() {
       echo "Makefile 引用的 $target 不存在" >&2
       failed=1
     fi
-  done < <(grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py)' Makefile | sort -u)
+  done < <(grep -oE 'scripts/[A-Za-z0-9_./-]+\.(sh|py|mjs)' Makefile | sort -u)
 }
 
 lint_arkts() {

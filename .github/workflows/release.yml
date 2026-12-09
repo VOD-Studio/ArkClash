@@ -136,12 +136,20 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      issues: read
     steps:
       # Draft Release 尚未在仓库创建 refs/tags/vX.Y.Z，直接检出触发提交 github.sha（即发版合并提交或选中的 tag）。
+      # fetch-depth: 0 保留完整提交历史，供刷新贡献者与首次参与日期。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: 刷新贡献者与开源组件数据
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/tools/gen-about-data.mjs --strict
       - uses: ./.github/actions/build-core
         with:
           fresh-tools: "false"
