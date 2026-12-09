@@ -53,12 +53,33 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName }}
     steps:
+      # draft: true 时草稿发布不会创建 git tag，未公开前跑 prepare 会让 release-please 找不到当前版本锚点而回扫历史提交。
+      - name: 校验上一版已正式发布
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          version="$(gh api -X GET -H "Accept: application/vnd.github.raw+json" "repos/${REPO}/contents/.release-please-manifest.json" -f "ref=${DEFAULT_BRANCH}" | jq -r '."." // empty')"
+          if [[ -z "$version" ]]; then
+            echo "::error::无法从 ${DEFAULT_BRANCH} 分支的 .release-please-manifest.json 读取当前版本号"
+            exit 1
+          fi
+          tag="v${version}"
+          if ! gh api "repos/${REPO}/releases/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::上一版 ${tag} 尚未正式发布（可能仍处于 Draft Release 状态）；请先在 Releases 页面点击 Publish release 公开 ${tag} 并生成 tag，再运行 prepare"
+            exit 1
+          fi
+      # 合并发版 PR（push）只建草稿不提前开下个 PR；手动 prepare 只维护发版 PR 不建发布。
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           token: ${{ github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: ${{ github.event_name == 'push' }}
+          skip-github-release: ${{ github.event_name == 'workflow_dispatch' }}
 
   # GITHUB_TOKEN 创建的发版 PR 不会自动跑 pull_request，经 workflow_dispatch 触发 CI。
   release-pr-ci:
