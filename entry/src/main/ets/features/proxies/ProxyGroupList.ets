@@ -44,6 +44,7 @@ export struct ProxyGroupList {
   private listBound: boolean = false;
   private listDragging: boolean = false;
   private listScrolling: boolean = false;
+  private revealDragged: boolean = false;
   private pendingFinishGroup: ProxyGroupView | undefined = undefined;
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
@@ -176,12 +177,18 @@ export struct ProxyGroupList {
   }
 
   private onRevealFinished(group: ProxyGroupView): void {
+    const reveal = group.reveal;
+    const needsRestore = group.expanded && (reveal.firstRow > 0 || reveal.crop > 0);
     // 动画停稳时若仍在拖动或惯性滚动，延后到列表静止再切换虚拟列表，避免手势中重排错位。
     if (this.listDragging || this.listScrolling) {
       this.pendingFinishGroup = group;
       return;
     }
+    const dragged = this.revealDragged;
     this.finishReveal(true);
+    if (group.expanded && !needsRestore && !dragged) {
+      this.settleUnderTitle(group);
+    }
   }
 
   private flushPendingFinish(): void {
@@ -278,12 +285,16 @@ export struct ProxyGroupList {
     if (!this.motionEnabled || this.viewportHeight <= 0 || group.nodes.length === 0 || rect === undefined) {
       this.finishReveal(true);
       UIUtils.applySync<void>((): void => this.browser.toggleGroup(group.name));
+      if (group.expanded && group.nodes.length > 0) {
+        this.settleUnderTitle(group);
+      }
       this.syncFloating();
       return;
     }
     const reveal = group.reveal;
     reveal.version++;
     if (this.movingGroup !== group) {
+      this.revealDragged = false;
       this.pendingFinishGroup = undefined;
       const expanded = group.expanded;
       const rows = group.rows.values();
@@ -328,6 +339,7 @@ export struct ProxyGroupList {
 
   private finishReveal(commit: boolean): void {
     this.pendingFinishGroup = undefined;
+    this.revealDragged = false;
     const group = this.movingGroup;
     if (group === undefined) {
       return;
@@ -400,6 +412,19 @@ export struct ProxyGroupList {
     const above = group.rows.values().slice(0, target.rowIndex)
       .reduce((total: number, row: ProxyNodeRow): number => total + this.rowExtent(group, row), 0);
     this.scrollWithin(currentOffset, Math.max(0, currentOffset + rect.y - this.contentInset + above));
+  }
+
+  // 展开后把分组标题滚到页面标题下方，让本组节点尽量完整露出。
+  private settleUnderTitle(group: ProxyGroupView): void {
+    const rect = this.groupRect(group);
+    if (!this.canUse(group) || rect === undefined) {
+      return;
+    }
+    const distance = rect.y - this.contentInset;
+    if (distance > 1) {
+      const currentOffset = this.scroller.currentOffset().yOffset;
+      this.scrollWithin(currentOffset, currentOffset + distance);
+    }
   }
 
   private scrollWithin(currentOffset: number, targetOffset: number): void {
@@ -570,6 +595,7 @@ export struct ProxyGroupList {
       this.listBound = false;
       this.listDragging = false;
       this.listScrolling = false;
+      this.revealDragged = false;
       this.pendingFinishGroup = undefined;
       this.locateTargetOffset = undefined;
       this.onScrollerRelease();
@@ -601,6 +627,10 @@ export struct ProxyGroupList {
       this.flushPendingFinish();
     })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
+      if (this.movingGroup !== undefined && source !== ScrollSource.SCROLLER &&
+        source !== ScrollSource.SCROLLER_ANIMATION) {
+        this.revealDragged = true;
+      }
       if (this.listBound) {
         this.onListScroll(offset, source);
       }

@@ -1647,18 +1647,49 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   assert.equal(list.movingGroup, undefined);
   assert.equal(scrollCalls.length, 0);
 
-  // 2. 中下部展开仅按实际可见高度裁剪动画窗口；拖动或滚动期间结束动画统一定点延后，且展开后不二次抢滚。
+  // 2. 中下部展开按实际可见高度裁剪动画窗口，正常结束后自动滚到页面标题下方吸附。
+  currentOffset = 0;
   list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 });
   list.toggleGroup(group);
   assert.equal(group.reveal.rows.length, 3, '仅构建标题下方可见窗口内的行，避免屏幕外多余行空跑');
+  const snapAnim = list.foldAnimation(group);
+  snapAnim.onFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(scrollCalls.length, 1, '展开结束后自动吸附到页面标题下方');
+  assert.equal(scrollCalls[0].yOffset, 400);
+
+  // 2b. 展开中途拖动：延后切换 Repeat，且收尾不再抢滚回顶。
+  group.expanded = false;
+  group.rows.replace([]);
+  group.rowItems = [];
+  group.rowCount = 0;
+  currentOffset = 0;
+  list.locateTargetOffset = undefined;
+  scrollCalls.length = 0;
+  list.toggleGroup(group);
   const expandAnim = list.foldAnimation(group);
+  list.revealDragged = true;
   list.listDragging = true;
   expandAnim.onFinish();
   assert.equal(group.reveal.running, true, '普通展开在拖动中结束也必须延后切换 Repeat，避免手势中重排错位');
   list.listDragging = false;
   list.flushPendingFinish();
   assert.equal(group.reveal.running, false);
-  assert.equal(scrollCalls.length, 0, '展开结束后不再二次强行滚到顶，避免二段跳动');
+  assert.equal(scrollCalls.length, 0, '拖动干预过展开动画时不得再用 settleUnderTitle 抢滚');
+
+  // 2c. 展开中途拖动且在动画结束前松手：revealDragged 仍应阻止 settleUnderTitle 抢滚。
+  group.expanded = false;
+  group.rows.replace([]);
+  group.rowItems = [];
+  group.rowCount = 0;
+  currentOffset = 0;
+  scrollCalls.length = 0;
+  list.toggleGroup(group);
+  const releasedDragAnim = list.foldAnimation(group);
+  list.revealDragged = true;
+  releasedDragAnim.onFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(scrollCalls.length, 0, '拖动在动画结束前松手也不得再触发 settleUnderTitle 抢滚');
 
   // 3. 吸顶长组折叠中途反切回展开 + 用户拖动：延后到滚动停稳并按实时偏移复位，不跳回旧锚点。
   currentOffset = 500;
