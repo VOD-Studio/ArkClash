@@ -3,10 +3,10 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { KeyedListSource } from '../../components/KeyedListSource';
 import {
   ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition, SETTLE_SPRING,
-  SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET, SHEET_TILE_SIZE, SheetHeader
+  SHEET_CARD_RADIUS
 } from '../../components/SheetParts';
 import { SymbolIcon } from '../../components/SymbolIcon';
-import { PAGE_GUTTER } from '../../components/Theme';
+import { HEADER_ACTION, PAGE_GUTTER } from '../../components/Theme';
 import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
@@ -41,7 +41,7 @@ export function profileSortDirty(initialIds: string[], currentIds: string[]): bo
 }
 
 /**
- * 配置排序抽屉：遵循抽屉统一版式，固定标题与底部保存栏，中间列表经 KeyedListSource.moveQuietly
+ * 配置排序抽屉：固定标题与底部保存栏，中间列表经 KeyedListSource.moveQuietly
  * 静默同步拖拽结果，避免全量重载造成的跳动，并支持未保存修改的内联放弃确认。
  */
 @ComponentV2
@@ -138,6 +138,41 @@ export struct ProfileSortSheet {
   }
 
   @Builder
+  Header() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text($r('app.string.profile_sort'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(20)
+          .lineHeight(26)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text($r('app.string.profile_sort_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .lineHeight(18)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Button({ type: ButtonType.Circle }) {
+        SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
+      }
+      .attributeModifier(HEADER_ACTION)
+      .systemMaterial(this.appStyle.headerMaterial())
+      .accessibilityText($r('app.string.action_close'))
+      .enabled(!this.saving)
+      .onClick((): void => this.onCancel())
+    }
+    .width('100%')
+  }
+
+  @Builder
   Actions() {
     // 两套操作叠在同一格里交替出现，避免切换时先撑出两份高度。
     Stack({ alignContent: Alignment.Bottom }) {
@@ -177,13 +212,7 @@ export struct ProfileSortSheet {
   build() {
     Column() {
       Column() {
-        SheetHeader({
-          icon: $r('sys.symbol.sort'),
-          heading: $r('app.string.profile_sort'),
-          subheading: $r('app.string.profile_sort_hint'),
-          closable: !this.saving,
-          onClose: (): void => this.onCancel()
-        })
+        this.Header()
       }
       .width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 14 })
@@ -273,13 +302,6 @@ struct ProfileSortRow {
     return this.item.name || hostOf(this.item.url) || this.item.id;
   }
 
-  private typeGlyph(): Resource {
-    if (this.item.isSubscription) {
-      return $r('sys.symbol.cloud');
-    }
-    return this.item.type === 'custom' ? $r('sys.symbol.square_and_pencil') : $r('sys.symbol.doc_text');
-  }
-
   private sourceLabel(): ResourceStr {
     if (this.item.isSubscription) {
       return $r('app.string.profile_source_subscription');
@@ -295,31 +317,19 @@ struct ProfileSortRow {
   build() {
     Column() {
       Row({ space: 12 }) {
-        Stack() {
-          SymbolIcon({
-            symbol: this.typeGlyph(),
-            iconSize: 20,
-            iconColor: this.active ? this.appStyle.palette.onBrand : this.appStyle.palette.brand
-          })
-        }
-        .width(SHEET_TILE_SIZE)
-        .height(SHEET_TILE_SIZE)
-        .borderRadius(SHEET_TILE_SIZE / 2)
-        .backgroundColor(this.active ? this.appStyle.palette.brand : this.appStyle.palette.brandSoft)
-
         Column({ space: 2 }) {
           Text(this.titleText())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(16)
             .lineHeight(22)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_primary'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.active ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.sourceLabel())
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(18)
+            .fontSize(12.5)
+            .lineHeight(17)
             .fontColor($r('sys.color.font_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -339,14 +349,14 @@ struct ProfileSortRow {
         .accessibilityText($r('app.string.profile_sort'))
       }
       .width('100%')
-      .height(SHEET_ROW_HEIGHT)
-      .padding({ left: 16, right: 8 })
+      .constraintSize({ minHeight: 62 })
+      .padding({ left: 16, right: 8, top: 10, bottom: 10 })
       .alignItems(VerticalAlign.Center)
 
       if (!this.last) {
         Divider()
           .color(this.appStyle.palette.divider)
-          .margin({ left: SHEET_TEXT_INSET, right: 16 })
+          .margin({ left: 16, right: 16 })
           .opacity(this.dragging ? 0 : 1)
       }
     }
