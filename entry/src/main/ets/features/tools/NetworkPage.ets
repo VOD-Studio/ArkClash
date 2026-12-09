@@ -20,10 +20,12 @@ enum NetworkEditor {
   Exclusions
 }
 
+// 顺序须与 TUN_STACKS 一致：选中态和点击都按下标互查。
 const STACK_OPTIONS: CapsuleSegOption[] = [
   { key: 'gvisor', label: 'gVisor' },
   { key: 'system', label: $r('app.string.network_stack_system') },
-  { key: 'mixed', label: $r('app.string.network_stack_mixed') }
+  { key: 'mixed', label: $r('app.string.network_stack_mixed') },
+  { key: 'mips', label: 'Mips' }
 ];
 
 @ComponentV2
