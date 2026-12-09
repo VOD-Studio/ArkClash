@@ -186,8 +186,8 @@ struct Index {
     this.pipHost = undefined;
   }
 
-  // 画中画状态卡由 BuilderNode 构建，不随系统深浅色切换刷新，需手动下发。
-  @Monitor('appStyle.colorEpoch')
+  // 画中画状态卡由 BuilderNode 构建，不随系统深浅色或语言切换刷新，需手动下发。
+  @Monitor('appStyle.configEpoch')
   refreshPipColors(): void {
     this.pipHost?.refreshColors();
   }

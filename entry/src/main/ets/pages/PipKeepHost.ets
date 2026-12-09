@@ -80,7 +80,7 @@ class PipKeepNodeController extends NodeController {
     }
   }
 
-  // 自建节点收不到系统深浅色变化：先下发配置刷新 sys.color 资源，再按新色板更新底色。
+  // 自建节点收不到系统深浅色和语言变化：先下发配置刷新 sys.color 和字符串资源，再按新色板更新底色。
   refreshColors(): void {
     if (this.node !== null) {
       this.node.updateConfiguration();

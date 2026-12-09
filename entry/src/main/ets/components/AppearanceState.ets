@@ -140,9 +140,9 @@ export class AppearanceState {
   @Trace glass: AppearanceGlass = 'standard';
   @Trace systemSeed: number = DEFAULT_APPEARANCE_SEED;
   @Trace systemScale: number = 1;
-  // 有效深浅色在系统配置生效后变化时自增。ComponentContent / BuilderNode 自建的节点收不到系统配置变化，
-  // 持有方监听它调用 updateConfiguration()，否则 sys.color 等随深浅色变化的资源停在旧值。
-  @Trace colorEpoch: number = 0;
+  // 有效深浅色或系统语言在系统配置生效后变化时自增。ComponentContent / BuilderNode 自建的节点收不到系统配置变化，
+  // 持有方监听它调用 updateConfiguration()，否则 sys.color、字符串等随配置变化的资源停在旧值。
+  @Trace configEpoch: number = 0;
   colorModeTransition?: (apply: () => void) => void;
   private updates: Promise<void> = Promise.resolve();
   private prefs?: preferences.Preferences;
@@ -155,6 +155,7 @@ export class AppearanceState {
   // 强制深/浅色期间若已收到系统原始颜色回调，切回跟随系统时直接复用，避免读到滞后的 uiAppearance.getDarkMode()。
   private systemColorTrackedWhileForced: boolean = false;
   private configuredDark: boolean = false;
+  private configuredLanguage: string = '';
 
   private enqueue(operation: () => Promise<void>): Promise<void> {
     const result = this.updates.then(operation);
@@ -170,6 +171,7 @@ export class AppearanceState {
     this.context = context;
     this.overridesFontScale = false;
     this.systemScale = context.config.fontSizeScale || 1;
+    this.configuredLanguage = context.config.language ?? '';
     try {
       this.systemScale = uiAppearance.getFontScale();
     } catch (e) {
@@ -199,9 +201,11 @@ export class AppearanceState {
     }
     this.applySystemColors(systemDark);
     // onConfigurationUpdate 到达时资源已按新配置解析，此时再通知自建节点刷新。
-    if (this.isDark !== this.configuredDark) {
+    const language = config.language ?? this.configuredLanguage;
+    if (this.isDark !== this.configuredDark || language !== this.configuredLanguage) {
       this.configuredDark = this.isDark;
-      this.colorEpoch++;
+      this.configuredLanguage = language;
+      this.configEpoch++;
     }
   }
 

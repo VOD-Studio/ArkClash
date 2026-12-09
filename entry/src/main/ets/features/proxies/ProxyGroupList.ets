@@ -122,9 +122,9 @@ export struct ProxyGroupList {
     this.syncFloating();
   }
 
-  // 组标题由 ComponentContent 单独构建，不随系统深浅色切换刷新 sys.color 资源，需手动下发配置变化。
-  @Monitor('appStyle.colorEpoch')
-  refreshHeaderColors(): void {
+  // 组标题由 ComponentContent 单独构建，不随系统深浅色或语言切换刷新 sys.color 和字符串资源，需手动下发配置变化。
+  @Monitor('appStyle.configEpoch')
+  refreshHeaderConfig(): void {
     this.headers.forEach((content: ComponentContent<ProxyHeaderSlot>): void => content.updateConfiguration());
   }
 
