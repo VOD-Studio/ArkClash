@@ -299,9 +299,12 @@ export struct ProxyGroupList {
       const expanded = group.expanded;
       const rows = group.rows.values();
       const distance = expanded ? Math.max(0, this.contentInset - rect.y) : 0;
-      // 仅按分组标题下方实际可见高度裁剪动画窗口，避免屏幕外多余行造成收起起手空跑和首帧过重。
+      // 收起按标题下方可见高度裁剪，避免屏幕外多余行造成起手空跑；展开至少给足一屏高度，
+      // 防止点击靠近底部的分组后立即上滑拖动时动画窗口过短而停在首一两行。
       const headerTop = Math.max(this.contentInset, rect.y);
       const visibleBelow = Math.max(1, this.viewportHeight - headerTop - this.headerExtent());
+      const usableViewport = Math.max(1, this.viewportHeight - this.contentInset - this.headerExtent());
+      const revealWindow = expanded ? visibleBelow : Math.max(visibleBelow, usableViewport);
       const offset = this.scroller.currentOffset().yOffset;
       // 只绘制当前视口内的节点，ListItem 的真实高度驱动后续分组布局。
       this.getUIContext().animateToImmediately({ duration: 0 }, (): void => {
@@ -313,7 +316,7 @@ export struct ProxyGroupList {
           const list = expanded ? rows : group.rows.values();
           const extents = list.map((row: ProxyNodeRow): number => this.rowExtent(group, row));
           reveal.seek(extents, distance);
-          reveal.begin(list, extents, visibleBelow, expanded, false);
+          reveal.begin(list, extents, revealWindow, expanded, false);
           if (expanded) {
             this.browser.toggleGroup(group.name);
             this.resetFloating(group);

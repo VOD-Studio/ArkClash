@@ -1485,6 +1485,18 @@ test('离屏选中配置后延迟预热代理组且不订阅事件，切入首�
   await drainConsumers();
   assert.equal(module.reads, 1);
   assert.ok(browser.groups.length > 0);
+
+  // 离屏期间发生离线切在线或配置热重载时，后台更新缓存快照，再次切回代理页首帧不抖动。
+  browser.configure({ ...input, visible: false });
+  browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
+  await new Promise(resolve => setTimeout(resolve, 180));
+  await drainConsumers();
+  assert.equal(module.reads, 2, '离屏期间配置代次变化应触发后台刷新');
+  assert.equal(module.eventListener, null, '离屏后台刷新期间不得订阅事件流');
+
+  browser.configure({ ...input, visible: true, configRevision: input.configRevision + 1 });
+  await drainConsumers();
+  assert.equal(module.reads, 2, '已预热新代次后切回代理页首帧直接复用，不立即重拉');
   browser.suspend();
 });
 
@@ -1647,16 +1659,23 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   assert.equal(list.movingGroup, undefined);
   assert.equal(scrollCalls.length, 0);
 
-  // 2. 中下部展开按实际可见高度裁剪动画窗口，正常结束后自动滚到页面标题下方吸附。
+  // 2. 中下部展开按整屏可用高度准备动画窗口（支持点击后立即上滑拖动），正常结束后自动滚到页面标题下方吸附；收起仍按可见高度裁剪。
   currentOffset = 0;
   list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 });
   list.toggleGroup(group);
-  assert.equal(group.reveal.rows.length, 3, '仅构建标题下方可见窗口内的行，避免屏幕外多余行空跑');
+  assert.equal(group.reveal.rows.length, 7, '中下部展开应按整屏可用高度预留行窗口，避免立即上拖时只展出一两行就停住');
   const snapAnim = list.foldAnimation(group);
   snapAnim.onFinish();
   assert.equal(group.reveal.running, false);
   assert.equal(scrollCalls.length, 1, '展开结束后自动吸附到页面标题下方');
   assert.equal(scrollCalls[0].yOffset, 400);
+
+  // 收起仍仅按标题下方可见高度裁剪，避免屏幕外多余行造成收起起手空跑。
+  list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 + 94 * 20 });
+  list.toggleGroup(group);
+  assert.equal(group.expanded, false);
+  assert.equal(group.reveal.rows.length, 3, '收起应仅构建标题下方可见窗口内的行，避免屏幕外多余行空跑');
+  list.finishReveal(true);
 
   // 2b. 展开中途拖动：延后切换 Repeat，且收尾不再抢滚回顶。
   group.expanded = false;
