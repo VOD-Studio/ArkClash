@@ -12,6 +12,9 @@ import { PROXY_GROUP_RADIUS, proxyHeaderHeight } from './ProxyMetrics';
 import { ProxyTestGlyph } from './ProxyTestGlyph';
 import { ProxyGroupView } from './ProxyView';
 
+// 代理组折叠与标题箭头共用响应式弹簧，确保中途反切继承实时速度、同步折返。
+export const PROXY_FOLD_CURVE: ICurve = curves.responsiveSpringMotion(0.32, 0.96);
+
 const BADGE_SIZE = 36;
 const PLAIN_BADGE_SIZE = 26;
 const TOOL_SIZE = 36;
@@ -67,7 +70,7 @@ export struct ProxyGroupHeader {
   }
 
   private spring(): AnimateParam {
-    return this.motionEnabled ? { curve: curves.springMotion(0.32, 1) } : { duration: 0 };
+    return this.motionEnabled ? { curve: PROXY_FOLD_CURVE } : { duration: 0 };
   }
 
   // 右侧延迟与操作按钮共用同一固定槽位，先淡出再淡入，避免两层重叠叠影。
