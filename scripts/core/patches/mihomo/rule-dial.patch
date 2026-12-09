@@ -373,7 +373,7 @@
  func (f *Fallback) Providers() []P.ProxyProvider {
 --- /dev/null
 +++ b/component/resolver/request.go
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,154 @@
 +package resolver
 +
 +import (
@@ -461,14 +461,38 @@
 +	return conn.err
 +}
 +
++func (conn *requestConn) Upstream() any {
++	return conn.Conn
++}
++
++// requestPacketAwareConn 保留底层 UDP 连接的 net.PacketConn 身份，避免 miekg/dns 误按 TCP 长度前缀帧读写。
++type requestPacketAwareConn struct {
++	*requestConn
++	packet net.PacketConn
++}
++
++func (conn *requestPacketAwareConn) ReadFrom(p []byte) (int, net.Addr, error) {
++	return conn.packet.ReadFrom(p)
++}
++
++func (conn *requestPacketAwareConn) WriteTo(p []byte, addr net.Addr) (int, error) {
++	return conn.packet.WriteTo(p, addr)
++}
++
 +// OwnRequestConn 让请求结束关闭它新建的 DNS 连接，包括 HTTP Transport 后续的 TLS 握手。
 +func OwnRequestConn(ctx context.Context, conn net.Conn) net.Conn {
++	if conn == nil {
++		return nil
++	}
 +	request := RequestContext(ctx)
 +	if request == nil {
 +		return conn
 +	}
 +	owned := &requestConn{Conn: conn, finish: RequestTask(ctx)}
 +	context.AfterFunc(request, func() { _ = owned.Close() })
++	if packet, ok := conn.(net.PacketConn); ok {
++		return &requestPacketAwareConn{requestConn: owned, packet: packet}
++	}
 +	return owned
 +}
 +
@@ -487,8 +511,15 @@
 +	return conn.err
 +}
 +
++func (conn *requestPacketConn) Upstream() any {
++	return conn.PacketConn
++}
++
 +// OwnRequestPacketConn 让请求新建的 DoQ/HTTP3 UDP 出站服从同一个资源生命周期。
 +func OwnRequestPacketConn(ctx context.Context, conn net.PacketConn) net.PacketConn {
++	if conn == nil {
++		return nil
++	}
 +	request := RequestContext(ctx)
 +	if request == nil {
 +		return conn

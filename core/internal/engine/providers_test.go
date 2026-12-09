@@ -2,8 +2,10 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,10 +19,12 @@ import (
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
 	"github.com/metacubex/http"
 	"github.com/metacubex/http/httptest"
+	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
 	RP "github.com/metacubex/mihomo/rules/provider"
 	"github.com/metacubex/mihomo/tunnel"
+	D "github.com/miekg/dns"
 )
 
 func waitForCondition(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
@@ -1035,5 +1039,113 @@ rules:
 	}
 	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
 		t.Fatalf("Engine.Stop() took %v waiting on corrupt-cache async fallback", elapsed)
+	}
+}
+
+func TestOwnRequestConnPreservesPacketConnAndUDPProviderFetch(t *testing.T) {
+	// 1. 验证 OwnRequestConn 包装 UDP 连接后保留 net.PacketConn，且流式 TCP 连接不误判为 PacketConn。
+	reqCtx, release := resolver.WithRequestContext(context.Background())
+
+	udpListener, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp: %v", err)
+	}
+	defer udpListener.Close()
+	udpConn, err := net.Dial("udp4", udpListener.LocalAddr().String())
+	if err != nil {
+		t.Fatalf("dial udp: %v", err)
+	}
+	ownedUDP := resolver.OwnRequestConn(reqCtx, udpConn)
+	if _, ok := ownedUDP.(net.PacketConn); !ok {
+		t.Fatalf("OwnRequestConn stripped net.PacketConn from %T", ownedUDP)
+	}
+
+	tcpA, tcpB := net.Pipe()
+	defer tcpB.Close()
+	ownedTCP := resolver.OwnRequestConn(reqCtx, tcpA)
+	if _, ok := ownedTCP.(net.PacketConn); ok {
+		t.Fatalf("OwnRequestConn unexpectedly exposed net.PacketConn on stream conn %T", ownedTCP)
+	}
+	// 释放请求上下文时，被纳管的连接应被自动关闭，避免释放阻塞。
+	release()
+
+	// 2. 端到端验证：纯 UDP 上游 DNS 解析域名型 HTTP proxy-provider 不被 miekg/dns 误加 TCP 长度前缀。
+	var dnsQueries atomic.Int32
+	var badPacket atomic.Value
+	dnsConn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp dns: %v", err)
+	}
+	defer dnsConn.Close()
+
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, readErr := dnsConn.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			var req D.Msg
+			if unpackErr := req.Unpack(buf[:n]); unpackErr != nil {
+				badPacket.Store(fmt.Sprintf("invalid UDP DNS datagram (%d bytes): %v", n, unpackErr))
+				continue
+			}
+			dnsQueries.Add(1)
+			resp := new(D.Msg)
+			resp.SetReply(&req)
+			for _, q := range req.Question {
+				if q.Qtype == D.TypeA && strings.EqualFold(q.Name, "provider.example.test.") {
+					resp.Answer = append(resp.Answer, &D.A{
+						Hdr: D.RR_Header{Name: q.Name, Rrtype: D.TypeA, Class: D.ClassINET, Ttl: 60},
+						A:   net.ParseIP("127.0.0.1").To4(),
+					})
+				}
+			}
+			packed, packErr := resp.Pack()
+			if packErr == nil {
+				_, _ = dnsConn.WriteTo(packed, addr)
+			}
+		}
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("proxies:\n  - { name: UDP-DNS-Node, type: ss, server: 10.5.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n"))
+	}))
+	defer srv.Close()
+	_, httpPort, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split http addr: %v", err)
+	}
+
+	home := t.TempDir()
+	cfg := fmt.Sprintf(`mode: rule
+dns:
+  enable: true
+  ipv6: false
+  nameserver:
+    - udp://%s
+proxy-providers:
+  sub:
+    type: http
+    url: http://provider.example.test:%s/sub.yaml
+    path: %s/sub.yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub]
+    proxies: [DIRECT]
+rules:
+  - MATCH,DIRECT
+`, dnsConn.LocalAddr().String(), httpPort, home)
+	providerTestStart(t, home, "p-udp-dns-provider", cfg)
+
+	waitForCondition(t, 3*time.Second, "UDP-DNS-Node loaded via UDP DNS", func() bool {
+		return hasSnapshotNode(t, "Proxy", "UDP-DNS-Node")
+	})
+	if msg, ok := badPacket.Load().(string); ok && msg != "" {
+		t.Fatal(msg)
+	}
+	if dnsQueries.Load() == 0 {
+		t.Fatal("expected local UDP DNS server to handle provider hostname query")
 	}
 }

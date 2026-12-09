@@ -60,7 +60,7 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 ## 6. 内嵌请求的取消、DNS 池与自动选路
 
 - `inner.HandleTcp` 会在内部另建后台拨号上下文，关闭本地 pipe 不能证明实际拨号已经停止，而且它经 `handleTCPConn` 会被业务转发代次门禁（`ArkClashSuspendForwarding`）拦截，导致内核预热、热切换或未连接时 HTTP `proxy-provider` / `rule-provider` 首次加载失败。内嵌请求要把取消传入规则解析、DNS 和出站拨号，并等待自己创建的工作结束后再释放执行名额。
-- `scripts/core/patches/mihomo/rule-dial.patch` 提供该调用链，并让 `component/http.HttpRequest` 经 `inner.DialContext` → `tunnel.DialInnerContext` 直接按规则拨号并绑定请求取消（同时用读写锁保护 `inner.tunnel` 避免热切换竞态）；`scripts/core/patches/mihomo/urltest-cancel.patch` 使用户取消不写入节点失败健康或测速历史，真实失败和超时保持原语义。`scripts/core/prepare-deps.sh` 为手机构建、宿主回归与 vet 准备同一份模块副本，不改 Go 模块缓存或 `core/go.mod`。
+- `scripts/core/patches/mihomo/rule-dial.patch` 提供该调用链，并让 `component/http.HttpRequest` 经 `inner.DialContext` → `tunnel.DialInnerContext` 直接按规则拨号并绑定请求取消（同时用读写锁保护 `inner.tunnel` 避免热切换竞态）；`resolver.OwnRequestConn` 包装 UDP 连接时必须保留 `net.PacketConn` 接口（`requestPacketAwareConn`），否则 `miekg/dns` 的 `isPacketConn` 会把 UDP DNS 误判为 TCP 并加上 2 字节长度前缀，导致域名型 `proxy-provider` / `rule-provider` 在纯 UDP 上游 DNS 下全报 `dns resolve failed: couldn't find ip`；`scripts/core/patches/mihomo/urltest-cancel.patch` 使用户取消不写入节点失败健康或测速历史，真实失败和超时保持原语义。`scripts/core/prepare-deps.sh` 为手机构建、宿主回归与 vet 准备同一份模块副本，不改 Go 模块缓存或 `core/go.mod`。
 - DoH/H2/H3 和 DoQ 会缓存连接。单次请求若拥有连接关闭权，就必须使用自己的 transport、连接与 TokenStore；不能把普通 DNS 正在共享的连接登记到单次请求的清理列表。
 - 自动组的通知回调只做有界原子标记和入队，不取得核心锁、不重入组方法。不能用通用异步分发器冒充同步标记，也不能在每个健康结果完成时重置 URLTest 原有缓存、提前改变真实选择。
 - provider 的后台 Fetcher 不能强引用带 finalizer 的包装器，否则热切换后旧下载、健康检查和文件监听无法回收。更新通知使用弱引用，配置退休后同时解除本应用的订阅与定时任务。
