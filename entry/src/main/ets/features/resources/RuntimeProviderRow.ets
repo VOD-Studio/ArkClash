@@ -105,22 +105,34 @@ export struct RuntimeProviderRow {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      if (this.item.phase === 'updating') {
-        LoadingProgress()
-          .width(22)
-          .height(22)
-          .color(this.appStyle.palette.brand)
-          .accessibilityText($r('app.string.provider_updating'))
-      } else if (this.item.updatable) {
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-          SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: 18, iconColor: this.canRefresh ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary') })
+      if (this.item.updatable || this.item.phase === 'updating') {
+        // 固定右侧操作槽位尺寸，避免刷新态与空闲态切换时左侧文案和类型徽章横向抖动。
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.item.phase === 'updating') {
+            LoadingProgress()
+              .width(22)
+              .height(22)
+              .color(this.appStyle.palette.brand)
+              .accessibilityText($r('app.string.provider_updating'))
+          } else {
+            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+              SymbolIcon({
+                symbol: $r('sys.symbol.arrow_clockwise'),
+                iconSize: 18,
+                iconColor: this.canRefresh ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary')
+              })
+            }
+            .width(40)
+            .height(40)
+            .backgroundColor(Color.Transparent)
+            .enabled(this.canRefresh)
+            .accessibilityText($r('app.string.action_update'))
+            .onClick((): void => { this.onRefresh(); })
+          }
         }
         .width(40)
         .height(40)
-        .backgroundColor(Color.Transparent)
-        .enabled(this.canRefresh)
-        .accessibilityText($r('app.string.action_update'))
-        .onClick((): void => { this.onRefresh(); })
+        .flexShrink(0)
       }
     }
     .width('100%')

@@ -26,6 +26,7 @@ import {
 import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
 import { geoErrorText } from './GeoResourceEditor';
 import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
+import { ResourcesScope } from './ResourcesPage';
 import { runtimeProvidersStore, RuntimeProvidersStore } from './RuntimeProvidersStore';
 import { AppIcon } from '../../components/AppIcon';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -43,6 +44,7 @@ const LOADER_OPTIONS: CapsuleSegOption[] = [
   { key: 'standard', label: $r('app.string.general_core_geodata_standard') },
   { key: 'memconservative', label: $r('app.string.general_core_geodata_memconservative') }
 ];
+const KERNEL_RESOURCES_OWNER = 'kernel_resources';
 
 function randomControllerSecret(): string {
   return util.generateRandomUUID(true).replace(/-/g, '').slice(0, 16);
@@ -81,7 +83,7 @@ function cloneGeneralForKernel(source: GeneralSettings): GeneralSettings {
 export struct KernelResourcesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
-  @Event onOpenResources: () => void = () => {};
+  @Event onOpenResources: (scope: ResourcesScope) => void = (_scope: ResourcesScope): void => {};
   @Event onOpenEvents: () => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private insets: WindowInsets = windowInsets();
@@ -120,8 +122,8 @@ export struct KernelResourcesPage {
     this.providers.setConnection(this.conn.coreReady && !this.conn.busy, this.conn.connected && !this.conn.busy,
       this.conn.bootId, this.conn.configRevision);
     const visible = this.shown && this.foreground;
-    this.store.setVisible(visible);
-    this.providers.setVisible(visible);
+    this.store.setVisible(visible, KERNEL_RESOURCES_OWNER);
+    this.providers.setVisible(visible, KERNEL_RESOURCES_OWNER);
     if (visible === this.active) {
       return;
     }
@@ -727,7 +729,7 @@ export struct KernelResourcesPage {
               .padding(0)
               .borderRadius(0)
               .backgroundColor(Color.Transparent)
-              .onClick((): void => this.onOpenResources())
+              .onClick((): void => this.onOpenResources('proxy'))
 
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
@@ -753,7 +755,7 @@ export struct KernelResourcesPage {
               .padding(0)
               .borderRadius(0)
               .backgroundColor(Color.Transparent)
-              .onClick((): void => this.onOpenResources())
+              .onClick((): void => this.onOpenResources('rule'))
             }
             .width('100%')
             .borderRadius(CARD_RADIUS)

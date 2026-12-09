@@ -5385,6 +5385,14 @@
       "value": "Rule Providers"
     },
     {
+      "name": "provider_proxy_title",
+      "value": "Proxy Providers"
+    },
+    {
+      "name": "provider_rule_title",
+      "value": "Rule Providers"
+    },
+    {
       "name": "provider_vehicle_http",
       "value": "HTTP"
     },
@@ -5433,6 +5441,22 @@
       "value": "Proxy and rule providers declared in the active profile will appear here."
     },
     {
+      "name": "provider_proxy_empty_title",
+      "value": "No proxy providers in active profile"
+    },
+    {
+      "name": "provider_proxy_empty_hint",
+      "value": "Proxy providers declared in the active profile will appear here."
+    },
+    {
+      "name": "provider_rule_empty_title",
+      "value": "No rule providers in active profile"
+    },
+    {
+      "name": "provider_rule_empty_hint",
+      "value": "Rule providers declared in the active profile will appear here."
+    },
+    {
       "name": "provider_connect_to_refresh",
       "value": "Connect to refresh remote HTTP providers. Local file replacement is available now."
     },
@@ -5451,6 +5475,10 @@
     {
       "name": "provider_replaced",
       "value": "Replaced %s"
+    },
+    {
+      "name": "provider_batch_result",
+      "value": "Providers: %1$d completed, %2$d unsuccessful"
     },
     {
       "name": "provider_err_unavailable",

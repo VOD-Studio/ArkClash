@@ -5365,6 +5365,14 @@
       "value": "规则集合（Rule Providers）"
     },
     {
+      "name": "provider_proxy_title",
+      "value": "代理集合"
+    },
+    {
+      "name": "provider_rule_title",
+      "value": "规则集合"
+    },
+    {
       "name": "provider_vehicle_http",
       "value": "HTTP"
     },
@@ -5413,6 +5421,22 @@
       "value": "运行配置中定义的代理集合与规则集合将显示在这里。"
     },
     {
+      "name": "provider_proxy_empty_title",
+      "value": "当前配置没有代理集合"
+    },
+    {
+      "name": "provider_proxy_empty_hint",
+      "value": "运行配置中定义的代理集合将显示在这里。"
+    },
+    {
+      "name": "provider_rule_empty_title",
+      "value": "当前配置没有规则集合"
+    },
+    {
+      "name": "provider_rule_empty_hint",
+      "value": "运行配置中定义的规则集合将显示在这里。"
+    },
+    {
       "name": "provider_connect_to_refresh",
       "value": "连接代理后可刷新远程 HTTP Provider，当前可执行本地文件替换。"
     },
@@ -5431,6 +5455,10 @@
     {
       "name": "provider_replaced",
       "value": "已替换 %s"
+    },
+    {
+      "name": "provider_batch_result",
+      "value": "集合更新：%1$d 项完成，%2$d 项未成功"
     },
     {
       "name": "provider_err_unavailable",

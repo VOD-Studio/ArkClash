@@ -1243,3 +1243,85 @@ test('核心已就绪但未连接 VPN 时仍允许手动刷新远程 HTTP Provid
   assert.equal(h.store.proxyItems[0].count, 4);
   assert.equal(h.store.notice?.kind, 'updated');
 }));
+
+test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性时不断流且保持可刷新', async () => {
+  await resourceStoreCase(async h => {
+    h.store.setConnection(true, h.server.snapshot.bootId);
+    h.store.setVisible(true, 'kernel_resources');
+    await h.store.load(h.context);
+    await untilResource(() => h.sockets.length === 1 && h.store.canSync);
+    // 模拟二级页 ResourcesPage 先 onShown，旧页 KernelResourcesPage 后 onHidden。
+    h.store.setVisible(true, 'resources');
+    h.store.setVisible(false, 'kernel_resources');
+    assert.equal(h.store.canSync, true);
+    assert.equal(h.sockets.length, 1);
+    assert.equal(h.sockets[0].closed, false);
+    // 全部页面隐藏后立即退订并释放时钟。
+    h.store.setVisible(false, 'resources');
+    assert.equal(h.store.canSync, false);
+    assert.equal(h.sockets[0].closed, true);
+  });
+
+  await sandbox(async dir => {
+    const h = runtimeProvidersHarness(dir);
+    const snap = {
+      bootId: 'boot-4', configRevision: 1, profile: 'p1', revision: 1,
+      items: [
+        { kind: 'proxy', name: 'p-http', vehicleType: 'http', count: 2, updatedAt: 1000, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'rule', name: 'r-http', vehicleType: 'http', count: 10, updatedAt: 1000, behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'rule', name: 'r-file', vehicleType: 'file', count: 5, updatedAt: 1000, behavior: 'domain', format: 'yaml', updatable: false, replaceable: true, phase: 'idle', outcome: 'none', error: '' }
+      ]
+    };
+    h.server.get = async () => JSON.stringify(snap);
+    h.store.load(h.context);
+    h.store.setVisible(true, 'kernel_resources');
+    h.store.setConnection(true, true, 'boot-4', 1);
+    await untilResource(() => h.store.loaded);
+    assert.equal(h.store.canRefreshRemote, true);
+    assert.equal(h.store.hasUpdatableRemote, true);
+
+    h.store.setVisible(true, 'resources');
+    h.store.setVisible(false, 'kernel_resources');
+    assert.equal(h.store.canRefreshRemote, true);
+    assert.equal(h.sockets.length, 1);
+    assert.equal(h.sockets[0].active, true);
+
+    const updatedNames = [];
+    let rev = 2;
+    h.server.update = async body => {
+      updatedNames.push(`${body.kind}:${body.name}`);
+      if (body.name === 'r-http') {
+        throw new Error('provider_timeout');
+      }
+      return JSON.stringify({
+        ...snap,
+        revision: rev++,
+        items: snap.items.map(item => item.name === body.name ? { ...item, count: 6, outcome: 'updated' } : item)
+      });
+    };
+    await h.store.refreshAllRemote('proxy');
+    assert.deepEqual(updatedNames, ['proxy:p-http']);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 1);
+    assert.equal(h.store.notice?.failed, 0);
+
+    updatedNames.length = 0;
+    await h.store.refreshAllRemote('rule');
+    assert.deepEqual(updatedNames, ['rule:r-http']);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 0);
+    assert.equal(h.store.notice?.failed, 1);
+
+    updatedNames.length = 0;
+    await h.store.refreshAllRemote();
+    assert.deepEqual(updatedNames.sort(), ['proxy:p-http', 'rule:r-http']);
+    assert.equal(h.store.bulkRefreshing, false);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 1);
+    assert.equal(h.store.notice?.failed, 1);
+
+    h.store.setVisible(false, 'resources');
+    assert.equal(h.store.canRefreshRemote, false);
+    assert.equal(h.sockets[0].active, false);
+  });
+});

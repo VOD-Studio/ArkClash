@@ -66,9 +66,11 @@ export class ResourcesStore {
   @Trace private snapshotRevision: number = -1;
   @Trace private appliedRevision: string = '';
   private filesDir: string = '';
-  private generation: number = 0;
+  // generation 与 localGeneration 参与 canSync 判定，必须声明为 @Trace，否则短路求值后 UI 无法重新订阅。
+  @Trace private generation: number = 0;
   private readVersion: number = 0;
-  private localGeneration: number = -1;
+  @Trace private localGeneration: number = -1;
+  private visibleOwners: Set<string> = new Set<string>();
   private loadingGeneration: number = -1;
   private loadingReadVersion: number = -1;
   private loading?: Promise<void>;
@@ -92,11 +94,17 @@ export class ResourcesStore {
     return this.refresh();
   }
 
-  setVisible(visible: boolean): void {
-    if (this.visible === visible) { return; }
-    this.visible = visible;
-    this.invalidate();
+  setVisible(visible: boolean, owner: string = 'default'): void {
     if (visible) {
+      this.visibleOwners.add(owner);
+    } else {
+      this.visibleOwners.delete(owner);
+    }
+    const nextVisible = this.visibleOwners.size > 0;
+    if (this.visible === nextVisible) { return; }
+    this.visible = nextVisible;
+    this.invalidate();
+    if (nextVisible) {
       this.now = Date.now();
       this.clock = setInterval((): void => { this.now = Date.now(); }, 60000);
       this.refreshQuietly();

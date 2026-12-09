@@ -55,10 +55,17 @@ export class RuntimeProviderRowModel implements RuntimeProviderItem {
 }
 
 export interface RuntimeProviderNotice {
-  kind: 'updated' | 'unchanged' | 'replaced' | 'error';
+  kind: 'updated' | 'unchanged' | 'replaced' | 'batch' | 'error';
   providerKind: RuntimeProviderKind;
   name: string;
   error: string;
+  completed?: number;
+  failed?: number;
+}
+
+interface ProviderRefreshTarget {
+  kind: RuntimeProviderKind;
+  name: string;
 }
 
 export function providerErrorText(code: string): Resource {
@@ -86,18 +93,43 @@ export class RuntimeProvidersStore {
   @Trace error: string = '';
   @Trace noticeSerial: number = 0;
   @Trace notice?: RuntimeProviderNotice;
-  private visible: boolean = false;
-  private bootId: string = '';
-  private configRevision: number = 0;
+  @Trace bulkRefreshing: boolean = false;
+  // 参与 canRefreshRemote / canReplaceLocal 的字段统一声明为 @Trace，确保页面工具栏和行按钮响应状态变化。
+  @Trace private visible: boolean = false;
+  @Trace private bootId: string = '';
+  @Trace private configRevision: number = 0;
   private snapshotRevision: number = -1;
   private filesDir: string = '';
   private generation: number = 0;
   private socket?: ControllerSocket;
+  private visibleOwners: Set<string> = new Set<string>();
   private pendingKeys: Set<string> = new Set<string>();
   private rowsByKey: Map<string, RuntimeProviderRowModel> = new Map<string, RuntimeProviderRowModel>();
 
   get hasProviders(): boolean {
     return this.proxyItems.length > 0 || this.ruleItems.length > 0;
+  }
+
+  get hasUpdatableRemote(): boolean {
+    return this.hasUpdatableRemoteKind();
+  }
+
+  hasUpdatableRemoteKind(kind?: RuntimeProviderKind): boolean {
+    if (kind === undefined || kind === 'proxy') {
+      for (const item of this.proxyItems) {
+        if (item.updatable) {
+          return true;
+        }
+      }
+    }
+    if (kind === undefined || kind === 'rule') {
+      for (const item of this.ruleItems) {
+        if (item.updatable) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   get canRefreshRemote(): boolean {
@@ -122,12 +154,18 @@ export class RuntimeProvidersStore {
     this.syncSession();
   }
 
-  setVisible(visible: boolean): void {
-    if (this.visible === visible) {
+  setVisible(visible: boolean, owner: string = 'default'): void {
+    if (visible) {
+      this.visibleOwners.add(owner);
+    } else {
+      this.visibleOwners.delete(owner);
+    }
+    const nextVisible = this.visibleOwners.size > 0;
+    if (this.visible === nextVisible) {
       return;
     }
-    this.visible = visible;
-    if (!visible) {
+    this.visible = nextVisible;
+    if (!nextVisible) {
       this.stopSession(false);
       this.clearNotice();
     } else {
@@ -169,6 +207,7 @@ export class RuntimeProvidersStore {
     this.socket = undefined;
     this.snapshotRevision = -1;
     this.pendingKeys.clear();
+    this.bulkRefreshing = false;
     if (clearItems) {
       this.loaded = false;
       this.error = '';
@@ -262,13 +301,14 @@ export class RuntimeProvidersStore {
     this.ruleItems = nextRules;
   }
 
-  async refreshProvider(kind: RuntimeProviderKind, name: string): Promise<void> {
+  private async refreshProviderInternal(kind: RuntimeProviderKind, name: string,
+    emitSingleNotice: boolean): Promise<'updated' | 'unchanged' | 'failed' | 'skipped'> {
     if (!this.canRefreshRemote) {
-      return;
+      return 'skipped';
     }
     const key = runtimeProviderKey(kind, name);
     if (this.isBusy(kind, name)) {
-      return;
+      return 'skipped';
     }
     const generation = this.generation;
     const bootId = this.bootId;
@@ -282,20 +322,24 @@ export class RuntimeProvidersStore {
     try {
       const snapshot = await updateRuntimeProvider(this.filesDir, bootId, configRevision, kind, name);
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
-        return;
+        return 'skipped';
       }
       this.pendingKeys.delete(key);
       this.applySnapshot(snapshot, generation);
       const updated = this.rowsByKey.get(key);
-      this.emitNotice({
-        kind: updated?.outcome === 'unchanged' ? 'unchanged' : 'updated',
-        providerKind: kind,
-        name: name,
-        error: ''
-      });
+      const outcome: 'updated' | 'unchanged' = updated?.outcome === 'unchanged' ? 'unchanged' : 'updated';
+      if (emitSingleNotice) {
+        this.emitNotice({
+          kind: outcome,
+          providerKind: kind,
+          name: name,
+          error: ''
+        });
+      }
+      return outcome;
     } catch (error) {
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
-        return;
+        return 'skipped';
       }
       this.pendingKeys.delete(key);
       const code = runtimeProviderError(error as Object);
@@ -307,7 +351,83 @@ export class RuntimeProvidersStore {
           current.error = code;
         }
       }
-      this.emitNotice({ kind: 'error', providerKind: kind, name: name, error: code });
+      if (emitSingleNotice) {
+        this.emitNotice({ kind: 'error', providerKind: kind, name: name, error: code });
+      }
+      return 'failed';
+    }
+  }
+
+  async refreshProvider(kind: RuntimeProviderKind, name: string): Promise<void> {
+    await this.refreshProviderInternal(kind, name, true);
+  }
+
+  async refreshAllRemote(kind?: RuntimeProviderKind): Promise<void> {
+    if (!this.canRefreshRemote || this.bulkRefreshing) {
+      return;
+    }
+    const targets: ProviderRefreshTarget[] = [];
+    if (kind === undefined || kind === 'proxy') {
+      for (const item of this.proxyItems) {
+        if (item.updatable && !this.isBusy(item.kind, item.name)) {
+          targets.push({ kind: item.kind, name: item.name });
+        }
+      }
+    }
+    if (kind === undefined || kind === 'rule') {
+      for (const item of this.ruleItems) {
+        if (item.updatable && !this.isBusy(item.kind, item.name)) {
+          targets.push({ kind: item.kind, name: item.name });
+        }
+      }
+    }
+    if (targets.length === 0) {
+      return;
+    }
+    const generation = this.generation;
+    const bootId = this.bootId;
+    const configRevision = this.configRevision;
+    this.bulkRefreshing = true;
+    let completed = 0;
+    let failed = 0;
+    let cursor = 0;
+    // 批量刷新限制并发为 3，兼顾多集合更新速度并避免瞬时压垮控制器与网络。
+    const workerCount = Math.min(3, targets.length);
+    const runWorker = async (): Promise<void> => {
+      while (cursor < targets.length) {
+        if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
+          return;
+        }
+        const target = targets[cursor++];
+        const outcome = await this.refreshProviderInternal(target.kind, target.name, false);
+        if (outcome === 'updated' || outcome === 'unchanged') {
+          completed++;
+        } else if (outcome === 'failed') {
+          failed++;
+        }
+      }
+    };
+    try {
+      const workers: Promise<void>[] = [];
+      for (let i = 0; i < workerCount; i++) {
+        workers.push(runWorker());
+      }
+      await Promise.all(workers);
+      if (generation === this.generation && bootId === this.bootId && configRevision === this.configRevision &&
+        (completed > 0 || failed > 0)) {
+        this.emitNotice({
+          kind: 'batch',
+          providerKind: targets[0].kind,
+          name: '',
+          error: '',
+          completed: completed,
+          failed: failed
+        });
+      }
+    } finally {
+      if (generation === this.generation && bootId === this.bootId && configRevision === this.configRevision) {
+        this.bulkRefreshing = false;
+      }
     }
   }
 
