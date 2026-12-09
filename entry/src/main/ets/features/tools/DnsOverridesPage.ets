@@ -14,6 +14,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
 import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { GeneralSettings } from '../../shared/GeneralSettings';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
 import { SettingsSection } from './SettingsSection';
@@ -100,6 +101,7 @@ export struct DnsOverridesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private settings: DnsOverrideSettings = cachedDnsOverrides ?? emptyDnsOverrides();
   @Local private loading: boolean = cachedDnsOverrides === undefined;
@@ -889,11 +891,16 @@ export struct DnsOverridesPage {
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
       TextInput({ text: this.serverDraft, placeholder: 'https://dns.alidns.com/dns-query' })
+        .id('dns-override-server-input')
+        .defaultFocus(true)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus('dns-override-server-input');
+        })
         .onChange((value: string): void => {
           this.serverDraft = value;
           this.serverError = '';
@@ -939,7 +946,10 @@ export struct DnsOverridesPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
@@ -1076,7 +1086,7 @@ export struct DnsOverridesPage {
           .bindSheet($$this.serverSheetOpen, this.AddServerSheet, {
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
-            keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
             systemMaterial: this.appStyle.sheetMaterial(),
             backgroundColor: this.appStyle.palette.cardBackground
           })

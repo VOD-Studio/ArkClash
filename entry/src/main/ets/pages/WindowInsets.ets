@@ -44,6 +44,11 @@ export function observeWindowInsets(win: window.Window): () => void {
 
   const onAvoidAreaChange = (): void => { readAvoidAreas(); };
   const onWindowStatusChange = (): void => { readAvoidAreas(); };
+  const onKeyboardHeightChange = (height: number): void => {
+    if (!detached) {
+      insets.keyboard = Math.max(0, height);
+    }
+  };
 
   try {
     freeWindow = win.isInFreeWindowMode();
@@ -66,11 +71,17 @@ export function observeWindowInsets(win: window.Window): () => void {
     win.on('windowStatusChange', onWindowStatusChange);
   } catch (_e) {
   }
+  try {
+    win.on('keyboardHeightChange', onKeyboardHeightChange);
+  } catch (_e) {
+  }
 
   return (): void => {
     detached = true;
+    insets.keyboard = 0;
     try { win.off('avoidAreaChange', onAvoidAreaChange); } catch (_e) {}
     try { win.off('freeWindowModeChange', applyFreeWindow); } catch (_e) {}
     try { win.off('windowStatusChange', onWindowStatusChange); } catch (_e) {}
+    try { win.off('keyboardHeightChange', onKeyboardHeightChange); } catch (_e) {}
   };
 }

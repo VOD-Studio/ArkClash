@@ -15,6 +15,7 @@ import { InlineExpand } from '../../components/InlineExpand';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   CoreCrashReport, flushEventLog, readCoreCrashes, readEventLog, redactAppEvent,
   redactDiagnosticLines, sanitizeDiagnosticText
@@ -83,6 +84,7 @@ export struct KernelResourcesPage {
   @Event onOpenResources: () => void = () => {};
   @Event onOpenEvents: () => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private store: ResourcesStore = resourcesStore;
@@ -489,11 +491,16 @@ export struct KernelResourcesPage {
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
       TextInput({ text: this.secretDraft, placeholder: $r('app.string.kernel_controller_secret') })
+        .id('kernel-secret-input')
+        .defaultFocus(true)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus('kernel-secret-input');
+        })
         .onChange((value: string): void => { this.secretDraft = value; })
         .onSubmit((): void => { this.saveSecret(); })
       Row({ space: 10 }) {
@@ -515,7 +522,10 @@ export struct KernelResourcesPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
@@ -550,7 +560,8 @@ export struct KernelResourcesPage {
         this.syncLifecycle();
       }
     }) {
-      Scroll() {
+      Stack() {
+        Scroll() {
         Column({ space: 16 }) {
           // 内核区块
           Column({ space: 8 }) {
@@ -820,23 +831,29 @@ export struct KernelResourcesPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
-        showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
-        systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.appStyle.palette.cardBackground
-      })
-      .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
-        showClose: false,
-        systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.appStyle.palette.pageBackground
-      })
+        // 两个半模态分挂独立空节点，避免同节点后一个覆盖前一个。
+        Column()
+          .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.cardBackground
+          })
+        Column()
+          .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.pageBackground
+          })
+      }
+      .width('100%')
+      .height('100%')
     }
   }
 }

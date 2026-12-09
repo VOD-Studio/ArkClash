@@ -7,6 +7,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   compactGeneralCoreOverrides, DEFAULT_GENERAL_TEST_URL, GeneralCoreOverrides, GeneralSettings,
   generalTestUrl, validGeneralTestUrl, validGeneralUserAgent
@@ -31,6 +32,8 @@ const AUTO_UPDATE_OPTIONS: CapsuleSegOption[] = [
   { key: '720', label: $r('app.string.speed_sub_12h') },
   { key: '1440', label: $r('app.string.speed_sub_daily') }
 ];
+
+const SPEED_SHEET_INPUT_ID = 'speed-subscription-sheet-input';
 
 type SpeedSheetKind = 'none' | 'testUrl' | 'userAgent';
 
@@ -68,6 +71,7 @@ export struct SpeedSubscriptionPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private saving: boolean = false;
   @Local private verifyTls: boolean = true;
@@ -378,12 +382,17 @@ export struct SpeedSubscriptionPage {
         text: this.draftText,
         placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : 'clash.meta'
       })
+        .id(SPEED_SHEET_INPUT_ID)
+        .defaultFocus(true)
         .type(this.sheetKind === 'testUrl' ? InputType.URL : InputType.Normal)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus(SPEED_SHEET_INPUT_ID);
+        })
         .onChange((value: string): void => {
           this.draftText = value;
           this.sheetError = '';
@@ -415,7 +424,10 @@ export struct SpeedSubscriptionPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   build() {
@@ -451,7 +463,7 @@ export struct SpeedSubscriptionPage {
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }
