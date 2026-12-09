@@ -214,6 +214,10 @@ export struct ProfileSortSheet {
             active: this.store.selectedId() === row.key
           })
         }
+        // 圆角、底色与裁切挂在 ListItem 自身，让原生 onMove 浮起投影沿圆角绘制，避免透明四角透出矩形底影。
+        .backgroundColor(this.appStyle.palette.cardBackground)
+        .borderRadius(SHEET_CARD_RADIUS)
+        .clip(true)
       }, (row: ProfileSortRowItem): string => row.key)
         .onMove((from: number, to: number): void => this.move(from, to))
     }
@@ -228,9 +232,9 @@ export struct ProfileSortSheet {
     .edgeEffect(this.compact ? EdgeEffect.None : EdgeEffect.Spring)
     .cachedCount(2, true)
     .fadingEdge(!this.compact, { fadingEdgeLength: LengthMetrics.vp(16) })
-    // 上下预留 10vp 缓冲，防止首尾项长按放大与投影被裁切。
-    .contentStartOffset(10)
-    .contentEndOffset(this.compact ? 10 : 16)
+    // 上下预留 16vp 缓冲，防止首尾项长按放大与投影在列表边界被硬切。
+    .contentStartOffset(16)
+    .contentEndOffset(this.compact ? 16 : 20)
     .accessibilityText($r('app.string.profile_sort_hint'))
   }
 
@@ -240,7 +244,7 @@ export struct ProfileSortSheet {
         this.Header()
       }
       .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 6 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 0 })
       .opacity(this.entered ? 1 : 0)
       .translate({ y: this.entered ? 0 : ENTER_OFFSET })
       .animation(enterMotion(this.motion, 0))
@@ -279,7 +283,7 @@ export struct ProfileSortSheet {
         this.Actions()
       }
       .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: this.compact ? 8 : 8, bottom: 24 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 2, bottom: 24 })
       .opacity(this.entered ? 1 : 0)
       .translate({ y: this.entered ? 0 : ENTER_OFFSET })
       .animation(enterMotion(this.motion, 2))
@@ -362,8 +366,5 @@ struct ProfileSortRow {
     .constraintSize({ minHeight: 62 })
     .padding({ left: 16, right: 12, top: 10, bottom: 10 })
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .borderRadius(SHEET_CARD_RADIUS)
-    .clip(true)
   }
 }
