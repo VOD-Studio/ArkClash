@@ -301,6 +301,14 @@ test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--
     assert.deepEqual(merged.issues, seed.issues);
     assert.equal(merged.code.find((entry) => entry.name === 'mizuki')?.login, 'xunrua');
 
+    // 许可证列只能是许可证标识或空串，不能把 go.mod / oh-package.json5 里的版本号当成许可证。
+    const oss = JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'), 'utf8'));
+    assert.ok(oss.length > 4);
+    for (const item of oss) {
+      assert.doesNotMatch(item.license, /^[\^~]?v?\d/, `${item.name} 的许可证被写成了版本号：${item.license}`);
+    }
+    assert.equal(oss.find((item) => item.name === 'github.com/miekg/dns')?.license, 'BSD-3-Clause');
+
     assert.throws(
       () =>
         execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--strict', '--out-dir', dir], {

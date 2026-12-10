@@ -177,6 +177,34 @@ function collectIssueContributors(existing) {
   }
 }
 
+// go.mod 直接依赖的许可证（SPDX 标识）。go.mod 只有版本号，没有许可证信息，新增直接依赖时在这里补上；
+// 发版的 --strict 模式遇到未登记的依赖会报错，本地生成时写空串，关于页显示为未知。
+const GO_MODULE_LICENSES = {
+  'github.com/dlclark/regexp2': 'MIT',
+  'github.com/gobwas/ws': 'MIT',
+  'github.com/klauspost/compress': 'BSD-3-Clause',
+  'github.com/metacubex/age': 'BSD-3-Clause',
+  'github.com/metacubex/chi': 'MIT',
+  'github.com/metacubex/http': 'BSD-3-Clause',
+  'github.com/metacubex/tailscale': 'BSD-3-Clause',
+  'github.com/miekg/dns': 'BSD-3-Clause',
+  'github.com/oschwald/maxminddb-golang': 'ISC',
+  'go.yaml.in/yaml/v3': 'MIT, Apache-2.0',
+  'golang.org/x/sys': 'BSD-3-Clause',
+  'google.golang.org/protobuf': 'BSD-3-Clause'
+};
+
+// ohpm 包的许可证取自已安装包自己的 oh-package.json5，取不到返回空串。
+function ohPackageLicense(pkg) {
+  const manifest = path.join(ROOT, 'oh_modules', ...pkg.split('/'), 'oh-package.json5');
+  try {
+    const match = fs.readFileSync(manifest, 'utf8').match(/"license"\s*:\s*"([^"]+)"/);
+    return match ? match[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 function collectOssComponents() {
   const items = [
     { name: 'mihomo (Clash Meta)', license: 'GPL-3.0', url: 'https://github.com/MetaCubeX/mihomo' },
@@ -199,7 +227,7 @@ function collectOssComponents() {
       const mod = parts[0];
       if (seen.has(mod.toLowerCase())) { continue; }
       seen.add(mod.toLowerCase());
-      items.push({ name: mod, license: parts[1], url: `https://${mod}` });
+      items.push({ name: mod, license: GO_MODULE_LICENSES[mod] ?? '', url: `https://${mod}` });
     }
   }
   const ohPkgPath = path.join(ROOT, 'oh-package.json5');
@@ -209,8 +237,15 @@ function collectOssComponents() {
       const pkg = match[1];
       if (pkg === 'modelVersion' || seen.has(pkg.toLowerCase())) { continue; }
       seen.add(pkg.toLowerCase());
-      items.push({ name: pkg, license: match[2], url: '' });
+      items.push({ name: pkg, license: ohPackageLicense(pkg), url: '' });
     }
+  }
+  const unknown = items.filter(item => item.license === '').map(item => item.name);
+  if (unknown.length > 0) {
+    if (STRICT) {
+      throw new Error(`以下依赖缺少许可证信息，请在 GO_MODULE_LICENSES 中登记：${unknown.join(', ')}`);
+    }
+    console.warn(`警告：以下依赖缺少许可证信息，关于页将显示为未知：${unknown.join(', ')}`);
   }
   return items;
 }
