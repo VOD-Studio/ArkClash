@@ -907,7 +907,7 @@ export struct LogsPage {
         })
       }
       .width('100%')
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 4 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 14, bottom: 6 })
 
       if (this.logView === 'core' && this.settings.saved.captureLogs && this.recordCount > 0 &&
         (!this.conn.coreReady || this.streamState === 'failed' || this.streamState === 'retrying')) {

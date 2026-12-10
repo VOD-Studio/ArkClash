@@ -669,7 +669,7 @@ export struct AddedRulesPage {
       ProfileRuleOptions({ standard: this.standard(), globals: this.settings.rules,
         ruleSets: this.ruleSets, saving: this.saving, onGlobalRules: (): void => this.onGlobalRules(),
         onChange: (next: ProfileAddedRules): void => { this.commit(next.rules, false, next); } })
-        .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
+        .margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16 })
     }
   }
 
