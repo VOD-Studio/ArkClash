@@ -106,6 +106,18 @@ export class DashboardDrag {
     this.commit = commit;
   }
 
+  // 页面卸载时无刷新清理：不调用 animateTo 或 flushUIUpdates，并令挂起的起摆与落定回调失效。
+  detach(): void {
+    this.jiggleGeneration++;
+    this.jiggling.clear();
+    this.reset();
+    this.motions.forEach((motion: DashboardCardMotion): void => {
+      motion.tilt = 0;
+    });
+    this.ui = undefined;
+    this.scroller = undefined;
+  }
+
   // 增量同步编辑态摆动：已在摆动的卡片不打断重置，避免松手后整页跳角；关闭动效时全部归零。
   jiggle(cards: string[], editing: boolean, animated: boolean): void {
     const ui = this.ui;

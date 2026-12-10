@@ -169,8 +169,7 @@ export struct HomePage {
       this.jiggleTimer = -1;
     }
     this.pendingOrder = undefined;
-    this.drag.jiggle([], false, false);
-    this.drag.reset();
+    this.drag.detach();
     if (this.closeTimer !== -1) {
       clearTimeout(this.closeTimer);
       this.closeTimer = -1;
@@ -221,6 +220,7 @@ export struct HomePage {
     if (this.jiggleTimer !== -1) { return; }
     this.jiggleTimer = setTimeout((): void => {
       this.jiggleTimer = -1;
+      if (!this.appeared) { return; }
       this.drag.jiggle(this.displayedCards, this.editing && this.visible,
         !this.reduceMotion && animationsEnabled(this.context));
     }, 0);
@@ -230,9 +230,9 @@ export struct HomePage {
   updateDisplayedCards(): void {
     if (!this.savingCards) {
       this.pendingOrder = undefined;
-    this.drag.jiggle([], false, false);
-    this.drag.reset();
+      this.drag.reset();
       this.displayedCards = this.settings.cards;
+      this.scheduleJiggle();
     }
   }
 

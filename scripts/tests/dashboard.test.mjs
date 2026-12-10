@@ -463,6 +463,49 @@ try {
   assert.equal(dragEvents[0].param.duration, 0);
   pendingEnter();
   assert.equal(dragEvents.length, 1, '退出编辑态后过期起摆回调不得重开无限动画');
+  // 卸载清理（detach）：不触发 animateTo/flushUIUpdates，并失效挂起的起摆与落定回调。
+  drag.jiggle(['groups', 'lanp'], true, true);
+  const detachEnter = dragEvents.at(-1).param.onFinish;
+  drag.pickUp('groups', ['groups', 'lanp'], 90, 200, 12, { top: 80, bottom: 720 }, true);
+  drag.drop();
+  const detachDrop = dragEvents.findLast((ev) => typeof ev.param.onFinish === 'function').param.onFinish;
+  dragEvents.length = 0;
+  const flushesBeforeDetach = uiFlushes;
+  drag.detach();
+  assert.equal(dragEvents.length, 0, 'detach 不得触发 animateTo');
+  assert.equal(uiFlushes, flushesBeforeDetach, 'detach 不得调用 flushUIUpdates');
+  assert.equal(drag.activeId, '');
+  assert.equal(drag.motion('groups').tilt, 0);
+  assert.equal(drag.motion('lanp').tilt, 0);
+  detachEnter();
+  detachDrop();
+  drag.jiggle(['groups'], true, true);
+  assert.equal(dragEvents.length, 0, 'detach 后过期回调和后续 jiggle 均应被忽略');
+
+  // 静态契约：HomePage 的 @Monitor 回调与 aboutToDisappear 不得同步调用 flushUIUpdates 或 drag.jiggle。
+  const homePageSource = await fs.readFile(path.join(homeSource, 'HomePage.ets'), 'utf8');
+  const extractBody = (src, startIndex) => {
+    const open = src.indexOf('{', startIndex);
+    assert.ok(open !== -1);
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+      if (src[i] === '{') { depth++; }
+      else if (src[i] === '}') {
+        depth--;
+        if (depth === 0) { return src.slice(open, i + 1); }
+      }
+    }
+    throw new Error('unterminated block');
+  };
+  for (const match of homePageSource.matchAll(/@Monitor\([^)]*\)\s+[A-Za-z0-9_]+\s*\([^)]*\)[^{]*\{/g)) {
+    const body = extractBody(homePageSource, match.index);
+    assert.equal(/UIUtils\.flushUIUpdates\s*\(/.test(body), false, `@Monitor 禁止同步 flushUIUpdates: ${match[0]}`);
+    assert.equal(/\.jiggle\s*\(/.test(body), false, `@Monitor 禁止直接调用 drag.jiggle: ${match[0]}`);
+  }
+  const disappearMatch = homePageSource.match(/aboutToDisappear\s*\(\s*\)[^{]*\{/);
+  assert.ok(disappearMatch);
+  assert.equal(/\.jiggle\s*\(/.test(extractBody(homePageSource, disappearMatch.index)), false,
+    'aboutToDisappear 应通过 detach 无刷新清理，不调用 drag.jiggle');
 
   await fresh.commit({ cards: [] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), []);
