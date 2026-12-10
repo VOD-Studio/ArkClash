@@ -205,10 +205,11 @@ func TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback(t *test
 				Outbounds: []NamedUsage{{Name: "旧版节点", Upload: 5, Download: 45}},
 				Domains:   []NamedUsage{{Name: "legacy.example", Upload: 5, Download: 45}},
 			},
-			// 同一 UTC 日已有小时明细，不能再重复计入旧版天明细。
+			// 升级当天已落盘的旧版按天明细应与升级后的新增小时明细合并，不能因当日产生新小时而丢失。
 			{
 				Day:       utcDay,
-				Outbounds: []NamedUsage{{Name: "重复旧节点", Upload: 999, Download: 999}},
+				Outbounds: []NamedUsage{{Name: "升级前节点", Upload: 15, Download: 35}},
+				Domains:   []NamedUsage{{Name: "pre-upgrade.example", Upload: 15, Download: 35}},
 			},
 		},
 	}
@@ -250,14 +251,25 @@ func TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback(t *test
 	if err := json.Unmarshal(recToday.Body.Bytes(), &todayResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(todayResp.Outbounds) != 1 || todayResp.Outbounds[0].Name != "今日节点" || todayResp.Outbounds[0].Download != 180 {
+	todayNames := map[string]int64{}
+	for _, item := range todayResp.Outbounds {
+		todayNames[item.Name] = item.Upload + item.Download
+	}
+	if todayNames["今日节点"] != 200 || todayNames["升级前节点"] != 50 {
 		t.Fatalf("today outbounds = %+v", todayResp.Outbounds)
 	}
-	if len(todayResp.Domains) != 1 || todayResp.Domains[0].Name != "today.example" {
+	if _, leaked := todayNames["昨日节点"]; leaked {
+		t.Fatalf("yesterday hourly breakdown leaked into today window: %+v", todayResp.Outbounds)
+	}
+	todayDomains := map[string]int64{}
+	for _, item := range todayResp.Domains {
+		todayDomains[item.Name] = item.Upload + item.Download
+	}
+	if todayDomains["today.example"] != 200 || todayDomains["pre-upgrade.example"] != 50 {
 		t.Fatalf("today domains = %+v", todayResp.Domains)
 	}
 
-	// 查询 7 天窗口：包含没有小时明细的旧版天，但跳过已被小时明细覆盖的 utcDay。
+	// 查询 7 天窗口：完整保留旧版历史天明细、升级当日旧明细以及升级后的各小时明细。
 	recWeek := httptest.NewRecorder()
 	urlWeek := "/arkclash/usage/breakdown?startHour=" + strconv.FormatInt(todayStartHour-6*24, 10) + "&endHour=" + strconv.FormatInt(todayEndHour, 10)
 	r.ServeBreakdown(recWeek, httptest.NewRequest(http.MethodGet, urlWeek, nil))
@@ -272,10 +284,7 @@ func TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback(t *test
 	for _, item := range weekResp.Outbounds {
 		gotNames[item.Name] = item.Upload + item.Download
 	}
-	if gotNames["今日节点"] != 200 || gotNames["昨日节点"] != 100 || gotNames["旧版节点"] != 50 {
+	if gotNames["今日节点"] != 200 || gotNames["昨日节点"] != 100 || gotNames["旧版节点"] != 50 || gotNames["升级前节点"] != 50 {
 		t.Fatalf("week outbounds = %+v", weekResp.Outbounds)
-	}
-	if _, dup := gotNames["重复旧节点"]; dup {
-		t.Fatalf("legacy day overlapped with hourly breakdown was double counted: %+v", weekResp.Outbounds)
 	}
 }

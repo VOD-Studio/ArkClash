@@ -475,25 +475,15 @@ func (s *session) breakdown(startHour, endHour int64, outboundLimit, domainLimit
 	s.sampleLocked()
 	outbounds := make(map[string]trafficPair)
 	domains := make(map[string]trafficPair)
-	var coveredDays map[int64]struct{}
-	if len(s.legacyDays) > 0 {
-		coveredDays = make(map[int64]struct{}, len(s.hourBreakdowns))
-	}
 	for hour, acc := range s.hourBreakdowns {
-		if coveredDays != nil {
-			coveredDays[hour/24] = struct{}{}
-		}
 		if hour < startHour || hour >= endHour {
 			continue
 		}
 		mergeTrafficMap(outbounds, acc.outbounds)
 		mergeTrafficMap(domains, acc.domains)
 	}
-	// 升级前落盘的旧版按天明细仅在对应 UTC 日没有任何小时明细时作为兜底，避免重复累加。
+	// 新版记录器不会再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠，按重叠窗口直接合并以保留升级当日历史流量。
 	for day, acc := range s.legacyDays {
-		if _, covered := coveredDays[day]; covered {
-			continue
-		}
 		dayStart := day * 24
 		dayEnd := dayStart + 24
 		if dayEnd <= startHour || dayStart >= endHour {

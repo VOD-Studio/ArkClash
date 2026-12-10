@@ -2213,6 +2213,35 @@ test('TrafficUsage 非 UTC 跨日与夏令时 23/25 小时切换日严格按本�
     assert.equal(fall.total, 100);
     assert.deepEqual(plain(fall.outbounds), [{ name: 'DST-Fall', upload: 40, download: 60 }]);
   `);
+
+  // 3. Asia/Kolkata (UTC+5:30) 半小时偏移时区：分柱与明细统一按小时桶起始时刻归属，跨零点边界不重不漏且总计一致。
+  runInTz('Asia/Kolkata', `
+    const now = Date.parse('2026-12-09T12:00:00+05:30');
+    const win = trafficRangeWindow('today', now);
+    assert.equal(win.endHour - win.startHour, 24);
+    const prevOverlap = win.startHour - 1; // 18:00Z，起始时刻在本地 23:30（归属前一天）
+    const firstToday = win.startHour;      // 19:00Z，起始时刻在本地 00:30（归属今天）
+    const lastToday = win.endHour - 1;     // 次日 18:00Z，起始时刻在本地 23:30（归属今天）
+    const nextDay = win.endHour;           // 次日 19:00Z，起始时刻在本地次日 00:30（归属明天）
+    const report = trafficRangeReport(
+      [
+        { hour: prevOverlap, upload: 900, download: 900 },
+        { hour: firstToday, upload: 12, download: 88 },
+        { hour: lastToday, upload: 30, download: 70 },
+        { hour: nextDay, upload: 800, download: 800 }
+      ],
+      [
+        { hour: prevOverlap, outbounds: [{ name: '昨日节点', upload: 900, download: 900 }], domains: [] },
+        { hour: firstToday, outbounds: [{ name: '印度今日', upload: 12, download: 88 }], domains: [] },
+        { hour: lastToday, outbounds: [{ name: '印度今日', upload: 30, download: 70 }], domains: [] },
+        { hour: nextDay, outbounds: [{ name: '明日节点', upload: 800, download: 800 }], domains: [] }
+      ],
+      'today',
+      now
+    );
+    assert.equal(report.total, 200);
+    assert.deepEqual(plain(report.outbounds), [{ name: '印度今日', upload: 42, download: 158 }]);
+  `);
 });
 
 test('TrafficUsage 轻量推送不替首页拉取明细，仅统计页按需按本地窗口拉取并在修订变化时刷新', async () => {

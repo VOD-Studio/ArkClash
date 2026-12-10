@@ -267,19 +267,14 @@ function aggregateBreakdowns(
   limit: number
 ): TrafficNamedUsage[] {
   const totals: Map<string, TrafficNamedUsage> = new Map<string, TrafficNamedUsage>();
-  const coveredDays: Set<number> = new Set<number>();
   for (const entry of hourBreakdowns) {
-    coveredDays.add(Math.floor(entry.hour / 24));
     if (entry.hour < startHour || entry.hour >= endHour) {
       continue;
     }
     mergeNamedUsage(totals, pickHour(entry));
   }
-  // 升级前落盘的旧版按 UTC 日明细仅在对应 UTC 日没有任何小时明细时兜底，避免重复累加。
+  // 新版记录器不再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠，按重叠窗口直接合并以保留升级当日历史流量。
   for (const entry of legacyDays) {
-    if (coveredDays.has(entry.day)) {
-      continue;
-    }
     const dayStart = entry.day * 24;
     const dayEnd = dayStart + 24;
     if (dayEnd <= startHour || dayStart >= endHour) {
