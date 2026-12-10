@@ -47,10 +47,13 @@ type Settings struct {
 }
 
 type Metadata struct {
-	Version       int   `json:"version"`
-	Managed       bool  `json:"managed"`
-	LastAttemptAt int64 `json:"lastAttemptAt"`
-	LastUpdatedAt int64 `json:"lastUpdatedAt,omitempty"`
+	Version       int    `json:"version"`
+	Managed       bool   `json:"managed"`
+	LastAttemptAt int64  `json:"lastAttemptAt"`
+	LastUpdatedAt int64  `json:"lastUpdatedAt,omitempty"`
+	ETag          string `json:"etag,omitempty"`
+	ETagURL       string `json:"etagUrl,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
 }
 
 func DefaultSettings() Settings {
@@ -123,13 +126,27 @@ func decodeGeoJSON(data []byte, value any) error {
 }
 
 func geoRequiredFields(data []byte, fields ...string) bool {
+	return geoAllowedFields(data, fields, nil)
+}
+
+func geoAllowedFields(data []byte, required []string, optional []string) bool {
 	var values map[string]json.RawMessage
-	if json.Unmarshal(data, &values) != nil || len(values) != len(fields) {
+	if json.Unmarshal(data, &values) != nil {
 		return false
 	}
-	for _, field := range fields {
+	allowed := make(map[string]struct{}, len(required)+len(optional))
+	for _, field := range required {
 		value, ok := values[field]
 		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return false
+		}
+		allowed[field] = struct{}{}
+	}
+	for _, field := range optional {
+		allowed[field] = struct{}{}
+	}
+	for key, value := range values {
+		if _, ok := allowed[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return false
 		}
 	}
@@ -201,10 +218,14 @@ func readGeoMetadata(home string, id ResourceID) (Metadata, error) {
 		return Metadata{}, errors.New("geo_io")
 	}
 	var metadata Metadata
-	validFields := geoRequiredFields(data, "version", "managed", "lastAttemptAt") ||
-		geoRequiredFields(data, "version", "managed", "lastAttemptAt", "lastUpdatedAt")
+	validFields := geoAllowedFields(data,
+		[]string{"version", "managed", "lastAttemptAt"},
+		[]string{"lastUpdatedAt", "etag", "etagUrl", "sha256"},
+	)
 	if !validFields || decodeGeoJSON(data, &metadata) != nil ||
-		metadata.Version != 1 || metadata.LastAttemptAt < 0 || metadata.LastUpdatedAt < 0 {
+		metadata.Version != 1 || metadata.LastAttemptAt < 0 || metadata.LastUpdatedAt < 0 ||
+		len(metadata.ETag) > 512 || len(metadata.ETagURL) > 2048 ||
+		(metadata.SHA256 != "" && len(metadata.SHA256) != 64) {
 		return Metadata{}, errors.New("geo_metadata_invalid")
 	}
 	return metadata, nil

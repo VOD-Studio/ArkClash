@@ -86,7 +86,15 @@ func TestGeoSettingsAndFixedPathContract(t *testing.T) {
 
 func TestGeoMetadataRoundTripWithLastUpdatedAt(t *testing.T) {
 	home := t.TempDir()
-	want := Metadata{Version: 1, Managed: true, LastAttemptAt: 1700000100000, LastUpdatedAt: 1700000100000}
+	want := Metadata{
+		Version:       1,
+		Managed:       true,
+		LastAttemptAt: 1700000100000,
+		LastUpdatedAt: 1700000100000,
+		ETag:          `"0x8DF56A97B3B29E8"`,
+		ETagURL:       "https://example.com/geoip.metadb",
+		SHA256:        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}
 	if err := writeGeoMetadata(home, MMDB, want); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +106,7 @@ func TestGeoMetadataRoundTripWithLastUpdatedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy, err := readGeoMetadata(home, ASN)
-	if err != nil || !legacy.Managed || legacy.LastAttemptAt != 1700000000000 || legacy.LastUpdatedAt != 0 {
+	if err != nil || !legacy.Managed || legacy.LastAttemptAt != 1700000000000 || legacy.LastUpdatedAt != 0 || legacy.ETag != "" {
 		t.Fatalf("legacy metadata=%+v err=%v", legacy, err)
 	}
 	if err := os.WriteFile(geoMetadataPath(home, GeoIP), []byte(`{"version":1,"managed":true,"lastAttemptAt":1,"extra":2}`), 0600); err != nil {
