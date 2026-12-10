@@ -90,6 +90,72 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.7.1](https://github.com/VOD-Studio/ArkClash/compare/v0.7.0...v0.7.1) (2026-12-10)
+
+
+### 新增功能
+
+* **dashboard:** 未连接时出口卡片直连探测并展示当前网络 IP、类型与质量 ([30e3b76](https://github.com/VOD-Studio/ArkClash/commit/30e3b760cc2435533444007cf9fde342e26ff9f9))
+* **home:** 将局域网共享卡片合并到内网 IP 卡片 ([0df9163](https://github.com/VOD-Studio/ArkClash/commit/0df916342cf5e6ec160b240b1bfd7f00a651ae57))
+* **profiles:** 配置详情展示规则与外部集合并支持刷新 ([422e7db](https://github.com/VOD-Studio/ArkClash/commit/422e7db11eeb10c2ec474ab34756d913b59805d7))
+* **resources:** 支持 Geo 更新间隔设置并展示集合自动刷新周期 ([0d866c8](https://github.com/VOD-Studio/ArkClash/commit/0d866c8d33e8d0b78e6d5f7987125db9c27a18f1))
+* **resources:** 支持点击 Geo 项弹窗改地址与单独更新，并修复内核就绪态无法点更新 ([7d2be3a](https://github.com/VOD-Studio/ArkClash/commit/7d2be3abb19508ac8ee2896ceab52b8c1b7fe4a5))
+
+
+### 体验优化
+
+* **geo:** 接入 ETag 304、HTTP/2、Range 断点续传并轻量化无描述 MMDB 校验 ([a2d90e6](https://github.com/VOD-Studio/ArkClash/commit/a2d90e6d83a02b6b988048cf252e9aba271eea03))
+* **home:** 优化仪表盘滚动掉帧并替换每帧重排的原生分段组件 ([b7a2e3a](https://github.com/VOD-Studio/ArkClash/commit/b7a2e3ad1b5b4e74bdd93573088645a34ba6ebf7))
+* **profiles:** 修复配置详情页滚动与刷新掉帧问题 ([2d1d6b6](https://github.com/VOD-Studio/ArkClash/commit/2d1d6b6bbd475d1017315f6d43629104162dd6f6))
+
+
+### 问题修复
+
+* 0.7.1 内核 provider 解析修复、动效与交互体验优化 ([a545f99](https://github.com/VOD-Studio/ArkClash/commit/a545f99ec2c9c4befd5c35184c0c8b7c4cd97b3f))
+* **about:** 开源许可列表使用实际 SPDX 许可证而非依赖版本号，并补齐生成校验 ([e42c667](https://github.com/VOD-Studio/ArkClash/commit/e42c6677e007577e23066cef58e8a26225395f56))
+* **core:** OwnRequestConn 保留 UDP 连接的 PacketConn 接口修复 provider 解析 ([34366bf](https://github.com/VOD-Studio/ArkClash/commit/34366bf9e6e9cef775c420167785fa3836544197))
+* **core:** 优化 DNS 规则集异步加载顺序、更新清缓存与 IPv4 TUN 屏蔽 Fake-IPv6 ([48893b8](https://github.com/VOD-Studio/ArkClash/commit/48893b805b3a327c7a321615fc5896bdaa47cd50))
+* **core:** 默认启用统一延迟并在测速链接弹窗增加常用预设 ([edef25c](https://github.com/VOD-Studio/ArkClash/commit/edef25c9efaba3e8a8bdbbb46687151ca986d35d))
+* **diagnostics:** 拨号失败写入请求历史并在内核侧持久化清空记录 ([638898e](https://github.com/VOD-Studio/ArkClash/commit/638898e438c2df8bc358b0b9511c9033590d24aa))
+* **geo:** 断点续传校验 Content-Range 尾端与总字节数，拒绝不完整的 206 响应 ([f241b04](https://github.com/VOD-Studio/ArkClash/commit/f241b04c2d4379f4072a0dffddb9ef5cf3c22ee8))
+* **home:** 仪表盘连接失败改为轻提示并移除状态行重试布局 ([7b4e35e](https://github.com/VOD-Studio/ArkClash/commit/7b4e35ec217958cbf55fc7e844eb25e8bb804960))
+* **home:** 修复 settings.cards 监听回调同步刷新导致启动闪退 ([7b0b5cf](https://github.com/VOD-Studio/ArkClash/commit/7b0b5cfff80eab305b18711fe100ea30689d46e9))
+* **home:** 修复编辑组件拖拽层级遮挡、浮起脱节与摆动重置问题 ([7528b82](https://github.com/VOD-Studio/ArkClash/commit/7528b8293db571727f0e177a6eef5af10bb2fe36))
+* **home:** 服务探测按统一延迟剔除握手耗时并支持逐项流式显示 ([fdd7a26](https://github.com/VOD-Studio/ArkClash/commit/fdd7a267b5e3430314d34f74e0b91174da17303c))
+* **i18n:** 英文下 select 类型代理组显示为 Selector ([abfe217](https://github.com/VOD-Studio/ArkClash/commit/abfe2178e4b4cb0538bc4d76271698e4f5ec5d64)), closes [#169](https://github.com/VOD-Studio/ArkClash/issues/169)
+* **profiles:** 动态注入内核版本号到默认订阅 User-Agent 以兼容 Hysteria2 与 AnyTLS 面板过滤 ([60d5d20](https://github.com/VOD-Studio/ArkClash/commit/60d5d2037dfdb31047973aa70dde036bf19a5461))
+* **profiles:** 统一配置详情卡片排版并将外部资源移至底部且全部更新一齐进入刷新态 ([e1bd93d](https://github.com/VOD-Studio/ArkClash/commit/e1bd93dc0ad16aebc6976936359114984d03df78))
+* **profiles:** 配置排序卡片圆角与裁切移至 ListItem 消除拖拽四角底影 ([3677433](https://github.com/VOD-Studio/ArkClash/commit/3677433ca2941b36693b8f7611e04183e854dd11))
+* **profiles:** 重整配置排序抽屉卡片样式并修复拖拽残留与裁切 ([2c87617](https://github.com/VOD-Studio/ArkClash/commit/2c876178e202a9538c47046a776a9d893179721d))
+* **proxies:** 仪表盘与代理页共享节点测速缓存与显示口径 ([61a0ef2](https://github.com/VOD-Studio/ArkClash/commit/61a0ef2feb0fbc217e63f515f0e38f156ad8829e))
+* **proxies:** 优化分组折叠动画中途反切与拖动打断的连续性 ([2bc99ce](https://github.com/VOD-Studio/ArkClash/commit/2bc99ce329649380349eb9ca8df9dd3276c2a1fe))
+* **proxies:** 修复离屏配置变化切页节点跳变与底部展开立即拖动截断 ([c796b5f](https://github.com/VOD-Studio/ArkClash/commit/c796b5f65ecac10745771354788d764fee215fa8))
+* **proxies:** 恢复代理分组展开后自动吸附到页面标题下方 ([74159fb](https://github.com/VOD-Studio/ArkClash/commit/74159fb6b88656aa493845b9bdd9678ac5bb4df8))
+* **proxies:** 消除分组展开收起的首帧卡顿、二段跳动与拖动错位 ([e499e0e](https://github.com/VOD-Studio/ArkClash/commit/e499e0e77b8cad6a208e9135d9919ab6ce09a902))
+* **resources:** Geo 四项并行更新并修正加载态与更新时间显示 ([22d28d1](https://github.com/VOD-Studio/ArkClash/commit/22d28d1bd08dc77c0c19f8b9fcbba90c10da1271))
+* **resources:** 代理集合与规则集合空状态统一复用 EmptyState 组件 ([6ce01ca](https://github.com/VOD-Studio/ArkClash/commit/6ce01ca2cf71f274e00b6719c5dbe30fd8daab94))
+* **resources:** 修复集合页作用域、顶部刷新按钮可用性与行刷新布局抖动 ([9897561](https://github.com/VOD-Studio/ArkClash/commit/98975619acaa1a172e1f121e80f26bf7bb394d67))
+* **resources:** 兼容无描述 MMDB 校验、改为空闲超时、持久化更新时间并精简 Geo 加载态 ([c81dc1a](https://github.com/VOD-Studio/ArkClash/commit/c81dc1a4c79917444edfca87e95e9f089cbb6929))
+* **resources:** 重整内核与资源页 Geo 展开区及更新操作栏排版 ([4d9b789](https://github.com/VOD-Studio/ArkClash/commit/4d9b7894b079d64b386346c8724e3a61845811a3))
+* **tools:** 发版构建自动刷新贡献回顾内置数据 ([2149c2b](https://github.com/VOD-Studio/ArkClash/commit/2149c2b35ee65b679578561f08df721f59637c4b))
+* **tools:** 短输入抽屉打开即聚焦并完整抬升到软键盘上方 ([f4e5b58](https://github.com/VOD-Studio/ArkClash/commit/f4e5b5859e138fa71b28ad98227f35786cb34c92))
+* **traffic:** 修复按出口重复计数与 Repeat 刷新失效，补齐地区徽标、占比与切换动效 ([c10566e](https://github.com/VOD-Studio/ArkClash/commit/c10566e7c71bc2ba0d6fde61070e9224558dffc7))
+* **traffic:** 离线回退聚合旧版按天明细时按未覆盖小时流量占比折算，与内核口径一致 ([49084be](https://github.com/VOD-Studio/ArkClash/commit/49084be8d6f0fcee2544b9e90601d41e8937d6a5))
+* **ui:** Geo 单项编辑改为精简居中弹窗与多行文本域 ([5d398d8](https://github.com/VOD-Studio/ArkClash/commit/5d398d8659932d7c5899c9d37d64cb5e9f1b4e5c))
+* **ui:** 为搜索栏在 systemMaterial 内层补充按钮底色以与相邻操作键一致 ([6d0de7e](https://github.com/VOD-Studio/ArkClash/commit/6d0de7e7cdf9ef1c489524d179e6e71663a1dac3))
+* **ui:** 切换系统语言后代理组标题同步刷新翻译 ([f53d016](https://github.com/VOD-Studio/ArkClash/commit/f53d016c59c65969e0544a1742c8a0ca86e9b037))
+* **ui:** 增大各筛选栏顶部留白以避开沉浸标题栏渐变模糊层 ([7d3fb38](https://github.com/VOD-Studio/ArkClash/commit/7d3fb38ee0b5ceb8796bd85c56ecd980758ee8e8))
+* **ui:** 改用无交互 Scroll 测量自然高度，消除展开面板收起后回弹空白 ([bf225b9](https://github.com/VOD-Studio/ArkClash/commit/bf225b9d48df2dc2c685b59d7b89000b9b143dc5))
+* **ui:** 移除配置排序抽屉标题与行左侧的底块图标 ([2c4d614](https://github.com/VOD-Studio/ArkClash/commit/2c4d6146233c99bc7108df40dcf46b01499fdcea))
+* **ui:** 筛选栏磨砂底延伸到标题区背后，消除标题与筛选栏之间漏出正文的缝隙 ([b668943](https://github.com/VOD-Studio/ArkClash/commit/b668943af9a6eedbdacd94eefe636b085348044b))
+* **ui:** 统一标题栏搜索键与收起键底色与其余操作按钮一致 ([95ec716](https://github.com/VOD-Studio/ArkClash/commit/95ec7169303a0efe921873083ec4147a6b5d4509))
+* **ui:** 统一首页编辑键与搜索关闭键底色，消除搜索展开时的微缩关闭图标 ([2fe72ff](https://github.com/VOD-Studio/ArkClash/commit/2fe72ff24215ed32442faf658a9852d37f42d3af))
+* **ui:** 网络页协议栈补上 Mips 选项 ([c8c916e](https://github.com/VOD-Studio/ArkClash/commit/c8c916e4ff4a270d577c7a618c6d8b5d664325d3)), closes [#170](https://github.com/VOD-Studio/ArkClash/issues/170)
+* **usage:** 合并升级当日旧版按天明细与新增小时明细避免丢失历史流量 ([a1615ae](https://github.com/VOD-Studio/ArkClash/commit/a1615ae1d322c34e1859bfc8e516b3a561c8714e))
+* **usage:** 按本地时区小时窗口聚合明细并精简推送负载 ([9172156](https://github.com/VOD-Studio/ArkClash/commit/9172156677ab91fa16821a9199ccac079517d45e))
+* **usage:** 离开或重置统计页时复位在途标记以允许立即重拉明细 ([cfc7dc0](https://github.com/VOD-Studio/ArkClash/commit/cfc7dc086c68ae34e6f63774f5827c69603d1ac6))
+* **vpn:** 鸿蒙移除不可用的 system/mixed TUN 协议栈并自动回退到 gVisor ([4e62d8b](https://github.com/VOD-Studio/ArkClash/commit/4e62d8bfd09c8572bcef096194c8499b1b4e7511))
+
 ## [0.7.0](https://github.com/VOD-Studio/ArkClash/compare/v0.6.9...v0.7.0) (2026-12-08)
 
 
