@@ -128,6 +128,8 @@ export struct HomePage {
   private jiggleTimer: number = -1;
   private appeared: boolean = false;
   private savingCards: boolean = false;
+  private savingReorder: boolean = false;
+  private pendingOrder: string[] | undefined = undefined;
   private recoveryShown: boolean = false;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
@@ -166,6 +168,8 @@ export struct HomePage {
       clearTimeout(this.jiggleTimer);
       this.jiggleTimer = -1;
     }
+    this.pendingOrder = undefined;
+    this.drag.jiggle([], false, false);
     this.drag.reset();
     if (this.closeTimer !== -1) {
       clearTimeout(this.closeTimer);
@@ -225,13 +229,22 @@ export struct HomePage {
   @Monitor('settings.cards')
   updateDisplayedCards(): void {
     if (!this.savingCards) {
-      this.drag.reset();
+      this.pendingOrder = undefined;
+    this.drag.jiggle([], false, false);
+    this.drag.reset();
       this.displayedCards = this.settings.cards;
     }
   }
 
   private presentCards(): void {
     const cards = this.settings.cards;
+    // 拖动落定已乐观更新顺序，保存成功且内容未变时不再重复赋值，避免再次触发摆动重排。
+    if (cards.join() === this.displayedCards.join()) {
+      return;
+    }
+    if (this.drag.activeId !== '') {
+      this.drag.reset();
+    }
     if (!this.appeared || !this.visible || !this.editing || this.reduceMotion || this.displayedCards.length === 0) {
       this.displayedCards = cards;
       return;
@@ -288,6 +301,7 @@ export struct HomePage {
         this.recoveryShown = false;
         if (!this.appeared || !this.visible || this.settings.saving) { return; }
         if (choice === 'discard') {
+          this.pendingOrder = undefined;
           this.settings.discardDraft();
           this.setEditing(nextEditing);
         } else if (choice === 'retry') {
@@ -303,12 +317,13 @@ export struct HomePage {
     return !this.settings.saving && !this.loadingSettings && (this.settings.ready || this.settings.failure !== '');
   }
 
-  private async saveCards(cards: string[]): Promise<boolean> {
-    if (!this.appeared || !this.visible || !this.editing || this.settings.saving || this.savingCards ||
-      this.settings.hasDraft) {
+  private async saveCards(cards: string[], fromReorder: boolean = false): Promise<boolean> {
+    if (!this.appeared || (!fromReorder && (!this.visible || !this.editing)) || this.settings.saving ||
+      this.savingCards || this.settings.hasDraft) {
       return false;
     }
     this.savingCards = true;
+    this.savingReorder = fromReorder;
     try {
       await this.settings.commit({ cards: cards }, this.settings.revision);
       return true;
@@ -316,7 +331,15 @@ export struct HomePage {
       return false;
     } finally {
       this.savingCards = false;
-      this.presentCards();
+      this.savingReorder = false;
+      const pending = this.pendingOrder;
+      this.pendingOrder = undefined;
+      if (pending !== undefined && this.appeared && !this.settings.hasDraft &&
+        pending.join() !== this.settings.cards.join()) {
+        this.saveCards(pending, true);
+      } else {
+        this.presentCards();
+      }
     }
   }
 
@@ -383,9 +406,16 @@ export struct HomePage {
   }
 
   private pickUp(id: string, event: GestureEvent): void {
-    if (!this.editing || !this.visible || this.settings.saving || this.savingCards || this.settings.hasDraft ||
+    if (!this.editing || !this.visible || (!this.settings.saving && this.settings.hasDraft) ||
       event.fingerList.length === 0) {
       return;
+    }
+    if ((this.settings.saving || this.savingCards) && !this.savingReorder) {
+      return;
+    }
+    // 上一张卡还在松手回落尾声时立即落定，避免连续拖动吞掉下一次长按。
+    if (this.drag.isSettling()) {
+      this.drag.finish();
     }
     const page = this.getUIContext().getComponentUtils().getRectangleById(PAGE_ID);
     const top = this.getUIContext().px2vp(page.windowOffset.y);
@@ -406,12 +436,16 @@ export struct HomePage {
     }
   }
 
-  // 拖动落定：先按新顺序呈现，再保存；保存失败时 presentCards 会退回原顺序。
+  // 拖动落定：先按新顺序呈现，再保存；前一次排序仍在落盘时合并最新顺序，保存失败时 presentCards 退回原顺序。
   private reorder(cards: string[]): void {
     this.scheduleJiggle();
     if (cards.join() === this.displayedCards.join()) { return; }
     this.displayedCards = cards;
-    this.saveCards(cards);
+    if (this.settings.saving || this.savingCards) {
+      this.pendingOrder = cards;
+      return;
+    }
+    this.saveCards(cards, true);
   }
 
   private availableCards(): string[] {
@@ -445,7 +479,7 @@ export struct HomePage {
         .enabled(!this.editing)
       if (this.editing) {
         DashboardGrip()
-          .opacity(this.drag.motion(id).lifted ? 0 : 1)
+          .opacity(this.drag.motion(id).controlsHidden ? 0 : 1)
           .position({ x: '100%', y: 0 })
           .markAnchor({ x: '100%', y: 0 })
           .translate({ x: -11.5, y: 17 })
@@ -464,7 +498,7 @@ export struct HomePage {
         .accessibilityText($r('app.string.dash_remove'))
         .position({ x: 0, y: 0 })
         .translate({ x: -9.5, y: -9.5 })
-        .opacity(this.drag.motion(id).lifted ? 0 : 1)
+        .opacity(this.drag.motion(id).controlsHidden ? 0 : 1)
         .onClick((): void => {
           if (this.drag.activeId !== '') { return; }
           this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
@@ -709,11 +743,13 @@ export struct HomePage {
               .id(dashboardCardNodeId(id))
               .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
               .translate({ x: this.drag.motion(id).x, y: this.drag.motion(id).y })
-              .zIndex(this.drag.activeId === id ? 1 : 0)
+              .zIndex(this.drag.motion(id).raised ? 10 : 0)
           }, (id: string): string => id)
         }
         .width('100%')
         .id(DASHBOARD_GRID_ID)
+        // 卡片网格始终高于其后的添加按钮，拖到底部时浮起卡片不被虚线框压住。
+        .zIndex(1)
         if (this.editing) {
           this.AddButton()
         }
