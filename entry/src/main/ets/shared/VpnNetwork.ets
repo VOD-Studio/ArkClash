@@ -2,7 +2,11 @@ export const TUN_IPV4 = '172.19.0.1';
 export const TUN_IPV4_DNS = '172.19.0.2';
 export const TUN_IPV6 = 'fdfe:dcba:9876::1';
 export const TUN_IPV6_DNS = 'fdfe:dcba:9876::2';
-export const TUN_STACKS: string[] = ['gvisor', 'system', 'mixed', 'mips'];
+// 鸿蒙上本应用经 protectProcessNet 与 blockedApplications 排除出 VPN 且禁用 netlink，
+// system/mixed 协议栈依赖本地 TCP 监听回环接管，会导致外部 App TCP 无法完成握手；
+// 仅保留纯用户态协议栈 gVisor 与 Mips，历史配置中的 system/mixed 自动迁移为 gvisor。
+export const TUN_STACKS: string[] = ['gvisor', 'mips'];
+const LEGACY_UNSUPPORTED_TUN_STACKS: string[] = ['system', 'mixed'];
 export const TUN_CONGESTION_CONTROLLERS: string[] = ['cubic', 'reno', 'bbr', 'bbr3'];
 export const MAX_TUN_MTU = 1500;
 export const MAX_ROUTE_ENTRIES = 64;
@@ -115,7 +119,8 @@ export function normalizeVpnNetworkSettings(raw: VpnNetworkSnapshot | undefined,
   if (raw === undefined) {
     return settings;
   }
-  settings.stack = raw.stack ?? settings.stack;
+  const rawStack = raw.stack ?? settings.stack;
+  settings.stack = LEGACY_UNSUPPORTED_TUN_STACKS.includes(rawStack) ? 'gvisor' : rawStack;
   settings.ipv6 = raw.ipv6 ?? settings.ipv6;
   settings.dnsHijacking = raw.dnsHijacking ?? settings.dnsHijacking;
   settings.mtu = raw.mtu ?? settings.mtu;

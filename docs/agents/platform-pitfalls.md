@@ -87,3 +87,10 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - **做法**：`SourceCodeEditor` 通过 `abilityManager.isEmbeddedUIExtensionSupported()` 动态分流：支持设备上走 `EmbeddedComponent` + `SourceEditorExtensionAbility` 独立进程，关闭即退出进程回收 ArkWeb；手机端自动回退至同进程 `SourceCodeWebView` 并启用 `WebDestroyMode.FAST_MODE`、`deleteJavaScriptRegister`、`removeCache(true)`、`terminateRenderProcess()` 与 `trimMemoryByPressureLevel(CRITICAL)`（[ADR-0053](../adr/0053-memory-footprint-and-isolated-source-editor.md)）。
 - **复查**：升级系统或新增多进程 UI 能力时，先在手机真机核对 `isEmbeddedUIExtensionSupported()` 与实际 PID，再确认 `Runtime.ets` 的非核心进程取证逻辑覆盖新增扩展进程。
 
+## 9. TUN `system` / `mixed` 协议栈在鸿蒙上无法转发外部 App TCP
+
+- **现象**：切换协议栈为 `mixed` 或 `system` 并连接 VPN 后，VPN 图标在线、UDP/QUIC（`mixed` 下由 gVisor 处理）有零星流量，但外部应用的所有 TCP 连接均无响应/超时，`ArkClashCore` 日志中看不到任何外部 App 的 `[TCP]` 入站连接；切回 `gVisor` 后立刻恢复。
+- **原因**：`sing-tun` 的 `system` 栈（及 `mixed` 栈的 TCP 部分）会在 VPN 进程内监听 `172.19.0.1:<port>`，将 TUN 收到的 TCP SYN 改写为 `172.19.0.2:<natPort> -> 172.19.0.1:<port>` 后写回 TUN，依赖系统内核完成本地 TCP 三次握手。但在鸿蒙上本应用已通过 `protectProcessNet()` 和 `blockedApplications` 排除出 VPN（见第 2 条）且禁用 `netlink`/`SO_BINDTODEVICE`（见第 4 条），系统策略路由不会把本进程的回包送回 TUN，导致 TCP 握手全部丢失。
+- **做法**：`shared/VpnNetwork.ets` 与 `NetworkPage.ets` 仅提供纯用户态协议栈 `gVisor` 与 `Mips`（`TUN_STACKS = ['gvisor', 'mips']`），历史已保存的 `system`/`mixed` 在归一化时自动迁移为 `gvisor`；同时 `core/cmd/clash/lib.go` 的 `ArkClashAttachTun` 在 `ohos` 构建下对 `system`/`mixed` 兜底回退为 `gvisor`。
+- **复查**：若未来升级鸿蒙系统或 `sing-tun` 拟重新评估 `system`/`mixed`，必须在真机上用浏览器打开 HTTPS 站点，确认 `make log` 中出现外部应用的 `[TCP]` 入站连接并在后台保活与切网后仍不中断。
+

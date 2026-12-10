@@ -20,6 +20,7 @@ import "C"
 import (
 	"encoding/json"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -139,6 +140,12 @@ func ArkClashAttachTun(fd C.int, optionsJSON, bootID, profile *C.char, configRev
 	var network engine.TunNetworkOptions
 	if err := json.Unmarshal([]byte(C.GoString(optionsJSON)), &network); err != nil {
 		return errorString(err)
+	}
+	// 鸿蒙上 VPN 进程受 protectProcessNet 与 blockedApplications 隔离且禁用 netlink，
+	// system/mixed 协议栈无法完成本地 TCP 回环握手，入口兜底回退到纯用户态 gVisor。
+	switch strings.ToLower(network.Stack) {
+	case "system", "mixed":
+		network.Stack = "gvisor"
 	}
 	return errorString(runtimeEngine.AttachTun(int(fd), network, engine.AttachIdentity{
 		BootID: C.GoString(bootID), Profile: C.GoString(profile), ConfigRevision: uint64(configRevision),
