@@ -23,17 +23,15 @@ function providerErrorLabel(code: string): ResourceStr {
   }
 }
 
-/** 配置详情内的规则与外部集合卡片：展示规则计数、运行中集合与自动刷新周期，支持单项与一键刷新。 */
+/** 配置详情底部的外部资源区块：按实际内容标明「规则集合 / 代理集合 / 外部资源」，与上方卡片统一字号尺度。 */
 @ComponentV2
 export struct ProfileProvidersCard {
   @Local private appStyle: AppearanceState = appAppearance;
-  @Param rulesCount: number = -1;
   @Param staticRuleProviders: number = 0;
   @Param staticProxyProviders: number = 0;
   @Param isRunningProfile: boolean = false;
   @Param connected: boolean = false;
   @Param providers: RuntimeProviderItem[] = [];
-  @Param providersLoading: boolean = false;
   @Param batchUpdating: boolean = false;
   @Param updatingKeys: string[] = [];
   @Param now: number = 0;
@@ -50,6 +48,28 @@ export struct ProfileProvidersCard {
       }
     }
     return total;
+  }
+
+  private hasMixedKinds(): boolean {
+    return this.liveCount('proxy') > 0 && this.liveCount('rule') > 0;
+  }
+
+  private sectionTitle(): string {
+    const context = this.getUIContext();
+    const ruleCount = this.isRunningProfile && this.providers.length > 0 ?
+      this.liveCount('rule') : this.staticRuleProviders;
+    const proxyCount = this.isRunningProfile && this.providers.length > 0 ?
+      this.liveCount('proxy') : this.staticProxyProviders;
+    let base: Resource = $r('app.string.profile_detail_rules_section');
+    if (ruleCount > 0 && proxyCount === 0) {
+      base = $r('app.string.provider_rule_title');
+    } else if (proxyCount > 0 && ruleCount === 0) {
+      base = $r('app.string.provider_proxy_title');
+    }
+    const total = ruleCount + proxyCount;
+    return total > 0 ?
+      `${uiResourceText(context, base)} · ${uiResourceText(context, $r('app.string.dns_override_count', total))}` :
+      uiResourceText(context, base);
   }
 
   private hasUpdatable(): boolean {
@@ -84,36 +104,21 @@ export struct ProfileProvidersCard {
     return this.providers.slice(0, COLLAPSED_PROVIDER_LIMIT);
   }
 
-  private summaryText(): string {
-    const context = this.getUIContext();
-    const parts: string[] = [];
-    if (this.rulesCount >= 0) {
-      parts.push(uiResourceText(context, $r('app.string.provider_rule_count', this.rulesCount)));
-    }
-    const ruleProviderCount = this.isRunningProfile && !this.providersLoading ?
-      this.liveCount('rule') : this.staticRuleProviders;
-    const proxyProviderCount = this.isRunningProfile && !this.providersLoading ?
-      this.liveCount('proxy') : this.staticProxyProviders;
-    if (ruleProviderCount > 0) {
-      parts.push(uiResourceText(context, $r('app.string.profile_detail_rule_sets_count', ruleProviderCount)));
-    }
-    if (proxyProviderCount > 0) {
-      parts.push(uiResourceText(context, $r('app.string.profile_detail_proxy_sets_count', proxyProviderCount)));
-    }
-    return parts.length > 0 ? parts.join(' · ') : '—';
-  }
-
   private badgeText(item: RuntimeProviderItem): string {
     const context = this.getUIContext();
-    const kindText = uiResourceText(context,
-      item.kind === 'proxy' ? $r('app.string.profile_detail_kind_proxy') : $r('app.string.profile_detail_kind_rule'));
     let vehicleRes: Resource = $r('app.string.provider_vehicle_inline');
     if (item.vehicleType === 'http') {
       vehicleRes = $r('app.string.provider_vehicle_http');
     } else if (item.vehicleType === 'file') {
       vehicleRes = $r('app.string.provider_vehicle_file');
     }
-    return `${kindText} · ${uiResourceText(context, vehicleRes)}`;
+    const vehicleText = uiResourceText(context, vehicleRes);
+    if (!this.hasMixedKinds()) {
+      return vehicleText;
+    }
+    const kindText = uiResourceText(context,
+      item.kind === 'proxy' ? $r('app.string.profile_detail_kind_proxy') : $r('app.string.profile_detail_kind_rule'));
+    return `${kindText} · ${vehicleText}`;
   }
 
   private providerMetaText(item: RuntimeProviderItem): string {
@@ -149,18 +154,17 @@ export struct ProfileProvidersCard {
         Row({ space: 8 }) {
           Text(item.name)
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14.5)
+            .fontSize(15)
             .lineHeight(20)
-            .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           Text(this.badgeText(item))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(11.5)
+            .fontSize(12)
             .fontColor($r('sys.color.font_secondary'))
-            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
             .backgroundColor(this.appStyle.palette.surfaceBlock)
             .borderRadius(8)
             .maxLines(1)
@@ -170,8 +174,8 @@ export struct ProfileProvidersCard {
 
         Text(this.providerMetaText(item))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12.5)
-          .lineHeight(17)
+          .fontSize(13)
+          .lineHeight(18)
           .fontFeature('"tnum" on')
           .fontColor($r('sys.color.font_secondary'))
           .maxLines(1)
@@ -181,8 +185,8 @@ export struct ProfileProvidersCard {
         if (item.error !== '') {
           Text(providerErrorLabel(item.error))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
+            .fontSize(12.5)
+            .lineHeight(17)
             .fontColor($r('app.color.status_error'))
             .width('100%')
         }
@@ -203,7 +207,7 @@ export struct ProfileProvidersCard {
               SymbolIcon({
                 symbol: $r('sys.symbol.arrow_clockwise'),
                 iconSize: 16,
-                iconColor: this.connected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary')
+                iconColor: this.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary')
               })
             }
             .width(36)
@@ -219,134 +223,123 @@ export struct ProfileProvidersCard {
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 56 })
+    .constraintSize({ minHeight: 58 })
     .padding({ left: 16, right: 12, top: 10, bottom: 10 })
     .alignItems(VerticalAlign.Center)
   }
 
   build() {
-    Column() {
+    Column({ space: 8 }) {
       Row({ space: 12 }) {
-        Column({ space: 2 }) {
-          Text($r('app.string.profile_detail_rules_section'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(16)
-            .lineHeight(22)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-          Text(this.summaryText())
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12.5)
-            .lineHeight(17)
-            .fontFeature('"tnum" on')
-            .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+        Text(this.sectionTitle())
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .lineHeight(18)
+          .fontWeight(600)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
 
         if (this.isRunningProfile && this.hasUpdatable()) {
-          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
-            Row({ space: 5 }) {
-              Stack() {
-                if (this.anyBusy()) {
-                  LoadingProgress()
-                    .width(14)
-                    .height(14)
-                    .color(this.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
-                } else {
-                  SymbolIcon({
-                    symbol: $r('sys.symbol.arrow_2_circlepath'),
-                    iconSize: 14,
-                    iconColor: this.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary')
-                  })
-                }
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.anyBusy()) {
+              LoadingProgress()
+                .width(17)
+                .height(17)
+                .color(this.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+                .accessibilityText($r('app.string.provider_updating'))
+            } else {
+              Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+                SymbolIcon({
+                  symbol: $r('sys.symbol.arrow_clockwise'),
+                  iconSize: 17,
+                  iconColor: this.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary')
+                })
               }
-              .width(15)
-              .height(15)
-              Text($r('app.string.action_update_all'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .fontWeight(600)
-                .fontColor(this.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
-                .maxLines(1)
+              .width(32)
+              .height(32)
+              .backgroundColor(Color.Transparent)
+              .accessibilityText($r('app.string.action_update_all'))
+              .onClick((): void => { this.onRefreshAll(); })
             }
-            .alignItems(VerticalAlign.Center)
           }
+          .width(32)
           .height(32)
-          .padding({ left: 12, right: 12 })
-          .backgroundColor(this.connected ? this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
-          .enabled(!this.anyBusy())
-          .onClick((): void => { this.onRefreshAll(); })
+          .flexShrink(0)
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+      .padding({ left: 4, right: 4, top: 4 })
       .alignItems(VerticalAlign.Center)
 
-      if (this.isRunningProfile && this.providers.length > 0) {
-        if (!this.connected && this.hasUpdatable()) {
-          this.Separator()
-          Text($r('app.string.profile_detail_providers_connect_hint'))
+      Column() {
+        if (this.isRunningProfile && this.providers.length > 0) {
+          if (!this.connected && this.hasUpdatable()) {
+            Text($r('app.string.profile_detail_providers_connect_hint'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(18)
+              .fontColor($r('sys.color.font_secondary'))
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            this.Separator()
+          }
+
+          ForEach(this.visibleProviders(), (item: RuntimeProviderItem, index: number) => {
+            if (index > 0) {
+              this.Separator()
+            }
+            this.ProviderRow(item)
+          }, (item: RuntimeProviderItem): string =>
+            `${runtimeProviderKey(item.kind, item.name)}:${item.count}:${item.updatedAt}:${item.intervalSeconds}:${item.phase}:${item.error}`)
+
+          if (this.providers.length > COLLAPSED_PROVIDER_LIMIT) {
+            this.Separator()
+            Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+              Row({ space: 6 }) {
+                Text(this.expanded ?
+                  $r('app.string.profile_detail_providers_collapse') :
+                  $r('app.string.profile_detail_providers_expand', this.providers.length))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.appStyle.palette.brand)
+                ExpandChevron({
+                  expanded: this.expanded,
+                  reduceMotion: this.reduceMotion,
+                  iconSize: 12,
+                  iconColor: this.appStyle.palette.brand
+                })
+              }
+              .width('100%')
+              .height(44)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+            }
+            .width('100%')
+            .padding(0)
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .onClick((): void => { this.expanded = !this.expanded; })
+          }
+        } else {
+          Text($r('app.string.profile_detail_providers_inactive_hint'))
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12.5)
+            .fontSize(13)
             .lineHeight(18)
             .fontColor($r('sys.color.font_secondary'))
             .width('100%')
-            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
         }
-
-        ForEach(this.visibleProviders(), (item: RuntimeProviderItem) => {
-          this.Separator()
-          this.ProviderRow(item)
-        }, (item: RuntimeProviderItem): string =>
-          `${runtimeProviderKey(item.kind, item.name)}:${item.count}:${item.updatedAt}:${item.intervalSeconds}:${item.phase}:${item.error}`)
-
-        if (this.providers.length > COLLAPSED_PROVIDER_LIMIT) {
-          this.Separator()
-          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-            Row({ space: 6 }) {
-              Text(this.expanded ?
-                $r('app.string.profile_detail_providers_collapse') :
-                $r('app.string.profile_detail_providers_expand', this.providers.length))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.appStyle.palette.brand)
-              ExpandChevron({
-                expanded: this.expanded,
-                reduceMotion: this.reduceMotion,
-                iconSize: 13,
-                iconColor: this.appStyle.palette.brand
-              })
-            }
-            .width('100%')
-            .height(44)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .padding(0)
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .onClick((): void => { this.expanded = !this.expanded; })
-        }
-      } else if (!this.isRunningProfile && (this.staticRuleProviders > 0 || this.staticProxyProviders > 0)) {
-        this.Separator()
-        Text($r('app.string.profile_detail_providers_inactive_hint'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 14 })
       }
+      .width('100%')
+      .borderRadius(DETAIL_CARD_RADIUS)
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .clip(true)
     }
     .width('100%')
-    .borderRadius(DETAIL_CARD_RADIUS)
-    .backgroundColor(this.appStyle.palette.cardBackground)
-    .clip(true)
+    .alignItems(HorizontalAlign.Start)
   }
 }

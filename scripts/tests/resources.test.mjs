@@ -1328,3 +1328,58 @@ test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性�
     assert.equal(h.sockets[0].active, false);
   });
 });
+
+test('refreshAllRemote 点击后全部待刷新项同时进入更新态并按 4 路并发逐项落定', async () => {
+  await withDir(async filesDir => {
+    const h = makeRuntimeProvidersHarness(filesDir);
+    const items = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'].map(name => ({
+      kind: 'rule', name, vehicleType: 'http', count: 10, updatedAt: 1000, intervalSeconds: 86400,
+      behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: ''
+    }));
+    const snap = { bootId: 'boot-batch', configRevision: 1, profile: 'p1', revision: 1, items };
+    h.server.get = async () => JSON.stringify(snap);
+    h.store.load(h.context);
+    h.store.setVisible(true, 'resources');
+    h.store.setConnection(true, true, 'boot-batch', 1);
+    await untilResource(() => h.store.loaded);
+
+    let rev = 2;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers = new Map();
+    h.server.update = async body => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => resolvers.set(body.name, resolve));
+      inFlight--;
+      return JSON.stringify({
+        ...snap,
+        revision: rev++,
+        items: items.map(item => item.name === body.name ? { ...item, updatedAt: 2000, outcome: 'updated' } : item)
+      });
+    };
+
+    const batch = h.store.refreshAllRemote('rule');
+    await untilResource(() => resolvers.size === 4);
+    // 全部 6 项在点击瞬间已同时进入 updating，而不是仅前 4 项转圈。
+    assert.equal(h.store.ruleItems.every(row => row.phase === 'updating'), true);
+    assert.equal(maxInFlight, 4);
+
+    // 放行第一项后，该项立即落回 idle，其余 5 项仍保持 updating。
+    resolvers.get('r1')();
+    await untilResource(() => h.store.ruleItems.find(row => row.name === 'r1').phase === 'idle');
+    assert.equal(h.store.ruleItems.filter(row => row.phase === 'updating').length, 5);
+
+    while (resolvers.size > 0) {
+      const pending = Array.from(resolvers.entries());
+      resolvers.clear();
+      for (const [, done] of pending) { done(); }
+      await new Promise(r => setTimeout(r, 10));
+    }
+    await batch;
+    assert.equal(h.store.bulkRefreshing, false);
+    assert.equal(h.store.ruleItems.every(row => row.phase === 'idle'), true);
+    assert.equal(h.store.notice?.completed, 6);
+    assert.equal(h.store.notice?.failed, 0);
+  });
+});

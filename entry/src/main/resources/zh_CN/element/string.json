@@ -8254,7 +8254,7 @@
     },
     {
       "name": "profile_detail_rules_section",
-      "value": "规则与集合"
+      "value": "外部资源"
     },
     {
       "name": "profile_detail_rule_sets_count",
@@ -8266,11 +8266,11 @@
     },
     {
       "name": "profile_detail_providers_inactive_hint",
-      "value": "启用并连接此配置后，可在此查看并刷新外部集合。"
+      "value": "启用并连接此配置后，可在此查看并刷新外部资源。"
     },
     {
       "name": "profile_detail_providers_connect_hint",
-      "value": "连接代理后可刷新远程集合。"
+      "value": "连接代理后可刷新远程资源。"
     },
     {
       "name": "profile_detail_providers_expand",

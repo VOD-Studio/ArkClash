@@ -305,22 +305,24 @@ export class RuntimeProvidersStore {
   }
 
   private async refreshProviderInternal(kind: RuntimeProviderKind, name: string,
-    emitSingleNotice: boolean): Promise<'updated' | 'unchanged' | 'failed' | 'skipped'> {
+    emitSingleNotice: boolean, alreadyQueued: boolean = false): Promise<'updated' | 'unchanged' | 'failed' | 'skipped'> {
     if (!this.canRefreshRemote) {
       return 'skipped';
     }
     const key = runtimeProviderKey(kind, name);
-    if (this.isBusy(kind, name)) {
+    if (!alreadyQueued && this.isBusy(kind, name)) {
       return 'skipped';
     }
     const generation = this.generation;
     const bootId = this.bootId;
     const configRevision = this.configRevision;
-    this.pendingKeys.add(key);
-    const row = this.rowsByKey.get(key);
-    if (row !== undefined) {
-      row.phase = 'updating';
-      row.error = '';
+    if (!alreadyQueued) {
+      this.pendingKeys.add(key);
+      const row = this.rowsByKey.get(key);
+      if (row !== undefined) {
+        row.phase = 'updating';
+        row.error = '';
+      }
     }
     try {
       const snapshot = await updateRuntimeProvider(this.filesDir, bootId, configRevision, kind, name);
@@ -391,18 +393,30 @@ export class RuntimeProvidersStore {
     const bootId = this.bootId;
     const configRevision = this.configRevision;
     this.bulkRefreshing = true;
+    const batchKeys: string[] = [];
+    // 点击全部更新时立即让所有待刷新的集合一齐进入刷新态，逐个完成后各自落回最新结果。
+    for (const target of targets) {
+      const key = runtimeProviderKey(target.kind, target.name);
+      batchKeys.push(key);
+      this.pendingKeys.add(key);
+      const row = this.rowsByKey.get(key);
+      if (row !== undefined) {
+        row.phase = 'updating';
+        row.error = '';
+      }
+    }
     let completed = 0;
     let failed = 0;
     let cursor = 0;
-    // 批量刷新限制并发为 3，兼顾多集合更新速度并避免瞬时压垮控制器与网络。
-    const workerCount = Math.min(3, targets.length);
+    // 网络请求保持 4 路并发上限，兼顾多集合更新速度并避免瞬时压垮控制器与内存。
+    const workerCount = Math.min(4, targets.length);
     const runWorker = async (): Promise<void> => {
       while (cursor < targets.length) {
         if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
           return;
         }
         const target = targets[cursor++];
-        const outcome = await this.refreshProviderInternal(target.kind, target.name, false);
+        const outcome = await this.refreshProviderInternal(target.kind, target.name, false, true);
         if (outcome === 'updated' || outcome === 'unchanged') {
           completed++;
         } else if (outcome === 'failed') {
@@ -429,6 +443,14 @@ export class RuntimeProvidersStore {
       }
     } finally {
       if (generation === this.generation && bootId === this.bootId && configRevision === this.configRevision) {
+        for (const key of batchKeys) {
+          if (this.pendingKeys.delete(key)) {
+            const row = this.rowsByKey.get(key);
+            if (row !== undefined && row.phase === 'updating') {
+              row.phase = 'idle';
+            }
+          }
+        }
         this.bulkRefreshing = false;
       }
     }

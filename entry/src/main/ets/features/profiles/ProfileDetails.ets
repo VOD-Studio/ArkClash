@@ -276,16 +276,20 @@ export struct ProfileDetails {
     this.batchUpdating = true;
     const bootId = this.conn.bootId;
     const configRev = this.conn.configRevision;
+    // 全部目标一齐进入刷新态，底层以 4 路并发拉取并在单项完成后各自落回最新时间。
+    this.updatingKeys = targets.map((item: RuntimeProviderItem): string => runtimeProviderKey(item.kind, item.name));
     let succeeded = 0;
     let failed = 0;
-    try {
-      for (const item of targets) {
+    let cursor = 0;
+    const workerCount = Math.min(4, targets.length);
+    const runWorker = async (): Promise<void> => {
+      while (cursor < targets.length) {
         if (!this.visible || !this.isRunningProfile || !this.conn.connected ||
           this.conn.bootId !== bootId || this.conn.configRevision !== configRev) {
-          break;
+          return;
         }
+        const item = targets[cursor++];
         const key = runtimeProviderKey(item.kind, item.name);
-        this.setUpdatingKey(key, true);
         try {
           const snapshot = await updateRuntimeProvider(this.filesDir(), bootId, configRev, item.kind, item.name);
           this.applyProvidersSnapshot(snapshot);
@@ -298,11 +302,19 @@ export struct ProfileDetails {
           }
         }
       }
+    };
+    try {
+      const workers: Promise<void>[] = [];
+      for (let i = 0; i < workerCount; i++) {
+        workers.push(runWorker());
+      }
+      await Promise.all(workers);
       if (this.visible && (succeeded > 0 || failed > 0)) {
         this.toast($r('app.string.provider_batch_result', succeeded, failed));
       }
     } finally {
       if (this.visible) {
+        this.updatingKeys = [];
         this.batchUpdating = false;
       }
     }
@@ -388,7 +400,8 @@ export struct ProfileDetails {
     const order: string[] = ['hero'];
     if (this.item.state.error !== undefined) { order.push('error'); }
     if (this.hasUsage) { order.push('usage'); }
-    order.push('stats', 'providers', 'info', 'actions');
+    order.push('stats', 'info', 'actions');
+    if (this.hasProvidersSection()) { order.push('providers'); }
     return order;
   }
 
@@ -643,6 +656,13 @@ export struct ProfileDetails {
     .width('100%')
   }
 
+  private hasProvidersSection(): boolean {
+    if (this.isRunningProfile) {
+      return this.providers.length > 0;
+    }
+    return (this.details?.ruleProviders ?? 0) > 0 || (this.details?.proxyProviders ?? 0) > 0;
+  }
+
   @Builder
   LinkRow() {
     Row({ space: 12 }) {
@@ -656,8 +676,8 @@ export struct ProfileDetails {
       // 只露出主机名：完整订阅地址带鉴权参数，截图分享时容易泄露，点按整行复制完整地址。
       Text(hostOf(this.item.url) || '—')
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(14)
-        .lineHeight(20)
+        .fontSize(13)
+        .lineHeight(18)
         .fontColor($r('sys.color.font_secondary'))
         .textAlign(TextAlign.End)
         .maxLines(1)
@@ -697,6 +717,11 @@ export struct ProfileDetails {
         DetailInfoRow({ icon: $r('sys.symbol.arrow_2_circlepath'), label: $r('app.string.field_auto_update'),
           value: this.intervalText })
       }
+      if (this.details?.rules !== undefined) {
+        this.Separator(48)
+        DetailInfoRow({ icon: $r('sys.symbol.list_bullet'), label: $r('app.string.dash_rules'),
+          value: $r('app.string.tools_count_rules', this.details.rules) })
+      }
     }
     .width('100%')
     .borderRadius(DETAIL_CARD_RADIUS)
@@ -710,16 +735,16 @@ export struct ProfileDetails {
       if (this.item.isSubscription) {
         DetailAction({ icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.action_update'),
           busy: this.item.updating, onTap: (): void => { this.refreshProfile(); } })
-        this.Separator(62)
+        this.Separator(48)
       }
       DetailAction({ icon: $r('sys.symbol.doc_plaintext'), label: $r('app.string.profile_source_preview'),
         busy: this.loadingSource, onTap: (): void => { this.openSource(); } })
       if (this.runtimePreviewAvailable) {
-        this.Separator(62)
+        this.Separator(48)
         DetailAction({ icon: $r('sys.symbol.layer'), label: $r('app.string.profile_runtime_preview'),
           onTap: (): void => this.onRuntimePreview() })
       }
-      this.Separator(62)
+      this.Separator(48)
       DetailAction({ icon: $r('sys.symbol.pencil_line'), label: $r('app.string.action_edit'),
         onTap: (): void => this.onEdit() })
     }
@@ -758,27 +783,6 @@ export struct ProfileDetails {
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(this.enterAnimation('stats'))
-        Column() {
-          ProfileProvidersCard({
-            rulesCount: this.details?.rules ?? -1,
-            staticRuleProviders: this.details?.ruleProviders ?? 0,
-            staticProxyProviders: this.details?.proxyProviders ?? 0,
-            isRunningProfile: this.isRunningProfile,
-            connected: this.conn.connected && !this.conn.busy,
-            providers: this.providers,
-            providersLoading: this.providersLoading,
-            batchUpdating: this.batchUpdating,
-            updatingKeys: this.updatingKeys,
-            now: this.clock,
-            reduceMotion: this.reduceMotion,
-            onRefreshOne: (provider: RuntimeProviderItem): void => { this.refreshProvider(provider); },
-            onRefreshAll: (): void => { this.refreshAllProviders(); }
-          })
-        }
-          .width('100%')
-          .opacity(this.entered ? 1 : 0)
-          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-          .animation(this.enterAnimation('providers'))
         Column() { this.Info() }
           .width('100%')
           .opacity(this.entered ? 1 : 0)
@@ -789,6 +793,27 @@ export struct ProfileDetails {
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(this.enterAnimation('actions'))
+        if (this.hasProvidersSection()) {
+          Column() {
+            ProfileProvidersCard({
+              staticRuleProviders: this.details?.ruleProviders ?? 0,
+              staticProxyProviders: this.details?.proxyProviders ?? 0,
+              isRunningProfile: this.isRunningProfile,
+              connected: this.conn.connected && !this.conn.busy,
+              providers: this.providers,
+              batchUpdating: this.batchUpdating,
+              updatingKeys: this.updatingKeys,
+              now: this.clock,
+              reduceMotion: this.reduceMotion,
+              onRefreshOne: (provider: RuntimeProviderItem): void => { this.refreshProvider(provider); },
+              onRefreshAll: (): void => { this.refreshAllProviders(); }
+            })
+          }
+            .width('100%')
+            .opacity(this.entered ? 1 : 0)
+            .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+            .animation(this.enterAnimation('providers'))
+        }
       }
       .width('100%')
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 32 })
