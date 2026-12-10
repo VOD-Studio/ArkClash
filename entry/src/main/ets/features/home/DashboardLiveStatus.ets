@@ -261,18 +261,25 @@ export struct DashboardLiveStatus {
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        SymbolIcon({ symbol: this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
-          !this.conn.coreReady ? $r('sys.symbol.exclamationmark_circle') :
-          this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'), iconSize: HEADER_ICON_SIZE, iconColor: this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary') })
-        if (this.statusCount > 0) {
-          Text(this.statusCount.toString()).fontSize(9).fontWeight(600)
-            .fontColor(this.appStyle.palette.onBrand).backgroundColor(this.appStyle.palette.brand)
-            .borderRadius(8).padding({ left: 4, right: 4, top: 1, bottom: 1 }).offset({ x: 6, y: -4 })
+      Stack() {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          SymbolIcon({ symbol: this.conn.coreStarting ? $r('sys.symbol.waveform_path_ecg_square') :
+            !this.conn.coreReady ? $r('sys.symbol.exclamationmark_circle') :
+            this.downloads.length > 0 ? $r('sys.symbol.arrow_down_to_line') : $r('sys.symbol.checkmark_circle'), iconSize: HEADER_ICON_SIZE, iconColor: this.conn.coreReady ? this.appStyle.palette.brand : $r('sys.color.icon_primary') })
+          if (this.statusCount > 0) {
+            Text(this.statusCount.toString()).fontSize(9).fontWeight(600)
+              .fontColor(this.appStyle.palette.onBrand).backgroundColor(this.appStyle.palette.brand)
+              .borderRadius(8).padding({ left: 4, right: 4, top: 1, bottom: 1 }).offset({ x: 6, y: -4 })
+          }
         }
       }
+      .width('100%')
+      .height('100%')
+      .borderRadius(20)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
     }
     .attributeModifier(HEADER_ACTION)
+    .backgroundColor(Color.Transparent)
     .systemMaterial(this.appStyle.headerMaterial())
     // 抽屉打开期间保持挂载，通知清零时抽屉不会被连带关掉。
     .visibility(this.noticeCount > 0 || this.expanded ? Visibility.Visible : Visibility.None)

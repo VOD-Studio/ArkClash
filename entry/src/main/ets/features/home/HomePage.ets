@@ -833,22 +833,37 @@ export struct HomePage {
           DashboardLiveStatus({ visible: this.visible && !this.editing,
             onOpenResources: (): void => { if (!this.editing) { this.onOpenResources(); } } })
           Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            Stack() {
+              SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('sys.color.comp_background_tertiary'))
           }
           .attributeModifier(HEADER_ACTION)
+          .backgroundColor(Color.Transparent)
+          .clip(true)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText($r('app.string.dash_records'))
           .onClick((): void => { if (!this.editing) { this.onOpenDiagnostic('live'); } })
+          // 内层补底色：ArkUI 响应式更新重跑 systemMaterial 时会清掉 Button 自身底色，导致编辑键比相邻键更白。
           Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.pencil_line'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            Stack() {
+              SymbolIcon({ symbol: $r('sys.symbol.pencil_line'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+                .opacity(this.canEditCards() ? 1 : 0.4)
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('sys.color.comp_background_tertiary'))
           }
           .attributeModifier(HEADER_ACTION)
+          .backgroundColor(Color.Transparent)
+          .clip(true)
           .systemMaterial(this.appStyle.headerMaterial())
-          .enabled(this.canEditCards())
           .accessibilityText(uiResourceText(this.getUIContext(),
             !this.settings.ready && this.settings.failure !== '' ? $r('app.string.dash_retry') :
               $r('app.string.dash_edit_cards')))
-          .onClick((): void => { if (!this.editing) { this.editCards(); } })
+          .onClick((): void => { if (!this.editing && this.canEditCards()) { this.editCards(); } })
         }
         .opacity(this.editing ? 0 : 1)
         .scale({ x: this.editing ? 0.88 : 1, y: this.editing ? 0.88 : 1 })
