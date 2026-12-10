@@ -417,70 +417,98 @@ export struct KernelResourcesPage {
 
   @Builder
   GeoExpandedBody() {
-    ForEach(this.store.items, (item: GeoResourceItem) => {
-      this.Rule()
-      Row({ space: 12 }) {
-        Text(this.geoItemLabel(item.id))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-        Text(this.geoItemSummary(item))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(13)
-          .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 48 })
-      .padding({ left: 16, right: 16 })
-      .alignItems(VerticalAlign.Center)
-    }, (item: GeoResourceItem): string => item.id)
+    // 展开内容收进内嵌浅底区块，与同卡片内的「代理集合」「规则集合」区分层级；
+    // 底部把自动更新开关与手动更新胶囊按钮合并到同一操作栏，避免两整行平铺显得空旷割裂。
+    Column() {
+      Column() {
+        ForEach(this.store.items, (item: GeoResourceItem, index: number) => {
+          if (index > 0) {
+            Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
+          }
+          Row({ space: 12 }) {
+            Text(this.geoItemLabel(item.id))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('sys.color.font_primary'))
+              .layoutWeight(1)
+            Text(this.geoItemSummary(item))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .fontFeature('"tnum" on')
+              .fontColor(item.phase === 'updating' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 42 })
+          .padding({ left: 14, right: 14 })
+          .alignItems(VerticalAlign.Center)
+        }, (item: GeoResourceItem): string => item.id)
 
-    this.Rule()
-    Row({ space: 12 }) {
-      Text($r('app.string.geo_auto_update'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .fontColor($r('sys.color.font_primary'))
-        .layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: this.store.settings.autoUpdate })
-        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.geo_auto_update')))
-        .selectedColor(this.appStyle.palette.brand)
-        .enabled(this.store.loaded && !this.store.saving)
-        .onChange((isOn: boolean): void => { this.toggleGeoAuto(isOn); })
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 54 })
-    .padding({ left: 16, right: 16 })
-
-    this.Rule()
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      Row({ space: 10 }) {
-        if (this.geoBusy) {
-          LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
-        } else {
-          SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 18, iconColor: this.appStyle.palette.brand })
+        if (this.store.items.length > 0) {
+          Divider().color(this.appStyle.palette.divider)
         }
-        Text($r('app.string.kernel_geo_update_now'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.appStyle.palette.brand)
+
+        Row({ space: 12 }) {
+          Row({ space: 8 }) {
+            Text($r('app.string.geo_auto_update'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.store.settings.autoUpdate })
+              .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.geo_auto_update')))
+              .selectedColor(this.appStyle.palette.brand)
+              .enabled(this.store.loaded && !this.store.saving)
+              .onChange((isOn: boolean): void => { this.toggleGeoAuto(isOn); })
+          }
           .layoutWeight(1)
-          .textAlign(TextAlign.Start)
+          .alignItems(VerticalAlign.Center)
+
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+            Row({ space: 6 }) {
+              Stack() {
+                if (this.geoBusy) {
+                  LoadingProgress().width(15).height(15).color(this.appStyle.palette.brand)
+                } else {
+                  SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 15,
+                    iconColor: this.appStyle.palette.brand })
+                }
+              }
+              .width(16)
+              .height(16)
+              Text($r('app.string.kernel_geo_update_now'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13.5)
+                .fontWeight(600)
+                .fontColor(this.appStyle.palette.brand)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(VerticalAlign.Center)
+          }
+          .height(36)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(this.appStyle.palette.brandSoft)
+          .enabled(!this.geoBusy)
+          .onClick((): void => { this.syncGeoNow(); })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 52 })
+        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .constraintSize({ minHeight: 52 })
-      .padding({ left: 16, right: 16 })
-      .alignItems(VerticalAlign.Center)
+      .borderRadius(12)
+      .clip(true)
+      .backgroundColor(this.appStyle.palette.surfaceBlock)
     }
     .width('100%')
-    .padding(0)
-    .borderRadius(0)
-    .backgroundColor(Color.Transparent)
-    .enabled(!this.geoBusy)
-    .onClick((): void => { this.syncGeoNow(); })
+    .padding({ left: 12, right: 12, bottom: 12 })
   }
 
   @Builder
