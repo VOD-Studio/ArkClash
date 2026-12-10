@@ -3,10 +3,10 @@ export const DEFAULT_DASHBOARD_CARDS: string[] = ['mode', 'services', 'exit', 'l
   'connections', 'memory'];
 export const LEGACY_DASHBOARD_CARDS: string[] = ['exit', 'lan', 'services', 'profile', 'groups', 'connections', 'memory'];
 export const DASHBOARD_CARDS: string[] = ['mode', 'services', 'exit', 'profile', 'groups', 'connections', 'vpn', 'lan',
-  'memory', 'traffic', 'lanp'];
+  'memory', 'traffic'];
 
 // 占半宽的卡片：相邻两张并排成一行，出口与内网 IP 占整行以完整显示地址与归属信息。
-const HALF_WIDTH_CARDS: string[] = ['profile', 'vpn', 'lanp'];
+const HALF_WIDTH_CARDS: string[] = ['profile', 'vpn'];
 
 export function dashboardCardHalf(id: string): boolean {
   return HALF_WIDTH_CARDS.includes(id);
@@ -101,7 +101,7 @@ const CARD_NAMES: Record<string, string> = {
   'profiles': 'profile', 'proxyGroups': 'groups', 'vpnButton': 'vpn', 'serviceStatus': 'services',
   'connectionStats': 'connections', 'intranetIp': 'lan', 'memoryInfo': 'memory',
   'connections': 'connections', 'requests': 'connections', 'dnsQueries': 'connections',
-  'trafficUsage': 'traffic', 'networkDetection': 'lan'
+  'trafficUsage': 'traffic', 'networkDetection': 'lan', 'lanp': 'lan'
 };
 
 export function dashboardCards(stored: string[]): string[] {
@@ -135,7 +135,6 @@ export function dashboardCardTitle(id: string): ResourceStr {
     case 'services': return $r('app.string.card_services');
     case 'connections': return $r('app.string.card_conn_stats');
     case 'lan': return $r('app.string.card_lan_ip');
-    case 'lanp': return $r('app.string.lan_proxy');
     case 'memory': return $r('app.string.card_memory');
     case 'traffic': return $r('app.string.card_traffic_usage');
     default: return id;
@@ -152,7 +151,6 @@ export function dashboardCardGlyph(id: string): string {
     case 'services': return 'verified';
     case 'connections': return 'connections';
     case 'lan': return 'devices';
-    case 'lanp': return 'wifi';
     case 'traffic': return 'usage';
     default: return 'memory';
   }

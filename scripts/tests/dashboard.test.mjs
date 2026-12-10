@@ -349,6 +349,9 @@ try {
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
+  assert.equal(layout.DASHBOARD_CARDS.includes('lanp'), false);
+  assert.deepEqual(plain(layout.dashboardCards(['lanp'])), ['lan']);
+  assert.deepEqual(plain(layout.dashboardCards(['lan', 'lanp'])), ['lan']);
   // 旧的速率卡丢弃、状态卡改为出口卡，出站模式卡保留。
   await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), ['exit', 'mode', 'groups']);
@@ -375,7 +378,7 @@ try {
   // DashboardDrag 动画事务验证：同步置顶、控件独立短促显隐、定长落定与增量摆动。
   const { DashboardDrag, DASHBOARD_GRID_ID, dashboardCardNodeId } = load(path.join(homeSource, 'DashboardDrag.ets'));
   const dragEvents = [];
-  const dragHeights = new Map([['groups', 200], ['lanp', 120], ['traffic', 130]]);
+  const dragHeights = new Map([['groups', 200], ['vpn', 120], ['traffic', 130]]);
   const dragUi = {
     px2vp: (v) => v,
     getComponentUtils: () => ({
@@ -399,7 +402,7 @@ try {
   const drag = new DashboardDrag();
   drag.attach(dragUi, dragScroller, (order) => { committed = order.slice(); });
   // 进入编辑态：平滑从 0° 起摆（非 duration:0 硬跳），完成后衔接无限往返摆动。
-  drag.jiggle(['groups', 'lanp', 'traffic'], true, true);
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
   assert.equal(dragEvents.length, 3);
   for (const ev of dragEvents) {
     assert.ok(ev.param.duration > 0 && ev.param.iterations === undefined);
@@ -408,7 +411,7 @@ try {
   assert.equal(dragEvents.at(-1).param.iterations, -1);
   // 再次对同一组卡片调 jiggle，不应打断或重开已有摆动。
   const beforeRepeatJiggle = dragEvents.length;
-  drag.jiggle(['groups', 'lanp', 'traffic'], true, true);
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
   assert.equal(dragEvents.length, beforeRepeatJiggle);
   // 抓起 traffic：raised 必须在进入任何 animateTo 之前同步置 true 并 flush，且控件隐藏与浮起弹簧分离。
   dragEvents.length = 0;
@@ -419,7 +422,7 @@ try {
     if (dragEvents.length === 0) { raisedBeforeFirstAnim = drag.motion('traffic').raised && uiFlushes > flushesPrePick; }
     origAnimateTo(param, cb);
   };
-  drag.pickUp('traffic', ['groups', 'traffic', 'lanp'], 180, 360, 12, { top: 80, bottom: 720 }, true);
+  drag.pickUp('traffic', ['groups', 'traffic', 'vpn'], 180, 360, 12, { top: 80, bottom: 720 }, true);
   dragUi.animateTo = origAnimateTo;
   assert.equal(raisedBeforeFirstAnim, true, 'zIndex 对应的 raised 必须在 animateTo 之前同步 flush');
   assert.equal(drag.activeId, 'traffic');
@@ -431,7 +434,7 @@ try {
   assert.equal(dragEvents[0].param.duration, 0);
   assert.ok(dragEvents[1].param.duration > 0 && dragEvents[1].param.duration <= 120);
   assert.equal(dragEvents[2].param.curve.kind, 'springMotion');
-  // 向下拖过 lanp 换位，松手走定长弹簧回落，期间保持置顶，落定同帧清零并提交新顺序。
+  // 向下拖过 vpn 换位，松手走定长弹簧回落，期间保持置顶，落定同帧清零并提交新顺序。
   drag.move(180, 480);
   dragEvents.length = 0;
   drag.drop();
@@ -445,15 +448,15 @@ try {
   assert.equal(drag.activeId, '');
   assert.equal(drag.isSettling(), false);
   assert.equal(drag.motion('traffic').raised, false);
-  assert.deepEqual(committed, ['groups', 'lanp', 'traffic']);
-  // 增量起摆：只恢复刚落定的 traffic，不打断 groups/lanp。
+  assert.deepEqual(committed, ['groups', 'vpn', 'traffic']);
+  // 增量起摆：只恢复刚落定的 traffic，不打断 groups/vpn。
   dragEvents.length = 0;
-  drag.jiggle(['groups', 'lanp', 'traffic'], true, true);
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
   assert.equal(dragEvents.length, 1);
   // 旧 drop 的 onFinish 晚到时不得误触发第二次提交或清除新状态。
-  drag.pickUp('lanp', ['groups', 'lanp', 'traffic'], 90, 360, 12, { top: 80, bottom: 720 }, true);
+  drag.pickUp('vpn', ['groups', 'vpn', 'traffic'], 90, 360, 12, { top: 80, bottom: 720 }, true);
   dropAnim.param.onFinish();
-  assert.equal(drag.activeId, 'lanp');
+  assert.equal(drag.activeId, 'vpn');
   // 退出编辑态：零时长终止全部摆动并失效尚未触发的起摆 onFinish。
   drag.reset();
   const pendingEnter = dragEvents[0].param.onFinish;
@@ -464,9 +467,9 @@ try {
   pendingEnter();
   assert.equal(dragEvents.length, 1, '退出编辑态后过期起摆回调不得重开无限动画');
   // 卸载清理（detach）：不触发 animateTo/flushUIUpdates，并失效挂起的起摆与落定回调。
-  drag.jiggle(['groups', 'lanp'], true, true);
+  drag.jiggle(['groups', 'vpn'], true, true);
   const detachEnter = dragEvents.at(-1).param.onFinish;
-  drag.pickUp('groups', ['groups', 'lanp'], 90, 200, 12, { top: 80, bottom: 720 }, true);
+  drag.pickUp('groups', ['groups', 'vpn'], 90, 200, 12, { top: 80, bottom: 720 }, true);
   drag.drop();
   const detachDrop = dragEvents.findLast((ev) => typeof ev.param.onFinish === 'function').param.onFinish;
   dragEvents.length = 0;
@@ -476,7 +479,7 @@ try {
   assert.equal(uiFlushes, flushesBeforeDetach, 'detach 不得调用 flushUIUpdates');
   assert.equal(drag.activeId, '');
   assert.equal(drag.motion('groups').tilt, 0);
-  assert.equal(drag.motion('lanp').tilt, 0);
+  assert.equal(drag.motion('vpn').tilt, 0);
   detachEnter();
   detachDrop();
   drag.jiggle(['groups'], true, true);

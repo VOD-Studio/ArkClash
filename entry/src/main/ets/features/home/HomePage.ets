@@ -8,7 +8,6 @@ import { DiagnosticFeedTarget } from '../../client/Diagnostics';
 import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
-import { DashboardLanProxy } from './DashboardLanProxy';
 import { dashboardCardHalf, DASHBOARD_CARDS } from './DashboardLayout';
 import { DASHBOARD_GRID_ID, DashboardDrag, dashboardCardNodeId } from './DashboardDrag';
 import { animationsEnabled } from '../../components/Motion';
@@ -567,8 +566,6 @@ export struct HomePage {
     } else if (id === 'lan') {
       DashboardLan({ visible: this.visible, interactive: !this.editing,
         motionEnabled: this.visible && !this.reduceMotion, routeRevision: this.routeRevision })
-    } else if (id === 'lanp') {
-      DashboardLanProxy({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'memory') {
       DashboardMemory({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'traffic') {
@@ -706,7 +703,7 @@ export struct HomePage {
     if (dashboardCardHalf(id)) { return 138; }
     if (id === 'mode') { return 56; }
     if (id === 'exit') { return 138; }
-    if (id === 'lan') { return 104; }
+    if (id === 'lan') { return 175; }
     if (id === 'groups') { return 170; }
     if (id === 'connections') { return 188; }
     if (id === 'memory') { return 108; }
