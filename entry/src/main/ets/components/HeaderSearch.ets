@@ -148,95 +148,100 @@ export struct HeaderSearch {
         .hitTestBehavior(this.open ? HitTestMode.None : HitTestMode.Default)
 
       Row() {
-        Button({ type: ButtonType.Circle }) {
-          AppGlyph({
-            name: 'search', iconSize: this.open ? FIELD_ICON_SIZE : HEADER_ICON_SIZE, iconColor: this.searchIconColor()
-          })
-        }
-        .width(HEADER_ACTION_SIZE)
-        .height(HEADER_ACTION_SIZE)
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .stateEffect(!this.open)
-        .enabled(this.open || this.available)
-        .accessibilityText(uiResourceText(this.getUIContext(), this.open ? this.placeholder : this.searchLabel))
-        .onClick((): void => {
-          if (this.open) {
-            this.focusInput();
-          } else {
-            this.onOpen();
-          }
-        })
-
-        if (this.open) {
-          TextInput({ text: this.query, placeholder: this.placeholder })
-            .id(this.inputId)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .placeholderFont({ size: 15, family: this.appStyle.fontFamily })
-            .placeholderColor($r('sys.color.font_tertiary'))
-            .layoutWeight(1)
-            .height(HEADER_ACTION_SIZE)
-            .padding(0)
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .caretColor(this.appStyle.palette.brand)
-            .enterKeyType(EnterKeyType.Search)
-            .onChange((query: string): void => { this.onQuery(query); })
-            .onFocus((): void => { this.focused = true; })
-            .onBlur((): void => { this.focused = false; })
-            .onSubmit((): void => { this.dismissKeyboard(); })
-            .blur(this.inputBlur)
-            .onAppear((): void => {
-              // 挂载后的下一拍再要焦点，输入框此时才在焦点树里。
-              setTimeout((): void => { this.focusInput(); }, 0);
-              if (this.inputBlur > 0) {
-                this.getUIContext().animateTo({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }, (): void => {
-                  this.inputBlur = 0;
-                });
-              }
+        Row() {
+          Button({ type: ButtonType.Circle }) {
+            AppGlyph({
+              name: 'search', iconSize: this.open ? FIELD_ICON_SIZE : HEADER_ICON_SIZE, iconColor: this.searchIconColor()
             })
-            .transition(this.motionEnabled ?
-              TransitionEffect.asymmetric(
-                TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }),
-                TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_OUT, curve: Curve.Linear })
-              ) :
-              TransitionEffect.IDENTITY)
-
-          // 命中数和清除键宽度固定，数字变化不挤动输入区。
-          Text(this.matchCount >= 0 ? this.matchCount.toString() : '')
-            .width(COUNT_WIDTH)
-            .textAlign(TextAlign.End)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontWeight(500)
-            .fontFeature('"tnum" on')
-            .fontColor($r('sys.color.font_tertiary'))
-            .maxLines(1)
-            .visibility(this.query.trim() !== '' && this.matchCount >= 0 ? Visibility.Visible : Visibility.Hidden)
-
-          if (!this.dest.provided) { Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'close', iconSize: CLEAR_ICON_SIZE, iconColor: $r('sys.color.font_secondary') })
           }
-          .width(CLEAR_SIZE)
-          .height(CLEAR_SIZE)
+          .width(HEADER_ACTION_SIZE)
+          .height(HEADER_ACTION_SIZE)
           .padding(0)
-          .margin({ left: 6, right: 6 })
-          .backgroundColor(this.appStyle.palette.track)
-          .accessibilityText(uiResourceText(this.getUIContext(), this.query !== '' ? this.clearLabel : this.closeLabel))
-          .onClick((): void => { this.clearOrClose(); })
-          .transition(this.motionEnabled ?
-            TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
-              .animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }) :
-            TransitionEffect.IDENTITY)
+          .backgroundColor(Color.Transparent)
+          .stateEffect(!this.open)
+          .enabled(this.open || this.available)
+          .accessibilityText(uiResourceText(this.getUIContext(), this.open ? this.placeholder : this.searchLabel))
+          .onClick((): void => {
+            if (this.open) {
+              this.focusInput();
+            } else {
+              this.onOpen();
+            }
+          })
+
+          if (this.open) {
+            TextInput({ text: this.query, placeholder: this.placeholder })
+              .id(this.inputId)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(15)
+              .placeholderFont({ size: 15, family: this.appStyle.fontFamily })
+              .placeholderColor($r('sys.color.font_tertiary'))
+              .layoutWeight(1)
+              .height(HEADER_ACTION_SIZE)
+              .padding(0)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .caretColor(this.appStyle.palette.brand)
+              .enterKeyType(EnterKeyType.Search)
+              .onChange((query: string): void => { this.onQuery(query); })
+              .onFocus((): void => { this.focused = true; })
+              .onBlur((): void => { this.focused = false; })
+              .onSubmit((): void => { this.dismissKeyboard(); })
+              .blur(this.inputBlur)
+              .onAppear((): void => {
+                // 挂载后的下一拍再要焦点，输入框此时才在焦点树里。
+                setTimeout((): void => { this.focusInput(); }, 0);
+                if (this.inputBlur > 0) {
+                  this.getUIContext().animateTo({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }, (): void => {
+                    this.inputBlur = 0;
+                  });
+                }
+              })
+              .transition(this.motionEnabled ?
+                TransitionEffect.asymmetric(
+                  TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }),
+                  TransitionEffect.OPACITY.animation({ duration: INPUT_FADE_OUT, curve: Curve.Linear })
+                ) :
+                TransitionEffect.IDENTITY)
+
+            // 命中数和清除键宽度固定，数字变化不挤动输入区。
+            Text(this.matchCount >= 0 ? this.matchCount.toString() : '')
+              .width(COUNT_WIDTH)
+              .textAlign(TextAlign.End)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .fontWeight(500)
+              .fontFeature('"tnum" on')
+              .fontColor($r('sys.color.font_tertiary'))
+              .maxLines(1)
+              .visibility(this.query.trim() !== '' && this.matchCount >= 0 ? Visibility.Visible : Visibility.Hidden)
+
+            if (!this.dest.provided) { Button({ type: ButtonType.Circle }) {
+              AppGlyph({ name: 'close', iconSize: CLEAR_ICON_SIZE, iconColor: $r('sys.color.font_secondary') })
+            }
+            .width(CLEAR_SIZE)
+            .height(CLEAR_SIZE)
+            .padding(0)
+            .margin({ left: 6, right: 6 })
+            .backgroundColor(this.appStyle.palette.track)
+            .accessibilityText(uiResourceText(this.getUIContext(), this.query !== '' ? this.clearLabel : this.closeLabel))
+            .onClick((): void => { this.clearOrClose(); })
+            .transition(this.motionEnabled ?
+              TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.6, y: 0.6 }))
+                .animation({ duration: INPUT_FADE_IN, delay: INPUT_FADE_DELAY, curve: Curve.Linear }) :
+              TransitionEffect.IDENTITY)
+            }
           }
         }
+        .width('100%')
+        .height('100%')
+        // systemMaterial 会覆盖宿主容器自身的 backgroundColor，在内层叠加 comp_background_tertiary 才能与 ButtonStyleMode.NORMAL 对齐。
+        .backgroundColor($r('sys.color.comp_background_tertiary'))
       }
       .width(this.fieldWidth())
       .height(HEADER_ACTION_SIZE)
       .borderRadius(HEADER_ACTION_SIZE / 2)
       .clip(true)
-      .backgroundColor($r('sys.color.comp_background_tertiary'))
       .systemMaterial(this.appStyle.headerMaterial())
       .margin({ right: this.trailingGap })
       .animation(this.fieldAnimation())
