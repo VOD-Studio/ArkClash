@@ -636,7 +636,7 @@ test('设备不支持画中画时连接后保持 failed', async () => {
 });
 
 test('WindowInsets 在自由多窗与非自由多窗间切换沉浸式布局和避让区，销毁时注销监听', async () => {
-  const insets = { top: 0, bottom: 0 };
+  const insets = { top: 0, bottom: 0, keyboard: 0 };
   const handlers = new Map();
   const fullScreenCalls = [];
   const offCalls = [];
@@ -659,22 +659,26 @@ test('WindowInsets 在自由多窗与非自由多窗间切换沉浸式布局和�
   const detach = observeWindowInsets(fakeWindow);
   await flushQueue();
   assert.deepEqual(fullScreenCalls, [true]);
-  assert.deepEqual(insets, { top: 120, bottom: 84 });
+  assert.deepEqual(insets, { top: 120, bottom: 84, keyboard: 0 });
+
+  handlers.get('keyboardHeightChange')(680);
+  assert.equal(insets.keyboard, 680);
 
   handlers.get('freeWindowModeChange')(true);
   await flushQueue();
   assert.deepEqual(fullScreenCalls, [true, false]);
-  assert.deepEqual(insets, { top: 0, bottom: 0 });
+  assert.deepEqual(insets, { top: 0, bottom: 0, keyboard: 680 });
 
   avoidTop = 96;
   handlers.get('avoidAreaChange')();
-  assert.deepEqual(insets, { top: 0, bottom: 0 });
+  assert.deepEqual(insets, { top: 0, bottom: 0, keyboard: 680 });
 
   handlers.get('freeWindowModeChange')(false);
   await flushQueue();
   assert.deepEqual(fullScreenCalls, [true, false, true]);
-  assert.deepEqual(insets, { top: 96, bottom: 84 });
+  assert.deepEqual(insets, { top: 96, bottom: 84, keyboard: 680 });
 
   detach();
-  assert.deepEqual(offCalls, ['avoidAreaChange', 'freeWindowModeChange', 'windowStatusChange']);
+  assert.equal(insets.keyboard, 0);
+  assert.deepEqual(offCalls, ['avoidAreaChange', 'freeWindowModeChange', 'windowStatusChange', 'keyboardHeightChange']);
 });
