@@ -1,5 +1,9 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 
+// 控件栏的磨砂底向上延伸到标题区背后，覆盖 HDS 沉浸标题栏底部模糊变弱的那一段，
+// 标题与控件栏连成一整块磨砂区，滚动时不在两者之间漏出清晰的正文。取值大于状态栏加标题栏的高度。
+const BACKDROP_EXTEND = 160;
+
 @Builder
 function emptyScrollContent() {}
 
@@ -26,11 +30,17 @@ export struct ScrollControls {
       // 搜索框、筛选和表头会改变高度。连续的安全区让列表在它们后方仍能画到页面标题。
       Column() { this.content() }
         .width('100%').height('100%').safeAreaPadding({ top: this.controlsHeight })
+      if (this.backdrop === 'blur' && this.controlsHeight > 0) {
+        Column()
+          .width('100%')
+          .height(this.controlsHeight + BACKDROP_EXTEND)
+          .position({ x: 0, y: -BACKDROP_EXTEND })
+          .backgroundColor(this.appStyle.glass === 'none' ? this.appStyle.palette.pageBackground : Color.Transparent)
+          .backdropBlur(this.appStyle.glass !== 'none' ? 20 : 0)
+          .hitTestBehavior(HitTestMode.Transparent)
+      }
       // @BuilderParam 只能用 @Builder 或箭头函数初始化，直接传 @Param 函数会被编译器告警。
       ScrollControlsBar({ content: (): void => { this.controls(); } })
-        .backgroundColor(this.backdrop === 'blur' && this.controlsHeight > 0 && this.appStyle.glass === 'none' ?
-          this.appStyle.palette.pageBackground : Color.Transparent)
-        .backdropBlur(this.backdrop === 'blur' && this.controlsHeight > 0 && this.appStyle.glass !== 'none' ? 20 : 0)
         .onSizeChange((_previous: SizeOptions, next: SizeOptions): void => {
           this.controlsHeight = Number(next.height ?? 0);
         })

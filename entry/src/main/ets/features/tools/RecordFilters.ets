@@ -159,7 +159,7 @@ export struct RecordFilterChips {
               .onClick((): void => { this.onRemove(chip.field, chip.option); })
             }, (chip: RecordFilterChip): string => chip.key)
           }
-          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 8 })
+          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 8 })
         }
         .width('100%')
         .align(Alignment.Start)
