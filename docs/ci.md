@@ -155,7 +155,7 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 ## 发版与更新说明（默认手动触发 + Draft Release）
 
 1. 平时按 Conventional Commits 将功能与修复合并到 `main`。**普通 PR 合并不会触发 `Release`**，也不会产生常驻机器人 PR 或额外 CI。
-2. 准备发版时，先确认上一版 Draft Release 已点击 **Publish release**（`v<版本>` tag 已公开），再在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`（如需覆盖自动推导的版本号，可在可选字段 `version` 中填写如 `0.7.1`，留空则按提交自动推导）。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并在填写了 `version` 时将其同步改写为指定版本号，随后自动触发发版 PR 的 `CI`。默认规则下 `feat` 升次版本号，`fix` 和 `perf` 升修订号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
+2. 准备发版时，先确认上一版 Draft Release 已点击 **Publish release**（`v<版本>` tag 已公开），再在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`（如需覆盖自动推导的版本号，可在可选字段 `version` 中填写如 `0.7.1`，留空则按提交自动推导）。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并在填写了 `version` 时将其同步改写为指定版本号，随后自动触发发版 PR 的 `CI`。默认规则下（`0.x` 阶段开启 `bump-patch-for-minor-pre-major`），`feat`、`fix` 和 `perf` 默认升修订号，仅破坏性变更或手动指定 `version` 才升次版本号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
 3. （可选）合入发版 PR 前，在 `docs/releases/v<版本>.md` 写入面向用户的纯文本商店级更新说明（见 `docs/releases/README.md`，不使用表情）。
 4. 审核并合并发版 PR。该提交改动了 `.release-please-manifest.json`，自动触发 `release.yml`：
    - 构建任务以 `fetch-depth: 0` 拉取完整历史并执行 `node scripts/tools/gen-about-data.mjs --strict` 刷新贡献者与开源组件清单，再复用经 SHA-256 校验的 NDK / CLT 工具链下载缓存（`fresh-tools: false`），但**不复用任何编译产物缓存**（`fresh-build: true`），同机干净构建一次 release 模式的未签名包；
