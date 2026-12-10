@@ -124,11 +124,12 @@ export struct DashboardHero {
     'conn.intent', 'link.connected')
   sync(): void {
     if (!this.appeared) { return; }
-    const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
-      `${this.conn.sessionMode}:${this.conn.forward}`;
-    // 出口只在连接后探测，未连接时出口卡显示连接后获取。探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧
-    // 不动出口结果。link.connected 为真时连接一定不在切换中，不另看 conn.busy，免得断开那一帧就中止探测。
-    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible && this.link.connected);
+    const route = this.link.connected ?
+      `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:${this.conn.sessionMode}:${this.conn.forward}` :
+      'direct';
+    // 未连接时直连探测当前正常网络的出口 IP 与类型质量；连接/断开切换时 routed 变化会自动重测。
+    // 探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧不动出口结果。
+    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible);
     if (this.visible && this.conn.connected) {
       this.stats.start(this.context.filesDir, 'dashboard-hero');
     } else {
