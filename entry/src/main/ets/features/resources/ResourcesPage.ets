@@ -77,10 +77,11 @@ export struct ResourcesPage {
   }
 
   aboutToAppear(): void {
+    const coreOnline = this.conn.coreReady && !this.conn.busy;
     if (this.scope === 'all') {
-      this.store.setConnection(this.conn.connected && !this.conn.busy, this.conn.bootId);
+      this.store.setConnection(coreOnline, this.conn.bootId);
     }
-    this.providers.setConnection(this.conn.coreReady && !this.conn.busy, this.conn.connected && !this.conn.busy,
+    this.providers.setConnection(coreOnline, this.conn.connected && !this.conn.busy,
       this.conn.bootId, this.conn.configRevision);
   }
 
@@ -90,14 +91,15 @@ export struct ResourcesPage {
     this.syncLifecycle();
   }
 
-  @Monitor('foreground', 'conn.state', 'conn.forward', 'conn.bootId', 'conn.tunAttached',
+  @Monitor('foreground', 'conn.state', 'conn.forward', 'conn.bootId', 'conn.vpnCreated', 'conn.tunAttached',
     'conn.listenersOpen', 'conn.sessionMode', 'conn.coreReady', 'conn.configRevision')
   syncLifecycle(): void {
     const owner = this.ownerKey();
+    const coreOnline = this.conn.coreReady && !this.conn.busy;
     if (this.scope === 'all') {
-      this.store.setConnection(this.conn.connected && !this.conn.busy, this.conn.bootId);
+      this.store.setConnection(coreOnline, this.conn.bootId);
     }
-    this.providers.setConnection(this.conn.coreReady && !this.conn.busy, this.conn.connected && !this.conn.busy,
+    this.providers.setConnection(coreOnline, this.conn.connected && !this.conn.busy,
       this.conn.bootId, this.conn.configRevision);
     const visible = this.shown && this.foreground;
     if (this.scope === 'all') {
