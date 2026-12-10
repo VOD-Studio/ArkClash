@@ -159,6 +159,15 @@
  	f.hash = hash
  
  	if f.onUpdate != nil {
+@@ -181,7 +195,7 @@
+ }
+ 
+ func (f *Fetcher[V]) pullLoop(forceUpdate bool) {
+-	initialInterval := f.interval - time.Since(f.updatedAt)
++	initialInterval := f.interval - time.Since(f.ArkClashUpdatedAt())
+ 	if initialInterval > f.interval {
+ 		initialInterval = f.interval
+ 	}
 --- /dev/null
 +++ b/adapter/provider/arkclash_manage.go
 @@ -0,0 +1,23 @@

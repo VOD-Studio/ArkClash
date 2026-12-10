@@ -544,6 +544,7 @@ func (e *Engine) applyLiveDNSLocked(c *config.DNS, generalIPv6 bool, target inbo
 		resolver.DefaultService = nil
 		resolver.ProxyServerHostResolver = nil
 		resolver.DirectHostResolver = nil
+		e.updateDNSRuleCacheResolverLocked(nil)
 		if e.tun != nil && target.dnsListen != "" {
 			dns.ReCreateServer("", nil, nil)
 		}
@@ -568,11 +569,15 @@ func (e *Engine) applyLiveDNSLocked(c *config.DNS, generalIPv6 bool, target inbo
 		CacheAlgorithm:       c.CacheAlgorithm,
 		CacheMaxSize:         c.CacheMaxSize,
 	})
+	fakePool6 := c.FakeIPPool6
+	if e.suppressFakeIPv6Locked() && c.FakeIPPool != nil {
+		fakePool6 = nil
+	}
 	m := dns.NewEnhancer(dns.EnhancerConfig{
 		IPv6:          ipv6,
 		EnhancedMode:  c.EnhancedMode,
 		FakeIPPool:    c.FakeIPPool,
-		FakeIPPool6:   c.FakeIPPool6,
+		FakeIPPool6:   fakePool6,
 		FakeIPSkipper: c.FakeIPSkipper,
 		FakeIPTTL:     c.FakeIPTTL,
 		UseHosts:      c.UseHosts,
@@ -589,6 +594,7 @@ func (e *Engine) applyLiveDNSLocked(c *config.DNS, generalIPv6 bool, target inbo
 	resolver.DefaultHostMapper = m
 	resolver.DefaultService = s
 	resolver.UseSystemHosts = c.UseSystemHosts
+	e.updateDNSRuleCacheResolverLocked(r)
 
 	if r.ProxyResolver.Invalid() {
 		resolver.ProxyServerHostResolver = r.ProxyResolver
@@ -616,11 +622,39 @@ func (e *Engine) restoreDNSRuntimeLocked(snap dnsRuntimeSnapshot, target inbound
 	resolver.UseSystemHosts = snap.useSystemHosts
 	resolver.ProxyServerHostResolver = snap.proxyHostResolver
 	resolver.DirectHostResolver = snap.directHostResolver
+	e.updateDNSRuleCacheResolverLocked(snap.defaultResolver)
 	if e.tun != nil && target.dnsListen != "" {
 		lc := inbound.NewListenConfig()
 		lc.SetRouteMark(target.dnsMark)
 		dns.ReCreateServer(target.dnsListen, lc, snap.defaultService)
 	}
+}
+
+// syncTunFakeIPv6Locked 在挂载或卸载 TUN 时按当前 TUN 的 IPv6 状态同步 Fake-IPv6 池：
+// 仅当配置同时启用了 IPv4 与 IPv6 Fake-IP 池时重建解析服务，借助 PatchFrom 保留已有 IPv4 映射不断流。
+func (e *Engine) syncTunFakeIPv6Locked() error {
+	if !e.running {
+		return nil
+	}
+	baseline := e.desiredInbound.baseline
+	if !baseline.Ready() {
+		return nil
+	}
+	dnsCfg := baseline.DNSConfig()
+	effectiveIPv6 := baseline.EffectiveIPv6(e.current.General)
+	if dnsCfg == nil || !dnsCfg.Enable || dnsCfg.EnhancedMode != C.DNSFakeIP ||
+		!effectiveIPv6 || !dnsCfg.IPv6 || !dnsCfg.FakeIPRange.IsValid() || !dnsCfg.FakeIPRange6.IsValid() {
+		return nil
+	}
+	nextDNS, err := corecfg.BuildLiveDNSConfig(baseline, e.current.Profile, e.current.General.AppendSystemDNS, effectiveIPv6)
+	if err != nil || nextDNS == nil {
+		return err
+	}
+	// AttachTun 稍后由 restoreBusinessInboundsLocked 统一绑定 DNS 监听；DetachTun 已关闭业务监听。
+	target := e.desiredInbound
+	target.dnsListen = ""
+	e.applyLiveDNSLocked(nextDNS, effectiveIPv6, target)
+	return nil
 }
 
 func (e *Engine) UpdateGeneralSettings(request corecfg.SettingsRequest[corecfg.GeneralSettings]) error {

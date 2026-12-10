@@ -64,6 +64,7 @@ func (e *Engine) startTunLocked(fd int, network TunNetworkOptions) error {
 		return err
 	}
 	e.tun = l
+	e.tunIPv6 = network.IPv6
 	e.tunCloseErr = nil
 	e.tunCloseAttempted = false
 	return nil
@@ -81,6 +82,7 @@ func (e *Engine) stopTunLocked() error {
 	e.tunCloseErr = e.tun.Close()
 	if e.tunCloseErr == nil {
 		e.tun = nil
+		e.tunIPv6 = false
 	}
 	return e.tunCloseErr
 }

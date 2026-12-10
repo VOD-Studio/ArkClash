@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -112,6 +113,7 @@ type Engine struct {
 	desiredInbound    inboundSettings
 	cleanupFailure    error
 	tun               TunHandle
+	tunIPv6           bool
 	tunCloseErr       error
 	tunCloseAttempted bool
 	tunFactory        func(LC.Tun) (TunHandle, error)
@@ -129,6 +131,9 @@ type Engine struct {
 	view atomic.Pointer[RuntimeView]
 	// 最近一次生效配置里的 rule provider，在 e.mu 下整份发布，mihomo 解析钩子在锁外只读（ADR-0043）。
 	ruleProviders atomic.Pointer[ruleProviderGeneration]
+	// 本代配置被 DNS 引用的 rule-provider 与解析器快照，供规则集更新回调无锁清理 DNS 缓存。
+	dnsRuleCache atomic.Pointer[dnsRuleCacheState]
+	dnsRuleSub   io.Closer
 
 	// 5. 下游独立子系统、并发槽与路线监听
 	providers       *providers.Hub
@@ -338,8 +343,11 @@ func (tx *stateTx) CommitReload(plan reloadPlan) (bool, error) {
 		return false, e.cleanupFailure
 	}
 	tx.deferUnlock(e.diag.BeginReload())
+	e.ensureDNSRuleCacheWatchLocked()
+	e.dnsRuleCache.Store(nil)
 	C.SetConfig(plan.Next.ConfigPath)
-	executor.ApplyConfig(withoutBusinessInbounds(plan.Cfg), true)
+	executor.ApplyConfig(e.configForApplyLocked(plan.Cfg), true)
+	e.publishDNSRuleCacheLocked(plan.Cfg, resolver.DefaultResolver)
 	e.publishRuleProvidersLocked(plan.Cfg, plan.Inbound.ruleProviderKeys)
 	e.desiredInbound = plan.Inbound
 	e.current = plan.Next
