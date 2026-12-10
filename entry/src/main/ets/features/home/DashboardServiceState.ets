@@ -114,18 +114,20 @@ export class DashboardServiceState {
     this.failed = false;
     this.busyIds = targets.map((target: ServiceTarget): string => target.id);
     try {
-      const results = await task.run(this.filesDir, targets, this.route, this.routed);
-      if (generation !== this.generation || !this.visible) {
-        return;
-      }
-      const merged: Record<string, ServiceResult> = {};
-      for (const id of Object.keys(this.results)) {
-        merged[id] = this.results[id];
-      }
-      for (const result of results) {
+      await task.run(this.filesDir, targets, this.route, this.routed, (result: ServiceResult): void => {
+        if (generation !== this.generation || !this.visible) {
+          return;
+        }
+        const merged: Record<string, ServiceResult> = {};
+        for (const id of Object.keys(this.results)) {
+          merged[id] = this.results[id];
+        }
         merged[result.id] = result;
-      }
-      this.results = merged;
+        this.results = merged;
+        if (this.busyIds.includes(result.id)) {
+          this.busyIds = this.busyIds.filter((id: string): boolean => id !== result.id);
+        }
+      });
     } catch (e) {
       if (generation === this.generation) {
         this.failed = true;
@@ -140,7 +142,9 @@ export class DashboardServiceState {
       if (generation === this.generation) {
         this.task = undefined;
         this.busy = false;
-        this.busyIds = [];
+        if (this.busyIds.length > 0) {
+          this.busyIds = [];
+        }
         this.startPending();
       }
     }

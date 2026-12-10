@@ -10,12 +10,15 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/VOD-Studio/ArkClash/core/internal/ctrl"
 	"github.com/VOD-Studio/ArkClash/core/internal/ruletunnel"
 	"github.com/metacubex/chi/render"
 	"github.com/metacubex/http"
+	"github.com/metacubex/http/httptrace"
+	"github.com/metacubex/mihomo/adapter"
 )
 
 const probeRequestLimit = 16 << 10
@@ -186,6 +189,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctrl.WriteError(w, r, http.StatusServiceUnavailable, errors.New("probe_tls_failed"))
 		return
 	}
+	// 单次探测独占该 Transport 并在返回时关闭空闲连接；允许同源跳转复用已建好的 TLS 连接。
+	transport.DisableKeepAlives = false
 	defer transport.CloseIdleConnections()
 	forwardAuthorization := true
 	client := &http.Client{Transport: transport, CheckRedirect: func(next *http.Request, via []*http.Request) error {
@@ -212,9 +217,54 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}}
+	var (
+		traceMu      sync.Mutex
+		wroteAt      time.Time
+		gotFirstByte bool
+		requestRTT   time.Duration
+		hasRTT       bool
+	)
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() {
+			traceMu.Lock()
+			wroteAt = time.Now()
+			gotFirstByte = false
+			traceMu.Unlock()
+		},
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err != nil {
+				return
+			}
+			traceMu.Lock()
+			if !gotFirstByte {
+				wroteAt = time.Now()
+			}
+			traceMu.Unlock()
+		},
+		GotFirstResponseByte: func() {
+			traceMu.Lock()
+			if !wroteAt.IsZero() && !gotFirstByte {
+				requestRTT = time.Since(wroteAt)
+				gotFirstByte = true
+				hasRTT = true
+			}
+			traceMu.Unlock()
+		},
+	}
+	request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
 	started := time.Now()
 	response, err := client.Do(request)
 	delay := time.Since(started).Milliseconds()
+	if adapter.UnifiedDelay.Load() {
+		traceMu.Lock()
+		if hasRTT {
+			delay = requestRTT.Milliseconds()
+			if delay == 0 && requestRTT > 0 {
+				delay = 1
+			}
+		}
+		traceMu.Unlock()
+	}
 	var body string
 	if response != nil {
 		defer response.Body.Close()

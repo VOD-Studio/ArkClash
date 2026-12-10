@@ -309,6 +309,8 @@ export struct DashboardServices {
         }
       }
       .height(20)
+      .opacity(this.link.connected && this.state.busyIds.includes(slot.id) &&
+        this.state.results[slot.id] !== undefined ? 0.55 : 1)
       .constraintSize({ maxWidth: '100%' })
     }
     .width('25%')

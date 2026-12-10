@@ -776,9 +776,15 @@ try {
   const expiredGoogle = requests.at(-2); const expiredGithub = requests.at(-1);
   assertCoreRequest(expiredGoogle, 'https://www.google.com/generate_204', 'GET', 10000);
   assertCoreRequest(expiredGithub, 'https://github.com/', 'GET', 10000);
-  respondProbe(expiredGoogle, {}, 204); respond(expiredGithub, {}, 429); await flush();
+  respondProbe(expiredGoogle, { delay: 88 }, 204); await flush();
+  assert.equal(automatic.results.google.delay, 88, '单项检测完成后立即更新结果，不等待同批次其他服务');
+  assert.equal(automatic.busy, true);
+  assert.deepEqual(plain(automatic.busyIds), ['github']);
+  respond(expiredGithub, {}, 429); await flush();
   assert.equal(automatic.results.github.reachability, 'notChecked');
   assert.equal(automatic.results.github.failure, 'capacity');
+  assert.equal(automatic.busy, false);
+  assert.deepEqual(plain(automatic.busyIds), []);
   automatic.observe('/unused', 'auto-a', true, true, ['google', 'github']);
   await flush(); assert.equal(requests.at(-1), expiredGithub);
   automatic.observe('/unused', 'auto-a', true, true, ['google', 'github', 'youtube']);

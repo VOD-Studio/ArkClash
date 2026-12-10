@@ -59,7 +59,8 @@ export class ServiceCheckTask implements ServiceProbeSession {
     this.requests.clear();
   }
 
-  async run(filesDir: string, targets: ServiceTarget[], route: string, routed: boolean): Promise<ServiceResult[]> {
+  async run(filesDir: string, targets: ServiceTarget[], route: string, routed: boolean,
+    onResult?: (result: ServiceResult) => void): Promise<ServiceResult[]> {
     if (this.cancelled) {
       throw new RoutedProbeError('cancelled');
     }
@@ -76,6 +77,9 @@ export class ServiceCheckTask implements ServiceProbeSession {
         const result = await this.probe(target, route);
         if (!this.cancelled) {
           results.push(result);
+          if (onResult !== undefined) {
+            onResult(result);
+          }
         }
       }
     };
