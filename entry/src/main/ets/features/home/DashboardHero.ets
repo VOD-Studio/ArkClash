@@ -8,7 +8,10 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { getMainGroup, GroupSummary } from '../../client/Controller';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { generalSettingsState, GeneralSettingsState } from '../../client/GeneralSettings';
+import { getSharedProxyDelay, proxyDelayState, ProxyDelayState } from '../../client/Proxies';
 import { traffic, Traffic } from '../../client/Traffic';
+import { generalTestUrl } from '../../shared/GeneralSettings';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
 import { MaskPower } from './DashboardHeroColors';
 import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
@@ -75,6 +78,8 @@ export struct DashboardHero {
   @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
   @Event onTestLatency: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
+  @Local private general: GeneralSettingsState = generalSettingsState;
+  @Local private delayState: ProxyDelayState = proxyDelayState;
   @Local private link: DashboardLink = dashboardLink;
   @Local stats: Traffic = traffic;
   @Local probe: ExitIpProbe = exitIpProbe;
@@ -140,7 +145,31 @@ export struct DashboardHero {
     }
   }
 
-  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state', 'latencyRevision')
+  private withSharedDelay(group: GroupSummary | undefined): GroupSummary | undefined {
+    if (group === undefined || group.nodeId === '' || group.testUrl === '') {
+      return group;
+    }
+    const shared = getSharedProxyDelay(this.conn.bootId, this.conn.configRevision, group.testUrl, group.nodeId);
+    if (shared === undefined || shared === group.delay) {
+      return group;
+    }
+    return {
+      group: group.group, node: group.node, nodeId: group.nodeId, testUrl: group.testUrl,
+      type: group.type, delay: shared, retired: group.retired, groups: group.groups
+    };
+  }
+
+  @Monitor('delayState.version')
+  syncSharedDelay(): void {
+    const next = this.withSharedDelay(this.group);
+    if (next !== this.group) {
+      lastGroup = next;
+      this.group = next;
+    }
+  }
+
+  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state',
+    'latencyRevision', 'general.saved')
   refreshGroup(): void {
     const generation = ++this.groupGeneration;
     if (this.profileId === '') {
@@ -149,11 +178,12 @@ export struct DashboardHero {
       return;
     }
     if (!this.appeared || !this.visible || !this.conn.coreReady) { return; }
-    getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
+    getMainGroup(this.context.filesDir, generalTestUrl(this.general.saved)).then((group: GroupSummary | undefined): void => {
       // 直连模式没有可见的组，保留上一次的节点，变淡显示。
       if (generation === this.groupGeneration && this.appeared && !(group === undefined && this.conn.mode === 'direct')) {
-        lastGroup = group;
-        this.group = group;
+        const merged = this.withSharedDelay(group);
+        lastGroup = merged;
+        this.group = merged;
       }
     }).catch((): void => {});
   }
@@ -289,8 +319,10 @@ export struct DashboardHero {
     return detail !== '' ? detail : displayNodeText(this.group.group);
   }
 
-  private latency(): string {
+  private latency(): ResourceStr {
     const delay = this.group?.delay ?? 0;
+    if (delay === -1) { return $r('app.string.proxy_test_timeout'); }
+    if (delay === -2) { return $r('app.string.proxy_test_failed'); }
     return delay > 0 ? `${delay}` : '—';
   }
 
@@ -371,7 +403,8 @@ export struct DashboardHero {
         .width(6)
         .height(6)
         .borderRadius(3)
-        .backgroundColor(this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary'))
+        .backgroundColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') :
+          (this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary')))
         .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
       if (this.latencyTesting) {
         PulseDots({ motionEnabled: this.motionEnabled })
@@ -381,7 +414,7 @@ export struct DashboardHero {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13.5)
             .fontWeight(600)
-            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') : $r('sys.color.font_primary'))
           Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(10.5)

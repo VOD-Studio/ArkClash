@@ -172,7 +172,7 @@ async function consumerHarness() {
     `import { copyProxyStyle, defaultProxyStyle } from ${JSON.stringify(logicUrl)};\n` +
     `import { loadProxyPreferences, saveProxyStyle, saveProxyView } from ${JSON.stringify(preferencesUrl)};\n`);
   const probesUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyTests.ets',
-    `import { cancelProxyDelayOwner, proxyMemberNode, PROXY_TEST_URL, testProxyDelays } from ${JSON.stringify(boundClientUrl)};\n` +
+    `import { cancelProxyDelayOwner, getSharedProxyDelay, proxyMemberNode, PROXY_TEST_URL, testProxyDelays } from ${JSON.stringify(boundClientUrl)};\n` +
     `import { newId } from ${JSON.stringify(fixtureUrl)};\n` +
     `import { canTestProxy, defaultProxyStyle, proxyDelayKey, proxyGroupNames, proxyMembers, resolveProxyLeaf } from ${JSON.stringify(logicUrl)};\n`);
   return { fixtureUrl, native, client: await import(boundClientUrl), preferences: await import(preferencesUrl),
@@ -1429,7 +1429,7 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
 });
 
 test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
-  const { module, browser, input } = await warmBrowserHarness();
+  const { harness, module, current, browser, input } = await warmBrowserHarness();
   browser.configure(input);
   await drainConsumers();
   const initialReads = module.reads;
@@ -1451,6 +1451,20 @@ test('切回已缓存代理页签延后后台刷新，未变样式不触发重�
   await new Promise(resolve => setTimeout(resolve, 320));
   assert.equal(module.reads, initialReads + 1);
   assert.equal(browser.appearance.style, loadedStyle);
+
+  // 另一页面（如首页节点抽屉或首屏测速）更新同一节点延迟后，切回代理页首帧即同步新延迟（含超时），不再固守旧缓存。
+  browser.configure({ ...input, visible: false });
+  const drawerTests = new harness.ProxyTestSession(() => {}, () => {});
+  drawerTests.start('/fixture', current, 'Main', '', 'beta HK');
+  await drainConsumers();
+  const drawerReq = harness.native.requests.pop();
+  drawerReq.reply(200, '{"delay":188}');
+  await drainConsumers();
+  drawerTests.cancel();
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(browser.groups.find(group => group.name === 'Main').nodes.find(node => node.id === 'beta HK').delay, 188);
+  assert.equal(harness.client.getSharedProxyDelay('warm', 7, client.PROXY_TEST_URL, 'beta HK'), 188);
   browser.suspend();
 });
 

@@ -2,6 +2,9 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
 import { getGroupRows, GroupRow } from '../../client/Controller';
+import { generalSettingsState, GeneralSettingsState } from '../../client/GeneralSettings';
+import { getSharedProxyDelay, proxyDelayState, ProxyDelayState } from '../../client/Proxies';
+import { generalTestUrl } from '../../shared/GeneralSettings';
 import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardLink, DashboardLink } from './DashboardLink';
@@ -32,6 +35,8 @@ export struct DashboardGroups {
   // 组名为空时节点抽屉停在第一个组。
   @Event onOpenGroup: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
+  @Local private general: GeneralSettingsState = generalSettingsState;
+  @Local private delayState: ProxyDelayState = proxyDelayState;
   // 行的亮暗跟随隔帧的连接状态（DashboardLink），连接、断开那一帧不重算这张卡。
   @Local link: DashboardLink = dashboardLink;
   @Local rows: GroupRow[] | undefined = undefined;
@@ -68,21 +73,46 @@ export struct DashboardGroups {
     this.syncItems();
   }
 
+  private effectiveDelay(row: GroupRow): number {
+    if (row.nodeId !== '' && row.testUrl !== '') {
+      const shared = getSharedProxyDelay(this.conn.bootId, this.conn.configRevision, row.testUrl, row.nodeId);
+      if (shared !== undefined) {
+        return shared;
+      }
+    }
+    return row.delay;
+  }
+
+  @Monitor('delayState.version')
+  syncSharedDelays(): void {
+    for (const entry of this.visibleItems) {
+      if (entry.nodeId !== '' && entry.testUrl !== '') {
+        const shared = getSharedProxyDelay(this.conn.bootId, this.conn.configRevision, entry.testUrl, entry.nodeId);
+        if (shared !== undefined && entry.delay !== shared) {
+          entry.delay = shared;
+        }
+      }
+    }
+  }
+
   // 把最新组列表同步进复用的 @ObservedV2 行对象，只有组顺序或成员变化时才替换数组。
   private syncItems(): void {
     const source: GroupRow[] = this.rows !== undefined ? this.rows :
-      this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', delay: 0 }));
+      this.summaryGroups.map((name: string): GroupRow => ({ name: name, node: '', nodeId: '', testUrl: '', delay: 0 }));
     this.totalCount = source.length;
     const shown = source.slice(0, MAX_ROWS);
     const next: DashboardGroupItem[] = [];
     for (const row of shown) {
+      const delay = this.effectiveDelay(row);
       let entry = this.itemPool.get(row.name);
       if (entry === undefined) {
-        entry = new DashboardGroupItem(row.name, row.node, row.delay);
+        entry = new DashboardGroupItem(row.name, row.node, delay, row.nodeId, row.testUrl);
         this.itemPool.set(row.name, entry);
       } else {
         if (entry.node !== row.node) { entry.node = row.node; }
-        if (entry.delay !== row.delay) { entry.delay = row.delay; }
+        if (entry.delay !== delay) { entry.delay = delay; }
+        entry.nodeId = row.nodeId;
+        entry.testUrl = row.testUrl;
       }
       next.push(entry);
     }
@@ -93,7 +123,8 @@ export struct DashboardGroups {
     }
   }
 
-  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode', 'latencyRevision')
+  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode',
+    'latencyRevision', 'general.saved')
   sync(): void {
     // 只有切换配置时才清空旧组数据；断开或重连保留上次读到的节点与延迟，新数据到达后原地替换。
     // 不清空 itemPool：ForEach 按组名复用行组件，必须持续复用同一份 @ObservedV2 对象。
@@ -118,7 +149,7 @@ export struct DashboardGroups {
     }
     this.failed = false;
     try {
-      const rows = await getGroupRows(this.context.filesDir);
+      const rows = await getGroupRows(this.context.filesDir, generalTestUrl(this.general.saved));
       if (generation === this.generation && this.visible && this.conn.coreReady &&
         !(rows === undefined && this.conn.mode === 'direct')) {
         this.rows = rows;

@@ -163,6 +163,10 @@ export class ProxyBrowser {
       this.snapshot.online === input.online && previous?.mode === input.mode &&
       previous?.summary === input.summary && previous?.ready === input.ready;
     if (returningTab) {
+      if (this.snapshot !== undefined) {
+        this.tests.seed(this.snapshot, this.defaultTestUrl());
+        applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
+      }
       this.refreshTimer = setTimeout((): void => {
         this.refreshTimer = -1;
         if (this.input?.visible !== true) {

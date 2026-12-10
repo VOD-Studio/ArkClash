@@ -5,9 +5,9 @@ import { nameMonogram } from '../../components/NameMonogram';
 import { displayNodeText, nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 
-// 延迟分档，和设计稿一致：低于 100 为优，低于 200 为一般，其余为慢。
-const FAST_DELAY_MS = 100;
-const SLOW_DELAY_MS = 200;
+// 延迟分档与代理页保持一致：150ms 以内绿、300ms 以内黄、其余及超时/失败红。
+const FAST_DELAY_MS = 150;
+const SLOW_DELAY_MS = 300;
 // 预留常见三位延迟（如 • 999 ms）的宽度，避免数值变化带着左侧文案横移。
 export const DASHBOARD_GROUP_DELAY_MIN_WIDTH = 78;
 
@@ -17,11 +17,15 @@ export class DashboardGroupItem {
   @Trace name: string = '';
   @Trace node: string = '';
   @Trace delay: number = 0;
+  nodeId: string = '';
+  testUrl: string = '';
 
-  constructor(name: string, node: string = '', delay: number = 0) {
+  constructor(name: string, node: string = '', delay: number = 0, nodeId: string = '', testUrl: string = '') {
     this.name = name;
     this.node = node;
     this.delay = delay;
+    this.nodeId = nodeId;
+    this.testUrl = testUrl;
   }
 }
 
@@ -52,19 +56,26 @@ export struct DashboardGroupRow {
   }
 
   private tested(): boolean {
-    return this.item.node !== '' && this.item.delay > 0;
+    return this.item.node !== '' && this.item.delay !== 0;
+  }
+
+  private delayText(): ResourceStr {
+    if (!this.tested()) { return '—'; }
+    if (this.item.delay === -1) { return $r('app.string.proxy_test_timeout'); }
+    if (this.item.delay === -2) { return $r('app.string.proxy_test_failed'); }
+    return `${this.item.delay} ms`;
   }
 
   private tint(): ResourceColor {
     if (!this.tested()) { return $r('sys.color.font_tertiary'); }
-    if (this.item.delay < FAST_DELAY_MS) { return $r('app.color.success_foreground'); }
-    return this.item.delay < SLOW_DELAY_MS ? $r('app.color.warning') : $r('app.color.status_error');
+    if (this.item.delay < 0 || this.item.delay >= SLOW_DELAY_MS) { return $r('app.color.status_error'); }
+    return this.item.delay < FAST_DELAY_MS ? $r('app.color.success_foreground') : $r('app.color.warning');
   }
 
   private tintBackground(): ResourceColor {
     if (!this.tested()) { return this.appStyle.palette.tileBackground; }
-    if (this.item.delay < FAST_DELAY_MS) { return $r('app.color.success_soft'); }
-    return this.item.delay < SLOW_DELAY_MS ? $r('app.color.warning_soft') : $r('app.color.error_soft');
+    if (this.item.delay < 0 || this.item.delay >= SLOW_DELAY_MS) { return $r('app.color.error_soft'); }
+    return this.item.delay < FAST_DELAY_MS ? $r('app.color.success_soft') : $r('app.color.warning_soft');
   }
 
   build() {
@@ -114,7 +125,7 @@ export struct DashboardGroupRow {
               .backgroundColor(this.tint())
               .animation({ duration: this.rowContext.motionEnabled ? 200 : 0, curve: Curve.EaseOut })
           }
-          Text(this.tested() ? `${this.item.delay} ms` : '—')
+          Text(this.delayText())
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(12.5)
             .lineHeight(16)
