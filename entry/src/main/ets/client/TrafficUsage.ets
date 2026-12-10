@@ -464,11 +464,13 @@ export class TrafficUsage {
 
   private cancelBreakdowns(): void {
     ++this.breakdownGeneration;
+    this.breakdownInFlight = false;
     this.breakdownDirty = false;
   }
 
   private resetBreakdownCache(): void {
     ++this.breakdownGeneration;
+    this.breakdownInFlight = false;
     this.breakdownDirty = false;
     this.latestBreakdownRev = -1;
     this.breakdownCache.clear();
@@ -554,10 +556,12 @@ export class TrafficUsage {
     } catch (_error) {
       // 在线拉取失败时保留已缓存或落盘的本地小时明细，等待下次修订号变化重试。
     } finally {
-      this.breakdownInFlight = false;
-      if (this.breakdownDirty && generation === this.breakdownGeneration && this.consumers.has(BREAKDOWN_CONSUMER)) {
-        this.breakdownDirty = false;
-        this.refreshBreakdownIfNeeded(false);
+      if (generation === this.breakdownGeneration) {
+        this.breakdownInFlight = false;
+        if (this.breakdownDirty && this.consumers.has(BREAKDOWN_CONSUMER)) {
+          this.breakdownDirty = false;
+          this.refreshBreakdownIfNeeded(false);
+        }
       }
     }
   }

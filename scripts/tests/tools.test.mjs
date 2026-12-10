@@ -2313,6 +2313,61 @@ test('TrafficUsage 轻量推送不替首页拉取明细，仅统计页按需按�
   } finally { await h.cleanup(); }
 });
 
+test('TrafficUsage 明细请求在途期间离开并重进统计页时立即重拉且丢弃旧代次响应', async () => {
+  const pending = [];
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => false, readText: async () => '' } } });
+  try {
+    h.controls.httpHandler = (address) => {
+      if (new URL(address).pathname === '/arkclash/usage/breakdown') {
+        return new Promise((resolve) => { pending.push(resolve); });
+      }
+      return { responseCode: 200, result: '{}' };
+    };
+    const { TrafficUsage, trafficRangeWindow } = h.load('client/TrafficUsage.ets');
+    const usage = h.track(new TrafficUsage());
+    const win = trafficRangeWindow('today', h.now);
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'dashboard');
+    await h.flush();
+    h.sockets[0].open();
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats');
+    await h.flush();
+    assert.equal(pending.length, 1);
+
+    // 离开统计页再立即重进：旧代次请求仍在途，新代次应立即发起第二次请求而不是卡死在 dirty。
+    usage.observe(h.context.filesDir, false, true, 'boot-1', 'traffic-stats');
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats');
+    await h.flush();
+    assert.equal(pending.length, 2);
+
+    // 先落地旧代次响应：不能覆盖缓存，也不能破坏新代次在途状态。
+    pending[0]({
+      responseCode: 200,
+      result: JSON.stringify({
+        startHour: win.startHour, endHour: win.endHour, breakdownRev: 1,
+        outbounds: [{ name: '旧代次节点', upload: 1, download: 1 }],
+        domains: [{ name: 'stale.test', upload: 1, download: 1 }]
+      })
+    });
+    await h.flush();
+    assert.equal(usage.report('today').outbounds.length, 0);
+
+    // 新代次响应落地后展示最新排行。
+    pending[1]({
+      responseCode: 200,
+      result: JSON.stringify({
+        startHour: win.startHour, endHour: win.endHour, breakdownRev: 2,
+        outbounds: [{ name: '新代次节点', upload: 20, download: 80 }],
+        domains: [{ name: 'fresh.test', upload: 20, download: 80 }]
+      })
+    });
+    await h.flush();
+    assert.equal(usage.report('today').outbounds[0].name, '新代次节点');
+    usage.stop('traffic-stats');
+    usage.stop('dashboard');
+  } finally { await h.cleanup(); }
+});
+
 test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {
   const h = createToolsHarness({
     '@kit.AbilityKit': {},
