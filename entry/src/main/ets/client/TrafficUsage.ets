@@ -245,19 +245,32 @@ function sumHoursInWindow(hours: TrafficUsageHour[], startMs: number, endMs: num
   return { name: '', upload: upload, download: download };
 }
 
-function mergeNamedUsage(totals: Map<string, TrafficNamedUsage>, items: TrafficNamedUsage[]): void {
+function mergeNamedUsage(totals: Map<string, TrafficNamedUsage>, items: TrafficNamedUsage[], weight: number = 1): void {
+  if (weight <= 0) {
+    return;
+  }
   for (const item of items) {
+    let upload = item.upload;
+    let download = item.download;
+    if (weight < 1) {
+      upload = Math.floor(upload * weight);
+      download = Math.floor(download * weight);
+      if (upload <= 0 && download <= 0) {
+        continue;
+      }
+    }
     const existing = totals.get(item.name);
     if (existing === undefined) {
-      totals.set(item.name, { name: item.name, upload: item.upload, download: item.download });
+      totals.set(item.name, { name: item.name, upload: upload, download: download });
     } else {
-      existing.upload += item.upload;
-      existing.download += item.download;
+      existing.upload += upload;
+      existing.download += download;
     }
   }
 }
 
 function aggregateBreakdowns(
+  hours: TrafficUsageHour[],
   hourBreakdowns: TrafficHourBreakdown[],
   legacyDays: TrafficDayBreakdown[],
   startHour: number,
@@ -267,20 +280,46 @@ function aggregateBreakdowns(
   limit: number
 ): TrafficNamedUsage[] {
   const totals: Map<string, TrafficNamedUsage> = new Map<string, TrafficNamedUsage>();
+  const hourlyCovered: Set<number> = new Set<number>();
   for (const entry of hourBreakdowns) {
+    hourlyCovered.add(entry.hour);
     if (entry.hour < startHour || entry.hour >= endHour) {
       continue;
     }
     mergeNamedUsage(totals, pickHour(entry));
   }
-  // 新版记录器不再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠，按重叠窗口直接合并以保留升级当日历史流量。
+  // 新版记录器不再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠；
+  // 跨本地零点仅部分重叠的旧天桶按未覆盖小时流量占比折算，与内核 breakdown 口径保持一致。
   for (const entry of legacyDays) {
     const dayStart = entry.day * 24;
     const dayEnd = dayStart + 24;
     if (dayEnd <= startHour || dayStart >= endHour) {
       continue;
     }
-    mergeNamedUsage(totals, pickDay(entry));
+    let weight = 1;
+    if (dayStart < startHour || dayEnd > endHour) {
+      const overlapStart = Math.max(dayStart, startHour);
+      const overlapEnd = Math.min(dayEnd, endHour);
+      let uncoveredDay = 0;
+      let uncoveredOverlap = 0;
+      for (const h of hours) {
+        if (h.hour < dayStart || h.hour >= dayEnd || hourlyCovered.has(h.hour)) {
+          continue;
+        }
+        const total = h.upload + h.download;
+        uncoveredDay += total;
+        if (h.hour >= overlapStart && h.hour < overlapEnd) {
+          uncoveredOverlap += total;
+        }
+      }
+      if (uncoveredDay > 0) {
+        if (uncoveredOverlap <= 0) {
+          continue;
+        }
+        weight = uncoveredOverlap / uncoveredDay;
+      }
+    }
+    mergeNamedUsage(totals, pickDay(entry), weight);
   }
   const list = Array.from<TrafficNamedUsage>(totals.values());
   list.sort((a: TrafficNamedUsage, b: TrafficNamedUsage): number =>
@@ -365,12 +404,12 @@ export function trafficRangeReport(
     total: download + upload,
     bars: bars,
     outbounds: hasRemote ? remoteBreakdown!.outbounds.slice(0, OUTBOUND_LIMIT) :
-      aggregateBreakdowns(hourBreakdowns, legacyDays, window.startHour, window.endHour,
+      aggregateBreakdowns(hours, hourBreakdowns, legacyDays, window.startHour, window.endHour,
         (entry: TrafficHourBreakdown): TrafficNamedUsage[] => entry.outbounds,
         (entry: TrafficDayBreakdown): TrafficNamedUsage[] => entry.outbounds,
         OUTBOUND_LIMIT),
     domains: hasRemote ? remoteBreakdown!.domains.slice(0, DOMAIN_LIMIT) :
-      aggregateBreakdowns(hourBreakdowns, legacyDays, window.startHour, window.endHour,
+      aggregateBreakdowns(hours, hourBreakdowns, legacyDays, window.startHour, window.endHour,
         (entry: TrafficHourBreakdown): TrafficNamedUsage[] => entry.domains,
         (entry: TrafficDayBreakdown): TrafficNamedUsage[] => entry.domains,
         DOMAIN_LIMIT)

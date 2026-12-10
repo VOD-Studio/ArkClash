@@ -2253,6 +2253,33 @@ test('TrafficUsage 非 UTC 跨日与夏令时 23/25 小时切换日严格按本�
     assert.equal(report.total, 200);
     assert.deepEqual(plain(report.outbounds), [{ name: '印度今日', upload: 42, download: 158 }]);
   `);
+
+  // 4. Asia/Shanghai (UTC+8) 离线回退聚合 legacyDays：跨本地零点仅部分重叠的旧天桶按未覆盖小时流量占比折算。
+  runInTz('Asia/Shanghai', `
+    const now = Date.parse('2026-12-10T12:00:00+08:00');
+    const utcDay = Math.floor(Date.parse('2026-12-09T00:00:00Z') / 86400000);
+    const yesterdayHour = utcDay * 24 + 10; // 2026-12-09 18:00 CST（昨天）
+    const todayEarlyHour = utcDay * 24 + 18; // 2026-12-10 02:00 CST（今天，落在同一个 UTC 日）
+    const hours = [
+      { hour: yesterdayHour, upload: 80, download: 720 },  // 800
+      { hour: todayEarlyHour, upload: 20, download: 180 }  // 200
+    ];
+    const legacyDays = [
+      {
+        day: utcDay,
+        outbounds: [{ name: 'DIRECT', upload: 100, download: 900 }],
+        domains: [{ name: 'legacy.example', upload: 100, download: 900 }]
+      }
+    ];
+    const today = trafficRangeReport(hours, [], 'today', now, legacyDays);
+    assert.equal(today.total, 200);
+    assert.deepEqual(plain(today.outbounds), [{ name: 'DIRECT', upload: 20, download: 180 }]);
+    assert.deepEqual(plain(today.domains), [{ name: 'legacy.example', upload: 20, download: 180 }]);
+
+    const week = trafficRangeReport(hours, [], 'week', now, legacyDays);
+    assert.equal(week.total, 1000);
+    assert.deepEqual(plain(week.outbounds), [{ name: 'DIRECT', upload: 100, download: 900 }]);
+  `);
 });
 
 test('TrafficUsage 轻量推送不替首页拉取明细，仅统计页按需按本地窗口拉取并在修订变化时刷新', async () => {
