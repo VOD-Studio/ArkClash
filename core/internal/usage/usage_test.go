@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/metacubex/http"
 	"github.com/metacubex/http/httptest"
+	"github.com/metacubex/mihomo/adapter/outbound"
 	"github.com/metacubex/mihomo/common/atomic"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel/statistic"
@@ -161,7 +163,7 @@ func TestRecorderTracksHourlyBreakdownWithoutDoubleCounting(t *testing.T) {
 	active = nil
 	r.Stop()()
 
-	doc := loadDocument(filepath.Join(home, FileName))
+	doc, _ := loadDocument(filepath.Join(home, FileName))
 	if len(doc.HourBreakdowns) != 1 || doc.HourBreakdowns[0].Outbounds[0].Upload != 150 ||
 		doc.HourBreakdowns[0].Outbounds[0].Download != 1000 || doc.HourBreakdowns[0].Domains[0].Download != 1000 {
 		t.Fatalf("persisted hourBreakdowns = %+v", doc.HourBreakdowns)
@@ -286,5 +288,129 @@ func TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback(t *test
 	}
 	if gotNames["今日节点"] != 200 || gotNames["昨日节点"] != 100 || gotNames["旧版节点"] != 50 || gotNames["升级前节点"] != 50 {
 		t.Fatalf("week outbounds = %+v", weekResp.Outbounds)
+	}
+}
+
+func TestRecorderIgnoresDuplicateCloseAndLeaveRace(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*6, 0)
+	tracker := &fakeUsageTracker{
+		id: "conn-dup-1",
+		info: &statistic.TrackerInfo{
+			Chain:         C.Chain{"日本 01", "节点选择"},
+			UploadTotal:   atomic.NewInt64(100),
+			DownloadTotal: atomic.NewInt64(1000),
+			Metadata:      &C.Metadata{Host: "example.com"},
+		},
+	}
+	active := []statistic.Tracker{tracker}
+	r := New(Options{
+		Total: func() (int64, int64) {
+			return tracker.info.UploadTotal.Load(), tracker.info.DownloadTotal.Load()
+		},
+		ActiveTrackers: func(yield func(statistic.Tracker) bool) {
+			for _, tr := range active {
+				if !yield(tr) {
+					break
+				}
+			}
+		},
+		Now:           func() time.Time { return now },
+		FlushInterval: time.Hour,
+	})
+	r.Start(home)
+	defer func() { r.Stop()() }()
+
+	// 首次采样计入 100/1000。
+	_ = r.session().snapshot()
+	// 模拟 manager.Leave 先发生，期间 sampleLocked 跑过一次，然后 Close 回调才到达且被重复触发 3 次。
+	active = nil
+	tracker.info.DownloadTotal.Add(250)
+	_ = r.session().snapshot()
+	r.session().recordClosed(tracker)
+	r.session().recordClosed(tracker)
+	r.session().recordClosed(tracker)
+
+	snap := r.session().snapshot()
+	if len(snap.HourBreakdowns) != 1 || len(snap.HourBreakdowns[0].Outbounds) != 1 {
+		t.Fatalf("unexpected breakdowns: %+v", snap.HourBreakdowns)
+	}
+	got := snap.HourBreakdowns[0].Outbounds[0]
+	if got.Upload != 100 || got.Download != 1250 {
+		t.Fatalf("duplicate close/leave race inflated usage: got up=%d down=%d want 100/1250", got.Upload, got.Download)
+	}
+}
+
+func TestRecorderSkipsInternalDialerTrackers(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*7, 0)
+	manager := &statistic.Manager{}
+
+	outerLeft, outerRight := net.Pipe()
+	defer outerLeft.Close()
+	defer outerRight.Close()
+	innerLeft, innerRight := net.Pipe()
+	defer innerLeft.Close()
+	defer innerRight.Close()
+
+	// 外层连接 pushToManager=true，底层代理传输连接 pushToManager=false（与 proxydialer/dns_dialer 一致）。
+	outer := statistic.NewTCPTracker(outbound.NewConn(outerLeft, outbound.NewDirect()), manager,
+		&C.Metadata{Host: "outer.example"}, nil, 100, 900, true)
+	inner := statistic.NewTCPTracker(outbound.NewConn(innerLeft, outbound.NewDirect()), manager,
+		&C.Metadata{Host: "proxy-server.example"}, nil, 100, 900, false)
+
+	r := New(Options{
+		Total:          manager.Total,
+		ActiveTrackers: manager.Range,
+		Now:            func() time.Time { return now },
+		FlushInterval:  time.Hour,
+	})
+	r.Start(home)
+	defer func() { r.Stop()() }()
+
+	_ = r.session().snapshot()
+	r.session().recordClosed(inner)
+	r.session().recordClosed(outer)
+	_ = inner.Close()
+	_ = outer.Close()
+
+	snap := r.session().snapshot()
+	if len(snap.HourBreakdowns) != 1 || len(snap.HourBreakdowns[0].Outbounds) != 1 {
+		t.Fatalf("unexpected breakdowns: %+v", snap.HourBreakdowns)
+	}
+	got := snap.HourBreakdowns[0].Outbounds[0]
+	if got.Upload != 100 || got.Download != 900 {
+		t.Fatalf("internal pushToManager=false tracker should be skipped: got up=%d down=%d want 100/900",
+			got.Upload, got.Download)
+	}
+}
+
+func TestLoadDocumentClampsInflatedLegacyBreakdowns(t *testing.T) {
+	home := t.TempDir()
+	hour := int64(500000)
+	seed := document{
+		Version: 1,
+		Hours:   []Hour{{Hour: hour, Upload: 100, Download: 900}},
+		HourBreakdowns: []HourBreakdown{{
+			Hour: hour,
+			Outbounds: []NamedUsage{
+				{Name: "DIRECT", Upload: 200, Download: 1800},
+				{Name: "日本 01", Upload: 200, Download: 1800},
+			},
+		}},
+	}
+	if err := write(filepath.Join(home, FileName), seed); err != nil {
+		t.Fatal(err)
+	}
+	doc, sanitized := loadDocument(filepath.Join(home, FileName))
+	if !sanitized {
+		t.Fatalf("expected inflated breakdown to be sanitized")
+	}
+	var sum int64
+	for _, item := range doc.HourBreakdowns[0].Outbounds {
+		sum += item.Upload + item.Download
+	}
+	if sum != 1000 {
+		t.Fatalf("sanitized sum = %d, want 1000 (%+v)", sum, doc.HourBreakdowns[0].Outbounds)
 	}
 }

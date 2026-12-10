@@ -9,6 +9,8 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { formatBytes } from '../../components/Format';
+import { LeafBadge } from '../../components/LeafBadge';
+import { displayNodeText, nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SettingsSection } from './SettingsSection';
@@ -23,16 +25,63 @@ const RANGE_OPTIONS: CapsuleSegOption[] = [
 const BAR_MAX_HEIGHT = 96;
 const BAR_MIN_HEIGHT = 6;
 
-function outboundBadgeText(name: string): string {
-  const upper = name.trim().toUpperCase();
-  if (upper === 'DIRECT' || upper === 'REJECT' || upper === 'REJECT-DROP') {
-    return '';
+interface RegionKeywordRule {
+  code: string;
+  pattern: RegExp;
+}
+
+const REGION_KEYWORD_RULES: RegionKeywordRule[] = [
+  { code: 'JP', pattern: /日本|东京|大阪|埼玉|横滨|japan|tokyo|osaka/i },
+  { code: 'HK', pattern: /香港|港线|hong\s*kong/i },
+  { code: 'TW', pattern: /台湾|台北|新北|高雄|彰化|台中|taiwan|taipei/i },
+  { code: 'SG', pattern: /新加坡|狮城|singapore/i },
+  { code: 'US', pattern: /美国|洛杉矶|圣何塞|硅谷|西雅图|纽约|芝加哥|达拉斯|凤凰城|america|united\s*states/i },
+  { code: 'KR', pattern: /韩国|首尔|春川|釜山|korea|seoul/i },
+  { code: 'GB', pattern: /英国|伦敦|united\s*kingdom|london|\buk\b/i },
+  { code: 'DE', pattern: /德国|法兰克福|germany|frankfurt/i },
+  { code: 'FR', pattern: /法国|巴黎|france|paris/i },
+  { code: 'NL', pattern: /荷兰|阿姆斯特丹|netherlands/i },
+  { code: 'CA', pattern: /加拿大|多伦多|温哥华|canada/i },
+  { code: 'AU', pattern: /澳大利亚|澳洲|悉尼|墨尔本|australia|sydney/i },
+  { code: 'IN', pattern: /印度|孟买|india/i },
+  { code: 'RU', pattern: /俄罗斯|莫斯科|russia/i },
+  { code: 'MY', pattern: /马来西亚|吉隆坡|malaysia/i },
+  { code: 'TR', pattern: /土耳其|伊斯坦布尔|turkey/i },
+  { code: 'AR', pattern: /阿根廷|argentina/i },
+  { code: 'VN', pattern: /越南|vietnam/i },
+  { code: 'TH', pattern: /泰国|曼谷|thailand/i },
+  { code: 'PH', pattern: /菲律宾|philippines/i }
+];
+
+const LEADING_FLAG_PREFIX: RegExp = new RegExp('^\\p{Regional_Indicator}{2}\\s*', 'u');
+
+// 优先从国旗表情提取两位地区码，缺失时按地区关键词兜底；识别不出返回空串以显示统一代理图标。
+function outboundRegionCode(name: string): string {
+  const flag = nodeRegionCode(name);
+  if (flag !== '') {
+    return flag;
   }
-  const letters = name.replace(/[^A-Za-z]/g, '');
-  if (letters.length >= 2) {
-    return letters.slice(0, 2).toUpperCase();
+  for (const rule of REGION_KEYWORD_RULES) {
+    if (rule.pattern.test(name)) {
+      return rule.code;
+    }
   }
-  return name.trim().slice(0, 2).toUpperCase();
+  return '';
+}
+
+function outboundDisplayName(name: string, regionCode: string): string {
+  const normalized = displayNodeText(name);
+  const parts = splitNodeTag(normalized);
+  const base = parts.name.trim() !== '' ? parts.name.trim() : normalized;
+  if (regionCode === '') {
+    return base;
+  }
+  const withoutFlag = base.replace(LEADING_FLAG_PREFIX, '').trim();
+  return withoutFlag !== '' ? withoutFlag : base;
+}
+
+function outboundTagText(name: string): string {
+  return splitNodeTag(name).tag;
 }
 
 function isDirectOutbound(name: string): boolean {
@@ -51,7 +100,7 @@ export struct TrafficStatsPage {
   @Local private conn: Connection = connection;
   @Local private usage: TrafficUsage = trafficUsage;
   @Param foreground: boolean = true;
-  @Param reduceMotion: boolean = true;
+  @Param reduceMotion: boolean = false;
   @Event onAddRule: (target: string) => void = () => {};
   @Event onRuleTest: (target: string) => void = () => {};
   @Local private rangeIndex: number = 0;
@@ -120,30 +169,65 @@ export struct TrafficStatsPage {
   }
 
   @Computed
-  get maxOutboundTotal(): number {
-    let maxVal = 0;
+  get outboundShareBase(): number {
+    let sum = 0;
     for (const item of this.activeReport.outbounds) {
-      const total = item.upload + item.download;
-      if (total > maxVal) {
-        maxVal = total;
+      sum += item.upload + item.download;
+    }
+    return Math.max(this.activeReport.total, sum);
+  }
+
+  // Repeat 按 name 复用行时普通对象字段不会自动触发子表达式刷新，统一从最新的 activeReport 取实时字节数。
+  private barTotalByKey(key: string, fallback: TrafficBarPoint): number {
+    for (const bar of this.activeReport.bars) {
+      if (bar.key === key) {
+        return bar.total;
       }
     }
-    return maxVal;
+    return fallback.total;
   }
 
-  private barHeight(bar: TrafficBarPoint, maxVal: number): number {
-    if (maxVal <= 0 || bar.total <= 0) {
+  private outboundBytesByName(name: string, fallback: TrafficNamedUsage): number {
+    for (const item of this.activeReport.outbounds) {
+      if (item.name === name) {
+        return item.upload + item.download;
+      }
+    }
+    return fallback.upload + fallback.download;
+  }
+
+  private domainBytesByName(name: string, fallback: TrafficNamedUsage): number {
+    for (const item of this.activeReport.domains) {
+      if (item.name === name) {
+        return item.upload + item.download;
+      }
+    }
+    return fallback.upload + fallback.download;
+  }
+
+  private barHeightForTotal(total: number, maxVal: number): number {
+    if (maxVal <= 0 || total <= 0) {
       return BAR_MIN_HEIGHT;
     }
-    return Math.max(BAR_MIN_HEIGHT, Math.round((bar.total / maxVal) * BAR_MAX_HEIGHT));
+    return Math.max(BAR_MIN_HEIGHT, Math.round((total / maxVal) * BAR_MAX_HEIGHT));
   }
 
-  private outboundMeterPercent(item: TrafficNamedUsage, maxVal: number): string {
-    const total = item.upload + item.download;
-    if (maxVal <= 0 || total <= 0) {
+  private outboundMeterPercent(total: number, base: number): string {
+    if (base <= 0 || total <= 0) {
       return '0%';
     }
-    return `${Math.max(4, Math.min(100, Math.round((total / maxVal) * 100)))}%`;
+    return `${Math.max(4, Math.min(100, Math.round((total / base) * 100)))}%`;
+  }
+
+  private outboundShareLabel(total: number, base: number): string {
+    if (base <= 0 || total <= 0) {
+      return '0%';
+    }
+    const pct = (total / base) * 100;
+    if (pct < 1) {
+      return '<1%';
+    }
+    return `${Math.min(100, Math.round(pct))}%`;
   }
 
   private toast(message: ResourceStr): void {
@@ -252,7 +336,7 @@ export struct TrafficStatsPage {
                 Row()
                   .width('100%')
                   .constraintSize({ maxWidth: 32 })
-                  .height(this.barHeight(ri.item, this.maxBarTotal))
+                  .height(this.barHeightForTotal(this.barTotalByKey(ri.item.key, ri.item), this.maxBarTotal))
                   .borderRadius(8)
                   .backgroundColor(this.activeBarIdx === ri.index ?
                     this.appStyle.palette.brand : this.appStyle.palette.surfaceBlock)
@@ -271,7 +355,18 @@ export struct TrafficStatsPage {
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Center)
-            .onClick((): void => { this.selectedBar = ri.index; })
+            .transition(this.reduceMotion ? TransitionEffect.IDENTITY :
+              TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+                .animation({ duration: 220, curve: Curve.EaseOut }))
+            .onClick((): void => {
+              if (this.reduceMotion) {
+                this.selectedBar = ri.index;
+              } else {
+                this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
+                  this.selectedBar = ri.index;
+                });
+              }
+            })
           }).key((bar: TrafficBarPoint): string => bar.key)
         }
         .width('100%')
@@ -340,29 +435,31 @@ export struct TrafficStatsPage {
                 Divider().color(this.appStyle.palette.divider).margin({ left: 66, right: 16 })
               }
               Row({ space: 12 }) {
-                Stack() {
-                  if (isDirectOutbound(ri.item.name)) {
-                    SymbolIcon({ symbol: $r('sys.symbol.arrow_left_arrow_right'), iconSize: 18, iconColor: $r('sys.color.icon_secondary') })
-                  } else if (isRejectOutbound(ri.item.name)) {
+                if (isDirectOutbound(ri.item.name)) {
+                  LeafBadge({ glyph: 'swap', leafSize: 38, active: false })
+                } else if (isRejectOutbound(ri.item.name)) {
+                  Stack() {
                     SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_circle'), iconSize: 18, iconColor: $r('app.color.status_error') })
-                  } else {
-                    Text(outboundBadgeText(ri.item.name))
-                      .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(13)
-                      .fontWeight(600)
-                      .fontColor(this.appStyle.palette.brand)
                   }
+                  .width(38)
+                  .height(38)
+                  .borderRadius(12)
+                  .backgroundColor($r('app.color.error_soft'))
+                } else {
+                  LeafBadge({
+                    code: outboundRegionCode(ri.item.name),
+                    glyph: outboundRegionCode(ri.item.name) === '' ? 'proxies' : '',
+                    leafSize: 38,
+                    codeSize: 12,
+                    active: true
+                  })
                 }
-                .width(38)
-                .height(38)
-                .borderRadius(10)
-                .backgroundColor(isRejectOutbound(ri.item.name) ? $r('app.color.error_soft') :
-                  (isDirectOutbound(ri.item.name) ? this.appStyle.palette.surfaceBlock : this.appStyle.palette.brandSoft))
 
                 Column({ space: 5 }) {
-                  Row({ space: 8 }) {
+                  Row({ space: 6 }) {
                     Text(isDirectOutbound(ri.item.name) ? $r('app.string.records_exit_direct') :
-                      (isRejectOutbound(ri.item.name) ? $r('app.string.records_exit_reject') : ri.item.name))
+                      (isRejectOutbound(ri.item.name) ? $r('app.string.records_exit_reject') :
+                        outboundDisplayName(ri.item.name, outboundRegionCode(ri.item.name))))
                       .fontFamily(this.appStyle.fontFamily)
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
@@ -370,13 +467,27 @@ export struct TrafficStatsPage {
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
-                    Text(formatBytes(ri.item.upload + ri.item.download))
+                    if (!isDirectOutbound(ri.item.name) && !isRejectOutbound(ri.item.name) &&
+                      outboundTagText(ri.item.name) !== '') {
+                      Text(outboundTagText(ri.item.name))
+                        .fontFamily(this.appStyle.fontFamily)
+                        .fontSize(11)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.appStyle.palette.brand)
+                        .backgroundColor(this.appStyle.palette.brandSoft)
+                        .borderRadius(6)
+                        .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                        .maxLines(1)
+                    }
+                    Text(`${formatBytes(this.outboundBytesByName(ri.item.name, ri.item))} · ${this.outboundShareLabel(this.outboundBytesByName(ri.item.name, ri.item), this.outboundShareBase)}`)
                       .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(14)
+                      .fontSize(13)
                       .fontColor($r('sys.color.font_secondary'))
                       .fontFeature('"tnum" on')
+                      .maxLines(1)
                   }
                   .width('100%')
+                  .alignItems(VerticalAlign.Center)
 
                   Stack({ alignContent: Alignment.Start }) {
                     Row()
@@ -385,11 +496,12 @@ export struct TrafficStatsPage {
                       .borderRadius(2)
                       .backgroundColor(this.appStyle.palette.surfaceBlock)
                     Row()
-                      .width(this.outboundMeterPercent(ri.item, this.maxOutboundTotal))
+                      .width(this.outboundMeterPercent(this.outboundBytesByName(ri.item.name, ri.item), this.outboundShareBase))
                       .height(4)
                       .borderRadius(2)
                       .backgroundColor(isRejectOutbound(ri.item.name) ? $r('app.color.status_error') :
                         this.appStyle.palette.brand)
+                      .animation(this.reduceMotion ? { duration: 0 } : { duration: 240, curve: Curve.EaseOut })
                   }
                   .width('100%')
                   .height(4)
@@ -450,7 +562,7 @@ export struct TrafficStatsPage {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
 
-              Text(formatBytes(ri.item.upload + ri.item.download))
+              Text(formatBytes(this.domainBytesByName(ri.item.name, ri.item)))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(14)
                 .fontColor($r('sys.color.font_secondary'))
@@ -494,9 +606,19 @@ export struct TrafficStatsPage {
             selectedIndex: this.rangeIndex,
             reduceMotion: this.reduceMotion,
             onSelect: (index: number): void => {
-              this.rangeIndex = index;
-              this.selectedBar = -1;
-              this.usage.setRange(TRAFFIC_RANGES[index] ?? 'today');
+              if (index === this.rangeIndex) {
+                return;
+              }
+              const applyRange = (): void => {
+                this.rangeIndex = index;
+                this.selectedBar = -1;
+                this.usage.setRange(TRAFFIC_RANGES[index] ?? 'today');
+              };
+              if (this.reduceMotion) {
+                applyRange();
+              } else {
+                this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, applyRange);
+              }
             }
           })
 
@@ -505,7 +627,7 @@ export struct TrafficStatsPage {
           this.DomainSection()
         }
         .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8, bottom: 28 })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
       }
       .width('100%')
       .height('100%')

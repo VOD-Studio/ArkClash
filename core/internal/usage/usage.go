@@ -38,6 +38,9 @@ const (
 	maxLegacyDayOutbounds = 16
 	maxLegacyDayDomains   = 24
 
+	// currentBreakdownVersion 标记明细统计口径版本：v2 起跳过 pushToManager=false 的内部传输连接并防 Close 重复结算。
+	currentBreakdownVersion = 2
+
 	defaultOutboundLimit = 12
 	defaultDomainLimit   = 16
 	maxQueryOutbounds    = 64
@@ -77,10 +80,11 @@ type DayBreakdown struct {
 }
 
 type document struct {
-	Version        int             `json:"version"`
-	Hours          []Hour          `json:"hours"`
-	HourBreakdowns []HourBreakdown `json:"hourBreakdowns,omitempty"`
-	Days           []DayBreakdown  `json:"days,omitempty"`
+	Version          int             `json:"version"`
+	BreakdownVersion int             `json:"breakdownVersion,omitempty"`
+	Hours            []Hour          `json:"hours"`
+	HourBreakdowns   []HourBreakdown `json:"hourBreakdowns,omitempty"`
+	Days             []DayBreakdown  `json:"days,omitempty"`
 }
 
 // streamFrame 是 WebSocket 推送的轻量快照：只带小时总量与明细修订号，不随 2 秒心跳序列化整套明细表。
@@ -104,6 +108,18 @@ type trafficPair struct {
 	upload   int64
 	download int64
 }
+
+type trackerState struct {
+	upload       int64
+	download     int64
+	closed       bool
+	missingSince int64
+}
+
+const (
+	seenTrackerGraceSeconds = 60
+	maxSeenTrackers         = 8192
+)
 
 type breakdownAccumulator struct {
 	outbounds map[string]trafficPair
@@ -137,7 +153,7 @@ type session struct {
 	hourBreakdowns map[int64]*breakdownAccumulator
 	legacyDays     map[int64]*breakdownAccumulator
 	breakdownRev   uint64
-	seenTrackers   map[string]trafficPair
+	seenTrackers   map[string]trackerState
 	upload         int64
 	download       int64
 	dirty          bool
@@ -177,7 +193,7 @@ func New(options Options) *Recorder {
 
 // Start 载入已有用量并开始记录；mihomo 的累计值跨内核启停不清零，以当前值为起点。
 func (r *Recorder) Start(home string) {
-	stored := loadDocument(filepath.Join(home, FileName))
+	stored, sanitized := loadDocument(filepath.Join(home, FileName))
 	hourBreakdowns := hourBreakdownsFromDocument(stored.HourBreakdowns)
 	legacyDays := daysFromDocument(stored.Days)
 	var initialRev uint64
@@ -192,7 +208,8 @@ func (r *Recorder) Start(home string) {
 		hourBreakdowns: hourBreakdowns,
 		legacyDays:     legacyDays,
 		breakdownRev:   initialRev,
-		seenTrackers:   make(map[string]trafficPair),
+		seenTrackers:   make(map[string]trackerState),
+		dirty:          sanitized,
 		flush:          make(chan struct{}, 1),
 		stop:           make(chan struct{}),
 		done:           make(chan struct{}),
@@ -210,6 +227,13 @@ func (r *Recorder) Start(home string) {
 		statistic.SetUsageCloseObserver(s.recordClosed)
 	}
 	go s.run()
+	if sanitized {
+		// 历史脏明细收敛后立即触发一次异步落盘，避免界面进程冷读文件时再次看到旧的虚高数值。
+		select {
+		case s.flush <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Flush 请求尽快落盘，不等待写入完成。
@@ -252,7 +276,7 @@ func (s *session) markStopped() {
 }
 
 func (s *session) recordClosed(tracker statistic.Tracker) {
-	if tracker == nil {
+	if tracker == nil || !statistic.CountsInManagerTotal(tracker) {
 		return
 	}
 	s.mu.Lock()
@@ -307,7 +331,7 @@ func (s *session) sampleLocked() {
 
 	activeIDs := make(map[string]struct{})
 	s.options.ActiveTrackers(func(tracker statistic.Tracker) bool {
-		if tracker == nil {
+		if tracker == nil || !statistic.CountsInManagerTotal(tracker) {
 			return true
 		}
 		id := tracker.ID()
@@ -315,8 +339,17 @@ func (s *session) sampleLocked() {
 		s.recordTrackerLocked(hour, id, tracker.Info(), false)
 		return true
 	})
-	for id := range s.seenTrackers {
-		if _, alive := activeIDs[id]; !alive {
+	for id, st := range s.seenTrackers {
+		if _, alive := activeIDs[id]; alive {
+			continue
+		}
+		if st.missingSince == 0 {
+			// 连接刚从 ActiveTrackers 离开但 Close 回调可能尚未到达，保留已计读数防止重复结算。
+			st.missingSince = nowUnix
+			s.seenTrackers[id] = st
+			continue
+		}
+		if nowUnix-st.missingSince >= seenTrackerGraceSeconds || len(s.seenTrackers) > maxSeenTrackers {
 			delete(s.seenTrackers, id)
 		}
 	}
@@ -335,19 +368,41 @@ func (s *session) recordTrackerLocked(hour int64, id string, info *statistic.Tra
 	if curDown < 0 {
 		curDown = 0
 	}
-	prev := s.seenTrackers[id]
+	prev, hadPrev := s.seenTrackers[id]
+	if hadPrev && prev.closed {
+		// 同一连接的 Close 可能在 relay 与 defer 中被重复调用，已结算连接不得再次累加。
+		return
+	}
 	deltaUp := curUp - prev.upload
 	deltaDown := curDown - prev.download
 	if deltaUp < 0 {
-		deltaUp = curUp
+		if hadPrev {
+			deltaUp = 0
+		} else {
+			deltaUp = curUp
+		}
 	}
 	if deltaDown < 0 {
-		deltaDown = curDown
+		if hadPrev {
+			deltaDown = 0
+		} else {
+			deltaDown = curDown
+		}
 	}
 	if closing {
-		delete(s.seenTrackers, id)
+		s.seenTrackers[id] = trackerState{
+			upload:       max(curUp, prev.upload),
+			download:     max(curDown, prev.download),
+			closed:       true,
+			missingSince: s.options.Now().Unix(),
+		}
 	} else {
-		s.seenTrackers[id] = trafficPair{upload: curUp, download: curDown}
+		s.seenTrackers[id] = trackerState{
+			upload:       max(curUp, prev.upload),
+			download:     max(curDown, prev.download),
+			closed:       false,
+			missingSince: 0,
+		}
 	}
 	if deltaUp == 0 && deltaDown == 0 {
 		return
@@ -399,10 +454,11 @@ func (s *session) pruneBreakdownsLocked(currentHour, currentDay int64) {
 
 func (s *session) buildDocumentLocked() document {
 	return document{
-		Version:        1,
-		Hours:          slices.Clone(s.hours),
-		HourBreakdowns: s.exportHourBreakdownsLocked(),
-		Days:           s.exportLegacyDaysLocked(),
+		Version:          1,
+		BreakdownVersion: currentBreakdownVersion,
+		Hours:            slices.Clone(s.hours),
+		HourBreakdowns:   s.exportHourBreakdownsLocked(),
+		Days:             s.exportLegacyDaysLocked(),
 	}
 }
 
@@ -482,15 +538,41 @@ func (s *session) breakdown(startHour, endHour int64, outboundLimit, domainLimit
 		mergeTrafficMap(outbounds, acc.outbounds)
 		mergeTrafficMap(domains, acc.domains)
 	}
-	// 新版记录器不会再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠，按重叠窗口直接合并以保留升级当日历史流量。
+	// 新版记录器不会再写入 legacyDays，旧版按天明细与升级后的小时明细互不重叠；
+	// 跨本地零点仅部分重叠的旧天桶按未覆盖小时的流量占比折算，避免把前一天大部分流量计入「今天」。
 	for day, acc := range s.legacyDays {
 		dayStart := day * 24
 		dayEnd := dayStart + 24
 		if dayEnd <= startHour || dayStart >= endHour {
 			continue
 		}
-		mergeTrafficMap(outbounds, acc.outbounds)
-		mergeTrafficMap(domains, acc.domains)
+		weight := 1.0
+		if dayStart < startHour || dayEnd > endHour {
+			overlapStart := max(dayStart, startHour)
+			overlapEnd := min(dayEnd, endHour)
+			var uncoveredDay, uncoveredOverlap int64
+			for _, h := range s.hours {
+				if h.Hour < dayStart || h.Hour >= dayEnd {
+					continue
+				}
+				if _, hasHourly := s.hourBreakdowns[h.Hour]; hasHourly {
+					continue
+				}
+				total := h.Upload + h.Download
+				uncoveredDay += total
+				if h.Hour >= overlapStart && h.Hour < overlapEnd {
+					uncoveredOverlap += total
+				}
+			}
+			if uncoveredDay > 0 {
+				if uncoveredOverlap <= 0 {
+					continue
+				}
+				weight = float64(uncoveredOverlap) / float64(uncoveredDay)
+			}
+		}
+		mergeTrafficMapScaled(outbounds, acc.outbounds, weight)
+		mergeTrafficMapScaled(domains, acc.domains, weight)
 	}
 	outList := topNamedUsage(outbounds, outboundLimit)
 	if outList == nil {
@@ -530,12 +612,28 @@ func newBreakdownAccumulator() *breakdownAccumulator {
 }
 
 func mergeTrafficMap(dst, src map[string]trafficPair) {
+	mergeTrafficMapScaled(dst, src, 1.0)
+}
+
+func mergeTrafficMapScaled(dst, src map[string]trafficPair, weight float64) {
+	if weight <= 0 {
+		return
+	}
 	for name, pair := range src {
 		if pair.upload <= 0 && pair.download <= 0 {
 			continue
 		}
+		up := pair.upload
+		down := pair.download
+		if weight < 1.0 {
+			up = int64(float64(up) * weight)
+			down = int64(float64(down) * weight)
+			if up <= 0 && down <= 0 {
+				continue
+			}
+		}
 		prev := dst[name]
-		dst[name] = trafficPair{upload: prev.upload + pair.upload, download: prev.download + pair.download}
+		dst[name] = trafficPair{upload: prev.upload + up, download: prev.download + down}
 	}
 }
 
@@ -661,19 +759,113 @@ func addNamedUsage(dst map[string]trafficPair, items []NamedUsage) {
 
 // 文件缺失或损坏时从零开始：用量只是展示数据，不能因此挡住内核启动。
 func load(path string) []Hour {
-	return loadDocument(path).Hours
+	doc, _ := loadDocument(path)
+	return doc.Hours
 }
 
-func loadDocument(path string) document {
+func loadDocument(path string) (document, bool) {
 	data, err := os.ReadFile(path)
 	var stored document
 	if err != nil || json.Unmarshal(data, &stored) != nil || stored.Version != 1 {
-		return document{Version: 1}
+		return document{Version: 1}, false
 	}
 	hours := slices.DeleteFunc(stored.Hours, func(h Hour) bool { return h.Hour <= 0 || h.Upload < 0 || h.Download < 0 })
 	slices.SortFunc(hours, func(a, b Hour) int { return int(a.Hour - b.Hour) })
 	stored.Hours = slices.CompactFunc(hours, func(a, b Hour) bool { return a.Hour == b.Hour })
-	return stored
+	sanitized := false
+	if stored.BreakdownVersion < currentBreakdownVersion {
+		sanitized = sanitizeStoredBreakdowns(&stored)
+	}
+	return stored, sanitized
+}
+
+// 旧版记录器曾因重复结算 Close 与计入 pushToManager=false 的内部传输连接导致明细高于小时总量；
+// 载入时以准确的 Hours 总量为上限按比例收敛异常历史桶，确保升级后不再出现单项出口大于总量。
+func sanitizeStoredBreakdowns(doc *document) bool {
+	if len(doc.Hours) == 0 || (len(doc.HourBreakdowns) == 0 && len(doc.Days) == 0) {
+		return false
+	}
+	hourTotals := make(map[int64]trafficPair, len(doc.Hours))
+	hourlyCovered := make(map[int64]struct{}, len(doc.HourBreakdowns))
+	for _, hb := range doc.HourBreakdowns {
+		hourlyCovered[hb.Hour] = struct{}{}
+	}
+	dayTotals := make(map[int64]trafficPair)
+	dayUncovered := make(map[int64]trafficPair)
+	for _, h := range doc.Hours {
+		hourTotals[h.Hour] = trafficPair{upload: h.Upload, download: h.Download}
+		day := h.Hour / 24
+		prev := dayTotals[day]
+		dayTotals[day] = trafficPair{upload: prev.upload + h.Upload, download: prev.download + h.Download}
+		if _, covered := hourlyCovered[h.Hour]; !covered {
+			prevUncovered := dayUncovered[day]
+			dayUncovered[day] = trafficPair{upload: prevUncovered.upload + h.Upload, download: prevUncovered.download + h.Download}
+		}
+	}
+	changed := false
+	for i := range doc.HourBreakdowns {
+		capPair, ok := hourTotals[doc.HourBreakdowns[i].Hour]
+		if !ok {
+			continue
+		}
+		if clampNamedUsageList(doc.HourBreakdowns[i].Outbounds, capPair.upload+capPair.download) {
+			changed = true
+		}
+		if clampNamedUsageList(doc.HourBreakdowns[i].Domains, capPair.upload+capPair.download) {
+			changed = true
+		}
+	}
+	for i := range doc.Days {
+		capPair, ok := dayUncovered[doc.Days[i].Day]
+		if !ok {
+			capPair, ok = dayTotals[doc.Days[i].Day]
+			if !ok {
+				continue
+			}
+		}
+		if clampNamedUsageList(doc.Days[i].Outbounds, capPair.upload+capPair.download) {
+			changed = true
+		}
+		if clampNamedUsageList(doc.Days[i].Domains, capPair.upload+capPair.download) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func clampNamedUsageList(items []NamedUsage, maxTotal int64) bool {
+	if len(items) == 0 || maxTotal < 0 {
+		return false
+	}
+	var sum int64
+	for _, item := range items {
+		if item.Upload > 0 {
+			sum += item.Upload
+		}
+		if item.Download > 0 {
+			sum += item.Download
+		}
+	}
+	if sum <= maxTotal || sum == 0 {
+		return false
+	}
+	if maxTotal == 0 {
+		for i := range items {
+			items[i].Upload = 0
+			items[i].Download = 0
+		}
+		return true
+	}
+	ratio := float64(maxTotal) / float64(sum)
+	for i := range items {
+		if items[i].Upload > 0 {
+			items[i].Upload = int64(float64(items[i].Upload) * ratio)
+		}
+		if items[i].Download > 0 {
+			items[i].Download = int64(float64(items[i].Download) * ratio)
+		}
+	}
+	return true
 }
 
 func write(path string, value document) error {
