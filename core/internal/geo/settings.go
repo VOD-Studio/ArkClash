@@ -201,7 +201,9 @@ func readGeoMetadata(home string, id ResourceID) (Metadata, error) {
 		return Metadata{}, errors.New("geo_io")
 	}
 	var metadata Metadata
-	if !geoRequiredFields(data, "version", "managed", "lastAttemptAt") || decodeGeoJSON(data, &metadata) != nil ||
+	validFields := geoRequiredFields(data, "version", "managed", "lastAttemptAt") ||
+		geoRequiredFields(data, "version", "managed", "lastAttemptAt", "lastUpdatedAt")
+	if !validFields || decodeGeoJSON(data, &metadata) != nil ||
 		metadata.Version != 1 || metadata.LastAttemptAt < 0 || metadata.LastUpdatedAt < 0 {
 		return Metadata{}, errors.New("geo_metadata_invalid")
 	}

@@ -204,12 +204,6 @@ export struct KernelResourcesPage {
   }
 
   private geoItemSummary(item: GeoResourceItem): string {
-    if (item.phase === 'updating') {
-      return uiResourceText(this.getUIContext(), $r('app.string.profile_detail_updating'));
-    }
-    if (item.phase === 'queued') {
-      return uiResourceText(this.getUIContext(), $r('app.string.geo_queued'));
-    }
     if (item.error !== '') {
       return uiResourceText(this.getUIContext(), geoErrorText(item.error));
     }
@@ -518,18 +512,18 @@ export struct KernelResourcesPage {
               .layoutWeight(1)
             if (item.phase === 'updating' || item.phase === 'queued') {
               LoadingProgress()
-                .width(14)
-                .height(14)
+                .width(16)
+                .height(16)
                 .color(this.appStyle.palette.brand)
+            } else {
+              Text(this.geoItemSummary(item))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .fontFeature('"tnum" on')
+                .fontColor(item.error !== '' ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
-            Text(this.geoItemSummary(item))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12.5)
-              .fontFeature('"tnum" on')
-              .fontColor(item.phase !== 'idle' ? this.appStyle.palette.brand :
-                (item.error !== '' ? $r('app.color.status_error') : $r('sys.color.font_secondary')))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           .width('100%')
           .constraintSize({ minHeight: 42 })
@@ -923,14 +917,10 @@ export struct KernelResourcesPage {
                     .fontSize(16)
                     .fontColor($r('sys.color.font_primary'))
                     .layoutWeight(1)
-                  if (this.geoUpdating) {
-                    LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
-                  } else {
-                    Text(this.latestGeoUpdated())
-                      .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(13)
-                      .fontColor($r('sys.color.font_secondary'))
-                  }
+                  Text(this.latestGeoUpdated())
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
                   ExpandChevron({ expanded: this.geoOpen, reduceMotion: this.reduceMotion })
                 }
                 .width('100%')

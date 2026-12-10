@@ -425,6 +425,39 @@ func TestGeoDownloadFailuresPreserveDataAndTimestamp(t *testing.T) {
 	}
 }
 
+func TestGeoSlowSteadyDownloadExceedsIdleTimeout(t *testing.T) {
+	valid := geoSiteData(t, "steady.example", false)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, _ := w.(http.Flusher)
+		chunks := 4
+		step := max(1, len(valid)/chunks)
+		for offset := 0; offset < len(valid); offset += step {
+			end := min(len(valid), offset+step)
+			if _, err := w.Write(valid[offset:end]); err != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if end < len(valid) {
+				time.Sleep(35 * time.Millisecond)
+			}
+		}
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	oldTimeout := geo.DownloadTimeout
+	// 总传输约 105ms 超过单次空闲超时 60ms，但每段持续到达字节不应误判超时。
+	geo.DownloadTimeout = 60 * time.Millisecond
+	defer func() { geo.DownloadTimeout = oldTimeout }()
+	geoAdmit(t, manager, geoSite)
+	item := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if item.Outcome != "updated" || item.Error != "" {
+		t.Fatalf("steady download failed: %+v", item)
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
 func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 	payload := geoSiteData(t, "old.example", false)
 	var response atomic.Pointer[[]byte]

@@ -24,6 +24,8 @@ import (
 
 const DownloadLimit = 64 << 20
 
+// 单次 Geo 下载的空闲超时：等待响应头或读流超过该时长无新字节时判为超时，
+// 持续有数据到达时不会因固定总时长中断；同时保留总时长硬上限兜底。
 var DownloadTimeout = 60 * time.Second
 
 type geoContextReader struct {
@@ -57,7 +59,7 @@ func (m *Manager) reportDownload(job *geoJob, received, total int64) {
 }
 
 func geoContextError(ctx context.Context) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		return errors.New("geo_timeout")
 	}
 	return errors.New("geo_canceled")
@@ -100,8 +102,19 @@ func (m *Manager) beginAttempt(job *geoJob) error {
 }
 
 func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
-	ctx, cancel := context.WithTimeout(job.ctx, DownloadTimeout)
-	defer cancel()
+	idleTimeout := DownloadTimeout
+	hardCap := idleTimeout * 10
+	if idleTimeout >= time.Second {
+		hardCap = max(hardCap, 10*time.Minute)
+	}
+	capCtx, cancelCap := context.WithTimeout(job.ctx, hardCap)
+	defer cancelCap()
+	ctx, cancelIdle := context.WithCancelCause(capCtx)
+	defer cancelIdle(nil)
+	idleTimer := time.AfterFunc(idleTimeout, func() {
+		cancelIdle(context.DeadlineExceeded)
+	})
+	defer idleTimer.Stop()
 	defer func() {
 		if resultErr == nil {
 			return
@@ -140,6 +153,7 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 			invalidRedirect = true
 			return errors.New("geo_invalid_url")
 		}
+		idleTimer.Reset(idleTimeout)
 		// 资源请求不继承 controller 的鉴权，也不向重定向站点转发凭据。
 		request.Header.Del("Authorization")
 		request.Header.Del("Proxy-Authorization")
@@ -153,6 +167,7 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 		return "", errors.New("geo_download_failed")
 	}
 	defer response.Body.Close()
+	idleTimer.Reset(idleTimeout)
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("geo_http_%03d", response.StatusCode)
 	}
@@ -171,6 +186,7 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 	var received int64
 	nextReport := time.Now().Add(time.Second)
 	reader := geoContextReader{ctx: ctx, reader: response.Body, onRead: func(n int) {
+		idleTimer.Reset(idleTimeout)
 		received += int64(n)
 		if now := time.Now(); !now.Before(nextReport) {
 			m.reportDownload(job, received, total)
@@ -178,6 +194,7 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 		}
 	}}
 	n, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(reader, DownloadLimit+1))
+	idleTimer.Stop()
 	m.reportDownload(job, received, total)
 	if copyErr == nil && (n == 0 || n > DownloadLimit) {
 		copyErr = errors.New("geo_invalid_data")
@@ -347,13 +364,13 @@ func validateGeoCandidate(ctx context.Context, id ResourceID, path string) (*max
 			// IPReader 除两种专用格式外使用通用 MaxMind 分支，不额外收窄数据库类型。
 			validType = reader.Metadata.DatabaseType != ""
 		}
-		if !validType || reader.Verify() != nil {
+		if !validType {
 			_ = reader.Close()
 			return nil, errors.New("geo_invalid_data")
 		}
-		if ctx.Err() != nil {
+		if err := verifyMMDBReader(ctx, reader); err != nil {
 			_ = reader.Close()
-			return nil, geoContextError(ctx)
+			return nil, err
 		}
 		return reader, nil
 	}
@@ -413,4 +430,44 @@ func validateGeoCandidate(ctx context.Context, id ResourceID, path string) (*max
 		return nil, geoContextError(ctx)
 	}
 	return nil, nil
+}
+
+// Meta-geoip0 等社区 MMDB 允许省略 metadata.description，而 maxminddb.Reader.Verify 会将其判错；
+// 元数据校验通过后，含描述的库继续走完整 Verify，省略描述的库遍历全树并解码每条记录。
+func verifyMMDBReader(ctx context.Context, reader *maxminddb.Reader) error {
+	meta := reader.Metadata
+	if meta.BinaryFormatMajorVersion != 2 || meta.BinaryFormatMinorVersion != 0 ||
+		(meta.IPVersion != 4 && meta.IPVersion != 6) ||
+		(meta.RecordSize != 24 && meta.RecordSize != 28 && meta.RecordSize != 32) ||
+		meta.NodeCount == 0 {
+		return errors.New("geo_invalid_data")
+	}
+	if len(meta.Description) > 0 {
+		if reader.Verify() != nil {
+			return errors.New("geo_invalid_data")
+		}
+		if ctx.Err() != nil {
+			return geoContextError(ctx)
+		}
+		return nil
+	}
+	networks := reader.Networks()
+	var checked int
+	for networks.Next() {
+		if checked&0x3ff == 0 && ctx.Err() != nil {
+			return geoContextError(ctx)
+		}
+		checked++
+		var value any
+		if _, err := networks.Network(&value); err != nil {
+			return errors.New("geo_invalid_data")
+		}
+	}
+	if networks.Err() != nil {
+		return errors.New("geo_invalid_data")
+	}
+	if ctx.Err() != nil {
+		return geoContextError(ctx)
+	}
+	return nil
 }
