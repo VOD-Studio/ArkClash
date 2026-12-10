@@ -26,9 +26,9 @@ import (
 func DefaultUserAgent() string {
 	version := strings.TrimPrefix(strings.TrimSpace(constant.Version), "v")
 	if version == "" {
-		return "clash.meta mihomo ArkClash"
+		return "clash.meta ArkClash"
 	}
-	return fmt.Sprintf("clash.meta/%s mihomo/%s ArkClash", version, version)
+	return fmt.Sprintf("clash.meta/%s ArkClash", version)
 }
 
 // 经内核下载的订阅最大字节数，超过就算失败，防止异常响应占满内存。

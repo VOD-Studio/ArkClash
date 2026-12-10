@@ -10,7 +10,7 @@ import { SubscriptionUsage } from './Store';
 
 function defaultUserAgent(coreVersion: string): string {
   const version = coreVersion.trim().replace(new RegExp('^v', 'i'), '');
-  return version !== '' ? `clash.meta/${version} mihomo/${version} ArkClash` : 'clash.meta mihomo ArkClash';
+  return version !== '' ? `clash.meta/${version} ArkClash` : 'clash.meta ArkClash';
 }
 
 // 将 clash.meta/<内核版本> 放在首位，满足 XBoard/V2Board 对 Hysteria2、AnyTLS、ECH 的版本号识别。
