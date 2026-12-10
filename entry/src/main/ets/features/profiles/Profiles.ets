@@ -484,6 +484,13 @@ export class ProfileStore {
     } catch (e) { return errorString(e as Object); }
   }
 
+  cachedSummary(id: string): ProfileSummary | undefined {
+    if (this.summaryProfile === id && this.summary !== undefined && this.summary.rules !== undefined) {
+      return this.summary;
+    }
+    return undefined;
+  }
+
   async profileSummary(id: string): Promise<ProfileSummary | undefined> {
     await this.ensureLoaded();
     const cached = await readSummary(this.filesDir, id);

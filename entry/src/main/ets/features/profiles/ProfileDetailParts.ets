@@ -76,7 +76,7 @@ export struct DetailStat {
   @Param tone: ResourceColor = $r('sys.color.font_primary');
   @Param motion: boolean = true;
   private readonly numeric: NumericTextTransition =
-    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: true });
+    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: false });
   private readonly reveal: TransitionEffect =
     TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut });
 
@@ -172,7 +172,13 @@ export struct DetailMeter {
     .borderRadius(METER_HEIGHT / 2)
     .backgroundColor(this.appStyle.palette.track)
     .clip(true)
-    .onAreaChange((_previous: Area, current: Area): void => { this.trackWidth = Number(current.width); })
+    // 只监听尺寸变化，避免 onAreaChange 在滚动或半模态拖拽的每一帧反复回调。
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
+      const width = Number(current.width ?? 0);
+      if (width > 0 && Math.abs(width - this.trackWidth) > 0.5) {
+        this.trackWidth = width;
+      }
+    })
   }
 }
 

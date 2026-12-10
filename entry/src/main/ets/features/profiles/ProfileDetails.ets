@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { curves } from '@kit.ArkUI';
 import { Connection, connection } from '../../client/Connection';
 import { ControllerSocket } from '../../client/ControllerSocket';
 import {
@@ -17,7 +16,7 @@ import { ProfileSummary } from '../../shared/profiles/Summary';
 import { DETAIL_CARD_RADIUS, DetailAction, DetailChip, DetailInfoRow, DetailMeter, DetailStat,
   DetailTone } from './ProfileDetailParts';
 import { describeError } from './ProfileErrors';
-import { ProfileProvidersCard } from './ProfileProvidersCard';
+import { DetailProviderRow, ProfileProvidersCard } from './ProfileProvidersCard';
 import { ProfileItem, ProfileStore } from './Profiles';
 import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -25,14 +24,7 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRY_WARN_DAYS = 7;
 const COPY_RESET_MS = 1600;
-// 区块依次上浮淡入；间隔取到肉眼能分出先后、又不拖慢整体的值，和抽屉上滑同时结束。
-const ENTER_STAGGER_MS = 45;
-const ENTER_OFFSET = 16;
-const ENTER_SPRING: ICurve = curves.springMotion(0.5, 0.92);
-const METER_LAG_MS = 140;
-const SECTION_TRANSITION: TransitionEffect = TransitionEffect.OPACITY
-  .combine(TransitionEffect.translate({ y: -8 }))
-  .animation({ curve: ENTER_SPRING });
+const METER_LAG_MS = 80;
 
 @ComponentV2
 export struct ProfileDetails {
@@ -45,14 +37,16 @@ export struct ProfileDetails {
   @Event onRuntimePreview: () => void = (): void => {};
   @Local details: ProfileSummary | undefined = undefined;
   @Local detailsLoading: boolean = true;
-  @Local providers: RuntimeProviderItem[] = [];
-  @Local providersLoading: boolean = false;
+  @Local providerRows: DetailProviderRow[] = [];
+  @Local providerRuleCount: number = 0;
+  @Local providerProxyCount: number = 0;
+  @Local providerHasUpdatable: boolean = false;
   @Local batchUpdating: boolean = false;
-  @Local updatingKeys: string[] = [];
+  @Local providerClock: number = Date.now();
   @Local sourceShown: boolean = false;
   @Local sourceText: string = '';
   @Local loadingSource: boolean = false;
-  @Local entered: boolean = false;
+  @Local meterShown: boolean = false;
   @Local reduceMotion: boolean = false;
   @Local copied: boolean = false;
   @Local copyTick: number = 0;
@@ -60,14 +54,14 @@ export struct ProfileDetails {
   private visible: boolean = true;
   private copyTimer: number = -1;
   private providerSocket: ControllerSocket | undefined = undefined;
+  private providerMap: Map<string, DetailProviderRow> = new Map<string, DetailProviderRow>();
   private providersBootId: string = '';
   private providersConfigRev: number = 0;
   private providersRev: number = -1;
   private providersFetchSeq: number = 0;
   private summarySeq: number = 0;
-  private readonly copyEffect: ReplaceSymbolEffect = new ReplaceSymbolEffect(EffectScope.WHOLE);
   private readonly numeric: NumericTextTransition =
-    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: true });
+    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: false });
   private reductionListener: (enabled: boolean) => void = (enabled: boolean): void => {
     this.reduceMotion = enabled;
   };
@@ -75,10 +69,16 @@ export struct ProfileDetails {
   aboutToAppear(): void {
     this.visible = true;
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
-    // 减弱动态时首帧就是终态，不播入场。
-    this.entered = this.reduceMotion;
+    this.meterShown = this.reduceMotion;
     accessibility.onAnimationReduceStateChange(this.reductionListener);
-    this.loadSummary();
+    // 命中内存缓存时首帧直接渲染，避免抽屉上滑途中骨架翻牌导致掉帧。
+    const cached = this.store.cachedSummary(this.item.id);
+    if (cached !== undefined) {
+      this.details = cached;
+      this.detailsLoading = false;
+    } else {
+      this.loadSummary();
+    }
     this.syncProviders();
   }
 
@@ -120,8 +120,14 @@ export struct ProfileDetails {
   @Monitor('item.id')
   onItemChanged(): void {
     if (!this.visible) { return; }
-    this.detailsLoading = true;
-    this.loadSummary();
+    const cached = this.store.cachedSummary(this.item.id);
+    if (cached !== undefined) {
+      this.details = cached;
+      this.detailsLoading = false;
+    } else {
+      this.detailsLoading = true;
+      this.loadSummary();
+    }
     this.syncProviders();
   }
 
@@ -138,10 +144,12 @@ export struct ProfileDetails {
       this.providersBootId = bootId;
       this.providersConfigRev = configRev;
       this.providersRev = -1;
-      this.providers = [];
-      this.updatingKeys = [];
+      this.providerMap = new Map<string, DetailProviderRow>();
+      this.providerRows = [];
+      this.providerRuleCount = 0;
+      this.providerProxyCount = 0;
+      this.providerHasUpdatable = false;
       this.batchUpdating = false;
-      this.providersLoading = true;
     }
     if (this.providerSocket === undefined) {
       this.providerSocket = new ControllerSocket('/arkclash/providers/events', (text: string): void => {
@@ -159,11 +167,7 @@ export struct ProfileDetails {
         if (this.visible && seq === this.providersFetchSeq) {
           this.applyProvidersSnapshot(snapshot);
         }
-      }).catch((): void => {
-        if (this.visible && seq === this.providersFetchSeq) {
-          this.providersLoading = false;
-        }
-      });
+      }).catch((): void => {});
     }
   }
 
@@ -176,9 +180,11 @@ export struct ProfileDetails {
     this.providersBootId = '';
     this.providersConfigRev = 0;
     this.providersRev = -1;
-    this.providers = [];
-    this.providersLoading = false;
-    this.updatingKeys = [];
+    this.providerMap = new Map<string, DetailProviderRow>();
+    this.providerRows = [];
+    this.providerRuleCount = 0;
+    this.providerProxyCount = 0;
+    this.providerHasUpdatable = false;
     this.batchUpdating = false;
   }
 
@@ -194,17 +200,50 @@ export struct ProfileDetails {
       return;
     }
     this.providersRev = snapshot.revision;
-    this.providers = snapshot.items;
-    this.providersLoading = false;
-    this.clock = Date.now();
-  }
-
-  private setUpdatingKey(key: string, busy: boolean): void {
-    const exists = this.updatingKeys.includes(key);
-    if (busy && !exists) {
-      this.updatingKeys = [...this.updatingKeys, key];
-    } else if (!busy && exists) {
-      this.updatingKeys = this.updatingKeys.filter((item: string): boolean => item !== key);
+    // 复用既有行模型，只原地更新变动项；仅在集合列表结构变化时才替换数组。
+    const nextMap = new Map<string, DetailProviderRow>();
+    const nextRows: DetailProviderRow[] = [];
+    let sameShape = snapshot.items.length === this.providerRows.length;
+    let ruleCount = 0;
+    let proxyCount = 0;
+    let hasUpdatable = false;
+    let anyTimestampChanged = false;
+    for (let i = 0; i < snapshot.items.length; i++) {
+      const item: RuntimeProviderItem = snapshot.items[i];
+      if (item.kind === 'rule') {
+        ruleCount++;
+      } else {
+        proxyCount++;
+      }
+      if (item.updatable) {
+        hasUpdatable = true;
+      }
+      const key = runtimeProviderKey(item.kind, item.name);
+      let row = this.providerMap.get(key);
+      if (row !== undefined) {
+        if (row.updateFrom(item)) {
+          anyTimestampChanged = true;
+        }
+      } else {
+        row = new DetailProviderRow(item);
+        anyTimestampChanged = true;
+        sameShape = false;
+      }
+      if (sameShape && this.providerRows[i]?.key !== key) {
+        sameShape = false;
+      }
+      nextMap.set(key, row);
+      nextRows.push(row);
+    }
+    this.providerMap = nextMap;
+    this.providerRuleCount = ruleCount;
+    this.providerProxyCount = proxyCount;
+    this.providerHasUpdatable = hasUpdatable;
+    if (!sameShape) {
+      this.providerRows = nextRows;
+    }
+    if (anyTimestampChanged) {
+      this.providerClock = Date.now();
     }
   }
 
@@ -236,32 +275,29 @@ export struct ProfileDetails {
     this.toast($r('app.string.profile_updated_toast'));
   }
 
-  private async refreshProvider(item: RuntimeProviderItem): Promise<void> {
-    if (!item.updatable) { return; }
+  private async refreshProvider(row: DetailProviderRow): Promise<void> {
+    if (!row.updatable) { return; }
     if (!this.isRunningProfile || !this.conn.connected || this.conn.busy) {
       this.toast($r('app.string.provider_connect_to_refresh'));
       return;
     }
-    const key = runtimeProviderKey(item.kind, item.name);
-    if (this.updatingKeys.includes(key) || this.batchUpdating) { return; }
-    this.setUpdatingKey(key, true);
+    if (row.localBusy || row.phase === 'updating' || this.batchUpdating) { return; }
+    row.localBusy = true;
     try {
       const snapshot = await updateRuntimeProvider(this.filesDir(), this.conn.bootId,
-        this.conn.configRevision, item.kind, item.name);
+        this.conn.configRevision, row.kind, row.name);
       this.applyProvidersSnapshot(snapshot);
       const updated = snapshot.items.find((candidate: RuntimeProviderItem): boolean =>
-        candidate.kind === item.kind && candidate.name === item.name);
+        candidate.kind === row.kind && candidate.name === row.name);
       if (updated !== undefined && updated.outcome === 'unchanged') {
-        this.toast($r('app.string.provider_unchanged', item.name));
+        this.toast($r('app.string.provider_unchanged', row.name));
       } else {
-        this.toast($r('app.string.provider_updated', item.name));
+        this.toast($r('app.string.provider_updated', row.name));
       }
     } catch (error) {
       this.toast(this.providerErrorMessage(runtimeProviderError(error as Object)));
     } finally {
-      if (this.visible) {
-        this.setUpdatingKey(key, false);
-      }
+      row.localBusy = false;
     }
   }
 
@@ -271,13 +307,16 @@ export struct ProfileDetails {
       this.toast($r('app.string.provider_connect_to_refresh'));
       return;
     }
-    const targets = this.providers.filter((item: RuntimeProviderItem): boolean => item.updatable);
+    const targets = this.providerRows.filter((row: DetailProviderRow): boolean => row.updatable);
     if (targets.length === 0) { return; }
     this.batchUpdating = true;
     const bootId = this.conn.bootId;
     const configRev = this.conn.configRevision;
     // 全部目标一齐进入刷新态，底层以 4 路并发拉取并在单项完成后各自落回最新时间。
-    this.updatingKeys = targets.map((item: RuntimeProviderItem): string => runtimeProviderKey(item.kind, item.name));
+    for (const row of targets) {
+      row.localBusy = true;
+      row.error = '';
+    }
     let succeeded = 0;
     let failed = 0;
     let cursor = 0;
@@ -288,18 +327,15 @@ export struct ProfileDetails {
           this.conn.bootId !== bootId || this.conn.configRevision !== configRev) {
           return;
         }
-        const item = targets[cursor++];
-        const key = runtimeProviderKey(item.kind, item.name);
+        const row = targets[cursor++];
         try {
-          const snapshot = await updateRuntimeProvider(this.filesDir(), bootId, configRev, item.kind, item.name);
+          const snapshot = await updateRuntimeProvider(this.filesDir(), bootId, configRev, row.kind, row.name);
           this.applyProvidersSnapshot(snapshot);
           succeeded++;
         } catch (_error) {
           failed++;
         } finally {
-          if (this.visible) {
-            this.setUpdatingKey(key, false);
-          }
+          row.localBusy = false;
         }
       }
     };
@@ -313,8 +349,10 @@ export struct ProfileDetails {
         this.toast($r('app.string.provider_batch_result', succeeded, failed));
       }
     } finally {
+      for (const row of targets) {
+        row.localBusy = false;
+      }
       if (this.visible) {
-        this.updatingKeys = [];
         this.batchUpdating = false;
       }
     }
@@ -392,27 +430,6 @@ export struct ProfileDetails {
     const minutes = this.item.intervalMinutes;
     return minutes % 60 === 0 ? $r('app.string.profile_detail_every_hours', minutes / 60) :
       $r('app.string.profile_detail_every_minutes', minutes);
-  }
-
-  // 入场顺序只算实际出现的区块，缺了用量或错误时后面的区块不会空等。
-  @Computed
-  get sections(): string[] {
-    const order: string[] = ['hero'];
-    if (this.item.state.error !== undefined) { order.push('error'); }
-    if (this.hasUsage) { order.push('usage'); }
-    order.push('stats', 'info', 'actions');
-    if (this.hasProvidersSection()) { order.push('providers'); }
-    return order;
-  }
-
-  private delayOf(section: string): number { return Math.max(0, this.sections.indexOf(section)) * ENTER_STAGGER_MS; }
-
-  private enterAnimation(section: string): AnimateParam {
-    return this.reduceMotion ? { duration: 0 } : { curve: ENTER_SPRING, delay: this.delayOf(section) };
-  }
-
-  private sectionTransition(): TransitionEffect {
-    return this.reduceMotion ? TransitionEffect.IDENTITY : SECTION_TRANSITION;
   }
 
   private toneColor(tone: DetailTone | 'warning'): ResourceColor {
@@ -590,8 +607,8 @@ export struct ProfileDetails {
       }
       .width('100%')
       .margin({ top: 4 })
-      DetailMeter({ share: this.share, color: this.toneColor(this.meterTone), shown: this.entered,
-        motion: !this.reduceMotion, delayMs: this.delayOf('usage') + METER_LAG_MS })
+      DetailMeter({ share: this.share, color: this.toneColor(this.meterTone), shown: this.meterShown,
+        motion: !this.reduceMotion, delayMs: METER_LAG_MS })
         .margin({ top: 14 })
       Row({ space: 14 }) {
         Row({ space: 3 }) {
@@ -658,7 +675,7 @@ export struct ProfileDetails {
 
   private hasProvidersSection(): boolean {
     if (this.isRunningProfile) {
-      return this.providers.length > 0;
+      return this.providerRows.length > 0;
     }
     return (this.details?.ruleProviders ?? 0) > 0 || (this.details?.proxyProviders ?? 0) > 0;
   }
@@ -757,62 +774,32 @@ export struct ProfileDetails {
   build() {
     Scroll() {
       Column({ space: 12 }) {
-        Column() { this.Hero() }
-          .width('100%')
-          .opacity(this.entered ? 1 : 0)
-          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-          .animation(this.enterAnimation('hero'))
+        this.Hero()
         if (this.item.state.error !== undefined) {
-          Column() { this.ErrorNote() }
-            .width('100%')
-            .opacity(this.entered ? 1 : 0)
-            .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-            .animation(this.enterAnimation('error'))
-            .transition(this.sectionTransition())
+          this.ErrorNote()
         }
         if (this.hasUsage) {
-          Column() { this.Usage() }
-            .width('100%')
-            .opacity(this.entered ? 1 : 0)
-            .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-            .animation(this.enterAnimation('usage'))
-            .transition(this.sectionTransition())
+          this.Usage()
         }
-        Column() { this.Stats() }
-          .width('100%')
-          .opacity(this.entered ? 1 : 0)
-          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-          .animation(this.enterAnimation('stats'))
-        Column() { this.Info() }
-          .width('100%')
-          .opacity(this.entered ? 1 : 0)
-          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-          .animation(this.enterAnimation('info'))
-        Column() { this.Actions() }
-          .width('100%')
-          .opacity(this.entered ? 1 : 0)
-          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-          .animation(this.enterAnimation('actions'))
+        this.Stats()
+        this.Info()
+        this.Actions()
         if (this.hasProvidersSection()) {
-          Column() {
-            ProfileProvidersCard({
-              staticRuleProviders: this.details?.ruleProviders ?? 0,
-              staticProxyProviders: this.details?.proxyProviders ?? 0,
-              isRunningProfile: this.isRunningProfile,
-              connected: this.conn.connected && !this.conn.busy,
-              providers: this.providers,
-              batchUpdating: this.batchUpdating,
-              updatingKeys: this.updatingKeys,
-              now: this.clock,
-              reduceMotion: this.reduceMotion,
-              onRefreshOne: (provider: RuntimeProviderItem): void => { this.refreshProvider(provider); },
-              onRefreshAll: (): void => { this.refreshAllProviders(); }
-            })
-          }
-            .width('100%')
-            .opacity(this.entered ? 1 : 0)
-            .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-            .animation(this.enterAnimation('providers'))
+          ProfileProvidersCard({
+            staticRuleProviders: this.details?.ruleProviders ?? 0,
+            staticProxyProviders: this.details?.proxyProviders ?? 0,
+            isRunningProfile: this.isRunningProfile,
+            connected: this.conn.connected && !this.conn.busy,
+            rows: this.providerRows,
+            ruleCount: this.providerRuleCount,
+            proxyCount: this.providerProxyCount,
+            hasUpdatable: this.providerHasUpdatable,
+            batchUpdating: this.batchUpdating,
+            now: this.providerClock,
+            reduceMotion: this.reduceMotion,
+            onRefreshOne: (row: DetailProviderRow): void => { this.refreshProvider(row); },
+            onRefreshAll: (): void => { this.refreshAllProviders(); }
+          })
         }
       }
       .width('100%')
@@ -823,7 +810,7 @@ export struct ProfileDetails {
     .align(Alignment.TopStart)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onAppear((): void => { this.entered = true; })
+    .onAppear((): void => { this.meterShown = true; })
     .bindSheet($$this.sourceShown, this.SourcePreview(), {
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       preferType: SheetType.BOTTOM,
