@@ -18,7 +18,7 @@ import { DashboardMask } from './DashboardMask';
 import { displayNodeText, NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
 import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
-import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
+import { HeroScrollState, PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
@@ -68,7 +68,7 @@ export struct DashboardHero {
   @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
-  @Param scrollOffset: number = 0;
+  @Param scroll: HeroScrollState = new HeroScrollState();
   @Param entering: boolean = false;
   @Param latencyTesting: boolean = false;
   // 测速结束后递增，首屏重读内核里的最新延迟。
@@ -652,10 +652,10 @@ export struct DashboardHero {
     .width('100%')
     .padding({ bottom: 14 })
     .onAppear((): void => { this.shown = true; })
-    .translate({ y: parallaxShift(this.scrollOffset) })
-    .scale({ x: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK,
-      y: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK, centerY: 0 })
-    .opacity(1 - parallaxProgress(this.scrollOffset))
+    .translate({ y: parallaxShift(this.scroll.offset) })
+    .scale({ x: 1 - parallaxProgress(this.scroll.offset) * PARALLAX_SHRINK,
+      y: 1 - parallaxProgress(this.scroll.offset) * PARALLAX_SHRINK, centerY: 0 })
+    .opacity(1 - parallaxProgress(this.scroll.offset))
     .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => { this.heroWidth = Number(current.width); })
   }
 }

@@ -82,8 +82,8 @@ export struct CapsuleSeg {
     .padding(3)
     .borderRadius(100)
     .backgroundColor(this.appStyle.palette.surfaceBlock)
-    .onAreaChange((_oldArea: Area, newArea: Area): void => {
-      const nextWidth = Number(newArea.width);
+    .onSizeChange((_oldSize: SizeOptions, newSize: SizeOptions): void => {
+      const nextWidth = Number(newSize.width ?? 0);
       if (Number.isFinite(nextWidth) && nextWidth > 0 && Math.abs(nextWidth - this.trackWidth) > 0.5) {
         this.trackWidth = nextWidth;
       }

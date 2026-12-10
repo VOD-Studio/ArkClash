@@ -24,6 +24,7 @@ import { DashboardLiveStatus } from './DashboardLiveStatus';
 import { DashboardExit } from './DashboardExit';
 import { DashboardModeCard } from './DashboardModeCard';
 import { DashboardHero } from './DashboardHero';
+import { HeroScrollState } from './DashboardParallax';
 import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
 import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
@@ -101,7 +102,7 @@ export struct HomePage {
   @Local loadingSettings: boolean = false;
   @Local conn: Connection = connection;
   @Local private link: DashboardLink = dashboardLink;
-  @Local heroScroll: number = 0;
+  private readonly heroScroll: HeroScrollState = new HeroScrollState();
   @Local pageWidth: number = 0;
   @Local pageHeight: number = 0;
   @Local entering: boolean = false;
@@ -514,7 +515,7 @@ export struct HomePage {
     // 未浮起时不施加外层阴影与描边，保持与浏览态卡片一致的质感。
     .shadow(this.drag.motion(id).lifted ? {
       radius: 36, offsetY: 14, color: this.appStyle.isDark ? '#B3000000' : '#38141E3C'
-    } : { radius: 0, offsetY: 0, color: Color.Transparent })
+    } : undefined)
     .gesture(GestureGroup(GestureMode.Sequence,
       LongPressGesture({ duration: PICK_UP_DELAY })
         .onAction((event: GestureEvent): void => { this.pickUp(id, event); }),
@@ -530,7 +531,7 @@ export struct HomePage {
     .onTouch((event: TouchEvent): void => {
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.dropCard(id); }
     })
-    .accessibilityDescription(uiResourceText(this.getUIContext(), this.editing ? $r('app.string.dash_drag_hint') : ''))
+    .accessibilityDescription(this.editing ? uiResourceText(this.getUIContext(), $r('app.string.dash_drag_hint')) : '')
     .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
   }
 
@@ -581,10 +582,10 @@ export struct HomePage {
     if (pinned !== heroPin.pinned) {
       heroPin.pinned = pinned;
     }
-    // 顶部下拉回弹的负偏移要保留，天色靠它跟手。
+    // 顶部下拉回弹的负偏移要保留，天色靠它跟手；写入独立可观察对象，避免每帧触发 HomePage 重建。
     const next = Math.min(HERO_SCROLL_LIMIT, offset);
-    if (next !== this.heroScroll) {
-      this.heroScroll = next;
+    if (next !== this.heroScroll.offset) {
+      this.heroScroll.offset = next;
     }
   }
 
@@ -612,7 +613,7 @@ export struct HomePage {
           visible: this.visible, interactive: !this.editing,
           motionEnabled: this.visible && !this.editing && !this.reduceMotion,
           profileLoaded: this.profileLoaded, profileReady: this.profileReady, profileId: this.profileId,
-          scrollOffset: this.heroScroll, entering: this.entering,
+          scroll: this.heroScroll, entering: this.entering,
           latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
           onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
           onTestLatency: (group: string): void => { this.onTestLatency(group); }
@@ -643,12 +644,9 @@ export struct HomePage {
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER, bottom: this.sheetBottomPadding() })
         .borderRadius({ topLeft: this.heroCollapsed ? 0 : SHEET_RADIUS, topRight: this.heroCollapsed ? 0 : SHEET_RADIUS })
         .backgroundColor(this.appStyle.palette.pageBackground)
-        // 上沿发丝线加柔影只在首屏展开时区分层级；编辑态把 offsetY 与颜色一并归零，否则 radius:0 会画出硬边灰弧。
+        // 卡片面板顶边只保留发丝线区分层级，不对整块长容器加 24vp 模糊阴影，避免滚动时整屏高开销合成。
         .border({ width: { top: this.heroCollapsed ? 0 : 0.5 },
           color: this.heroCollapsed ? Color.Transparent : (this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C') })
-        .shadow(this.heroCollapsed ? { radius: 0, offsetY: 0, color: Color.Transparent } : {
-          radius: 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C'
-        })
         .opacity(this.sheetShown ? 1 : 0)
         .translate({ y: this.sheetShown ? 0 : 28 })
         .onAppear((): void => {
@@ -882,7 +880,7 @@ export struct HomePage {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.link.power, contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
-        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scrollOffset: this.heroScroll })
+        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scroll: this.heroScroll })
         .opacity(this.heroCollapsed ? 0 : 1)
       TabPage({ customTitle: true, titleContent: (): void => this.HomeTitleBar(),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),

@@ -49,7 +49,7 @@ export class CardModifier implements AttributeModifier<ColumnAttribute> {
       .padding({ left: this.horizontalPadding, right: this.horizontalPadding,
         top: this.verticalPadding, bottom: this.verticalPadding })
       .borderRadius(this.radius)
-      .shadow({ radius: 24, offsetY: 4, color: this.shadowColor });
+      .shadow({ radius: 12, offsetY: 2, color: this.shadowColor });
   }
 }
 
