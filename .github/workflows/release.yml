@@ -184,8 +184,11 @@ jobs:
           fi
           if [[ "$ACTION" == "publish" && "$REF" != "refs/tags/$TAG" ]]; then
             manifest_ver="$(gh api -X GET -H "Accept: application/vnd.github.raw+json" "repos/${REPO}/contents/.release-please-manifest.json" -f "ref=main" | jq -r '."." // empty')"
-            is_draft="$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null || echo false)"
-            if [[ "$REF" != "refs/heads/main" || "v${manifest_ver}" != "$TAG" || "$is_draft" != "true" ]]; then
+            tag_exists=false
+            if gh api "repos/${REPO}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+              tag_exists=true
+            fi
+            if [[ "$REF" != "refs/heads/main" || "v${manifest_ver}" != "$TAG" || "$tag_exists" == "true" ]]; then
               echo "::error::补传 ${TAG} 时，「Use workflow from」要选 ${TAG} 本身（现在是 ${REF}）"
               exit 1
             fi
