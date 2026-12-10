@@ -110,7 +110,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'prepare' && inputs.version != '' && steps.release.outputs.pr != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          ref: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
           # 需推送修改后的版本号到发版 PR 分支；该 job 不上传任何 artifact。
           persist-credentials: true # zizmor: ignore[artipacked]
       - name: 覆盖发版 PR 版本号
@@ -118,8 +118,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_VERSION: ${{ inputs.version }}
-          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
-          PR_BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr || '{}').number }}
+          PR_BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
         run: |
           pr_json="$(gh pr view "$PR_NUMBER" --json title,body)"
           pr_title="$(jq -r '.title' <<<"$pr_json")"
@@ -162,15 +162,18 @@ jobs:
           BRANCH: ${{ needs.release-please.outputs.pr_branch }}
         run: scripts/ci/dispatch-bot-ci.sh "$REPO" "$BRANCH"
 
-  # 补传时必须在 tag 本身上运行（「Use workflow from」选该 tag），保证脚本与代码同源。
+  # 补传已公开 tag 时必须在 tag 本身上运行；补传尚未公开的 Draft Release 允许在 main 上且与 manifest 一致时运行。
   check:
     name: 检查触发参数
     if: github.event_name == 'workflow_dispatch' && inputs.action != 'prepare'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
       - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           ACTION: ${{ inputs.action }}
           REF: ${{ github.ref }}
           TAG: ${{ inputs.tag }}
@@ -180,8 +183,12 @@ jobs:
             exit 1
           fi
           if [[ "$ACTION" == "publish" && "$REF" != "refs/tags/$TAG" ]]; then
-            echo "::error::补传 ${TAG} 时，「Use workflow from」要选 ${TAG} 本身（现在是 ${REF}）"
-            exit 1
+            manifest_ver="$(gh api -X GET -H "Accept: application/vnd.github.raw+json" "repos/${REPO}/contents/.release-please-manifest.json" -f "ref=main" | jq -r '."." // empty')"
+            is_draft="$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null || echo false)"
+            if [[ "$REF" != "refs/heads/main" || "v${manifest_ver}" != "$TAG" || "$is_draft" != "true" ]]; then
+              echo "::error::补传 ${TAG} 时，「Use workflow from」要选 ${TAG} 本身（现在是 ${REF}）"
+              exit 1
+            fi
           fi
 
   # 构建任务全程只读；同机执行 core + hap 免 73 MB 倒手；复用经 SHA-256 校验的 NDK/CLT 缓存，但编译产物 100% 干净重编。
