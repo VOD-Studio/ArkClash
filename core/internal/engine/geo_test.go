@@ -538,6 +538,50 @@ func TestGeoRangeResumeAfterMidStreamStall(t *testing.T) {
 	geoAssertNoTemps(t, eng.current.HomeDir)
 }
 
+func TestGeoRangeResumeRejectsShortTail(t *testing.T) {
+	previous := geoSiteData(t, "previous.example", false)
+	valid := geoSiteData(t, "resume.example", false)
+	split := len(valid) / 2
+	const etag = `"geo-resume-short-v1"`
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := attempts.Add(1)
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("ETag", etag)
+		if attempt == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(valid)))
+			_, _ = w.Write(valid[:split])
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
+		// 续传只返回尾段的一部分：Content-Range 末位置早于资源末尾，内容本身是合法 protobuf 前缀。
+		end := split + (len(valid)-split)/2
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", split, end-1, len(valid)))
+		w.Header().Set("Content-Length", fmt.Sprint(end-split))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(valid[split:end])
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	path := filepath.Join(eng.current.HomeDir, "geosite.dat")
+	geoWrite(t, path, previous)
+	oldTimeout := geo.DownloadTimeout
+	geo.DownloadTimeout = 60 * time.Millisecond
+	defer func() { geo.DownloadTimeout = oldTimeout }()
+	geoAdmit(t, manager, geoSite)
+	item := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if item.Outcome != "failed" || item.Error != "geo_invalid_data" {
+		t.Fatalf("short ranged tail must fail, got %+v", item)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, previous) {
+		t.Fatal("short ranged tail replaced the existing database")
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
 func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 	payload := geoSiteData(t, "old.example", false)
 	var response atomic.Pointer[[]byte]

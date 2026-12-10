@@ -112,30 +112,55 @@ func geoUserAgent() string {
 	return "ArkClash"
 }
 
-func parseContentRange(header string, expectedStart int64) (int64, bool) {
+// parseContentRange 解析 206 的 Content-Range，返回本段末字节位置与资源总长（未知为 0）。
+// 起点必须等于已收字节数，末位置不得早于起点，总长已知时末位置必须落在总长以内。
+func parseContentRange(header string, expectedStart int64) (int64, int64, bool) {
 	// 形如 "bytes 1024-2047/4096" 或 "bytes 1024-2047/*"。
 	if !strings.HasPrefix(header, "bytes ") {
-		return 0, false
+		return 0, 0, false
 	}
 	spec := strings.TrimSpace(header[len("bytes "):])
 	slash := strings.IndexByte(spec, '/')
 	if slash <= 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	dash := strings.IndexByte(spec[:slash], '-')
 	if dash <= 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	start, err := strconv.ParseInt(spec[:dash], 10, 64)
 	if err != nil || start != expectedStart {
-		return 0, false
+		return 0, 0, false
+	}
+	end, err := strconv.ParseInt(spec[dash+1:slash], 10, 64)
+	if err != nil || end < start {
+		return 0, 0, false
 	}
 	totalText := spec[slash+1:]
 	if totalText == "*" {
-		return 0, true
+		return end, 0, true
 	}
 	total, err := strconv.ParseInt(totalText, 10, 64)
-	if err != nil || total <= expectedStart {
+	if err != nil || total <= expectedStart || end >= total {
+		return 0, 0, false
+	}
+	return end, total, true
+}
+
+// validResumeRange 确认续传返回的是从已收位置到资源末尾的完整尾段：返回半截尾段时，
+// GeoIP / GeoSite 的前缀仍能通过解析校验，不拦下会用缺条目的数据库替换完整文件。
+// knownTotal 是首次 200 响应给出的总长，与此次响应必须一致；两者都未知时无法确认完整，拒绝续传。
+func validResumeRange(header string, received, knownTotal int64) (int64, bool) {
+	end, total, ok := parseContentRange(header, received)
+	if !ok {
+		return 0, false
+	}
+	if total == 0 {
+		total = knownTotal
+	} else if knownTotal > 0 && total != knownTotal {
+		return 0, false
+	}
+	if total <= 0 || end != total-1 {
 		return 0, false
 	}
 	return total, true
@@ -330,10 +355,10 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 
 		var copyErr error
 		if resuming && response.StatusCode == http.StatusPartialContent {
-			parsedTotal, ok := parseContentRange(response.Header.Get("Content-Range"), received)
+			parsedTotal, ok := validResumeRange(response.Header.Get("Content-Range"), received, total)
 			if !ok || parsedTotal > DownloadLimit {
 				copyErr = errors.New("geo_invalid_data")
-			} else if parsedTotal > 0 {
+			} else {
 				total = parsedTotal
 			}
 		} else if response.StatusCode == http.StatusOK {
@@ -387,6 +412,10 @@ func (m *Manager) update(job *geoJob) (outcome string, resultErr error) {
 			_, copyErr = io.Copy(io.MultiWriter(file, hash), io.LimitReader(reader, remainingLimit))
 			m.reportDownload(job, received, total)
 			if copyErr == nil && (received == 0 || received > DownloadLimit) {
+				copyErr = errors.New("geo_invalid_data")
+			}
+			// 总长已知时必须收满才算完整，短于总长的正常结束同样拒绝，不让截断内容进入校验与替换。
+			if copyErr == nil && total > 0 && received != total {
 				copyErr = errors.New("geo_invalid_data")
 			}
 		}
