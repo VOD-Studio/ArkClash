@@ -259,8 +259,10 @@ func (m *Manager) commitSwap(ctx context.Context, req geoSwapCommit) (string, bo
 	if !m.jobValidLocked(req.job) || ctx.Err() != nil {
 		return "", false, geoContextError(ctx)
 	}
+	now := m.now().UnixMilli()
 	metadata := m.metadata[req.job.id]
 	metadata.Managed = true
+	metadata.LastUpdatedAt = now
 	if err := writeGeoMetadata(m.home, req.job.id, metadata); err != nil {
 		return "", false, err
 	}
@@ -268,7 +270,12 @@ func (m *Manager) commitSwap(ctx context.Context, req geoSwapCommit) (string, bo
 	if ctx.Err() != nil {
 		return "", false, geoContextError(ctx)
 	}
+	item := &m.items[geoIndex(req.job.id)]
 	if req.unchanged {
+		item.Managed = true
+		if now > item.ModifiedAt {
+			item.ModifiedAt = now
+		}
 		return "unchanged", false, nil
 	}
 	if err := os.Rename(req.tempPath, req.job.path); err != nil {
@@ -287,8 +294,11 @@ func (m *Manager) commitSwap(ctx context.Context, req geoSwapCommit) (string, bo
 	case GeoSite:
 		geodata.ClearGeoSiteCache()
 	}
-	item := &m.items[geoIndex(req.job.id)]
-	item.Exists, item.Size, item.ModifiedAt = true, req.info.Size(), req.info.ModTime().UnixMilli()
+	modifiedAt := req.info.ModTime().UnixMilli()
+	if now > modifiedAt {
+		modifiedAt = now
+	}
+	item.Exists, item.Managed, item.Size, item.ModifiedAt = true, true, req.info.Size(), modifiedAt
 	return "updated", installed, nil
 }
 

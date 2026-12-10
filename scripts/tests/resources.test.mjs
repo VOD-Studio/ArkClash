@@ -258,9 +258,18 @@ test('文件列表缺失状态、毫秒mtime、排序和大小写与固定路径
   assert.equal(items[0].fileName, 'GEOIP.DB');
   assert.equal(items[0].size, Buffer.byteLength('first-regular'));
   assert.equal(items[0].modifiedAt, seconds * 1000);
+  assert.equal(items[0].managed, false);
   assert.equal(items[1].fileName, 'AsN.MmDb');
   assert.equal(items[2].exists, false);
   assert.equal(items[3].fileName, 'GEOSITE.DAT');
+
+  // 已在线校验通过但内容未变时，metadata.lastUpdatedAt 覆盖较旧的磁盘 mtime 供界面展示真实更新时间。
+  const checkedAt = (seconds + 7200) * 1000;
+  await fsp.writeFile(path.join(dir, 'geo-mmdb.json'),
+    JSON.stringify({ version: 1, managed: true, lastAttemptAt: checkedAt, lastUpdatedAt: checkedAt }));
+  items = await geo.readGeoFileInfos(dir);
+  assert.equal(items[0].managed, true);
+  assert.equal(items[0].modifiedAt, checkedAt);
 }));
 
 test('元数据缺失与损坏可区分，权限/stat/list故障不伪装成未下载', async () => sandbox(async (dir, { geo, controls }) => {

@@ -1,4 +1,4 @@
-// Package geo 管理四类 Geo 数据库（mmdb/asn/geoip/geosite）的磁盘契约、串行可取消下载、
+// Package geo 管理四类 Geo 数据库（mmdb/asn/geoip/geosite）的磁盘契约、按资源并行可取消下载、
 // 候选校验、热换提交与最新快照 WebSocket 推送，不接触核心互斥锁。
 package geo
 
@@ -50,6 +50,7 @@ type Metadata struct {
 	Version       int   `json:"version"`
 	Managed       bool  `json:"managed"`
 	LastAttemptAt int64 `json:"lastAttemptAt"`
+	LastUpdatedAt int64 `json:"lastUpdatedAt,omitempty"`
 }
 
 func DefaultSettings() Settings {
@@ -200,7 +201,8 @@ func readGeoMetadata(home string, id ResourceID) (Metadata, error) {
 		return Metadata{}, errors.New("geo_io")
 	}
 	var metadata Metadata
-	if !geoRequiredFields(data, "version", "managed", "lastAttemptAt") || decodeGeoJSON(data, &metadata) != nil || metadata.Version != 1 || metadata.LastAttemptAt < 0 {
+	if !geoRequiredFields(data, "version", "managed", "lastAttemptAt") || decodeGeoJSON(data, &metadata) != nil ||
+		metadata.Version != 1 || metadata.LastAttemptAt < 0 || metadata.LastUpdatedAt < 0 {
 		return Metadata{}, errors.New("geo_metadata_invalid")
 	}
 	return metadata, nil

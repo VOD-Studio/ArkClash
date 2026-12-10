@@ -445,6 +445,9 @@ func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 	if item.Outcome != "unchanged" || !stat.ModTime().Equal(stamp) {
 		t.Fatalf("identical file changed: %+v", item)
 	}
+	if !item.Managed || item.ModifiedAt <= stamp.UnixMilli() {
+		t.Fatalf("unchanged update did not refresh logical updated time: %+v", item)
+	}
 	if eng.Status().Revision != runtimeBefore {
 		t.Fatal("unchanged content invalidated runtime generation")
 	}
@@ -452,10 +455,12 @@ func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 		Version       int
 		Managed       bool
 		LastAttemptAt int64
+		LastUpdatedAt int64
 	}
 	data, err := os.ReadFile(filepath.Join(eng.current.HomeDir, "geo-geosite.json"))
-	if err != nil || json.Unmarshal(data, &metadata) != nil || !metadata.Managed || metadata.LastAttemptAt <= stamp.UnixMilli() {
-		t.Fatal("unchanged update omitted durable attempt/ownership")
+	if err != nil || json.Unmarshal(data, &metadata) != nil || !metadata.Managed ||
+		metadata.LastAttemptAt <= stamp.UnixMilli() || metadata.LastUpdatedAt <= stamp.UnixMilli() {
+		t.Fatal("unchanged update omitted durable attempt/ownership/updatedAt")
 	}
 	geoAssertNoTemps(t, eng.current.HomeDir)
 	invalid := []byte("invalid existing bytes")
@@ -518,7 +523,7 @@ func TestGeoMMDBCandidateSwitchRetainsActiveReaders(t *testing.T) {
 }
 
 func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
-	entered, release := make(chan struct{}, 1), make(chan struct{})
+	entered, release := make(chan struct{}, 4), make(chan struct{})
 	var total atomic.Int32
 	var live, peak atomic.Int32
 	geoReaderHome(t)
@@ -530,13 +535,12 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 		defer live.Add(-1)
 		for previous := peak.Load(); n > previous && !peak.CompareAndSwap(previous, n); previous = peak.Load() {
 		}
-		if total.Add(1) == 1 {
-			entered <- struct{}{}
-			select {
-			case <-release:
-			case <-r.Context().Done():
-				return
-			}
+		total.Add(1)
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
 		}
 		switch r.URL.Path {
 		case "/mmdb":
@@ -552,7 +556,9 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 	t.Cleanup(server.Close)
 	manager := geoFixture(t, geoTestSettings(server.URL))
 	first := geoAdmit(t, manager, geoSite, geoMMDB, geoIP, geoASN)
-	receiveProbeSignal(t, entered, "Geo download did not start")
+	for range 4 {
+		receiveProbeSignal(t, entered, "Geo downloads did not start concurrently")
+	}
 	second := geoAdmit(t, manager, geoSite, geoMMDB, geoIP, geoSite)
 	for _, id := range geoIDs {
 		if geoItem(t, first, id).OperationID != geoItem(t, second, id).OperationID {
@@ -568,8 +574,8 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 	receiveProbeSignal(t, controller, "controller blocked behind download")
 	close(release)
 	geoWait(t, manager, geoIDs...)
-	if total.Load() != 4 || peak.Load() != 1 {
-		t.Fatalf("download count=%d concurrency=%d", total.Load(), peak.Load())
+	if total.Load() != 4 || peak.Load() != 4 {
+		t.Fatalf("download count=%d concurrency=%d want 4/4", total.Load(), peak.Load())
 	}
 }
 

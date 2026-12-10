@@ -23,7 +23,7 @@ import {
 import {
   compactGeneralCoreOverrides, GeneralCoreOverrides, GeneralGeodataLoader, GeneralSettings
 } from '../../shared/GeneralSettings';
-import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
+import { GEO_RESOURCE_IDS, GeoResourceStatus } from '../../shared/GeoResources';
 import { geoErrorText } from './GeoResourceEditor';
 import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
 import { ResourcesScope } from './ResourcesPage';
@@ -104,6 +104,12 @@ export struct KernelResourcesPage {
   @Local private diagSheetOpen: boolean = false;
   private shown: boolean = false;
   private active: boolean = false;
+  private consumedGeoNotice: number = resourcesStore.noticeSerial;
+
+  @Computed
+  get geoUpdating(): boolean {
+    return this.geoBusy || this.store.items.some((item: GeoResourceItem): boolean => item.phase !== 'idle');
+  }
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -137,6 +143,30 @@ export struct KernelResourcesPage {
       this.general.load(ctx).catch((): void => {});
       this.store.load(ctx).catch((): void => {});
       this.providers.load(ctx);
+    } else {
+      this.store.clearNotice();
+    }
+  }
+
+  @Monitor('store.noticeSerial')
+  consumeGeoNotice(): void {
+    if (this.consumedGeoNotice === this.store.noticeSerial) { return; }
+    this.consumedGeoNotice = this.store.noticeSerial;
+    const notice = this.store.notice;
+    this.store.clearNotice();
+    if (!this.active || notice === undefined) { return; }
+    if (notice.kind === 'error') {
+      this.toast(geoErrorText(notice.error));
+    } else if (notice.kind === 'single') {
+      const item = notice.items[0];
+      if (item === undefined) { return; }
+      if (item.outcome === 'updated') { this.toast($r('app.string.geo_updated', item.id.toUpperCase())); }
+      else if (item.outcome === 'unchanged') { this.toast($r('app.string.geo_unchanged', item.id.toUpperCase())); }
+      else { this.toast(geoErrorText(item.outcome === 'canceled' ? 'geo_canceled' : item.error)); }
+    } else if (notice.kind === 'batch') {
+      const failed = notice.items.filter((item: GeoResourceStatus): boolean =>
+        item.outcome === 'failed' || item.outcome === 'canceled');
+      this.toast($r('app.string.geo_batch_result', notice.items.length - failed.length, failed.length));
     }
   }
 
@@ -156,7 +186,7 @@ export struct KernelResourcesPage {
   private latestGeoUpdated(): ResourceStr {
     let latest = 0;
     for (const item of this.store.items) {
-      if (item.modifiedAt > latest) {
+      if (item.managed !== false && item.modifiedAt > latest) {
         latest = item.modifiedAt;
       }
     }
@@ -177,9 +207,16 @@ export struct KernelResourcesPage {
     if (item.phase === 'updating') {
       return uiResourceText(this.getUIContext(), $r('app.string.profile_detail_updating'));
     }
+    if (item.phase === 'queued') {
+      return uiResourceText(this.getUIContext(), $r('app.string.geo_queued'));
+    }
+    if (item.error !== '') {
+      return uiResourceText(this.getUIContext(), geoErrorText(item.error));
+    }
     const sizeText = item.size > 0 ? formatBytes(item.size) : '';
-    const agoText = item.modifiedAt > 0 ?
-      uiResourceText(this.getUIContext(), formatUpdatedAgo(item.modifiedAt, this.store.now)) : '';
+    const agoText = item.exists && item.managed === false ?
+      uiResourceText(this.getUIContext(), $r('app.string.kernel_geo_builtin')) :
+      (item.modifiedAt > 0 ? uiResourceText(this.getUIContext(), formatUpdatedAgo(item.modifiedAt, this.store.now)) : '');
     if (agoText !== '' && sizeText !== '') {
       return `${agoText} · ${sizeText}`;
     }
@@ -330,7 +367,7 @@ export struct KernelResourcesPage {
   }
 
   private async syncGeoNow(): Promise<void> {
-    if (this.geoBusy) {
+    if (this.geoUpdating) {
       return;
     }
     if (!this.store.canSync) {
@@ -340,7 +377,6 @@ export struct KernelResourcesPage {
     this.geoBusy = true;
     try {
       await this.store.sync(GEO_RESOURCE_IDS);
-      this.toast($r('app.string.kernel_geo_updating'));
     } catch (error) {
       this.toast(geoErrorText((error as Error).message));
     } finally {
@@ -473,18 +509,25 @@ export struct KernelResourcesPage {
           if (index > 0) {
             Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
           }
-          Row({ space: 12 }) {
+          Row({ space: 8 }) {
             Text(this.geoItemLabel(item.id))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('sys.color.font_primary'))
               .layoutWeight(1)
+            if (item.phase === 'updating' || item.phase === 'queued') {
+              LoadingProgress()
+                .width(14)
+                .height(14)
+                .color(this.appStyle.palette.brand)
+            }
             Text(this.geoItemSummary(item))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12.5)
               .fontFeature('"tnum" on')
-              .fontColor(item.phase === 'updating' ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+              .fontColor(item.phase !== 'idle' ? this.appStyle.palette.brand :
+                (item.error !== '' ? $r('app.color.status_error') : $r('sys.color.font_secondary')))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
@@ -520,7 +563,7 @@ export struct KernelResourcesPage {
           Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
             Row({ space: 6 }) {
               Stack() {
-                if (this.geoBusy) {
+                if (this.geoUpdating) {
                   LoadingProgress().width(15).height(15).color(this.appStyle.palette.brand)
                 } else {
                   SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 15,
@@ -529,7 +572,7 @@ export struct KernelResourcesPage {
               }
               .width(16)
               .height(16)
-              Text($r('app.string.kernel_geo_update_now'))
+              Text(this.geoUpdating ? $r('app.string.profile_detail_updating') : $r('app.string.kernel_geo_update_now'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13.5)
                 .fontWeight(600)
@@ -542,7 +585,7 @@ export struct KernelResourcesPage {
           .height(36)
           .padding({ left: 14, right: 14 })
           .backgroundColor(this.appStyle.palette.brandSoft)
-          .enabled(!this.geoBusy)
+          .enabled(!this.geoUpdating)
           .onClick((): void => { this.syncGeoNow(); })
         }
         .width('100%')
@@ -880,7 +923,7 @@ export struct KernelResourcesPage {
                     .fontSize(16)
                     .fontColor($r('sys.color.font_primary'))
                     .layoutWeight(1)
-                  if (this.geoBusy) {
+                  if (this.geoUpdating) {
                     LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
                   } else {
                     Text(this.latestGeoUpdated())

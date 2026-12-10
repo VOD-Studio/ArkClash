@@ -20,12 +20,16 @@ export struct GeoResourceRow {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17)
           .fontColor($r('sys.color.font_primary'))
-        Text(this.item.exists ? formatUpdatedAgo(this.item.modifiedAt, this.now) : $r('app.string.geo_not_downloaded'))
+        Text(!this.item.exists ? $r('app.string.geo_not_downloaded') :
+          (this.item.managed === false ? $r('app.string.kernel_geo_builtin') :
+            formatUpdatedAgo(this.item.modifiedAt, this.now)))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
           .accessibilityDescription(uiResourceText(this.getUIContext(),
-            this.item.exists ? new Date(this.item.modifiedAt).toLocaleString() : $r('app.string.geo_not_downloaded')))
+            !this.item.exists ? $r('app.string.geo_not_downloaded') :
+              (this.item.managed === false ? $r('app.string.kernel_geo_builtin') :
+                new Date(this.item.modifiedAt).toLocaleString())))
         if (this.item.error !== '') {
           Text(geoErrorText(this.item.error))
             .fontFamily(this.appStyle.fontFamily)

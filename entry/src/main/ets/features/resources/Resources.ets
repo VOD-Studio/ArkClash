@@ -11,6 +11,7 @@ export class GeoResourceItem implements GeoResourceStatus {
   @Trace id: GeoResourceId;
   @Trace fileName: string = '';
   @Trace exists: boolean = false;
+  @Trace managed: boolean | undefined = undefined;
   @Trace size: number = 0;
   @Trace modifiedAt: number = 0;
   @Trace phase: GeoResourcePhase = 'idle';
@@ -38,7 +39,7 @@ interface GeoPageBatch {
 }
 
 function copyGeoStatus(item: GeoResourceStatus): GeoResourceStatus {
-  return { id: item.id, fileName: item.fileName, exists: item.exists, size: item.size,
+  return { id: item.id, fileName: item.fileName, exists: item.exists, managed: item.managed, size: item.size,
     modifiedAt: item.modifiedAt, phase: item.phase, operationId: item.operationId,
     outcome: item.outcome, error: item.error };
 }
@@ -211,6 +212,7 @@ export class ResourcesStore {
 
   private accept(snapshot: GeoSnapshot): void {
     if (snapshot.bootId !== this.bootId || snapshot.revision <= this.snapshotRevision) { return; }
+    this.now = Date.now();
     this.snapshotRevision = snapshot.revision;
     this.appliedRevision = snapshot.settingsRevision;
     this.pendingApply = this.settingsError === '' && this.appliedRevision !== this.settings.revision;
@@ -237,6 +239,7 @@ export class ResourcesStore {
     if (item === undefined) { return; }
     if (item.fileName !== status.fileName) { item.fileName = status.fileName; }
     if (item.exists !== status.exists) { item.exists = status.exists; }
+    if (status.managed !== undefined && item.managed !== status.managed) { item.managed = status.managed; }
     if (item.size !== status.size) { item.size = status.size; }
     if (item.modifiedAt !== status.modifiedAt) { item.modifiedAt = status.modifiedAt; }
     if (item.phase !== status.phase) { item.phase = status.phase; }
