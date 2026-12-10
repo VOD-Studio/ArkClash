@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestDetachedURLTestUsesUnselectedSocksWithoutChangingSelection(t *testing.T
 	}))
 	defer target.Close()
 	response := requestDelay(t, "Unselected", "Manual", target.URL, 1000)
-	if response.Code != http.StatusOK || accepted.Load() != 1 || heads.Load() != 1 {
+	if response.Code != http.StatusOK || accepted.Load() != 1 || heads.Load() != 2 {
 		t.Fatalf("real URLTest failed: status=%d socks=%d heads=%d", response.Code, accepted.Load(), heads.Load())
 	}
 	group := tunnel.Proxies()["Manual"].Adapter().(outboundgroup.ProxyGroup)
@@ -152,8 +153,9 @@ func TestDetachDoesNotCancelIndependentURLTest(t *testing.T) {
 	disconnectedSocksFixture(t)
 	entered := make(chan struct{})
 	release := make(chan struct{})
+	var enteredOnce sync.Once
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
+		enteredOnce.Do(func() { close(entered) })
 		select {
 		case <-release:
 			w.WriteHeader(http.StatusNoContent)

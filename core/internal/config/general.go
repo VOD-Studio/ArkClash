@@ -273,6 +273,8 @@ func (s GeneralSettings) Apply(raw *mihomoConfig.RawConfig) {
 		}
 		raw.Hosts[domain] = values
 	}
+	// 统一延迟默认开启，与界面默认状态对齐，避免 HTTPS 测速包含重复握手耗时。
+	raw.UnifiedDelay = true
 	if o := s.CoreOverrides; o != nil {
 		if o.UnifiedDelay != nil {
 			raw.UnifiedDelay = *o.UnifiedDelay
@@ -293,7 +295,6 @@ func (s GeneralSettings) Apply(raw *mihomoConfig.RawConfig) {
 type GeneralBaseline struct {
 	ready               bool
 	globalUA            string
-	unifiedDelay        bool
 	tcpConcurrent       bool
 	ipv6                bool
 	geodataLoader       string
@@ -324,7 +325,6 @@ func CaptureGeneralBaseline(rawCfg *mihomoConfig.RawConfig, opts StartOptions) G
 	}
 	return GeneralBaseline{
 		globalUA:            rawCfg.GlobalUA,
-		unifiedDelay:        rawCfg.UnifiedDelay,
 		tcpConcurrent:       rawCfg.TCPConcurrent,
 		ipv6:                rawCfg.IPv6,
 		geodataLoader:       rawCfg.GeodataLoader,
@@ -388,7 +388,7 @@ func (b GeneralBaseline) EffectiveUnifiedDelay(s GeneralSettings) bool {
 	if s.CoreOverrides != nil && s.CoreOverrides.UnifiedDelay != nil {
 		return *s.CoreOverrides.UnifiedDelay
 	}
-	return b.unifiedDelay
+	return true
 }
 
 func (b GeneralBaseline) EffectiveTCPConcurrent(s GeneralSettings) bool {

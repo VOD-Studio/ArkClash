@@ -683,7 +683,7 @@ func (e *Engine) UpdateGeneralSettings(request corecfg.SettingsRequest[corecfg.G
 		if s.CoreOverrides != nil {
 			nextOverrides = *s.CoreOverrides
 		}
-		unifiedChanged := !corecfg.SameBoolPtr(oldOverrides.UnifiedDelay, nextOverrides.UnifiedDelay)
+		unifiedChanged := baseline.EffectiveUnifiedDelay(old.General) != baseline.EffectiveUnifiedDelay(s)
 		tcpChanged := !corecfg.SameBoolPtr(oldOverrides.TCPConcurrent, nextOverrides.TCPConcurrent)
 		ipv6Changed := !corecfg.SameBoolPtr(oldOverrides.IPv6, nextOverrides.IPv6)
 		loaderChanged := !corecfg.SameStringPtr(oldOverrides.GeodataLoader, nextOverrides.GeodataLoader)

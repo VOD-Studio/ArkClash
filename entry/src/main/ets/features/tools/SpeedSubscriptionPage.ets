@@ -36,6 +36,18 @@ const AUTO_UPDATE_OPTIONS: CapsuleSegOption[] = [
 
 const SPEED_SHEET_INPUT_ID = 'speed-subscription-sheet-input';
 
+interface SpeedTestUrlPreset {
+  readonly key: string;
+  readonly label: string;
+  readonly url: string;
+}
+
+const TEST_URL_PRESETS: SpeedTestUrlPreset[] = [
+  { key: 'gstatic', label: 'gstatic', url: DEFAULT_GENERAL_TEST_URL },
+  { key: 'cloudflare', label: 'Cloudflare', url: 'https://cp.cloudflare.com/generate_204' },
+  { key: 'google', label: 'Google', url: 'https://www.google.com/generate_204' }
+];
+
 type SpeedSheetKind = 'none' | 'testUrl' | 'userAgent';
 
 function cloneGeneralForSpeed(source: GeneralSettings): GeneralSettings {
@@ -153,9 +165,13 @@ export struct SpeedSubscriptionPage {
   }
 
   private setUnifiedDelay(isOn: boolean): void {
+    const current = this.general.saved.coreOverrides?.unifiedDelay !== false;
+    if (isOn === current) {
+      return;
+    }
     this.saveGeneral((draft: GeneralSettings): void => {
       const overrides: GeneralCoreOverrides = draft.coreOverrides ?? {};
-      overrides.unifiedDelay = isOn;
+      overrides.unifiedDelay = isOn ? undefined : false;
       draft.coreOverrides = overrides;
     });
   }
@@ -379,6 +395,31 @@ export struct SpeedSubscriptionPage {
         .fontWeight(600)
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
+      if (this.sheetKind === 'testUrl') {
+        Row({ space: 8 }) {
+          ForEach(TEST_URL_PRESETS, (preset: SpeedTestUrlPreset) => {
+            Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+              Text(preset.label)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(this.draftText.trim() === preset.url ? 600 : FontWeight.Medium)
+                .fontColor(this.draftText.trim() === preset.url ?
+                  this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+            .layoutWeight(1)
+            .height(34)
+            .padding({ left: 6, right: 6 })
+            .backgroundColor(this.draftText.trim() === preset.url ?
+              this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
+            .onClick((): void => {
+              this.draftText = preset.url;
+              this.sheetError = '';
+            })
+          }, (preset: SpeedTestUrlPreset): string => preset.key)
+        }
+        .width('100%')
+      }
       TextInput({
         text: this.draftText,
         placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : USER_AGENT

@@ -342,7 +342,7 @@ rules: ['MATCH,DIRECT']
 		t.Fatal(err)
 	}
 	tun := eng.tun
-	if adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() || resolver.DisableIPv6 || geodata.LoaderName() != "standard" {
+	if !adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() || resolver.DisableIPv6 || geodata.LoaderName() != "standard" {
 		t.Fatalf("unexpected profile baseline: unified=%v tcp=%v disableIPv6=%v loader=%q",
 			adapter.UnifiedDelay.Load(), dialer.GetTcpConcurrent(), resolver.DisableIPv6, geodata.LoaderName())
 	}
@@ -361,13 +361,13 @@ rules: ['MATCH,DIRECT']
 			beforeRevision, eng.configRevision, eng.tun == tun)
 	}
 
-	// 逐项开启其余四项内核覆写：unified-delay、tcp-concurrent、ipv6、geodata-loader。
+	// 逐项应用其余四项内核覆写：关闭默认开启的 unified-delay，并覆写 tcp-concurrent、ipv6、geodata-loader。
 	yes, no := true, false
 	memc := "memconservative"
 	next.Revision = "core-all-on"
 	next.CoreOverrides = &corecfg.GeneralCoreOverrides{
 		TestURL:       &testURL,
-		UnifiedDelay:  &yes,
+		UnifiedDelay:  &no,
 		TCPConcurrent: &yes,
 		IPv6:          &no,
 		GeodataLoader: &memc,
@@ -379,12 +379,12 @@ rules: ['MATCH,DIRECT']
 		t.Fatalf("core overrides rebuilt runtime or replaced TUN: rev=%d->%d tunSame=%v",
 			beforeRevision, eng.configRevision, eng.tun == tun)
 	}
-	if !adapter.UnifiedDelay.Load() || !dialer.GetTcpConcurrent() || !resolver.DisableIPv6 || geodata.LoaderName() != "memconservative" {
+	if adapter.UnifiedDelay.Load() || !dialer.GetTcpConcurrent() || !resolver.DisableIPv6 || geodata.LoaderName() != "memconservative" {
 		t.Fatalf("core overrides did not apply: unified=%v tcp=%v disableIPv6=%v loader=%q",
 			adapter.UnifiedDelay.Load(), dialer.GetTcpConcurrent(), resolver.DisableIPv6, geodata.LoaderName())
 	}
 
-	// 移除覆写后原地恢复配置自身的值，同时保留磁盘持久化一致性。
+	// 移除覆写后原地恢复默认值与配置自身的值，同时保留磁盘持久化一致性。
 	next.Revision = "core-cleared"
 	next.CoreOverrides = nil
 	if err := saveGeneralTestSettings(next); err != nil {
@@ -394,7 +394,7 @@ rules: ['MATCH,DIRECT']
 		t.Fatalf("clearing core overrides rebuilt runtime or replaced TUN: rev=%d->%d tunSame=%v",
 			beforeRevision, eng.configRevision, eng.tun == tun)
 	}
-	if adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() || resolver.DisableIPv6 || geodata.LoaderName() != "standard" {
+	if !adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() || resolver.DisableIPv6 || geodata.LoaderName() != "standard" {
 		t.Fatalf("clearing core overrides did not restore profile values: unified=%v tcp=%v disableIPv6=%v loader=%q",
 			adapter.UnifiedDelay.Load(), dialer.GetTcpConcurrent(), resolver.DisableIPv6, geodata.LoaderName())
 	}
@@ -510,7 +510,7 @@ rules: ['MATCH,DIRECT']
 	failing.AppendSystemDNS = true
 	failing.Hosts = map[string][]string{"rollback.test": {"192.0.2.77"}}
 	failing.CoreOverrides = &corecfg.GeneralCoreOverrides{
-		UnifiedDelay:  &yes,
+		UnifiedDelay:  &no,
 		TCPConcurrent: &yes,
 		IPv6:          &no,
 		GeodataLoader: &memc,
@@ -518,7 +518,7 @@ rules: ['MATCH,DIRECT']
 	if err := saveGeneralTestSettings(failing); !errors.Is(err, corecfg.ErrGeneralIO) {
 		t.Fatalf("expected ErrGeneralIO, got %v", err)
 	}
-	if mihomoHttp.UA() != "Profile-Baseline-UA" || adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() ||
+	if mihomoHttp.UA() != "Profile-Baseline-UA" || !adapter.UnifiedDelay.Load() || dialer.GetTcpConcurrent() ||
 		resolver.DisableIPv6 || geodata.LoaderName() != "standard" || resolver.DefaultService != prevService {
 		t.Fatalf("rollback left dirty state: ua=%q unified=%v tcp=%v disableIPv6=%v loader=%q serviceSame=%v",
 			mihomoHttp.UA(), adapter.UnifiedDelay.Load(), dialer.GetTcpConcurrent(),
