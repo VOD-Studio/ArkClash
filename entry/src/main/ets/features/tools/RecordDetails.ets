@@ -4,7 +4,7 @@ import { formatSpeed } from '../../components/Format';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import {
-  connectionExitKind, connectionIsRejected, connectionRuleLine, ConnectionRecordView, diagnosticEndpoint, recordHostOrIp
+  connectionExitKind, connectionIsFailed, connectionRuleLine, ConnectionRecordView, diagnosticEndpoint, recordHostOrIp
 } from './RecordLogic';
 import { recordClock, recordColumnTitle, recordDurationText, recordInitiatorText } from './RecordLabels';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -354,21 +354,22 @@ export struct ConnectionRecordDetails {
             })
           }
 
-          if (!this.live && connectionIsRejected(this.record.connection)) {
+          if (!this.live && connectionIsFailed(this.record.connection)) {
             DetailLabel({ text: $r('app.string.records_detail_failure'), first: true })
             DetailKvSection({
               fields: [{
-                key: 'reject',
+                key: 'failure',
                 title: $r('app.string.records_detail_reason'),
-                text: $r('app.string.records_rejected_by_rule'),
-                copyText: '',
+                text: (this.record.connection.error ?? '') !== '' ? (this.record.connection.error ?? '') :
+                  $r('app.string.records_rejected_by_rule'),
+                copyText: this.record.connection.error ?? '',
                 danger: true
               }],
               onCopy: (text: string): void => { this.onCopy(text); }
             })
           }
 
-          DetailLabel({ text: $r('app.string.records_detail_route'), first: this.live ? false : !connectionIsRejected(this.record.connection) })
+          DetailLabel({ text: $r('app.string.records_detail_route'), first: this.live ? false : !connectionIsFailed(this.record.connection) })
           DetailKvSection({
             fields: this.routeFields,
             onCopy: (text: string): void => { this.onCopy(text); }

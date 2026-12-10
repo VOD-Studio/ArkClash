@@ -73,7 +73,7 @@
  		for _, chain := range c.ProviderChains() {
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
-@@ -1,10 +1,13 @@
+@@ -1,10 +1,14 @@
  package executor
  
  import (
@@ -85,6 +85,7 @@
  	"os"
 +	"reflect"
  	"runtime"
++	"sort"
  	"strconv"
  	"sync"
 @@ -88,6 +91,7 @@
@@ -109,11 +110,11 @@
  	updateUpdater(cfg)
  
  	resolver.ResetConnection()
-+	startPendingProviders(pendingProxies, pendingRules)
++	startPendingProviders(pendingProxies, orderPendingRules(pendingRules, cfg))
  }
  
  func initInnerTcp() {
-@@ -327,47 +332,215 @@
+@@ -327,47 +333,297 @@
  	arkClashLoadedProvider.Store(&fn)
  }
  
@@ -322,6 +323,88 @@
 +	wg.Wait()
 +}
 +
++type providerNamesSource interface {
++	ProviderNames() []string
++}
++
++func addProviderNames(dst map[string]struct{}, source any) {
++	if named, ok := source.(providerNamesSource); ok {
++		for _, name := range named.ProviderNames() {
++			if name != "" {
++				dst[name] = struct{}{}
++			}
++		}
++	}
++}
++
++func collectDNSRuleProviders(c *config.DNS) map[string]struct{} {
++	names := make(map[string]struct{})
++	if c == nil || !c.Enable {
++		return names
++	}
++	for _, policy := range c.NameServerPolicy {
++		addProviderNames(names, policy.Matcher)
++	}
++	for _, policy := range c.ProxyServerPolicy {
++		addProviderNames(names, policy.Matcher)
++	}
++	if c.FakeIPSkipper != nil {
++		for _, matcher := range c.FakeIPSkipper.Host {
++			addProviderNames(names, matcher)
++		}
++		for _, rule := range c.FakeIPSkipper.Rules {
++			addProviderNames(names, rule)
++		}
++	}
++	for _, matcher := range c.FallbackDomainFilter {
++		addProviderNames(names, matcher)
++	}
++	for _, matcher := range c.FallbackIPFilter {
++		addProviderNames(names, matcher)
++	}
++	return names
++}
++
++// orderPendingRules 将 DNS 直接引用的规则集排在最前，其次按规则列表首次出现顺序，
++// 避免大量普通分流规则集挤占并发槽位、拉长国内 DNS 策略与 fake-ip-filter 失效窗口。
++func orderPendingRules(pending []P.Provider, cfg *config.Config) []P.Provider {
++	if len(pending) <= 1 || cfg == nil {
++		return pending
++	}
++	dnsDeps := collectDNSRuleProviders(cfg.DNS)
++	ruleOrder := make(map[string]int, len(cfg.RuleProviders))
++	nextOrder := 0
++	for _, rule := range cfg.Rules {
++		for _, name := range rule.ProviderNames() {
++			if _, seen := ruleOrder[name]; !seen {
++				ruleOrder[name] = nextOrder
++				nextOrder++
++			}
++		}
++	}
++	ordered := append([]P.Provider(nil), pending...)
++	sort.Slice(ordered, func(i, j int) bool {
++		nameI, nameJ := ordered[i].Name(), ordered[j].Name()
++		_, dnsI := dnsDeps[nameI]
++		_, dnsJ := dnsDeps[nameJ]
++		if dnsI != dnsJ {
++			return dnsI
++		}
++		if !dnsI {
++			orderI, okI := ruleOrder[nameI]
++			orderJ, okJ := ruleOrder[nameJ]
++			if okI != okJ {
++				return okI
++			}
++			if okI && orderI != orderJ {
++				return orderI < orderJ
++			}
++		}
++		return nameI < nameJ
++	})
++	return ordered
++}
++
 +func startPendingProviders(proxies, rules []P.Provider) {
 +	if len(proxies) == 0 && len(rules) == 0 {
 +		return
@@ -349,7 +432,7 @@
  func updateSniffer(snifferConfig *sniffer.Config) {
  	dispatcher, err := sniffer.NewDispatcher(snifferConfig)
  	if err != nil {
-@@ -546,6 +719,7 @@
+@@ -546,6 +802,7 @@
  }
  
  func Shutdown() {

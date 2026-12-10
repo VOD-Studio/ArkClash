@@ -15,6 +15,7 @@ import { InlineExpand } from '../../components/InlineExpand';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { defaultGeneralPorts, GeneralAuthentication, GeneralPorts, GeneralSettings } from '../../shared/GeneralSettings';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -87,6 +88,7 @@ export struct LanSharingPage {
   @Param reduceMotion: boolean = false;
   @Event onOpenDevice: (ip: string) => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private lanAddress: string = '';
@@ -723,12 +725,17 @@ export struct LanSharingPage {
           .fontColor($r('sys.color.font_primary'))
           .width('100%')
         TextInput({ text: this.portDraft, placeholder: '7890' })
+          .id('lan-sharing-sheet-port')
+          .defaultFocus(true)
           .type(InputType.Number)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
           .height(46)
           .borderRadius(12)
           .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .onAppear((): void => {
+            this.getUIContext().getFocusController().requestFocus('lan-sharing-sheet-port');
+          })
           .onChange((value: string): void => {
             this.portDraft = value;
             this.sheetError = '';
@@ -764,11 +771,16 @@ export struct LanSharingPage {
           .fontColor($r('sys.color.font_primary'))
           .width('100%')
         TextInput({ text: this.userDraft, placeholder: $r('app.string.lan_sharing_username') })
+          .id('lan-sharing-sheet-user')
+          .defaultFocus(true)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)
           .height(46)
           .borderRadius(12)
           .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .onAppear((): void => {
+            this.getUIContext().getFocusController().requestFocus('lan-sharing-sheet-user');
+          })
           .onChange((value: string): void => {
             this.userDraft = value;
             this.sheetError = '';
@@ -820,6 +832,11 @@ export struct LanSharingPage {
           text: this.sheetKind === 'username' ? this.userDraft : this.passDraft,
           placeholder: this.sheetKind === 'username' ? $r('app.string.lan_sharing_username') : $r('app.string.lan_sharing_password')
         })
+          .id('lan-sharing-sheet-single')
+          .defaultFocus(true)
+          .onAppear((): void => {
+            this.getUIContext().getFocusController().requestFocus('lan-sharing-sheet-single');
+          })
           .type(this.sheetKind === 'password' ? InputType.Password : InputType.Normal)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)
@@ -874,7 +891,10 @@ export struct LanSharingPage {
       }
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   build() {
@@ -917,7 +937,7 @@ export struct LanSharingPage {
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }

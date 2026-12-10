@@ -76,7 +76,7 @@ export struct DetailStat {
   @Param tone: ResourceColor = $r('sys.color.font_primary');
   @Param motion: boolean = true;
   private readonly numeric: NumericTextTransition =
-    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: true });
+    new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: false });
   private readonly reveal: TransitionEffect =
     TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut });
 
@@ -172,7 +172,13 @@ export struct DetailMeter {
     .borderRadius(METER_HEIGHT / 2)
     .backgroundColor(this.appStyle.palette.track)
     .clip(true)
-    .onAreaChange((_previous: Area, current: Area): void => { this.trackWidth = Number(current.width); })
+    // 只监听尺寸变化，避免 onAreaChange 在滚动或半模态拖拽的每一帧反复回调。
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
+      const width = Number(current.width ?? 0);
+      if (width > 0 && Math.abs(width - this.trackWidth) > 0.5) {
+        this.trackWidth = width;
+      }
+    })
   }
 }
 
@@ -196,8 +202,8 @@ export struct DetailInfoRow {
         .maxLines(1)
       Text(this.value)
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(14)
-        .lineHeight(20)
+        .fontSize(13)
+        .lineHeight(18)
         .fontFeature('"tnum" on')
         .fontColor(this.tone)
         .textAlign(TextAlign.End)
@@ -211,7 +217,7 @@ export struct DetailInfoRow {
   }
 }
 
-/** 操作卡里的一行：品牌色圆形图标、标题、箭头；busy 时箭头换成转圈并禁用点击。 */
+/** 操作卡里的一行：与信息行保持一致的 20vp 图标、15fp 字号和 52vp 行高，busy 时箭头换成转圈。 */
 @ComponentV2
 export struct DetailAction {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -221,29 +227,25 @@ export struct DetailAction {
   @Event onTap: () => void = (): void => {};
 
   build() {
-    Row({ space: 14 }) {
-      Stack() {
-        SymbolIcon({ symbol: this.icon, iconSize: 22, iconColor: this.appStyle.palette.brand })
-      }
-      .width(34)
-      .height(34)
+    Row({ space: 12 }) {
+      SymbolIcon({ symbol: this.icon, iconSize: 20, iconColor: this.appStyle.palette.brand })
       Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .lineHeight(22)
+        .fontSize(15)
+        .lineHeight(20)
         .fontColor($r('sys.color.font_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       if (this.busy) {
-        LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
+        LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
       } else {
-        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 15, iconColor: $r('sys.color.font_tertiary') })
       }
     }
     .width('100%')
-    .height(60)
-    .padding({ left: 14, right: 16 })
+    .height(52)
+    .padding({ left: 16, right: 16 })
     .stateStyles({
       pressed: { .backgroundColor($r('sys.color.interactive_pressed')) },
       normal: { .backgroundColor(Color.Transparent) }

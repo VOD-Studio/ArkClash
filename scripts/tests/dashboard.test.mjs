@@ -104,12 +104,23 @@ const modules = new Map();
 const context = vm.createContext({
   console, Date: FixtureDate, Set, Map, JSON, Math, Number, String, Array, Object, Error, Uint8Array, ArrayBuffer,
   RegExp, encodeURIComponent, decodeURIComponent,
+  Curve: { EaseOut: 'EaseOut', Linear: 'Linear' },
+  PlayMode: { Alternate: 'Alternate', Normal: 'Normal' },
   $r: (key) => key,
   setInterval: (callback) => { timers.set(++timerId, callback); return timerId; },
   clearInterval: (id) => timers.delete(id),
   setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
   clearTimeout: (id) => timers.delete(id)
 });
+let uiFlushes = 0;
+const arkUiFixture = {
+  curves: {
+    cubicBezierCurve: (x1, y1, x2, y2) => ({ kind: 'bezier', x1, y1, x2, y2 }),
+    springCurve: (v, m, s, d) => ({ kind: 'springCurve', v, m, s, d }),
+    springMotion: (r, d) => ({ kind: 'springMotion', r, d })
+  },
+  UIUtils: { flushUIUpdates: () => { uiFlushes++; } }
+};
 function load(file) {
   const absolute = path.resolve(file);
   if (modules.has(absolute)) { return modules.get(absolute).exports; }
@@ -148,6 +159,7 @@ function load(file) {
         return { decodeToString: (bytes, options) => decoder.decode(bytes, options) };
       } } }
     }; }
+    if (name === '@kit.ArkUI') { return arkUiFixture; }
     if (name === '@kit.PerformanceAnalysisKit') { return { hidebug: {
       getAppNativeMemInfoAsync: async () => ({ pss: 11n, rss: 17n })
     } }; }
@@ -337,6 +349,9 @@ try {
   assert.equal(fresh.services.length, 13);
   assert.equal(fresh.services.filter((slot) => slot.visible).length, 13);
   assert.deepEqual(plain(fresh.services.slice(0, 2).map((slot) => slot.id)), ['google', 'github']);
+  assert.equal(layout.DASHBOARD_CARDS.includes('lanp'), false);
+  assert.deepEqual(plain(layout.dashboardCards(['lanp'])), ['lan']);
+  assert.deepEqual(plain(layout.dashboardCards(['lan', 'lanp'])), ['lan']);
   // 旧的速率卡丢弃、状态卡改为出口卡，出站模式卡保留。
   await fresh.commit({ cards: ['speed', 'status', 'mode', 'groups'] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), ['exit', 'mode', 'groups']);
@@ -359,6 +374,142 @@ try {
     lone, 312, 12, 6));
   assert.deepEqual(across(180), ['profile', 'services', 'vpn']);
   assert.deepEqual(across(215), ['profile', 'vpn', 'services']);
+
+  // DashboardDrag 动画事务验证：同步置顶、控件独立短促显隐、定长落定与增量摆动。
+  const { DashboardDrag, DASHBOARD_GRID_ID, dashboardCardNodeId } = load(path.join(homeSource, 'DashboardDrag.ets'));
+  const dragEvents = [];
+  const dragHeights = new Map([['groups', 200], ['vpn', 120], ['traffic', 130]]);
+  const dragUi = {
+    px2vp: (v) => v,
+    getComponentUtils: () => ({
+      getRectangleById: (nodeId) => {
+        if (nodeId === DASHBOARD_GRID_ID) { return { size: { width: 360, height: 480 } }; }
+        for (const [cardId, h] of dragHeights.entries()) {
+          if (nodeId === dashboardCardNodeId(cardId)) { return { size: { width: 360, height: h } }; }
+        }
+        return { size: { width: 0, height: 0 } };
+      }
+    }),
+    animateTo: (param, cb) => {
+      const entry = { param, flushesBefore: uiFlushes };
+      dragEvents.push(entry);
+      cb();
+      entry.flushesAfter = uiFlushes;
+    }
+  };
+  let committed = [];
+  const dragScroller = { currentOffset: () => ({ yOffset: 0 }), isAtEnd: () => false, scrollBy: () => {} };
+  const drag = new DashboardDrag();
+  drag.attach(dragUi, dragScroller, (order) => { committed = order.slice(); });
+  // 进入编辑态：平滑从 0° 起摆（非 duration:0 硬跳），完成后衔接无限往返摆动。
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
+  assert.equal(dragEvents.length, 3);
+  for (const ev of dragEvents) {
+    assert.ok(ev.param.duration > 0 && ev.param.iterations === undefined);
+  }
+  dragEvents[0].param.onFinish();
+  assert.equal(dragEvents.at(-1).param.iterations, -1);
+  // 再次对同一组卡片调 jiggle，不应打断或重开已有摆动。
+  const beforeRepeatJiggle = dragEvents.length;
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
+  assert.equal(dragEvents.length, beforeRepeatJiggle);
+  // 抓起 traffic：raised 必须在进入任何 animateTo 之前同步置 true 并 flush，且控件隐藏与浮起弹簧分离。
+  dragEvents.length = 0;
+  const flushesPrePick = uiFlushes;
+  let raisedBeforeFirstAnim = false;
+  const origAnimateTo = dragUi.animateTo;
+  dragUi.animateTo = (param, cb) => {
+    if (dragEvents.length === 0) { raisedBeforeFirstAnim = drag.motion('traffic').raised && uiFlushes > flushesPrePick; }
+    origAnimateTo(param, cb);
+  };
+  drag.pickUp('traffic', ['groups', 'traffic', 'vpn'], 180, 360, 12, { top: 80, bottom: 720 }, true);
+  dragUi.animateTo = origAnimateTo;
+  assert.equal(raisedBeforeFirstAnim, true, 'zIndex 对应的 raised 必须在 animateTo 之前同步 flush');
+  assert.equal(drag.activeId, 'traffic');
+  assert.equal(drag.motion('traffic').tilt, 0);
+  assert.equal(drag.motion('traffic').controlsHidden, true);
+  assert.equal(drag.motion('traffic').lifted, true);
+  // 3 段动画：0ms 停摆、短促隐藏控件、浮起弹簧；隐藏控件必须短于浮起且有界。
+  assert.equal(dragEvents.length, 3);
+  assert.equal(dragEvents[0].param.duration, 0);
+  assert.ok(dragEvents[1].param.duration > 0 && dragEvents[1].param.duration <= 120);
+  assert.equal(dragEvents[2].param.curve.kind, 'springMotion');
+  // 向下拖过 vpn 换位，松手走定长弹簧回落，期间保持置顶，落定同帧清零并提交新顺序。
+  drag.move(180, 480);
+  dragEvents.length = 0;
+  drag.drop();
+  assert.equal(drag.isSettling(), true);
+  assert.equal(drag.motion('traffic').raised, true, '回落动画期间保持置顶');
+  assert.equal(drag.motion('traffic').controlsHidden, false);
+  const dropAnim = dragEvents.find((ev) => typeof ev.param.onFinish === 'function');
+  assert.ok(dropAnim && dropAnim.param.duration > 0 && dropAnim.param.curve.kind === 'springCurve');
+  // 回落过程中如果提前 finish（连续拖动打断），旧 onFinish 必须被代次守卫忽略。
+  drag.finish();
+  assert.equal(drag.activeId, '');
+  assert.equal(drag.isSettling(), false);
+  assert.equal(drag.motion('traffic').raised, false);
+  assert.deepEqual(committed, ['groups', 'vpn', 'traffic']);
+  // 增量起摆：只恢复刚落定的 traffic，不打断 groups/vpn。
+  dragEvents.length = 0;
+  drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
+  assert.equal(dragEvents.length, 1);
+  // 旧 drop 的 onFinish 晚到时不得误触发第二次提交或清除新状态。
+  drag.pickUp('vpn', ['groups', 'vpn', 'traffic'], 90, 360, 12, { top: 80, bottom: 720 }, true);
+  dropAnim.param.onFinish();
+  assert.equal(drag.activeId, 'vpn');
+  // 退出编辑态：零时长终止全部摆动并失效尚未触发的起摆 onFinish。
+  drag.reset();
+  const pendingEnter = dragEvents[0].param.onFinish;
+  dragEvents.length = 0;
+  drag.jiggle([], false, false);
+  assert.equal(dragEvents.length, 1);
+  assert.equal(dragEvents[0].param.duration, 0);
+  pendingEnter();
+  assert.equal(dragEvents.length, 1, '退出编辑态后过期起摆回调不得重开无限动画');
+  // 卸载清理（detach）：不触发 animateTo/flushUIUpdates，并失效挂起的起摆与落定回调。
+  drag.jiggle(['groups', 'vpn'], true, true);
+  const detachEnter = dragEvents.at(-1).param.onFinish;
+  drag.pickUp('groups', ['groups', 'vpn'], 90, 200, 12, { top: 80, bottom: 720 }, true);
+  drag.drop();
+  const detachDrop = dragEvents.findLast((ev) => typeof ev.param.onFinish === 'function').param.onFinish;
+  dragEvents.length = 0;
+  const flushesBeforeDetach = uiFlushes;
+  drag.detach();
+  assert.equal(dragEvents.length, 0, 'detach 不得触发 animateTo');
+  assert.equal(uiFlushes, flushesBeforeDetach, 'detach 不得调用 flushUIUpdates');
+  assert.equal(drag.activeId, '');
+  assert.equal(drag.motion('groups').tilt, 0);
+  assert.equal(drag.motion('vpn').tilt, 0);
+  detachEnter();
+  detachDrop();
+  drag.jiggle(['groups'], true, true);
+  assert.equal(dragEvents.length, 0, 'detach 后过期回调和后续 jiggle 均应被忽略');
+
+  // 静态契约：HomePage 的 @Monitor 回调与 aboutToDisappear 不得同步调用 flushUIUpdates 或 drag.jiggle。
+  const homePageSource = await fs.readFile(path.join(homeSource, 'HomePage.ets'), 'utf8');
+  const extractBody = (src, startIndex) => {
+    const open = src.indexOf('{', startIndex);
+    assert.ok(open !== -1);
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+      if (src[i] === '{') { depth++; }
+      else if (src[i] === '}') {
+        depth--;
+        if (depth === 0) { return src.slice(open, i + 1); }
+      }
+    }
+    throw new Error('unterminated block');
+  };
+  for (const match of homePageSource.matchAll(/@Monitor\([^)]*\)\s+[A-Za-z0-9_]+\s*\([^)]*\)[^{]*\{/g)) {
+    const body = extractBody(homePageSource, match.index);
+    assert.equal(/UIUtils\.flushUIUpdates\s*\(/.test(body), false, `@Monitor 禁止同步 flushUIUpdates: ${match[0]}`);
+    assert.equal(/\.jiggle\s*\(/.test(body), false, `@Monitor 禁止直接调用 drag.jiggle: ${match[0]}`);
+  }
+  const disappearMatch = homePageSource.match(/aboutToDisappear\s*\(\s*\)[^{]*\{/);
+  assert.ok(disappearMatch);
+  assert.equal(/\.jiggle\s*\(/.test(extractBody(homePageSource, disappearMatch.index)), false,
+    'aboutToDisappear 应通过 detach 无刷新清理，不调用 drag.jiggle');
+
   await fresh.commit({ cards: [] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), []);
 
@@ -625,9 +776,15 @@ try {
   const expiredGoogle = requests.at(-2); const expiredGithub = requests.at(-1);
   assertCoreRequest(expiredGoogle, 'https://www.google.com/generate_204', 'GET', 10000);
   assertCoreRequest(expiredGithub, 'https://github.com/', 'GET', 10000);
-  respondProbe(expiredGoogle, {}, 204); respond(expiredGithub, {}, 429); await flush();
+  respondProbe(expiredGoogle, {}, 204); await flush();
+  assert.equal(automatic.results.google.checkedAt, clock.now, '单项检测完成后立即更新结果，不等待同批次其他服务');
+  assert.equal(automatic.busy, true);
+  assert.deepEqual(plain(automatic.busyIds), ['github']);
+  respond(expiredGithub, {}, 429); await flush();
   assert.equal(automatic.results.github.reachability, 'notChecked');
   assert.equal(automatic.results.github.failure, 'capacity');
+  assert.equal(automatic.busy, false);
+  assert.deepEqual(plain(automatic.busyIds), []);
   automatic.observe('/unused', 'auto-a', true, true, ['google', 'github']);
   await flush(); assert.equal(requests.at(-1), expiredGithub);
   automatic.observe('/unused', 'auto-a', true, true, ['google', 'github', 'youtube']);

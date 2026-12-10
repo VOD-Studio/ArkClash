@@ -134,7 +134,7 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
     {
       id: 'net_stack', title: $r('app.string.tools_search_item_stack'), section: $r('app.string.network_title'),
       route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
-      keywords: ['栈模式', '协议栈', 'gVisor', 'TUN', 'stack', 'tun']
+      keywords: ['栈模式', '协议栈', 'gVisor', 'Mips', 'mipstack', 'TUN', 'stack', 'tun']
     },
     {
       id: 'dns_fakeip', title: $r('app.string.tools_search_item_fakeip'), section: $r('app.string.tools_dns_settings'),

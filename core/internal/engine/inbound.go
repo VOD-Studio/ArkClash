@@ -49,6 +49,19 @@ func withoutBusinessInbounds(cfg *config.Config) *config.Config {
 	return &next
 }
 
+// suppressFakeIPv6Locked 判断当前是否已挂载仅 IPv4 的 TUN，此时不应向客户端下发进不了 TUN 的 Fake-IPv6。
+func (e *Engine) suppressFakeIPv6Locked() bool {
+	return e.tun != nil && !e.tunIPv6
+}
+
+func (e *Engine) configForApplyLocked(cfg *config.Config) *config.Config {
+	next := withoutBusinessInbounds(cfg)
+	if e.suppressFakeIPv6Locked() && next.DNS != nil && next.DNS.FakeIPPool != nil {
+		next.DNS.FakeIPPool6 = nil
+	}
+	return next
+}
+
 func businessListenersOpen() bool {
 	p := listener.GetPorts()
 	s := listener.ArkClashListenerSnapshot()

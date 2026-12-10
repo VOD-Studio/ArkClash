@@ -6,7 +6,55 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RAWFILE_DIR = path.join(ROOT, 'entry', 'src', 'main', 'resources', 'rawfile');
+const REPO = process.env.GITHUB_REPOSITORY || 'VOD-Studio/ArkClash';
+
+function parseArgs(argv) {
+  let strict = false;
+  let outDir = path.join(ROOT, 'entry', 'src', 'main', 'resources', 'rawfile');
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--strict') {
+      strict = true;
+    } else if (arg === '--out-dir') {
+      const next = argv[++i];
+      if (!next) {
+        throw new Error('--out-dir 缺少目录参数');
+      }
+      outDir = path.resolve(next);
+    } else {
+      throw new Error(`未知参数：${arg}`);
+    }
+  }
+  return { strict, outDir };
+}
+
+const { strict: STRICT, outDir: RAWFILE_DIR } = parseArgs(process.argv.slice(2));
+
+function assertFullGitHistory() {
+  const shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  }).trim();
+  if (shallow === 'true') {
+    throw new Error('当前仓库是浅克隆（shallow clone），无法计算完整提交历史；请使用 fetch-depth: 0 或先执行 git fetch --unshallow');
+  }
+}
+
+function readExistingContributors(dir) {
+  const filePath = path.join(dir, 'contributors.json');
+  if (!fs.existsSync(filePath)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (parsed && Array.isArray(parsed.code) && Array.isArray(parsed.issues)) {
+      return parsed;
+    }
+  } catch {
+    // 忽略损坏的旧文件，按新数据重写。
+  }
+  return null;
+}
 
 const AVATAR_COLORS = [
   '#0A59F7', '#2563EB', '#0EA5E9', '#14B8A6', '#16A34A',
@@ -21,13 +69,13 @@ function colorFor(name) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-// 提交者名字对应的 GitHub 账号：取最近的提交里 author.name → author.login。查不到就留空，应用里用首字母头像。
-function collectCommitLogins() {
+// 提交者名字对应的 GitHub 账号：取最近的提交里 author.name → author.login。查不到时回退已有数据或留空。
+function collectCommitLogins(existing) {
   const map = new Map();
   try {
     const raw = execFileSync(
       'gh',
-      ['api', '--paginate', '--slurp', 'repos/VOD-Studio/ArkClash/commits?per_page=100'],
+      ['api', '--paginate', '--slurp', `repos/${REPO}/commits?per_page=100`],
       { cwd: ROOT, encoding: 'utf8', timeout: 30000, maxBuffer: 32 * 1024 * 1024 }
     );
     const pages = JSON.parse(raw);
@@ -36,8 +84,16 @@ function collectCommitLogins() {
       const login = item.author?.login;
       if (name && login && !map.has(name)) { map.set(name, login); }
     }
-  } catch {
-    // 没有网络或没登录 gh 时不影响其余数据
+  } catch (error) {
+    if (STRICT) {
+      throw new Error(`拉取 GitHub commits 失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    console.warn('警告：无法拉取 GitHub commits，沿用已有 contributors.json 中的 GitHub 账号映射');
+    for (const item of existing?.code ?? []) {
+      if (item?.name && item?.login && !map.has(item.name)) {
+        map.set(item.name, item.login);
+      }
+    }
   }
   return map;
 }
@@ -53,9 +109,9 @@ function collectFirstCommitDates() {
   return first;
 }
 
-function collectCodeContributors() {
+function collectCodeContributors(existing) {
   const raw = execFileSync('git', ['shortlog', '-sn', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
-  const logins = collectCommitLogins();
+  const logins = collectCommitLogins(existing);
   const firstDates = collectFirstCommitDates();
   const list = [];
   let totalCommits = 0;
@@ -84,11 +140,11 @@ function collectCodeContributors() {
   return { code: list, totalCommits };
 }
 
-function collectIssueContributors() {
+function collectIssueContributors(existing) {
   try {
     const raw = execFileSync(
       'gh',
-      ['api', '--paginate', '--slurp', 'repos/VOD-Studio/ArkClash/issues?state=all&per_page=100'],
+      ['api', '--paginate', '--slurp', `repos/${REPO}/issues?state=all&per_page=100`],
       { cwd: ROOT, encoding: 'utf8', timeout: 20000, maxBuffer: 16 * 1024 * 1024 }
     );
     const pages = JSON.parse(raw);
@@ -109,8 +165,43 @@ function collectIssueContributors() {
       .map(([name, count]) => ({ name, count, color: colorFor(name), login: name, firstAt: firstSeen.get(name) ?? '' }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     return { issues, totalIssues };
-  } catch {
+  } catch (error) {
+    if (STRICT) {
+      throw new Error(`拉取 GitHub issues 失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (existing) {
+      console.warn('警告：无法拉取 GitHub issues，保留已有 contributors.json 中的反馈统计');
+      return { issues: existing.issues, totalIssues: Number(existing.totalIssues ?? 0) };
+    }
     return { issues: [], totalIssues: 0 };
+  }
+}
+
+// go.mod 直接依赖的许可证（SPDX 标识）。go.mod 只有版本号，没有许可证信息，新增直接依赖时在这里补上；
+// 发版的 --strict 模式遇到未登记的依赖会报错，本地生成时写空串，关于页显示为未知。
+const GO_MODULE_LICENSES = {
+  'github.com/dlclark/regexp2': 'MIT',
+  'github.com/gobwas/ws': 'MIT',
+  'github.com/klauspost/compress': 'BSD-3-Clause',
+  'github.com/metacubex/age': 'BSD-3-Clause',
+  'github.com/metacubex/chi': 'MIT',
+  'github.com/metacubex/http': 'BSD-3-Clause',
+  'github.com/metacubex/tailscale': 'BSD-3-Clause',
+  'github.com/miekg/dns': 'BSD-3-Clause',
+  'github.com/oschwald/maxminddb-golang': 'ISC',
+  'go.yaml.in/yaml/v3': 'MIT, Apache-2.0',
+  'golang.org/x/sys': 'BSD-3-Clause',
+  'google.golang.org/protobuf': 'BSD-3-Clause'
+};
+
+// ohpm 包的许可证取自已安装包自己的 oh-package.json5，取不到返回空串。
+function ohPackageLicense(pkg) {
+  const manifest = path.join(ROOT, 'oh_modules', ...pkg.split('/'), 'oh-package.json5');
+  try {
+    const match = fs.readFileSync(manifest, 'utf8').match(/"license"\s*:\s*"([^"]+)"/);
+    return match ? match[1].trim() : '';
+  } catch {
+    return '';
   }
 }
 
@@ -136,7 +227,7 @@ function collectOssComponents() {
       const mod = parts[0];
       if (seen.has(mod.toLowerCase())) { continue; }
       seen.add(mod.toLowerCase());
-      items.push({ name: mod, license: parts[1], url: `https://${mod}` });
+      items.push({ name: mod, license: GO_MODULE_LICENSES[mod] ?? '', url: `https://${mod}` });
     }
   }
   const ohPkgPath = path.join(ROOT, 'oh-package.json5');
@@ -146,15 +237,24 @@ function collectOssComponents() {
       const pkg = match[1];
       if (pkg === 'modelVersion' || seen.has(pkg.toLowerCase())) { continue; }
       seen.add(pkg.toLowerCase());
-      items.push({ name: pkg, license: match[2], url: '' });
+      items.push({ name: pkg, license: ohPackageLicense(pkg), url: '' });
     }
+  }
+  const unknown = items.filter(item => item.license === '').map(item => item.name);
+  if (unknown.length > 0) {
+    if (STRICT) {
+      throw new Error(`以下依赖缺少许可证信息，请在 GO_MODULE_LICENSES 中登记：${unknown.join(', ')}`);
+    }
+    console.warn(`警告：以下依赖缺少许可证信息，关于页将显示为未知：${unknown.join(', ')}`);
   }
   return items;
 }
 
+assertFullGitHistory();
 fs.mkdirSync(RAWFILE_DIR, { recursive: true });
-const { code, totalCommits } = collectCodeContributors();
-const { issues, totalIssues } = collectIssueContributors();
+const existingContributors = readExistingContributors(RAWFILE_DIR);
+const { code, totalCommits } = collectCodeContributors(existingContributors);
+const { issues, totalIssues } = collectIssueContributors(existingContributors);
 const contributorsPayload = {
   generatedAt: new Date().toISOString().slice(0, 10),
   totalCommits,

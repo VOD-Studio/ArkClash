@@ -8,7 +8,6 @@ import { DiagnosticFeedTarget } from '../../client/Diagnostics';
 import { DashboardConnections } from './DashboardConnections';
 import { DashboardGroups } from './DashboardGroups';
 import { DashboardLan } from './DashboardLan';
-import { DashboardLanProxy } from './DashboardLanProxy';
 import { dashboardCardHalf, DASHBOARD_CARDS } from './DashboardLayout';
 import { DASHBOARD_GRID_ID, DashboardDrag, dashboardCardNodeId } from './DashboardDrag';
 import { animationsEnabled } from '../../components/Motion';
@@ -25,6 +24,7 @@ import { DashboardLiveStatus } from './DashboardLiveStatus';
 import { DashboardExit } from './DashboardExit';
 import { DashboardModeCard } from './DashboardModeCard';
 import { DashboardHero } from './DashboardHero';
+import { HeroScrollState } from './DashboardParallax';
 import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
 import { DashboardSky } from './DashboardSky';
 import { DashboardMiniRate, heroPin } from './DashboardMiniRate';
@@ -102,7 +102,7 @@ export struct HomePage {
   @Local loadingSettings: boolean = false;
   @Local conn: Connection = connection;
   @Local private link: DashboardLink = dashboardLink;
-  @Local heroScroll: number = 0;
+  private readonly heroScroll: HeroScrollState = new HeroScrollState();
   @Local pageWidth: number = 0;
   @Local pageHeight: number = 0;
   @Local entering: boolean = false;
@@ -128,6 +128,8 @@ export struct HomePage {
   private jiggleTimer: number = -1;
   private appeared: boolean = false;
   private savingCards: boolean = false;
+  private savingReorder: boolean = false;
+  private pendingOrder: string[] | undefined = undefined;
   private recoveryShown: boolean = false;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
 
@@ -166,7 +168,8 @@ export struct HomePage {
       clearTimeout(this.jiggleTimer);
       this.jiggleTimer = -1;
     }
-    this.drag.reset();
+    this.pendingOrder = undefined;
+    this.drag.detach();
     if (this.closeTimer !== -1) {
       clearTimeout(this.closeTimer);
       this.closeTimer = -1;
@@ -217,6 +220,7 @@ export struct HomePage {
     if (this.jiggleTimer !== -1) { return; }
     this.jiggleTimer = setTimeout((): void => {
       this.jiggleTimer = -1;
+      if (!this.appeared) { return; }
       this.drag.jiggle(this.displayedCards, this.editing && this.visible,
         !this.reduceMotion && animationsEnabled(this.context));
     }, 0);
@@ -225,13 +229,22 @@ export struct HomePage {
   @Monitor('settings.cards')
   updateDisplayedCards(): void {
     if (!this.savingCards) {
+      this.pendingOrder = undefined;
       this.drag.reset();
       this.displayedCards = this.settings.cards;
+      this.scheduleJiggle();
     }
   }
 
   private presentCards(): void {
     const cards = this.settings.cards;
+    // 拖动落定已乐观更新顺序，保存成功且内容未变时不再重复赋值，避免再次触发摆动重排。
+    if (cards.join() === this.displayedCards.join()) {
+      return;
+    }
+    if (this.drag.activeId !== '') {
+      this.drag.reset();
+    }
     if (!this.appeared || !this.visible || !this.editing || this.reduceMotion || this.displayedCards.length === 0) {
       this.displayedCards = cards;
       return;
@@ -288,6 +301,7 @@ export struct HomePage {
         this.recoveryShown = false;
         if (!this.appeared || !this.visible || this.settings.saving) { return; }
         if (choice === 'discard') {
+          this.pendingOrder = undefined;
           this.settings.discardDraft();
           this.setEditing(nextEditing);
         } else if (choice === 'retry') {
@@ -303,12 +317,13 @@ export struct HomePage {
     return !this.settings.saving && !this.loadingSettings && (this.settings.ready || this.settings.failure !== '');
   }
 
-  private async saveCards(cards: string[]): Promise<boolean> {
-    if (!this.appeared || !this.visible || !this.editing || this.settings.saving || this.savingCards ||
-      this.settings.hasDraft) {
+  private async saveCards(cards: string[], fromReorder: boolean = false): Promise<boolean> {
+    if (!this.appeared || (!fromReorder && (!this.visible || !this.editing)) || this.settings.saving ||
+      this.savingCards || this.settings.hasDraft) {
       return false;
     }
     this.savingCards = true;
+    this.savingReorder = fromReorder;
     try {
       await this.settings.commit({ cards: cards }, this.settings.revision);
       return true;
@@ -316,7 +331,15 @@ export struct HomePage {
       return false;
     } finally {
       this.savingCards = false;
-      this.presentCards();
+      this.savingReorder = false;
+      const pending = this.pendingOrder;
+      this.pendingOrder = undefined;
+      if (pending !== undefined && this.appeared && !this.settings.hasDraft &&
+        pending.join() !== this.settings.cards.join()) {
+        this.saveCards(pending, true);
+      } else {
+        this.presentCards();
+      }
     }
   }
 
@@ -383,9 +406,16 @@ export struct HomePage {
   }
 
   private pickUp(id: string, event: GestureEvent): void {
-    if (!this.editing || !this.visible || this.settings.saving || this.savingCards || this.settings.hasDraft ||
+    if (!this.editing || !this.visible || (!this.settings.saving && this.settings.hasDraft) ||
       event.fingerList.length === 0) {
       return;
+    }
+    if ((this.settings.saving || this.savingCards) && !this.savingReorder) {
+      return;
+    }
+    // 上一张卡还在松手回落尾声时立即落定，避免连续拖动吞掉下一次长按。
+    if (this.drag.isSettling()) {
+      this.drag.finish();
     }
     const page = this.getUIContext().getComponentUtils().getRectangleById(PAGE_ID);
     const top = this.getUIContext().px2vp(page.windowOffset.y);
@@ -406,12 +436,16 @@ export struct HomePage {
     }
   }
 
-  // 拖动落定：先按新顺序呈现，再保存；保存失败时 presentCards 会退回原顺序。
+  // 拖动落定：先按新顺序呈现，再保存；前一次排序仍在落盘时合并最新顺序，保存失败时 presentCards 退回原顺序。
   private reorder(cards: string[]): void {
     this.scheduleJiggle();
     if (cards.join() === this.displayedCards.join()) { return; }
     this.displayedCards = cards;
-    this.saveCards(cards);
+    if (this.settings.saving || this.savingCards) {
+      this.pendingOrder = cards;
+      return;
+    }
+    this.saveCards(cards, true);
   }
 
   private availableCards(): string[] {
@@ -445,7 +479,7 @@ export struct HomePage {
         .enabled(!this.editing)
       if (this.editing) {
         DashboardGrip()
-          .opacity(this.drag.motion(id).lifted ? 0 : 1)
+          .opacity(this.drag.motion(id).controlsHidden ? 0 : 1)
           .position({ x: '100%', y: 0 })
           .markAnchor({ x: '100%', y: 0 })
           .translate({ x: -11.5, y: 17 })
@@ -464,7 +498,7 @@ export struct HomePage {
         .accessibilityText($r('app.string.dash_remove'))
         .position({ x: 0, y: 0 })
         .translate({ x: -9.5, y: -9.5 })
-        .opacity(this.drag.motion(id).lifted ? 0 : 1)
+        .opacity(this.drag.motion(id).controlsHidden ? 0 : 1)
         .onClick((): void => {
           if (this.drag.activeId !== '') { return; }
           this.saveCards(this.settings.cards.filter((card: string): boolean => card !== id));
@@ -481,7 +515,7 @@ export struct HomePage {
     // 未浮起时不施加外层阴影与描边，保持与浏览态卡片一致的质感。
     .shadow(this.drag.motion(id).lifted ? {
       radius: 36, offsetY: 14, color: this.appStyle.isDark ? '#B3000000' : '#38141E3C'
-    } : { radius: 0, offsetY: 0, color: Color.Transparent })
+    } : undefined)
     .gesture(GestureGroup(GestureMode.Sequence,
       LongPressGesture({ duration: PICK_UP_DELAY })
         .onAction((event: GestureEvent): void => { this.pickUp(id, event); }),
@@ -497,7 +531,7 @@ export struct HomePage {
     .onTouch((event: TouchEvent): void => {
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.dropCard(id); }
     })
-    .accessibilityDescription(uiResourceText(this.getUIContext(), this.editing ? $r('app.string.dash_drag_hint') : ''))
+    .accessibilityDescription(this.editing ? uiResourceText(this.getUIContext(), $r('app.string.dash_drag_hint')) : '')
     .transition(this.reduceMotion ? TransitionEffect.IDENTITY : this.cardTransition)
   }
 
@@ -533,8 +567,6 @@ export struct HomePage {
     } else if (id === 'lan') {
       DashboardLan({ visible: this.visible, interactive: !this.editing,
         motionEnabled: this.visible && !this.reduceMotion, routeRevision: this.routeRevision })
-    } else if (id === 'lanp') {
-      DashboardLanProxy({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'memory') {
       DashboardMemory({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'traffic') {
@@ -550,10 +582,10 @@ export struct HomePage {
     if (pinned !== heroPin.pinned) {
       heroPin.pinned = pinned;
     }
-    // 顶部下拉回弹的负偏移要保留，天色靠它跟手。
+    // 顶部下拉回弹的负偏移要保留，天色靠它跟手；写入独立可观察对象，避免每帧触发 HomePage 重建。
     const next = Math.min(HERO_SCROLL_LIMIT, offset);
-    if (next !== this.heroScroll) {
-      this.heroScroll = next;
+    if (next !== this.heroScroll.offset) {
+      this.heroScroll.offset = next;
     }
   }
 
@@ -581,7 +613,7 @@ export struct HomePage {
           visible: this.visible, interactive: !this.editing,
           motionEnabled: this.visible && !this.editing && !this.reduceMotion,
           profileLoaded: this.profileLoaded, profileReady: this.profileReady, profileId: this.profileId,
-          scrollOffset: this.heroScroll, entering: this.entering,
+          scroll: this.heroScroll, entering: this.entering,
           latencyTesting: this.latencyTesting, latencyRevision: this.latencyRevision,
           onOpenNodes: (group: string): void => { this.onOpenNodes(group); },
           onTestLatency: (group: string): void => { this.onTestLatency(group); }
@@ -612,12 +644,9 @@ export struct HomePage {
         .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: PAGE_GUTTER, bottom: this.sheetBottomPadding() })
         .borderRadius({ topLeft: this.heroCollapsed ? 0 : SHEET_RADIUS, topRight: this.heroCollapsed ? 0 : SHEET_RADIUS })
         .backgroundColor(this.appStyle.palette.pageBackground)
-        // 上沿发丝线加柔影只在首屏展开时区分层级；编辑态把 offsetY 与颜色一并归零，否则 radius:0 会画出硬边灰弧。
+        // 卡片面板顶边只保留发丝线区分层级，不对整块长容器加 24vp 模糊阴影，避免滚动时整屏高开销合成。
         .border({ width: { top: this.heroCollapsed ? 0 : 0.5 },
           color: this.heroCollapsed ? Color.Transparent : (this.appStyle.isDark ? '#0DFFFFFF' : '#0D141E3C') })
-        .shadow(this.heroCollapsed ? { radius: 0, offsetY: 0, color: Color.Transparent } : {
-          radius: 24, offsetY: -6, color: this.appStyle.isDark ? '#66000000' : '#14141E3C'
-        })
         .opacity(this.sheetShown ? 1 : 0)
         .translate({ y: this.sheetShown ? 0 : 28 })
         .onAppear((): void => {
@@ -672,7 +701,7 @@ export struct HomePage {
     if (dashboardCardHalf(id)) { return 138; }
     if (id === 'mode') { return 56; }
     if (id === 'exit') { return 138; }
-    if (id === 'lan') { return 104; }
+    if (id === 'lan') { return 175; }
     if (id === 'groups') { return 170; }
     if (id === 'connections') { return 188; }
     if (id === 'memory') { return 108; }
@@ -709,11 +738,13 @@ export struct HomePage {
               .id(dashboardCardNodeId(id))
               .width(dashboardCardHalf(id) ? `calc(50% - ${CARD_GAP / 2}vp)` : '100%')
               .translate({ x: this.drag.motion(id).x, y: this.drag.motion(id).y })
-              .zIndex(this.drag.activeId === id ? 1 : 0)
+              .zIndex(this.drag.motion(id).raised ? 10 : 0)
           }, (id: string): string => id)
         }
         .width('100%')
         .id(DASHBOARD_GRID_ID)
+        // 卡片网格始终高于其后的添加按钮，拖到底部时浮起卡片不被虚线框压住。
+        .zIndex(1)
         if (this.editing) {
           this.AddButton()
         }
@@ -802,22 +833,37 @@ export struct HomePage {
           DashboardLiveStatus({ visible: this.visible && !this.editing,
             onOpenResources: (): void => { if (!this.editing) { this.onOpenResources(); } } })
           Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            Stack() {
+              SymbolIcon({ symbol: $r('sys.symbol.waveform_path_ecg_square'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('sys.color.comp_background_tertiary'))
           }
           .attributeModifier(HEADER_ACTION)
+          .backgroundColor(Color.Transparent)
+          .clip(true)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText($r('app.string.dash_records'))
           .onClick((): void => { if (!this.editing) { this.onOpenDiagnostic('live'); } })
+          // 内层补底色：ArkUI 响应式更新重跑 systemMaterial 时会清掉 Button 自身底色，导致编辑键比相邻键更白。
           Button({ type: ButtonType.Circle }) {
-            SymbolIcon({ symbol: $r('sys.symbol.pencil_line'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            Stack() {
+              SymbolIcon({ symbol: $r('sys.symbol.pencil_line'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+                .opacity(this.canEditCards() ? 1 : 0.4)
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('sys.color.comp_background_tertiary'))
           }
           .attributeModifier(HEADER_ACTION)
+          .backgroundColor(Color.Transparent)
+          .clip(true)
           .systemMaterial(this.appStyle.headerMaterial())
-          .enabled(this.canEditCards())
           .accessibilityText(uiResourceText(this.getUIContext(),
             !this.settings.ready && this.settings.failure !== '' ? $r('app.string.dash_retry') :
               $r('app.string.dash_edit_cards')))
-          .onClick((): void => { if (!this.editing) { this.editCards(); } })
+          .onClick((): void => { if (!this.editing && this.canEditCards()) { this.editCards(); } })
         }
         .opacity(this.editing ? 0 : 1)
         .scale({ x: this.editing ? 0.88 : 1, y: this.editing ? 0.88 : 1 })
@@ -849,7 +895,7 @@ export struct HomePage {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       DashboardSky({ power: this.link.power, contentTop: this.topInset + TAB_HEADER_HEIGHT, skyWidth: this.pageWidth,
-        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scrollOffset: this.heroScroll })
+        motionEnabled: this.visible && !this.reduceMotion, entering: this.entering, scroll: this.heroScroll })
         .opacity(this.heroCollapsed ? 0 : 1)
       TabPage({ customTitle: true, titleContent: (): void => this.HomeTitleBar(),
         topInset: this.topInset, scroller: this.scroller, content: (): void => this.DashboardContent(),

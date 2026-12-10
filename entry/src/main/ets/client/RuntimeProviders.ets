@@ -14,6 +14,7 @@ export interface RuntimeProviderItem {
   vehicleType: RuntimeProviderVehicle;
   count: number;
   updatedAt: number;
+  intervalSeconds: number;
   behavior?: string;
   format?: string;
   updatable: boolean;
@@ -86,6 +87,7 @@ function checkedProviderSnapshot(snapshot: RuntimeProvidersSnapshot): RuntimePro
       (raw.vehicleType !== 'http' && raw.vehicleType !== 'file' && raw.vehicleType !== 'inline') ||
       !Number.isSafeInteger(raw.count) || raw.count < 0 ||
       !Number.isFinite(raw.updatedAt) || raw.updatedAt < 0 ||
+      (raw.intervalSeconds !== undefined && (!Number.isSafeInteger(raw.intervalSeconds) || raw.intervalSeconds < 0)) ||
       typeof raw.updatable !== 'boolean' || typeof raw.replaceable !== 'boolean' ||
       (raw.phase !== 'idle' && raw.phase !== 'updating') ||
       (raw.outcome !== 'none' && raw.outcome !== 'updated' && raw.outcome !== 'unchanged' && raw.outcome !== 'failed') ||
@@ -103,6 +105,7 @@ function checkedProviderSnapshot(snapshot: RuntimeProvidersSnapshot): RuntimePro
       vehicleType: raw.vehicleType,
       count: raw.count,
       updatedAt: raw.updatedAt,
+      intervalSeconds: raw.intervalSeconds ?? 0,
       behavior: typeof raw.behavior === 'string' ? raw.behavior : '',
       format: typeof raw.format === 'string' ? raw.format : '',
       updatable: raw.updatable,

@@ -27,6 +27,7 @@ export interface GeoResourceStatus {
   id: GeoResourceId;
   fileName: string;
   exists: boolean;
+  managed?: boolean;
   size: number;
   modifiedAt: number;
   phase: GeoResourcePhase;
@@ -48,6 +49,7 @@ export interface GeoMetadata {
   version: number;
   managed: boolean;
   lastAttemptAt: number;
+  lastUpdatedAt?: number;
 }
 
 export const GEO_RESOURCE_IDS: GeoResourceId[] = ['mmdb', 'asn', 'geoip', 'geosite'];
@@ -184,10 +186,15 @@ export async function readGeoMetadata(filesDir: string, id: GeoResourceId): Prom
   try {
     const parsed = JSON.parse(text) as GeoMetadata;
     if (parsed === null || typeof parsed !== 'object' || parsed.version !== 1 ||
-      typeof parsed.managed !== 'boolean' || !Number.isSafeInteger(parsed.lastAttemptAt) || parsed.lastAttemptAt < 0) {
+      typeof parsed.managed !== 'boolean' || !Number.isSafeInteger(parsed.lastAttemptAt) || parsed.lastAttemptAt < 0 ||
+      (parsed.lastUpdatedAt !== undefined && (!Number.isSafeInteger(parsed.lastUpdatedAt) || parsed.lastUpdatedAt < 0))) {
       throw new Error('geo_metadata_invalid');
     }
-    return { version: 1, managed: parsed.managed, lastAttemptAt: parsed.lastAttemptAt };
+    const result: GeoMetadata = { version: 1, managed: parsed.managed, lastAttemptAt: parsed.lastAttemptAt };
+    if (parsed.lastUpdatedAt !== undefined) {
+      result.lastUpdatedAt = parsed.lastUpdatedAt;
+    }
+    return result;
   } catch (_error) {
     throw new Error('geo_metadata_invalid');
   }
@@ -223,7 +230,7 @@ async function readGeoFileInfo(filesDir: string, id: GeoResourceId, names: strin
       result.fileName = name;
       result.exists = true;
       result.size = stat.size;
-      result.modifiedAt = stat.mtime * 1000;
+      result.modifiedAt = stat.mtime > 1e12 ? stat.mtime : stat.mtime * 1000;
       break;
     } catch (error) {
       if (geoMissingFile(error as Object)) { continue; }
@@ -231,8 +238,14 @@ async function readGeoFileInfo(filesDir: string, id: GeoResourceId, names: strin
       return result;
     }
   }
-  try { await readGeoMetadata(filesDir, id); }
-  catch (error) { result.error = (error as Error).message; }
+  try {
+    const metadata = await readGeoMetadata(filesDir, id);
+    result.managed = metadata?.managed === true;
+    const updatedAt = metadata?.lastUpdatedAt ?? 0;
+    if (result.exists && result.managed && updatedAt > result.modifiedAt) {
+      result.modifiedAt = updatedAt;
+    }
+  } catch (error) { result.error = (error as Error).message; }
   return result;
 }
 

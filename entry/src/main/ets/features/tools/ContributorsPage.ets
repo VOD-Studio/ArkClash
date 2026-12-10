@@ -95,6 +95,9 @@ export struct ContributorsPage {
   }
 
   private openFrom(id: string, radius: number, ghost: boolean): void {
+    if (this.people.length === 0) {
+      return;
+    }
     const rect = componentRect(this.getUIContext(), id, radius);
     if (rect === undefined) {
       return;

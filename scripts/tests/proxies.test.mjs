@@ -172,7 +172,7 @@ async function consumerHarness() {
     `import { copyProxyStyle, defaultProxyStyle } from ${JSON.stringify(logicUrl)};\n` +
     `import { loadProxyPreferences, saveProxyStyle, saveProxyView } from ${JSON.stringify(preferencesUrl)};\n`);
   const probesUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyTests.ets',
-    `import { cancelProxyDelayOwner, proxyMemberNode, PROXY_TEST_URL, testProxyDelays } from ${JSON.stringify(boundClientUrl)};\n` +
+    `import { cancelProxyDelayOwner, getSharedProxyDelay, proxyMemberNode, PROXY_TEST_URL, testProxyDelays } from ${JSON.stringify(boundClientUrl)};\n` +
     `import { newId } from ${JSON.stringify(fixtureUrl)};\n` +
     `import { canTestProxy, defaultProxyStyle, proxyDelayKey, proxyGroupNames, proxyMembers, resolveProxyLeaf } from ${JSON.stringify(logicUrl)};\n`);
   return { fixtureUrl, native, client: await import(boundClientUrl), preferences: await import(preferencesUrl),
@@ -219,7 +219,8 @@ test('独立定位和测速操作保留重复失败通知', async () => {
     `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
-    `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n`);
+    `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n` +
+    `import { syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n`);
   const { ProxyBrowser } = await import(browserUrl);
   const browser = new ProxyBrowser();
   browser.groups = view.buildProxyViews({
@@ -966,8 +967,8 @@ test('实际Controller首页摘要按运行顺序列出可见组，保留自动�
       { id: 'first', name: 'Shared' }, { id: 'second', name: 'Shared' }
     ] }, actual: { Auto: 'second' }
   }));
-  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
-    groups: ['Auto', 'Extra'] });
+  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', nodeId: 'second', testUrl: '',
+    type: 'Trojan', delay: 123, retired: false, groups: ['Auto', 'Extra'] });
 });
 
 test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
@@ -990,7 +991,7 @@ test('实际Controller代理组行从按测试地址分开记录的历史里取�
     members: { GLOBAL: [{ id: 'auto', name: 'Auto' }], Auto: [{ id: 'node', name: 'Node' }] },
     actual: { Auto: 'node' }
   }));
-  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', delay: 120 }]);
+  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', nodeId: 'node', testUrl: '', delay: 120 }]);
 });
 
 function retiredActualWireGraph() {
@@ -1096,7 +1097,7 @@ async function warmBrowserHarness() {
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
     `import { proxyColumnCount, proxyGroupNames, validProxyView } from ${JSON.stringify(logicUrl)};\n` +
-    `import { applyProxyDelayViews, buildProxyViews } from ${JSON.stringify(viewUrl)};\n` +
+    `import { applyProxyDelayViews, buildProxyViews, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
     `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
     `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
@@ -1428,7 +1429,7 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
 });
 
 test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
-  const { module, browser, input } = await warmBrowserHarness();
+  const { harness, module, current, browser, input } = await warmBrowserHarness();
   browser.configure(input);
   await drainConsumers();
   const initialReads = module.reads;
@@ -1450,6 +1451,20 @@ test('切回已缓存代理页签延后后台刷新，未变样式不触发重�
   await new Promise(resolve => setTimeout(resolve, 320));
   assert.equal(module.reads, initialReads + 1);
   assert.equal(browser.appearance.style, loadedStyle);
+
+  // 另一页面（如首页节点抽屉或首屏测速）更新同一节点延迟后，切回代理页首帧即同步新延迟（含超时），不再固守旧缓存。
+  browser.configure({ ...input, visible: false });
+  const drawerTests = new harness.ProxyTestSession(() => {}, () => {});
+  drawerTests.start('/fixture', current, 'Main', '', 'beta HK');
+  await drainConsumers();
+  const drawerReq = harness.native.requests.pop();
+  drawerReq.reply(200, '{"delay":188}');
+  await drainConsumers();
+  drawerTests.cancel();
+  browser.configure({ ...input, visible: true });
+  await drainConsumers();
+  assert.equal(browser.groups.find(group => group.name === 'Main').nodes.find(node => node.id === 'beta HK').delay, 188);
+  assert.equal(harness.client.getSharedProxyDelay('warm', 7, client.PROXY_TEST_URL, 'beta HK'), 188);
   browser.suspend();
 });
 
@@ -1484,6 +1499,18 @@ test('离屏选中配置后延迟预热代理组且不订阅事件，切入首�
   await drainConsumers();
   assert.equal(module.reads, 1);
   assert.ok(browser.groups.length > 0);
+
+  // 离屏期间发生离线切在线或配置热重载时，后台更新缓存快照，再次切回代理页首帧不抖动。
+  browser.configure({ ...input, visible: false });
+  browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
+  await new Promise(resolve => setTimeout(resolve, 180));
+  await drainConsumers();
+  assert.equal(module.reads, 2, '离屏期间配置代次变化应触发后台刷新');
+  assert.equal(module.eventListener, null, '离屏后台刷新期间不得订阅事件流');
+
+  browser.configure({ ...input, visible: true, configRevision: input.configRevision + 1 });
+  await drainConsumers();
+  assert.equal(module.reads, 2, '已预热新代次后切回代理页首帧直接复用，不立即重拉');
   browser.suspend();
 });
 
@@ -1531,4 +1558,198 @@ test('在线热切换遇 proxy_profile_changed 且已有摘要时先展示只读
   assert.equal(browser.loadError, false);
   assert.ok(browser.groups.length > 0);
   browser.suspend();
+});
+
+test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸顶反切按实时偏移延后复位', async () => {
+  const source = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxyGroupList.ets', import.meta.url), 'utf8');
+  const start = source.indexOf('export struct ProxyGroupList');
+  const buildAt = source.indexOf('\n  build()', start);
+  const body = source.slice(start, buildAt)
+    .replace('export struct ProxyGroupList', 'class ProxyGroupList')
+    .replace(/@(?:Local|Param|Require|Event|Monitor\([^)]*\))\s*/g, '');
+  const stripped = stripTypeScriptTypes(`${body}\n}`);
+  let applySyncCalls = 0;
+  const UIUtils = {
+    applySync(fn) {
+      applySyncCalls++;
+      return fn();
+    }
+  };
+  const curves = {
+    cubicBezierCurve: () => ({ kind: 'bezier' }),
+    responsiveSpringMotion: (response, damping) => ({ kind: 'responsiveSpring', response, damping })
+  };
+  const PROXY_FOLD_CURVE = curves.responsiveSpringMotion(0.25, 1.0);
+  const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
+  const PROXY_FOLD_FRAME_RATE = { min: 60, max: 120, expected: 120 };
+  const ProxyGroupList = new Function(
+    'UIUtils', 'curves', 'PROXY_FOLD_CURVE', 'PROXY_LOCATE_CURVE', 'PROXY_FOLD_FRAME_RATE',
+    'PROXY_GROUP_GAP', 'PROXY_GROUP_RADIUS', 'proxyHeaderHeight', 'proxyRowExtent', 'proxyTextScale',
+    'appAppearance', 'ProxyHeaderEnv', 'ProxyListEnv',
+    `${stripped}; return ProxyGroupList;`
+  )(
+    UIUtils, curves, PROXY_FOLD_CURVE, PROXY_LOCATE_CURVE, PROXY_FOLD_FRAME_RATE,
+    8, 24, () => 64, () => 94, () => 1, {}, class {}, class {}
+  );
+
+  const state = snapshot();
+  state.nodes.Main.members = Array.from({ length: 40 }, (_, i) => {
+    const id = `n-${i}`;
+    state.nodes[id] = { ...state.nodes['Alpha US'], id, name: id };
+    return id;
+  });
+  const makeGroup = (expanded) => {
+    const groups = buildConsumerViews(state, {
+      view: { expanded: expanded ? ['Main'] : [], currentGroup: '' },
+      latest: new Map(), phases: new Map(), testingGroups: new Set(), completedFor: () => new Map()
+    });
+    return groups.find(candidate => candidate.name === 'Main');
+  };
+
+  // 1. 中途反切：第二次点击单次 applySync 同步状态与目标高度，旧 onFinish 被代次过滤。
+  let currentOffset = 0;
+  const scrollCalls = [];
+  const list = new ProxyGroupList();
+  const group = makeGroup(true);
+  group.expanded = false;
+  group.rows.replace([]);
+  group.rowItems = [];
+  group.rowCount = 0;
+  list.browser = {
+    groups: [group],
+    listOffsets: new Map(),
+    toggleGroup() {
+      group.expanded = !group.expanded;
+      if (group.expanded) {
+        const expanded = makeGroup(true);
+        group.rows.replace(expanded.rows.values());
+        group.rowItems = expanded.rowItems;
+        group.rowCount = expanded.rowCount;
+      } else {
+        group.rows.replace([]);
+        group.rowItems = [];
+        group.rowCount = 0;
+      }
+    }
+  };
+  list.scroller = {
+    currentOffset: () => ({ xOffset: 0, yOffset: currentOffset }),
+    getItemRect: () => ({ x: 0, y: 120, width: 360, height: 64 }),
+    scrollTo: (opts) => {
+      scrollCalls.push(opts);
+      currentOffset = opts.yOffset;
+    },
+    isAtEnd: () => false
+  };
+  list.getUIContext = () => ({ animateToImmediately: (_opts, fn) => fn() });
+  list.listBound = true;
+  list.active = true;
+  list.motionEnabled = true;
+  list.viewportHeight = 800;
+  list.contentInset = 100;
+
+  list.toggleGroup(group);
+  const firstAnim = list.foldAnimation(group);
+  assert.equal(group.reveal.running, true);
+  assert.equal(group.expanded, true);
+  assert.equal(group.reveal.extent, group.reveal.fullExtent);
+  assert.equal(firstAnim.curve.kind, 'responsiveSpring');
+
+  applySyncCalls = 0;
+  list.toggleGroup(group);
+  assert.equal(applySyncCalls, 1, '动画中途反切应合并为单次 applySync');
+  assert.equal(group.expanded, false);
+  assert.equal(group.reveal.extent, 0);
+  const secondAnim = list.foldAnimation(group);
+
+  // 旧动画的 onFinish 不能提前结束反切后的新动画。
+  firstAnim.onFinish();
+  assert.equal(group.reveal.running, true);
+  assert.equal(list.movingGroup, group);
+
+  // 新动画结束后正常收尾，不再调用 settleUnderTitle。
+  secondAnim.onFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(list.movingGroup, undefined);
+  assert.equal(scrollCalls.length, 0);
+
+  // 2. 中下部展开按整屏可用高度准备动画窗口（支持点击后立即上滑拖动），正常结束后自动滚到页面标题下方吸附；收起仍按可见高度裁剪。
+  currentOffset = 0;
+  list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 });
+  list.toggleGroup(group);
+  assert.equal(group.reveal.rows.length, 7, '中下部展开应按整屏可用高度预留行窗口，避免立即上拖时只展出一两行就停住');
+  const snapAnim = list.foldAnimation(group);
+  snapAnim.onFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(scrollCalls.length, 1, '展开结束后自动吸附到页面标题下方');
+  assert.equal(scrollCalls[0].yOffset, 400);
+
+  // 收起仍仅按标题下方可见高度裁剪，避免屏幕外多余行造成收起起手空跑。
+  list.scroller.getItemRect = () => ({ x: 0, y: 500, width: 360, height: 64 + 94 * 20 });
+  list.toggleGroup(group);
+  assert.equal(group.expanded, false);
+  assert.equal(group.reveal.rows.length, 3, '收起应仅构建标题下方可见窗口内的行，避免屏幕外多余行空跑');
+  list.finishReveal(true);
+
+  // 2b. 展开中途拖动：延后切换 Repeat，且收尾不再抢滚回顶。
+  group.expanded = false;
+  group.rows.replace([]);
+  group.rowItems = [];
+  group.rowCount = 0;
+  currentOffset = 0;
+  list.locateTargetOffset = undefined;
+  scrollCalls.length = 0;
+  list.toggleGroup(group);
+  const expandAnim = list.foldAnimation(group);
+  list.revealDragged = true;
+  list.listDragging = true;
+  expandAnim.onFinish();
+  assert.equal(group.reveal.running, true, '普通展开在拖动中结束也必须延后切换 Repeat，避免手势中重排错位');
+  list.listDragging = false;
+  list.flushPendingFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(scrollCalls.length, 0, '拖动干预过展开动画时不得再用 settleUnderTitle 抢滚');
+
+  // 2c. 展开中途拖动且在动画结束前松手：revealDragged 仍应阻止 settleUnderTitle 抢滚。
+  group.expanded = false;
+  group.rows.replace([]);
+  group.rowItems = [];
+  group.rowCount = 0;
+  currentOffset = 0;
+  scrollCalls.length = 0;
+  list.toggleGroup(group);
+  const releasedDragAnim = list.foldAnimation(group);
+  list.revealDragged = true;
+  releasedDragAnim.onFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(scrollCalls.length, 0, '拖动在动画结束前松手也不得再触发 settleUnderTitle 抢滚');
+
+  // 3. 吸顶长组折叠中途反切回展开 + 用户拖动：延后到滚动停稳并按实时偏移复位，不跳回旧锚点。
+  currentOffset = 500;
+  list.scroller.getItemRect = () => ({ x: 0, y: -300, width: 360, height: 1800 });
+  list.toggleGroup(group);
+  assert.equal(group.expanded, false);
+  assert.equal(group.reveal.running, true);
+  assert.ok(group.reveal.firstRow > 0 || group.reveal.crop > 0);
+  assert.equal(currentOffset, 100, '折叠开始时先对齐到 anchorOffset');
+
+  // 中途反切回展开，同时用户在动画期间手动把列表再往下拖了 60vp。
+  list.toggleGroup(group);
+  assert.equal(group.expanded, true);
+  const reverseAnim = list.foldAnimation(group);
+  currentOffset = 160;
+  list.listDragging = true;
+  list.listScrolling = true;
+  scrollCalls.length = 0;
+
+  reverseAnim.onFinish();
+  assert.equal(group.reveal.running, true, '拖动中延后吸顶复位，不打断当前手势');
+  assert.equal(scrollCalls.length, 0);
+
+  list.listDragging = false;
+  list.listScrolling = false;
+  list.flushPendingFinish();
+  assert.equal(group.reveal.running, false);
+  assert.equal(currentOffset, 160 + group.reveal.skipped + group.reveal.crop,
+    '复位偏移应基于实时偏移而非旧 anchorOffset');
 });

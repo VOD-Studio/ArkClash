@@ -95,7 +95,10 @@ func (e *Engine) start(opts corecfg.StartOptions, mark func(string)) error {
 			return err
 		}
 		mark("apply_config")
-		executor.ApplyConfig(withoutBusinessInbounds(cfg), true)
+		e.ensureDNSRuleCacheWatchLocked()
+		e.dnsRuleCache.Store(nil)
+		executor.ApplyConfig(e.configForApplyLocked(cfg), true)
+		e.publishDNSRuleCacheLocked(cfg, resolver.DefaultResolver)
 		e.publishRuleProvidersLocked(cfg, nextInbound.ruleProviderKeys)
 
 		e.running = true
@@ -105,6 +108,7 @@ func (e *Engine) start(opts corecfg.StartOptions, mark func(string)) error {
 		manager, err := geo.NewManager(opts.HomeDir, e.bootID, opts.Geo, e.CommitGeoSwap)
 		if err != nil {
 			tx.deferUnlock(e.diag.Stop())
+			e.stopDNSRuleCacheWatchLocked()
 			e.closeCoreListenersLocked()
 			executor.Shutdown()
 			e.cleanupFailure = errors.Join(e.cleanupFailure, route.ArkClashCloseServer())
@@ -355,8 +359,14 @@ func (e *Engine) attachTun(fd int, network TunNetworkOptions, expected AttachIde
 			e.publishRuntimeLocked()
 			return errors.Join(err, e.cleanupFailure)
 		}
+		if err := e.syncTunFakeIPv6Locked(); err != nil {
+			e.cleanupFailure = errors.Join(e.cleanupFailure, e.stopTunLocked())
+			e.publishRuntimeLocked()
+			return errors.Join(err, e.cleanupFailure)
+		}
 		if err := e.restoreBusinessInboundsLocked(); err != nil {
 			e.cleanupFailure = errors.Join(e.cleanupFailure, closeBusinessInbounds(), e.stopTunLocked())
+			_ = e.syncTunFakeIPv6Locked()
 			e.publishRuntimeLocked()
 			return errors.Join(err, e.cleanupFailure)
 		}
@@ -369,6 +379,7 @@ func (e *Engine) detachTun() error {
 	return e.withLifecycle(func(tx *stateTx) error {
 		err := errors.Join(closeBusinessInbounds(), e.stopTunLocked())
 		e.cleanupFailure = errors.Join(e.cleanupFailure, err)
+		_ = e.syncTunFakeIPv6Locked()
 		// URLTest 直接拨指定节点，不登记到转发 tracker，断开不能取消其上下文。
 		resolver.ResetConnection()
 		// 断开后系统可能随时回收扩展，不等下一个采样周期。
@@ -408,6 +419,7 @@ func (e *Engine) stop() error {
 		tx.deferUnlock(e.providers.Close())
 		e.resetProxyIdentitiesLocked()
 		e.stopRuntimeRoutesLocked()
+		e.stopDNSRuleCacheWatchLocked()
 		e.cancelDelayTestsLocked()
 		e.cleanupFailure = errors.Join(e.cleanupFailure, e.stopTunLocked())
 		resolver.ResetConnection()

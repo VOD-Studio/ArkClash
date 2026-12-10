@@ -5,6 +5,12 @@ const PARALLAX_RANGE = 200;
 const PARALLAX_SHIFT = 0.42;
 export const PARALLAX_SHRINK = 0.06;
 
+/** 首屏滚动偏移独立可观察状态，避免滚动帧触发整个 HomePage 重建。 */
+@ObservedV2
+export class HeroScrollState {
+  @Trace offset: number = 0;
+}
+
 export function parallaxProgress(offset: number): number {
   return Math.max(0, Math.min(1, offset / PARALLAX_RANGE));
 }

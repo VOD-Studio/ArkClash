@@ -11,10 +11,11 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
-import { InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   CoreCrashReport, flushEventLog, readCoreCrashes, readEventLog, redactAppEvent,
   redactDiagnosticLines, sanitizeDiagnosticText
@@ -22,9 +23,12 @@ import {
 import {
   compactGeneralCoreOverrides, GeneralCoreOverrides, GeneralGeodataLoader, GeneralSettings
 } from '../../shared/GeneralSettings';
-import { GEO_RESOURCE_IDS } from '../../shared/GeoResources';
+import {
+  GEO_DEFAULT_URLS, GEO_RESOURCE_IDS, GeoResourceId, GeoResourceStatus, validateGeoUrl
+} from '../../shared/GeoResources';
 import { geoErrorText } from './GeoResourceEditor';
 import { GeoResourceItem, resourcesStore, ResourcesStore } from './Resources';
+import { ResourcesScope } from './ResourcesPage';
 import { runtimeProvidersStore, RuntimeProvidersStore } from './RuntimeProvidersStore';
 import { AppIcon } from '../../components/AppIcon';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -42,6 +46,8 @@ const LOADER_OPTIONS: CapsuleSegOption[] = [
   { key: 'standard', label: $r('app.string.general_core_geodata_standard') },
   { key: 'memconservative', label: $r('app.string.general_core_geodata_memconservative') }
 ];
+const GEO_INTERVAL_PRESETS: number[] = [12, 24, 72, 168];
+const KERNEL_RESOURCES_OWNER = 'kernel_resources';
 
 function randomControllerSecret(): string {
   return util.generateRandomUUID(true).replace(/-/g, '').slice(0, 16);
@@ -80,9 +86,10 @@ function cloneGeneralForKernel(source: GeneralSettings): GeneralSettings {
 export struct KernelResourcesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
-  @Event onOpenResources: () => void = () => {};
+  @Event onOpenResources: (scope: ResourcesScope) => void = (_scope: ResourcesScope): void => {};
   @Event onOpenEvents: () => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private store: ResourcesStore = resourcesStore;
@@ -93,9 +100,24 @@ export struct KernelResourcesPage {
   @Local private exporting: boolean = false;
   @Local private secretSheetOpen: boolean = false;
   @Local private secretDraft: string = '';
+  @Local private geoIntervalSheetOpen: boolean = false;
+  @Local private geoIntervalDraft: string = '';
+  @Local private geoIntervalError: string = '';
+  @Local private geoItemTarget: GeoResourceId = 'mmdb';
+  @Local private geoUrlDraft: string = '';
+  @Local private geoUrlRevision: string = '';
+  @Local private geoUrlError: string = '';
+  @Local private geoItemBusy: boolean = false;
   @Local private diagSheetOpen: boolean = false;
+  private geoItemDialogId: number = -1;
   private shown: boolean = false;
   private active: boolean = false;
+  private consumedGeoNotice: number = resourcesStore.noticeSerial;
+
+  @Computed
+  get geoUpdating(): boolean {
+    return this.geoBusy || this.store.items.some((item: GeoResourceItem): boolean => item.phase !== 'idle');
+  }
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -109,17 +131,20 @@ export struct KernelResourcesPage {
 
   aboutToDisappear(): void {
     this.shown = false;
+    this.closeGeoItemDialog();
     this.syncLifecycle();
   }
 
-  @Monitor('foreground', 'conn.state', 'conn.forward', 'conn.bootId', 'conn.coreReady', 'conn.configRevision')
+  @Monitor('foreground', 'conn.state', 'conn.forward', 'conn.bootId', 'conn.coreReady', 'conn.vpnCreated',
+    'conn.tunAttached', 'conn.configRevision')
   syncLifecycle(): void {
-    this.store.setConnection(this.conn.connected && !this.conn.busy, this.conn.bootId);
-    this.providers.setConnection(this.conn.coreReady && !this.conn.busy, this.conn.connected && !this.conn.busy,
+    const coreOnline = this.conn.coreReady && !this.conn.busy;
+    this.store.setConnection(coreOnline, this.conn.bootId);
+    this.providers.setConnection(coreOnline, this.conn.connected && !this.conn.busy,
       this.conn.bootId, this.conn.configRevision);
     const visible = this.shown && this.foreground;
-    this.store.setVisible(visible);
-    this.providers.setVisible(visible);
+    this.store.setVisible(visible, KERNEL_RESOURCES_OWNER);
+    this.providers.setVisible(visible, KERNEL_RESOURCES_OWNER);
     if (visible === this.active) {
       return;
     }
@@ -129,6 +154,30 @@ export struct KernelResourcesPage {
       this.general.load(ctx).catch((): void => {});
       this.store.load(ctx).catch((): void => {});
       this.providers.load(ctx);
+    } else {
+      this.store.clearNotice();
+    }
+  }
+
+  @Monitor('store.noticeSerial')
+  consumeGeoNotice(): void {
+    if (this.consumedGeoNotice === this.store.noticeSerial) { return; }
+    this.consumedGeoNotice = this.store.noticeSerial;
+    const notice = this.store.notice;
+    this.store.clearNotice();
+    if (!this.active || notice === undefined) { return; }
+    if (notice.kind === 'error') {
+      this.toast(geoErrorText(notice.error));
+    } else if (notice.kind === 'single') {
+      const item = notice.items[0];
+      if (item === undefined) { return; }
+      if (item.outcome === 'updated') { this.toast($r('app.string.geo_updated', item.id.toUpperCase())); }
+      else if (item.outcome === 'unchanged') { this.toast($r('app.string.geo_unchanged', item.id.toUpperCase())); }
+      else { this.toast(geoErrorText(item.outcome === 'canceled' ? 'geo_canceled' : item.error)); }
+    } else if (notice.kind === 'batch') {
+      const failed = notice.items.filter((item: GeoResourceStatus): boolean =>
+        item.outcome === 'failed' || item.outcome === 'canceled');
+      this.toast($r('app.string.geo_batch_result', notice.items.length - failed.length, failed.length));
     }
   }
 
@@ -148,7 +197,7 @@ export struct KernelResourcesPage {
   private latestGeoUpdated(): ResourceStr {
     let latest = 0;
     for (const item of this.store.items) {
-      if (item.modifiedAt > latest) {
+      if (item.managed !== false && item.modifiedAt > latest) {
         latest = item.modifiedAt;
       }
     }
@@ -166,12 +215,13 @@ export struct KernelResourcesPage {
   }
 
   private geoItemSummary(item: GeoResourceItem): string {
-    if (item.phase === 'updating') {
-      return uiResourceText(this.getUIContext(), $r('app.string.profile_detail_updating'));
+    if (item.error !== '') {
+      return uiResourceText(this.getUIContext(), geoErrorText(item.error));
     }
     const sizeText = item.size > 0 ? formatBytes(item.size) : '';
-    const agoText = item.modifiedAt > 0 ?
-      uiResourceText(this.getUIContext(), formatUpdatedAgo(item.modifiedAt, this.store.now)) : '';
+    const agoText = item.exists && item.managed === false ?
+      uiResourceText(this.getUIContext(), $r('app.string.kernel_geo_builtin')) :
+      (item.modifiedAt > 0 ? uiResourceText(this.getUIContext(), formatUpdatedAgo(item.modifiedAt, this.store.now)) : '');
     if (agoText !== '' && sizeText !== '') {
       return `${agoText} · ${sizeText}`;
     }
@@ -277,8 +327,175 @@ export struct KernelResourcesPage {
     }
   }
 
+  private geoIntervalPresetLabel(hours: number): ResourceStr {
+    return hours > 24 && hours % 24 === 0 ?
+      $r('app.string.geo_interval_preset_days', hours / 24) :
+      $r('app.string.geo_interval_value', hours);
+  }
+
+  private geoIntervalValueText(hours: number): ResourceStr {
+    return hours > 24 && hours % 24 === 0 ?
+      $r('app.string.provider_interval_days', hours / 24) :
+      $r('app.string.profile_detail_every_hours', hours);
+  }
+
+  private parseGeoInterval(text: string): number {
+    const trimmed = text.trim();
+    if (!new RegExp('^[0-9]+$').test(trimmed)) {
+      return -1;
+    }
+    const hours = Number(trimmed);
+    return Number.isInteger(hours) && hours >= 1 && hours <= 8760 ? hours : -1;
+  }
+
+  private openGeoIntervalSheet(): void {
+    this.geoIntervalDraft = `${this.store.settings.intervalHours}`;
+    this.geoIntervalError = '';
+    this.geoIntervalSheetOpen = true;
+  }
+
+  private async saveGeoInterval(): Promise<void> {
+    if (!this.store.loaded || this.store.saving) {
+      return;
+    }
+    const hours = this.parseGeoInterval(this.geoIntervalDraft);
+    if (hours < 0) {
+      this.geoIntervalError = 'geo_invalid_interval';
+      return;
+    }
+    try {
+      await this.store.saveInterval(hours);
+      this.geoIntervalSheetOpen = false;
+    } catch (error) {
+      this.toast(geoErrorText((error as Error).message));
+    }
+  }
+
+  private geoSourceUrl(id: GeoResourceId): string {
+    switch (id) {
+      case 'mmdb': return this.store.settings.urls.mmdb;
+      case 'asn': return this.store.settings.urls.asn;
+      case 'geoip': return this.store.settings.urls.geoip;
+      case 'geosite': return this.store.settings.urls.geosite;
+    }
+  }
+
+  private geoDefaultUrl(id: GeoResourceId): string {
+    switch (id) {
+      case 'mmdb': return GEO_DEFAULT_URLS.mmdb;
+      case 'asn': return GEO_DEFAULT_URLS.asn;
+      case 'geoip': return GEO_DEFAULT_URLS.geoip;
+      case 'geosite': return GEO_DEFAULT_URLS.geosite;
+    }
+  }
+
+  private geoItemById(id: GeoResourceId): GeoResourceItem | undefined {
+    return this.store.items.find((item: GeoResourceItem): boolean => item.id === id);
+  }
+
+  private isGeoItemUpdating(id: GeoResourceId): boolean {
+    const item = this.geoItemById(id);
+    return item !== undefined && item.phase !== 'idle';
+  }
+
+  private closeGeoItemDialog(): void {
+    const id = this.geoItemDialogId;
+    if (id < 0) {
+      return;
+    }
+    this.geoItemDialogId = -1;
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id);
+    } catch (_error) {}
+  }
+
+  private openGeoItemDialog(id: GeoResourceId): void {
+    this.closeGeoItemDialog();
+    this.geoItemTarget = id;
+    this.geoUrlDraft = this.geoSourceUrl(id);
+    this.geoUrlRevision = this.store.settings.revision;
+    this.geoUrlError = '';
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: (): void => { this.GeoItemDialog(); },
+      alignment: DialogAlignment.Center,
+      autoCancel: true,
+      cornerRadius: 28,
+      width: '88%',
+      systemMaterial: this.appStyle.sheetMaterial(),
+      onDidDisappear: (): void => {
+        this.geoItemDialogId = -1;
+      }
+    }).then((dialogId: number): void => {
+      this.geoItemDialogId = dialogId;
+    }).catch((): void => {});
+  }
+
+  private geoUrlChanged(): boolean {
+    return this.geoUrlDraft.trim() !== this.geoSourceUrl(this.geoItemTarget);
+  }
+
+  private geoUrlCanRestore(): boolean {
+    return this.geoUrlDraft.trim() !== this.geoDefaultUrl(this.geoItemTarget);
+  }
+
+  private async saveGeoUrl(): Promise<boolean> {
+    const nextUrl = this.geoUrlDraft.trim();
+    if (!validateGeoUrl(nextUrl)) {
+      this.geoUrlError = 'geo_invalid_url';
+      return false;
+    }
+    this.geoUrlError = '';
+    try {
+      await this.store.saveUrl(this.geoItemTarget, nextUrl, this.geoUrlRevision);
+      this.geoUrlDraft = nextUrl;
+      this.geoUrlRevision = this.store.settings.revision;
+      return true;
+    } catch (error) {
+      this.geoUrlError = (error as Error).message;
+      return false;
+    }
+  }
+
+  private async saveGeoUrlAndClose(): Promise<void> {
+    if (this.store.saving || this.geoItemBusy) {
+      return;
+    }
+    if (!this.geoUrlChanged()) {
+      this.closeGeoItemDialog();
+      return;
+    }
+    if (await this.saveGeoUrl()) {
+      this.closeGeoItemDialog();
+    }
+  }
+
+  private async syncSingleGeoItem(): Promise<void> {
+    if (this.store.saving || this.geoItemBusy || this.isGeoItemUpdating(this.geoItemTarget)) {
+      return;
+    }
+    this.geoItemBusy = true;
+    try {
+      if (this.geoUrlChanged()) {
+        const saved = await this.saveGeoUrl();
+        if (!saved) {
+          return;
+        }
+      }
+      if (!this.store.canSync) {
+        this.toast($r('app.string.geo_connect_to_update'));
+        return;
+      }
+      await this.store.sync([this.geoItemTarget]);
+      this.closeGeoItemDialog();
+    } catch (error) {
+      this.toast(geoErrorText((error as Error).message));
+    } finally {
+      this.geoItemBusy = false;
+    }
+  }
+
   private async syncGeoNow(): Promise<void> {
-    if (this.geoBusy) {
+    if (this.geoUpdating) {
       return;
     }
     if (!this.store.canSync) {
@@ -288,7 +505,6 @@ export struct KernelResourcesPage {
     this.geoBusy = true;
     try {
       await this.store.sync(GEO_RESOURCE_IDS);
-      this.toast($r('app.string.kernel_geo_updating'));
     } catch (error) {
       this.toast(geoErrorText((error as Error).message));
     } finally {
@@ -413,70 +629,323 @@ export struct KernelResourcesPage {
 
   @Builder
   GeoExpandedBody() {
-    ForEach(this.store.items, (item: GeoResourceItem) => {
-      this.Rule()
-      Row({ space: 12 }) {
-        Text(this.geoItemLabel(item.id))
+    // 展开内容收进内嵌浅底区块，与同卡片内的「代理集合」「规则集合」区分层级；
+    // 底部把自动更新开关与手动更新胶囊按钮合并到同一操作栏，避免两整行平铺显得空旷割裂。
+    Column() {
+      Column() {
+        ForEach(this.store.items, (item: GeoResourceItem, index: number) => {
+          if (index > 0) {
+            Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
+          }
+          Row({ space: 8 }) {
+            Text(this.geoItemLabel(item.id))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('sys.color.font_primary'))
+              .layoutWeight(1)
+            if (item.phase === 'updating' || item.phase === 'queued') {
+              LoadingProgress()
+                .width(16)
+                .height(16)
+                .color(this.appStyle.palette.brand)
+            } else {
+              Text(this.geoItemSummary(item))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .fontFeature('"tnum" on')
+                .fontColor(item.error !== '' ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 13, iconColor: $r('sys.color.font_tertiary') })
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 42 })
+          .padding({ left: 14, right: 14 })
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => { this.openGeoItemDialog(item.id); })
+        }, (item: GeoResourceItem): string => item.id)
+
+        if (this.store.items.length > 0) {
+          Divider().color(this.appStyle.palette.divider)
+        }
+
+        Row({ space: 12 }) {
+          Row({ space: 8 }) {
+            Text($r('app.string.geo_auto_update'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.store.settings.autoUpdate })
+              .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.geo_auto_update')))
+              .selectedColor(this.appStyle.palette.brand)
+              .enabled(this.store.loaded && !this.store.saving)
+              .onChange((isOn: boolean): void => { this.toggleGeoAuto(isOn); })
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
+
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+            Row({ space: 6 }) {
+              Stack() {
+                if (this.geoUpdating) {
+                  LoadingProgress().width(15).height(15).color(this.appStyle.palette.brand)
+                } else {
+                  SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 15,
+                    iconColor: this.appStyle.palette.brand })
+                }
+              }
+              .width(16)
+              .height(16)
+              Text(this.geoUpdating ? $r('app.string.profile_detail_updating') : $r('app.string.kernel_geo_update_now'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13.5)
+                .fontWeight(600)
+                .fontColor(this.appStyle.palette.brand)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(VerticalAlign.Center)
+          }
+          .height(36)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(this.appStyle.palette.brandSoft)
+          .enabled(!this.geoUpdating)
+          .onClick((): void => { this.syncGeoNow(); })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 52 })
+        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+        .alignItems(VerticalAlign.Center)
+
+        InlineExpand({
+          expanded: this.store.settings.autoUpdate,
+          reduceMotion: this.reduceMotion,
+          content: (): void => this.GeoIntervalRow()
+        })
+      }
+      .width('100%')
+      .borderRadius(12)
+      .clip(true)
+      .backgroundColor(this.appStyle.palette.surfaceBlock)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, bottom: 12 })
+  }
+
+  @Builder
+  GeoIntervalRow() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 8 }) {
+        Text($r('app.string.geo_interval'))
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
-        Text(this.geoItemSummary(item))
+        Text(this.geoIntervalValueText(this.store.settings.intervalHours))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontFeature('"tnum" on')
           .fontColor($r('sys.color.font_secondary'))
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 13, iconColor: $r('sys.color.icon_secondary') })
       }
       .width('100%')
-      .constraintSize({ minHeight: 48 })
-      .padding({ left: 16, right: 16 })
-      .alignItems(VerticalAlign.Center)
-    }, (item: GeoResourceItem): string => item.id)
-
-    this.Rule()
-    Row({ space: 12 }) {
-      Text($r('app.string.geo_auto_update'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(16)
-        .fontColor($r('sys.color.font_primary'))
-        .layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: this.store.settings.autoUpdate })
-        .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.geo_auto_update')))
-        .selectedColor(this.appStyle.palette.brand)
-        .enabled(this.store.loaded && !this.store.saving)
-        .onChange((isOn: boolean): void => { this.toggleGeoAuto(isOn); })
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 54 })
-    .padding({ left: 16, right: 16 })
-
-    this.Rule()
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      Row({ space: 10 }) {
-        if (this.geoBusy) {
-          LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
-        } else {
-          SymbolIcon({ symbol: $r('sys.symbol.arrow_2_circlepath'), iconSize: 18, iconColor: this.appStyle.palette.brand })
-        }
-        Text($r('app.string.kernel_geo_update_now'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.appStyle.palette.brand)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Start)
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 52 })
-      .padding({ left: 16, right: 16 })
+      .constraintSize({ minHeight: 44 })
+      .padding({ left: 14, right: 14 })
       .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .padding(0)
     .borderRadius(0)
     .backgroundColor(Color.Transparent)
-    .enabled(!this.geoBusy)
-    .onClick((): void => { this.syncGeoNow(); })
+    .enabled(this.store.loaded && !this.store.saving)
+    .onClick((): void => { this.openGeoIntervalSheet(); })
+  }
+
+  @Builder
+  GeoIntervalSheet() {
+    Column({ space: 14 }) {
+      Column({ space: 4 }) {
+        Text($r('app.string.geo_interval'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(19)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        Text($r('app.string.geo_interval_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        ForEach(GEO_INTERVAL_PRESETS, (hours: number) => {
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+            Text(this.geoIntervalPresetLabel(hours))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .fontWeight(this.parseGeoInterval(this.geoIntervalDraft) === hours ? 600 : FontWeight.Medium)
+              .fontColor(this.parseGeoInterval(this.geoIntervalDraft) === hours ?
+                this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+              .maxLines(1)
+          }
+          .layoutWeight(1)
+          .height(34)
+          .padding({ left: 6, right: 6 })
+          .backgroundColor(this.parseGeoInterval(this.geoIntervalDraft) === hours ?
+            this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
+          .onClick((): void => {
+            this.geoIntervalDraft = `${hours}`;
+            this.geoIntervalError = '';
+          })
+        }, (hours: number): string => `${hours}`)
+      }
+      .width('100%')
+
+      TextInput({ text: this.geoIntervalDraft, placeholder: $r('app.string.geo_interval_hours') })
+        .type(InputType.Number)
+        .maxLength(4)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .height(46)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onChange((value: string): void => {
+          this.geoIntervalDraft = value;
+          this.geoIntervalError = '';
+        })
+        .onSubmit((): void => { this.saveGeoInterval(); })
+
+      if (this.geoIntervalError !== '') {
+        Text(geoErrorText(this.geoIntervalError))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('app.color.status_error'))
+          .width('100%')
+      }
+
+      Row({ space: 10 }) {
+        Button($r('app.string.action_cancel'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .onClick((): void => { this.geoIntervalSheetOpen = false; })
+        Button($r('app.string.action_save'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .fontColor(this.appStyle.palette.onBrand)
+          .enabled(!this.store.saving && this.parseGeoInterval(this.geoIntervalDraft) > 0)
+          .onClick((): void => { this.saveGeoInterval(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
+  }
+
+  @Builder
+  GeoItemDialog() {
+    Column({ space: 14 }) {
+      Row({ space: 8 }) {
+        Text(this.geoItemLabel(this.geoItemTarget))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(18)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        if (this.geoUrlCanRestore()) {
+          Button($r('app.string.geo_restore_default'), { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.TEXTUAL })
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13)
+            .fontColor(this.appStyle.palette.brand)
+            .height(28)
+            .padding({ left: 8, right: 8 })
+            .enabled(!this.store.saving && !this.geoItemBusy)
+            .onClick((): void => {
+              this.geoUrlDraft = this.geoDefaultUrl(this.geoItemTarget);
+              this.geoUrlError = '';
+            })
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      TextArea({ text: this.geoUrlDraft, placeholder: $r('app.string.geo_url') })
+        .id('kernel-geo-url-input')
+        .fontFamily('monospace')
+        .fontSize(13.5)
+        .lineHeight(20)
+        .width('100%')
+        .height(104)
+        .borderRadius(14)
+        .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .enabled(!this.store.saving && !this.geoItemBusy)
+        .accessibilityText($r('app.string.geo_url'))
+        .onChange((value: string): void => {
+          this.geoUrlDraft = value;
+          this.geoUrlError = '';
+        })
+
+      if (this.geoUrlError !== '') {
+        Text(geoErrorText(this.geoUrlError))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(12.5)
+          .fontColor($r('app.color.status_error'))
+          .width('100%')
+      }
+
+      Row({ space: 10 }) {
+        Button($r('app.string.action_save'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 42 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .enabled(!this.store.saving && !this.geoItemBusy && this.geoUrlChanged())
+          .onClick((): void => { this.saveGeoUrlAndClose(); })
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          Row({ space: 6 }) {
+            if (this.geoItemBusy || this.isGeoItemUpdating(this.geoItemTarget)) {
+              LoadingProgress()
+                .width(15)
+                .height(15)
+                .color(this.appStyle.palette.onBrand)
+            }
+            Text(this.geoItemBusy || this.isGeoItemUpdating(this.geoItemTarget) ?
+              $r('app.string.profile_detail_updating') : $r('app.string.kernel_geo_update_now'))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.appStyle.palette.onBrand)
+              .maxLines(1)
+          }
+          .alignItems(VerticalAlign.Center)
+        }
+        .layoutWeight(1)
+        .constraintSize({ minHeight: 42 })
+        .backgroundColor(this.appStyle.palette.brand)
+        .enabled(!this.store.saving && !this.geoItemBusy && !this.isGeoItemUpdating(this.geoItemTarget))
+        .onClick((): void => { this.syncSingleGeoItem(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 400 })
+    .padding(20)
   }
 
   @Builder
@@ -489,11 +958,16 @@ export struct KernelResourcesPage {
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
       TextInput({ text: this.secretDraft, placeholder: $r('app.string.kernel_controller_secret') })
+        .id('kernel-secret-input')
+        .defaultFocus(true)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus('kernel-secret-input');
+        })
         .onChange((value: string): void => { this.secretDraft = value; })
         .onSubmit((): void => { this.saveSecret(); })
       Row({ space: 10 }) {
@@ -515,7 +989,10 @@ export struct KernelResourcesPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
@@ -550,7 +1027,8 @@ export struct KernelResourcesPage {
         this.syncLifecycle();
       }
     }) {
-      Scroll() {
+      Stack() {
+        Scroll() {
         Column({ space: 16 }) {
           // 内核区块
           Column({ space: 8 }) {
@@ -665,15 +1143,11 @@ export struct KernelResourcesPage {
                     .fontSize(16)
                     .fontColor($r('sys.color.font_primary'))
                     .layoutWeight(1)
-                  if (this.geoBusy) {
-                    LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
-                  } else {
-                    Text(this.latestGeoUpdated())
-                      .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(13)
-                      .fontColor($r('sys.color.font_secondary'))
-                  }
-                  SymbolIcon({ symbol: this.geoOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
+                  Text(this.latestGeoUpdated())
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
+                  ExpandChevron({ expanded: this.geoOpen, reduceMotion: this.reduceMotion })
                 }
                 .width('100%')
                 .constraintSize({ minHeight: 56 })
@@ -716,7 +1190,7 @@ export struct KernelResourcesPage {
               .padding(0)
               .borderRadius(0)
               .backgroundColor(Color.Transparent)
-              .onClick((): void => this.onOpenResources())
+              .onClick((): void => this.onOpenResources('proxy'))
 
               this.Rule()
               Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
@@ -742,7 +1216,7 @@ export struct KernelResourcesPage {
               .padding(0)
               .borderRadius(0)
               .backgroundColor(Color.Transparent)
-              .onClick((): void => this.onOpenResources())
+              .onClick((): void => this.onOpenResources('rule'))
             }
             .width('100%')
             .borderRadius(CARD_RADIUS)
@@ -820,23 +1294,39 @@ export struct KernelResourcesPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
-        showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
-        systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.appStyle.palette.cardBackground
-      })
-      .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
-        showClose: false,
-        systemMaterial: this.appStyle.sheetMaterial(),
-        backgroundColor: this.appStyle.palette.pageBackground
-      })
+        // 多个半模态分挂独立空节点，避免同节点后一个覆盖前一个。
+        Column()
+          .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.cardBackground
+          })
+        Column()
+          .bindSheet($$this.geoIntervalSheetOpen, this.GeoIntervalSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.cardBackground
+          })
+        Column()
+          .bindSheet($$this.diagSheetOpen, this.DiagnosticSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.pageBackground
+          })
+      }
+      .width('100%')
+      .height('100%')
     }
   }
 }

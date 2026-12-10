@@ -3,7 +3,7 @@ import { ControllerSocket, ControllerSocketState } from '../../client/Controller
 import {
   DiagnosticRuntime, DiagnosticConnection, DiagnosticTraffic, DiagnosticDnsRecord,
   DiagnosticConnectionsFrame, DiagnosticDnsFrame, createConnectionsStream, createDnsStream,
-  closeDiagnosticConnections, clearDiagnosticDnsCache, diagnosticError
+  closeDiagnosticConnections, clearDiagnosticConnections, clearDiagnosticDnsCache, diagnosticError
 } from '../../client/Diagnostics';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import {
@@ -200,7 +200,7 @@ function connectionWithTraffic(record: DiagnosticConnection, upload: number, dow
   const next: DiagnosticConnection = {
     id: record.id, start: record.start, metadata: record.metadata, chains: record.chains,
     providerChains: record.providerChains, rule: record.rule, rulePayload: record.rulePayload,
-    upload: upload, download: download
+    upload: upload, download: download, error: record.error ?? ''
   };
   return next;
 }
@@ -268,6 +268,7 @@ export class ConnectionRecordsStore {
   private connectionsWidthVersion: number = 0;
   private preferenceLoad: number = 0;
   private preferenceReadFailed: boolean = false;
+  private resetSerial: number = 0;
   @Trace private requestWidths: Record<string, number> = {};
   @Trace private liveWidths: Record<string, number> = {};
   @Trace private recentSort: RecordSort = { column: '', direction: '' };
@@ -283,6 +284,9 @@ export class ConnectionRecordsStore {
 
   get canAct(): boolean {
     return this.forwardingReady && this.synced && !this.actionPending;
+  }
+  get canClearRecent(): boolean {
+    return this.synced && !this.actionPending && this.historyCount > 0;
   }
   get ready(): boolean { return this.connectionReady; }
   get synced(): boolean { return this.connectionReady && this.baselineReady && this.streamState === 'open'; }
@@ -366,12 +370,36 @@ export class ConnectionRecordsStore {
     this.facets = {};
     this.refresh();
   }
-  clearRecent(): void {
-    this.history.clear();
-    this.historyViews.clear();
-    if (this.feed === 'recent') {
-      this.following = true;
-      this.refresh();
+  async clearRecent(): Promise<void> {
+    if (!this.canClearRecent) { return; }
+    const epoch = this.session.actionEpoch;
+    const generation = this.session.generation;
+    const runtime = this.activeRuntime;
+    const resetBefore = this.resetSerial;
+    this.actionPending = true;
+    try {
+      await clearDiagnosticConnections(this.session.filesDir, runtime);
+      if (this.actionCurrent(epoch, generation)) {
+        // 若内核清空后的 reset 帧尚未到达，先清空界面侧历史；已到达则保留清空之后的新记录。
+        if (this.resetSerial === resetBefore) {
+          this.history.clear();
+          this.historyViews.clear();
+          this.evicted = 0;
+        }
+        this.history.setFollowing(true);
+        this.following = true;
+        this.refresh();
+        this.publishNotice('cleared', '');
+      }
+    } catch (e) {
+      const code = diagnosticError(e as Object);
+      if (this.actionCurrent(epoch, generation) && code !== 'diagnostics_stale_runtime') {
+        this.publishNotice('error', code);
+      }
+    } finally {
+      if (epoch === this.session.actionEpoch && generation === this.session.generation) {
+        this.actionPending = false;
+      }
     }
   }
   setLivePaused(paused: boolean): void {
@@ -551,19 +579,27 @@ export class ConnectionRecordsStore {
     this.evicted = frame.evicted;
     this.error = '';
     if (frame.kind === 'snapshot' || frame.kind === 'reset') {
+      if (frame.kind === 'reset') { ++this.resetSerial; }
       this.live.clear();
       for (const connection of frame.live) { this.live.set(connection.id, connection); }
       this.livePaused = false;
       this.pendingLive = 0;
       this.history.replace(frame.recent, frame.kind === 'snapshot');
     } else {
-      for (const connection of frame.opened) { this.live.set(connection.id, connection); }
+      let openedLive = 0;
+      for (const connection of frame.opened) {
+        // 拨号失败记录只进请求历史，不计入活跃连接。
+        if ((connection.error ?? '') === '') {
+          this.live.set(connection.id, connection);
+          ++openedLive;
+        }
+      }
       this.history.append(frame.opened);
       for (const traffic of frame.traffic) { this.applyTraffic(traffic); }
       for (const id of frame.closed) { this.live.delete(id); }
       if (this.feed === 'live' && this.livePaused) {
-        if (frame.opened.length > 0) {
-          this.pendingLive += frame.opened.length;
+        if (openedLive > 0) {
+          this.pendingLive += openedLive;
         }
         this.liveCount = this.live.size;
         this.historyCount = this.history.count;

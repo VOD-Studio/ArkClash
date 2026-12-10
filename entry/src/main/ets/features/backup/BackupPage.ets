@@ -6,9 +6,12 @@ import { appAppearance, AppearanceState } from '../../components/AppearanceState
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
-import { InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
+import {
+  NoteCard, PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetOptionCard, SheetOptionItem, SheetTitleBar
+} from '../../components/SheetParts';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 import {
   backupDateName, BackupDav, BackupDestination, BackupPhase, BackupPlan, BackupPolicy, BackupScope, BackupSettings,
@@ -574,7 +577,7 @@ export struct BackupPage {
                 .fontSize(13)
                 .fontColor($r('sys.color.font_secondary'))
             }
-            SymbolIcon({ symbol: this.davExpanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 14, iconColor: $r('sys.color.icon_secondary') })
+            ExpandChevron({ expanded: this.davExpanded, reduceMotion: this.reduceMotion })
           }
           .width('100%')
           .constraintSize({ minHeight: 56 })
@@ -630,35 +633,101 @@ export struct BackupPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  private scopeOptions(): SheetOptionItem[] {
+    return [
+      {
+        key: 'profiles',
+        title: $r('app.string.backup_profiles'),
+        subtitle: $r('app.string.backup_profiles_hint'),
+        icon: $r('sys.symbol.doc_text')
+      },
+      {
+        key: 'all',
+        title: $r('app.string.backup_all'),
+        subtitle: $r('app.string.backup_all_hint'),
+        icon: $r('sys.symbol.layer')
+      }
+    ];
+  }
+
   @Builder
-  Field(label: ResourceStr, text: string, kind: InputType, max: number, changed: (text: string) => void) {
-    Text(label).fontSize(13).fontColor($r('sys.color.font_secondary')).width('100%')
-    TextInput({ text: text, placeholder: label })
-      .type(kind).maxLength(max).width('100%')
-      .onChange((current: string): void => changed(current))
+  Field(label: ResourceStr, text: string, kind: InputType, max: number, changed: (text: string) => void,
+    divider: boolean = false) {
+    if (divider) {
+      Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+    }
+    Column({ space: 4 }) {
+      Text(label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12.5)
+        .fontColor($r('sys.color.font_secondary'))
+        .width('100%')
+      TextInput({ text: text, placeholder: label })
+        .type(kind)
+        .maxLength(max)
+        .width('100%')
+        .height(30)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .caretColor(this.appStyle.palette.brand)
+        .fontSize(16)
+        .onChange((current: string): void => changed(current))
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   AccountForm() {
-    this.Field($r('app.string.backup_address'), this.draft.address, InputType.URL, 2048,
-      (text: string): void => { this.draft.address = text; })
-    this.Field($r('app.string.backup_username'), this.draft.username, InputType.Normal, 128,
-      (text: string): void => { this.draft.username = text; })
-    this.Field($r('app.string.backup_password'), this.draft.password, InputType.Password, 4096,
-      (text: string): void => { this.draft.password = text; })
-    this.Field($r('app.string.backup_filename'), this.draft.fileName, InputType.Normal, 255,
-      (text: string): void => { this.draft.fileName = text; })
-    Button($r('app.string.backup_save')).width('100%').onClick((): void => this.storeAccount())
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.sheetTitle(),
+        onClose: (): void => { this.sheetVisible = false; }
+      })
+      Column() {
+        this.Field($r('app.string.backup_address'), this.draft.address, InputType.URL, 2048,
+          (text: string): void => { this.draft.address = text; }, false)
+        this.Field($r('app.string.backup_username'), this.draft.username, InputType.Normal, 128,
+          (text: string): void => { this.draft.username = text; }, true)
+        this.Field($r('app.string.backup_password'), this.draft.password, InputType.Password, 4096,
+          (text: string): void => { this.draft.password = text; }, true)
+        this.Field($r('app.string.backup_filename'), this.draft.fileName, InputType.Normal, 255,
+          (text: string): void => { this.draft.fileName = text; }, true)
+      }
+      .width('100%')
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .borderRadius(SHEET_CARD_RADIUS)
+      .clip(true)
+
+      PrimaryButton({
+        label: $r('app.string.backup_save'),
+        onPress: (): void => this.storeAccount()
+      })
+    }
+    .width('100%')
   }
 
   @Builder
   ScopePicker() {
-    Text(this.prompt === 'restore' ? $r('app.string.backup_restore_hint') : $r('app.string.backup_sensitive'))
-      .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
-    Button($r('app.string.backup_profiles')).width('100%')
-      .onClick((): void => this.selectScope('profiles'))
-    Button($r('app.string.backup_all')).width('100%')
-      .onClick((): void => this.selectScope('all'))
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.sheetTitle(),
+        onClose: (): void => { this.sheetVisible = false; }
+      })
+      SheetOptionCard({
+        options: this.scopeOptions(),
+        onSelect: (key: string): void => this.selectScope(key === 'all' ? 'all' : 'profiles')
+      })
+      Text(this.prompt === 'restore' ? $r('app.string.backup_restore_hint') : $r('app.string.backup_sensitive'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12.5)
+        .lineHeight(18)
+        .fontColor($r('sys.color.font_secondary'))
+        .width('100%')
+        .padding({ left: 4, right: 4 })
+    }
+    .width('100%')
   }
 
   private selectScope(scope: BackupScope): void {
@@ -668,33 +737,56 @@ export struct BackupPage {
 
   @Builder
   Confirmation() {
-    Text(this.prompt === 'overwrite' ? $r('app.string.backup_confirm_overwrite', this.removed) :
-      $r('app.string.backup_confirm_unbind')).fontSize(15).width('100%')
-    if (this.prompt === 'overwrite' && this.removedNames !== '') {
-      Text(this.removedNames).fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
-        .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.sheetTitle(),
+        subheading: this.prompt === 'overwrite' ? $r('app.string.backup_confirm_overwrite', this.removed) :
+          $r('app.string.backup_confirm_unbind'),
+        onClose: (): void => { this.sheetVisible = false; }
+      })
+      if (this.prompt === 'overwrite' && this.removedNames !== '') {
+        NoteCard({
+          icon: $r('sys.symbol.exclamationmark_circle'),
+          text: this.removedNames,
+          error: true
+        })
+      }
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.action_cancel'),
+          onPress: (): void => { this.sheetVisible = false; }
+        }).layoutWeight(1)
+        PrimaryButton({
+          label: this.prompt === 'overwrite' ? $r('app.string.backup_replace') : $r('app.string.backup_unbind'),
+          danger: true,
+          onPress: (): void => {
+            const overwrite = this.prompt === 'overwrite';
+            this.dismiss((): void => {
+              if (overwrite) { this.finishOverwrite(true); }
+              else { this.saveSettings({ policy: this.settings.policy }, true); }
+            });
+          }
+        }).layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ top: 4 })
     }
-    Button(this.prompt === 'overwrite' ? $r('app.string.backup_replace') : $r('app.string.backup_unbind'),
-      { role: ButtonRole.ERROR }).width('100%').onClick((): void => {
-      const overwrite = this.prompt === 'overwrite';
-      this.dismiss((): void => {
-        if (overwrite) { this.finishOverwrite(true); }
-        else { this.saveSettings({ policy: this.settings.policy }, true); }
-      });
-    })
-    Button($r('app.string.action_cancel'), { buttonStyle: ButtonStyleMode.TEXTUAL })
-      .width('100%').onClick((): void => { this.sheetVisible = false; })
+    .width('100%')
   }
 
   @Builder
   Sheet() {
     Scroll() {
-      Column({ space: 12 }) {
+      Column() {
         if (this.prompt === 'account') { this.AccountForm() }
         else if (this.prompt === 'export' || this.prompt === 'restore') { this.ScopePicker() }
         else { this.Confirmation() }
-      }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
-    }.width('100%').scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
+    }
+    .width('100%')
+    .scrollBar(BarState.Off)
   }
 
   build() {
@@ -736,9 +828,16 @@ export struct BackupPage {
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .clipContent(ContentClipMode.SAFE_AREA)
-      .bindSheet($$this.sheetVisible, this.Sheet, { scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: this.prompt === 'account' ? SheetSize.LARGE : SheetSize.MEDIUM,
-        title: { title: this.sheetTitle() }, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
-        onDisappear: (): void => this.sheetClosed() })
+      .bindSheet($$this.sheetVisible, this.Sheet, {
+        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        showClose: false,
+        keyboardAvoidMode: this.prompt === 'account' ?
+          SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE : SheetKeyboardAvoidMode.NONE,
+        systemMaterial: this.appStyle.sheetMaterial(),
+        onDisappear: (): void => this.sheetClosed()
+      })
     }
   }
 }

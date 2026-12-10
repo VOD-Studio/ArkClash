@@ -18,6 +18,7 @@ import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { EmptyState } from '../../components/EmptyState';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
 import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER,
   SHEET_HEADER_HEIGHT
@@ -760,36 +761,56 @@ export struct RuleSetsPage {
   @Builder
   SheetBody() {
     Scroll() {
-      Column({ space: 12 }) {
+      Column({ space: 14 }) {
+        SheetTitleBar({
+          heading: this.sheetTitle(),
+          closable: !this.busy,
+          onClose: (): void => this.closeSheet((): void => { this.sheetShown = false; })
+        })
         this.FormFields()
         if (this.issue !== '') {
           Text(this.issue).fontSize(14).fontColor($r('app.color.status_error'))
         }
         if (this.confirmDiscard) {
           Text($r('app.string.added_rules_unsaved')).fontSize(14).fontColor($r('sys.color.font_secondary'))
-          Row({ space: 12 }) {
-            Button($r('app.string.added_rules_resume')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-              .fontColor(this.appStyle.palette.brand)
-              .onClick((): void => { this.confirmDiscard = false; })
-            Button($r('app.string.added_rules_discard')).role(ButtonRole.ERROR).layoutWeight(1)
-              .onClick((): void => { this.sheetShown = false; })
+          Row({ space: 10 }) {
+            SecondaryButton({
+              label: $r('app.string.added_rules_resume'),
+              onPress: (): void => { this.confirmDiscard = false; }
+            }).layoutWeight(1)
+            PrimaryButton({
+              label: $r('app.string.added_rules_discard'),
+              danger: true,
+              onPress: (): void => { this.sheetShown = false; }
+            }).layoutWeight(1)
           }.width('100%')
         } else if (this.sheetMode !== 'preview') {
-          Row({ space: 12 }) {
-            Button($r('app.string.action_cancel')).buttonStyle(ButtonStyleMode.NORMAL).layoutWeight(1)
-              .fontColor(this.appStyle.palette.brand)
-              .onClick((): void => this.closeSheet((): void => { this.sheetShown = false; }))
+          Row({ space: 10 }) {
+            SecondaryButton({
+              label: $r('app.string.action_cancel'),
+              available: !this.busy,
+              onPress: (): void => this.closeSheet((): void => { this.sheetShown = false; })
+            }).layoutWeight(1)
             if (this.sheetMode === 'delete') {
-              Button($r('app.string.action_delete')).role(ButtonRole.ERROR).layoutWeight(1)
-                .onClick((): void => { this.run('delete', this.selected); })
+              PrimaryButton({
+                label: $r('app.string.action_delete'),
+                busyLabel: $r('app.string.action_delete'),
+                danger: true,
+                busy: this.busy,
+                onPress: (): void => { this.run('delete', this.selected); }
+              }).layoutWeight(1)
             } else {
-              Button($r('app.string.action_save')).layoutWeight(1).onClick((): void => { this.save(); })
+              PrimaryButton({
+                label: $r('app.string.action_save'),
+                busy: this.busy,
+                onPress: (): void => { this.save(); }
+              }).layoutWeight(1)
             }
           }.width('100%')
         }
       }
       .width('100%').alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
     }
     .width('100%')
     .height(this.sheetMode === 'delete' ? 'auto' : '100%')
@@ -863,8 +884,10 @@ export struct RuleSetsPage {
         })
         Column().bindSheet($$this.sheetShown, this.SheetBody, {
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          title: { title: this.sheetTitle() }, height: this.sheetMode === 'delete' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
-          systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
+          height: this.sheetMode === 'delete' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
+          preferType: SheetType.BOTTOM, showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.closeSheet((): void => action.dismiss())
         })
         Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {

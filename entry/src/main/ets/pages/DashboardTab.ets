@@ -141,6 +141,7 @@ export struct DashboardTab {
             profileReady: this.store.ready,
             profileId: this.activeProfile?.id ?? '',
             profileProxyCount: this.store.summary?.proxies ?? -1,
+            profileRuleCount: this.store.summary?.rules ?? -1,
             profileSource: this.activeProfile?.isSubscription === true ? 'url' : 'local',
             routeRevision: this.conn.routeRevision,
             onOpenProfile: (): void => {

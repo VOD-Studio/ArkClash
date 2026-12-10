@@ -77,8 +77,10 @@ export class Connection {
   private readyPending?: Promise<void>;
   private recheckPending?: Promise<boolean>;
   @Trace modePending: boolean = false;
-  // 最近一次连接尝试失败。error 会被随后的状态推送清掉，首页的失败提示和重试看这个。
+  // 最近一次连接尝试失败；connectFailureId 触发面罩短暂轻晃，backgroundConnectFailureId 触发非交互失败的轻提示。
   @Trace connectFailed: boolean = false;
+  @Trace connectFailureId: number = 0;
+  @Trace backgroundConnectFailureId: number = 0;
   @Trace modeError: string = '';
   @Trace routeRevision: string = '';
   private coreGeneration: number = 0;
@@ -253,7 +255,7 @@ export class Connection {
     }
     hilog.info(0x0A11, 'ArkClashBench', 'vpn_auto_connect');
     const generation = this.generation + 1;
-    this.connect(context).catch((): void => {
+    this.connect(context, true).catch((): void => {
       if (generation === this.generation && !this.busy) {
         this.error = '';
       }
@@ -271,7 +273,7 @@ export class Connection {
     }
     hilog.info(0x0A11, 'ArkClashBench', 'vpn_resume_interrupted');
     const generation = this.generation + 1;
-    this.connect(context).catch((): void => {
+    this.connect(context, true).catch((): void => {
       // 常见原因是系统里已有其他 VPN（2203002）。不提示错误，界面保持断开。
       if (generation === this.generation && !this.busy) {
         this.error = '';
@@ -414,7 +416,7 @@ export class Connection {
       throw error as Error;
     }
   }
-  async connect(context: common.UIAbilityContext): Promise<void> {
+  async connect(context: common.UIAbilityContext, silent: boolean = false): Promise<void> {
     this.autoConnectPending = false;
     if (this.busy || this.connected) {
       return;
@@ -435,7 +437,7 @@ export class Connection {
     this.state = ConnectionState.Connecting;
     this.events.stop();
     const begin = Date.now();
-    const pending = this.performConnect(context, generation, begin);
+    const pending = this.performConnect(context, generation, begin, silent);
     this.startPending = pending;
     try {
       await pending;
@@ -446,7 +448,8 @@ export class Connection {
     }
   }
 
-  private async performConnect(context: common.UIAbilityContext, generation: number, begin: number): Promise<void> {
+  private async performConnect(context: common.UIAbilityContext, generation: number, begin: number,
+    silent: boolean): Promise<void> {
     try {
       await this.ensureReady(context);
       if (generation !== this.generation) {
@@ -489,7 +492,10 @@ export class Connection {
         this.markUnknown((error as Error).message);
       }
       this.error = (error as Error).message;
-      this.connectFailed = true;
+      if (!silent) {
+        this.connectFailed = true;
+        this.connectFailureId++;
+      }
       throw error as Error;
     }
     try {
@@ -702,9 +708,14 @@ export class Connection {
     this.hostState = status.running ? 'running' : 'stopped';
     this.coreReady = status.running;
     this.vpnCreated = status.vpnCreated;
+    const prevForward = this.forward;
     if (!hold) {
       this.intent = status.intent;
       this.forward = status.forward;
+      if (prevForward !== 'failed' && status.forward === 'failed') {
+        this.connectFailureId++;
+        this.backgroundConnectFailureId++;
+      }
     }
     this.sessionMode = status.sessionMode;
     this.panelOpen = status.panelOpen === true;

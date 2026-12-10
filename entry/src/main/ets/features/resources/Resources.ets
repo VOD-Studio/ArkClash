@@ -11,6 +11,7 @@ export class GeoResourceItem implements GeoResourceStatus {
   @Trace id: GeoResourceId;
   @Trace fileName: string = '';
   @Trace exists: boolean = false;
+  @Trace managed: boolean | undefined = undefined;
   @Trace size: number = 0;
   @Trace modifiedAt: number = 0;
   @Trace phase: GeoResourcePhase = 'idle';
@@ -38,7 +39,7 @@ interface GeoPageBatch {
 }
 
 function copyGeoStatus(item: GeoResourceStatus): GeoResourceStatus {
-  return { id: item.id, fileName: item.fileName, exists: item.exists, size: item.size,
+  return { id: item.id, fileName: item.fileName, exists: item.exists, managed: item.managed, size: item.size,
     modifiedAt: item.modifiedAt, phase: item.phase, operationId: item.operationId,
     outcome: item.outcome, error: item.error };
 }
@@ -66,9 +67,11 @@ export class ResourcesStore {
   @Trace private snapshotRevision: number = -1;
   @Trace private appliedRevision: string = '';
   private filesDir: string = '';
-  private generation: number = 0;
+  // generation 与 localGeneration 参与 canSync 判定，必须声明为 @Trace，否则短路求值后 UI 无法重新订阅。
+  @Trace private generation: number = 0;
   private readVersion: number = 0;
-  private localGeneration: number = -1;
+  @Trace private localGeneration: number = -1;
+  private visibleOwners: Set<string> = new Set<string>();
   private loadingGeneration: number = -1;
   private loadingReadVersion: number = -1;
   private loading?: Promise<void>;
@@ -92,11 +95,17 @@ export class ResourcesStore {
     return this.refresh();
   }
 
-  setVisible(visible: boolean): void {
-    if (this.visible === visible) { return; }
-    this.visible = visible;
-    this.invalidate();
+  setVisible(visible: boolean, owner: string = 'default'): void {
     if (visible) {
+      this.visibleOwners.add(owner);
+    } else {
+      this.visibleOwners.delete(owner);
+    }
+    const nextVisible = this.visibleOwners.size > 0;
+    if (this.visible === nextVisible) { return; }
+    this.visible = nextVisible;
+    this.invalidate();
+    if (nextVisible) {
       this.now = Date.now();
       this.clock = setInterval((): void => { this.now = Date.now(); }, 60000);
       this.refreshQuietly();
@@ -203,6 +212,7 @@ export class ResourcesStore {
 
   private accept(snapshot: GeoSnapshot): void {
     if (snapshot.bootId !== this.bootId || snapshot.revision <= this.snapshotRevision) { return; }
+    this.now = Date.now();
     this.snapshotRevision = snapshot.revision;
     this.appliedRevision = snapshot.settingsRevision;
     this.pendingApply = this.settingsError === '' && this.appliedRevision !== this.settings.revision;
@@ -229,6 +239,7 @@ export class ResourcesStore {
     if (item === undefined) { return; }
     if (item.fileName !== status.fileName) { item.fileName = status.fileName; }
     if (item.exists !== status.exists) { item.exists = status.exists; }
+    if (status.managed !== undefined && item.managed !== status.managed) { item.managed = status.managed; }
     if (item.size !== status.size) { item.size = status.size; }
     if (item.modifiedAt !== status.modifiedAt) { item.modifiedAt = status.modifiedAt; }
     if (item.phase !== status.phase) { item.phase = status.phase; }

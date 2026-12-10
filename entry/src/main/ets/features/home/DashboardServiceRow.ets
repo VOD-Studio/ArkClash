@@ -125,7 +125,7 @@ export struct DashboardServiceRow {
   }
 
   private checking(): boolean {
-    return this.state.busy && (this.state.busyIds.includes(this.slotId) || this.result() === undefined);
+    return this.state.busy && this.state.busyIds.includes(this.slotId);
   }
 
   private off(): boolean {

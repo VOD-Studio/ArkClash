@@ -152,27 +152,33 @@ test('forced mode ignores overridden Ability colorMode and tracks system callbac
   assert.equal(state.isDark, true);
 });
 
-test('colorEpoch only advances when the effective dark mode changes after a configuration update', async () => {
+test('configEpoch only advances when the effective dark mode or language changes after a configuration update', async () => {
   const system = { dark: false };
   const { state } = await appearanceFixture(async () => {}, system);
-  const start = state.colorEpoch;
+  const start = state.configEpoch;
 
   // 跟随系统：睡眠模式切到深色，自建节点需要刷新一次；重复或无关配置变更不再通知。
   state.updateSystem({ colorMode: 0 });
-  assert.equal(state.colorEpoch, start + 1);
+  assert.equal(state.configEpoch, start + 1);
   state.updateSystem({ colorMode: 0 });
   state.updateSystem({ colorMode: -1 });
   state.updateSystem({});
-  assert.equal(state.colorEpoch, start + 1);
+  assert.equal(state.configEpoch, start + 1);
 
   // 强制浅色：设置变化后等配置回调再通知；之后系统睡眠模式切换不改变有效深浅色。
   await state.save(next => { next.mode = 'light'; });
-  assert.equal(state.colorEpoch, start + 1);
+  assert.equal(state.configEpoch, start + 1);
   state.updateSystem({ colorMode: 1 });
-  assert.equal(state.colorEpoch, start + 2);
+  assert.equal(state.configEpoch, start + 2);
   state.updateSystemColorMode(1);
   state.updateSystem({ colorMode: 1 });
-  assert.equal(state.colorEpoch, start + 2);
+  assert.equal(state.configEpoch, start + 2);
+
+  // 系统语言变化同样推进 configEpoch；重复同语言不重复通知。
+  state.updateSystem({ language: 'en-US' });
+  assert.equal(state.configEpoch, start + 3);
+  state.updateSystem({ language: 'en-US' });
+  assert.equal(state.configEpoch, start + 3);
 });
 
 function lum(argb) {

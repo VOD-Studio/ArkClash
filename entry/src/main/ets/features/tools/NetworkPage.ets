@@ -4,15 +4,16 @@ import { peekVpnNetworkSettings, readVpnNetworkSettings, saveVpnNetworkSettings 
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { ListRow } from '../../components/ListRow';
 import { ScrollDestination } from '../../components/ScrollDestination';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_STACKS, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
 import { SettingsSection } from './SettingsSection';
-import { SymbolIcon } from '../../components/SymbolIcon';
 
 enum NetworkEditor {
   Mtu,
@@ -20,17 +21,20 @@ enum NetworkEditor {
   Exclusions
 }
 
+// 顺序须与 TUN_STACKS 一致：选中态和点击都按下标互查。
 const STACK_OPTIONS: CapsuleSegOption[] = [
   { key: 'gvisor', label: 'gVisor' },
-  { key: 'system', label: $r('app.string.network_stack_system') },
-  { key: 'mixed', label: $r('app.string.network_stack_mixed') }
+  { key: 'mips', label: 'Mips' }
 ];
+
+const NETWORK_MTU_INPUT_ID = 'network-mtu-input';
 
 @ComponentV2
 export struct NetworkPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private settings: VpnNetworkSettings = peekVpnNetworkSettings() ?? new VpnNetworkSettings();
   @Local private loading: boolean = peekVpnNetworkSettings() === undefined;
@@ -267,26 +271,22 @@ export struct NetworkPage {
     this.Rule()
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
-        Column({ space: 2 }) {
-          Text($r('app.string.network_advanced'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(16)
-            .fontColor($r('sys.color.font_primary'))
-          if (!this.advancedOpen) {
-            Text($r('app.string.network_advanced_hint'))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12)
-              .fontColor($r('sys.color.font_secondary'))
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        SymbolIcon({ symbol: this.advancedOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 15, iconColor: $r('sys.color.icon_secondary') })
+        Text($r('app.string.network_advanced'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(16)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text($r('app.string.network_advanced_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .opacity(this.advancedOpen ? 0 : 1)
+          .animation(this.reduceMotion ? { duration: 0 } : { duration: 160, curve: Curve.EaseOut })
+        ExpandChevron({ expanded: this.advancedOpen, reduceMotion: this.reduceMotion, iconSize: 15 })
       }
       .width('100%')
       .constraintSize({ minHeight: 56 })
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+      .padding({ left: 16, right: 16 })
       .alignItems(VerticalAlign.Center)
     }
     .width('100%')
@@ -304,51 +304,74 @@ export struct NetworkPage {
 
   @Builder
   Editor() {
-    Scroll() {
-      Column({ space: 12 }) {
-        if (this.editKind === NetworkEditor.Mtu) {
-          TextInput({
-            text: this.draft,
-            placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
+    Column({ space: 14 }) {
+      SheetTitleBar({
+        heading: this.editorTitle(),
+        subheading: this.editKind === NetworkEditor.Mtu ? '' : $r('app.string.network_route_hint'),
+        closable: !this.saving,
+        onClose: (): void => { this.editing = false; }
+      })
+      if (this.editKind === NetworkEditor.Mtu) {
+        TextInput({
+          text: this.draft,
+          placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
+        })
+          .id(NETWORK_MTU_INPUT_ID)
+          .defaultFocus(true)
+          .type(InputType.Number)
+          .maxLength(4)
+          .fontFamily('monospace')
+          .fontSize(16)
+          .height(48)
+          .borderRadius(14)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .caretColor(this.appStyle.palette.brand)
+          .onAppear((): void => {
+            this.getUIContext().getFocusController().requestFocus(NETWORK_MTU_INPUT_ID);
           })
-            .type(InputType.Number)
-            .maxLength(4)
-            .onChange((input: string): void => { this.draft = input; this.editError = ''; })
-        } else {
-          Text($r('app.string.network_route_hint'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
-            .fontColor($r('sys.color.font_secondary'))
-          TextArea({ text: this.draft, placeholder: '192.0.2.0/24\n2001:db8::/32' })
-            .maxLength(4096)
-            .height(160)
-            .onChange((input: string): void => { this.draft = input; this.editError = ''; })
-        }
-        Row({ space: 12 }) {
-          Button($r('app.string.action_cancel'))
-            .buttonStyle(ButtonStyleMode.NORMAL)
-            .layoutWeight(1)
-            .enabled(!this.saving)
-            .onClick((): void => { this.editing = false; })
-          Button($r('app.string.action_save'))
-            .layoutWeight(1)
-            .enabled(this.editable())
-            .onClick((): void => this.saveEditor())
-        }
-        .width('100%')
-        if (this.editError !== '') {
-          Text(this.editError)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontColor($r('app.color.status_error'))
-        }
+          .onChange((input: string): void => { this.draft = input; this.editError = ''; })
+          .onSubmit((): void => { this.saveEditor(); })
+      } else {
+        TextArea({ text: this.draft, placeholder: '192.0.2.0/24\n2001:db8::/32' })
+          .fontFamily('monospace')
+          .fontSize(14)
+          .maxLength(4096)
+          .height(180)
+          .borderRadius(SHEET_CARD_RADIUS)
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .caretColor(this.appStyle.palette.brand)
+          .onChange((input: string): void => { this.draft = input; this.editError = ''; })
+      }
+      if (this.editError !== '') {
+        Text(this.editError)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('app.color.status_error'))
+          .width('100%')
+      }
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.action_cancel'),
+          available: !this.saving,
+          onPress: (): void => { this.editing = false; }
+        }).layoutWeight(1)
+        PrimaryButton({
+          label: $r('app.string.action_save'),
+          busy: this.saving,
+          available: this.editable(),
+          onPress: (): void => this.saveEditor()
+        }).layoutWeight(1)
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
     }
-    .align(Alignment.Top)
-    .scrollBar(BarState.Auto)
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({
+      left: PAGE_GUTTER,
+      right: PAGE_GUTTER,
+      top: 20,
+      bottom: this.editKind === NetworkEditor.Mtu ? sheetKeyboardBottom(this.getUIContext(), this.insets) : 24
+    })
   }
 
   build() {
@@ -384,11 +407,11 @@ export struct NetworkPage {
       .scrollBar(BarState.Off)
       .bindSheet($$this.editing, this.Editor, {
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        title: { title: this.editorTitle() },
-        height: this.editKind === NetworkEditor.Routes || this.editKind === NetworkEditor.Exclusions ?
-          SheetSize.LARGE : SheetSize.MEDIUM,
+        height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
-        showClose: true,
+        showClose: false,
+        keyboardAvoidMode: this.editKind === NetworkEditor.Mtu ?
+          SheetKeyboardAvoidMode.NONE : SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
         systemMaterial: this.appStyle.sheetMaterial()
       })
     }

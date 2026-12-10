@@ -40,9 +40,6 @@ export struct DashboardExit {
   }
 
   private address(): ResourceStr {
-    if (!this.link.connected) {
-      return $r('app.string.dash_exit_off');
-    }
     if (this.settings.hideIp) {
       return '*****';
     }
@@ -53,7 +50,6 @@ export struct DashboardExit {
   }
 
   private origin(): ResourceStr {
-    if (!this.link.connected) { return $r('app.string.dash_exit_off_hint'); }
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
     const parts: string[] = [];
@@ -88,7 +84,6 @@ export struct DashboardExit {
   }
 
   private countryCode(): string {
-    if (!this.link.connected) { return ''; }
     const code = this.probe.result?.countryCode ?? '';
     return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
   }
@@ -99,31 +94,7 @@ export struct DashboardExit {
   }
 
   private loadingExit(): boolean {
-    return this.link.connected && this.probe.result === undefined && !this.probe.failed;
-  }
-
-  @Builder
-  GhostChip(label: ResourceStr) {
-    Text(label)
-      .fontFamily(this.appStyle.fontFamily)
-      .fontSize(11.5)
-      .fontWeight(600)
-      .fontColor($r('sys.color.font_tertiary'))
-      .padding({ left: 8, right: 8 })
-      .height(22)
-      .borderRadius(11)
-      .border({ width: 1, color: this.appStyle.palette.track, radius: 11 })
-      .maxLines(1)
-  }
-
-  @Builder
-  GhostChips() {
-    Row({ space: 6 }) {
-      this.GhostChip($r('app.string.dash_ip_type'))
-      this.GhostChip($r('app.string.dash_ip_quality'))
-    }
-    .width('100%')
-    .height(22)
+    return this.probe.result === undefined && !this.probe.failed;
   }
 
   build() {
@@ -162,8 +133,7 @@ export struct DashboardExit {
               .fontWeight(600)
               .letterSpacing(-0.2)
               .fontFeature('"tnum" on')
-              .fontColor(!this.link.connected ? $r('sys.color.font_tertiary') :
-                this.probe.failed && this.probe.result === undefined && !this.settings.hideIp ?
+              .fontColor(this.probe.failed && this.probe.result === undefined && !this.settings.hideIp ?
                 $r('app.color.status_error') : $r('sys.color.font_primary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -188,7 +158,7 @@ export struct DashboardExit {
               .lineHeight(18)
               .height(18)
               .width('100%')
-              .fontColor(this.link.connected ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
+              .fontColor($r('sys.color.font_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .margin({ top: 3 })
@@ -198,10 +168,10 @@ export struct DashboardExit {
         .layoutWeight(1)
         // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
         Stack() {
-          if (!this.link.connected) {
+          if (this.countryCode() !== '') {
+            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: this.link.connected })
+          } else {
             LeafBadge({ leafSize: 40, ghost: true })
-          } else if (this.countryCode() !== '') {
-            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: true })
           }
         }
         .width(40)
@@ -210,14 +180,10 @@ export struct DashboardExit {
       .width('100%')
       .alignItems(VerticalAlign.Center)
       .margin({ top: 12 })
-      // 始终保留类型与质量行占位，避免连接与断开切换引起卡片高度跳动：未连接时画成空心标签，连上后原位变实。
+      // 始终保留类型与质量行占位，避免加载与连接切换引起卡片高度跳动。
       Stack({ alignContent: Alignment.TopStart }) {
-        if (this.link.connected) {
-          DashboardIpQuality({ quality: this.probe.quality,
-            busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
-        } else {
-          this.GhostChips()
-        }
+        DashboardIpQuality({ quality: this.probe.quality,
+          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
       }
       .width('100%')
       .height(22)

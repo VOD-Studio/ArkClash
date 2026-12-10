@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -215,8 +216,9 @@ func TestWarmCoreAllowsSelectionAndRealUrlTest(t *testing.T) {
 func TestRuntimeDisconnectDoesNotCancelIndependentUrlTest(t *testing.T) {
 	fixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
+	var enteredOnce sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
+		enteredOnce.Do(func() { close(entered) })
 		<-release
 		w.WriteHeader(http.StatusNoContent)
 	}))

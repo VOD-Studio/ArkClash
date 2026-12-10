@@ -24,6 +24,10 @@ export function connectionIsRejected(record: DiagnosticConnection): boolean {
   return connectionExitKind(record) === 'reject';
 }
 
+export function connectionIsFailed(record: DiagnosticConnection): boolean {
+  return (record.error ?? '') !== '' || connectionIsRejected(record);
+}
+
 export function recordHostOrIp(record: DiagnosticConnection): string {
   return record.metadata.host || record.metadata.destinationIP || record.metadata.remoteDestination;
 }
@@ -123,7 +127,7 @@ function connectionFields(record: DiagnosticConnection): string[] {
   const m = record.metadata;
   return [m.network, m.type, m.host, m.sourceIP, m.sourcePort, m.destinationIP, m.destinationPort,
     m.sourceIPASN, m.destinationIPASN, m.remoteDestination, m.dnsMode, m.specialProxy, m.specialRules,
-    m.sniffHost, record.rule, record.rulePayload, ...m.sourceGeoIP, ...m.destinationGeoIP,
+    m.sniffHost, record.rule, record.rulePayload, record.error ?? '', ...m.sourceGeoIP, ...m.destinationGeoIP,
     ...record.chains, ...record.providerChains];
 }
 
@@ -138,7 +142,7 @@ function connectionFacet(record: DiagnosticConnection, field: string): string[] 
     return [connectionExitKind(record)];
   }
   if (field === 'status') {
-    return [connectionIsRejected(record) ? 'failed' : 'ok'];
+    return [connectionIsFailed(record) ? 'failed' : 'ok'];
   }
   return field === 'proxy' ? record.chains : [];
 }
@@ -365,8 +369,8 @@ function sameMetadata(a: DiagnosticMetadata, b: DiagnosticMetadata): boolean {
 
 function sameConnection(a: DiagnosticConnection, b: DiagnosticConnection): boolean {
   return a === b || (a.id === b.id && a.start === b.start && a.upload === b.upload && a.download === b.download &&
-    a.rule === b.rule && a.rulePayload === b.rulePayload && sameMetadata(a.metadata, b.metadata) &&
-    sameStrings(a.chains, b.chains) && sameStrings(a.providerChains, b.providerChains));
+    a.rule === b.rule && a.rulePayload === b.rulePayload && (a.error ?? '') === (b.error ?? '') &&
+    sameMetadata(a.metadata, b.metadata) && sameStrings(a.chains, b.chains) && sameStrings(a.providerChains, b.providerChains));
 }
 
 function speedBucket(speed: number): number {

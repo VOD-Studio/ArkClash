@@ -91,7 +91,7 @@ func TestGeoAutomaticUnchangedWaitsFullInterval(t *testing.T) {
 func TestGeoDisableAutomaticCancelsOnlyAutomaticWork(t *testing.T) {
 	for _, automatic := range []bool{true, false} {
 		t.Run(fmt.Sprint(automatic), func(t *testing.T) {
-			entered, canceled := make(chan struct{}, 1), make(chan struct{}, 1)
+			entered, canceled := make(chan struct{}, 2), make(chan struct{}, 2)
 			release := make(chan struct{})
 			payload := geoSiteData(t, "new.example", false)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,8 @@ func TestGeoDisableAutomaticCancelsOnlyAutomaticWork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			receiveProbeSignal(t, entered, "queued Geo task did not start")
+			receiveProbeSignal(t, entered, "first Geo task did not start")
+			receiveProbeSignal(t, entered, "second Geo task did not start")
 			settings.AutoUpdate = false
 			settings.Revision = "disabled"
 			err = manager.ApplySettings(settings)
@@ -124,7 +125,8 @@ func TestGeoDisableAutomaticCancelsOnlyAutomaticWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			if automatic {
-				receiveProbeSignal(t, canceled, "automatic request was not canceled")
+				receiveProbeSignal(t, canceled, "first automatic request was not canceled")
+				receiveProbeSignal(t, canceled, "second automatic request was not canceled")
 				snapshot := geoWait(t, manager, geoSite, geoIP)
 				for _, id := range []geoResourceID{geoSite, geoIP} {
 					if geoItem(t, snapshot, id).Outcome != "canceled" {

@@ -4,12 +4,14 @@ import { curves, display } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { NodeTagChip } from '../../components/NodeTagChip';
-import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { getMainGroup, GroupSummary } from '../../client/Controller';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { generalSettingsState, GeneralSettingsState } from '../../client/GeneralSettings';
+import { getSharedProxyDelay, proxyDelayState, ProxyDelayState } from '../../client/Proxies';
 import { traffic, Traffic } from '../../client/Traffic';
+import { generalTestUrl } from '../../shared/GeneralSettings';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
 import { MaskPower } from './DashboardHeroColors';
 import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
@@ -18,7 +20,7 @@ import { DashboardMask } from './DashboardMask';
 import { displayNodeText, NodeNameParts, nodeRegionCode, nodeRegionName, splitNodeTag } from '../../components/NodeRegion';
 import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
 import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
-import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
+import { HeroScrollState, PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 import {
   homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
@@ -68,7 +70,7 @@ export struct DashboardHero {
   @Param profileLoaded: boolean = true;
   @Param profileReady: boolean = false;
   @Param profileId: string = '';
-  @Param scrollOffset: number = 0;
+  @Param scroll: HeroScrollState = new HeroScrollState();
   @Param entering: boolean = false;
   @Param latencyTesting: boolean = false;
   // 测速结束后递增，首屏重读内核里的最新延迟。
@@ -76,6 +78,8 @@ export struct DashboardHero {
   @Event onOpenNodes: (group: string) => void = (_group: string): void => {};
   @Event onTestLatency: (group: string) => void = (_group: string): void => {};
   @Local conn: Connection = connection;
+  @Local private general: GeneralSettingsState = generalSettingsState;
+  @Local private delayState: ProxyDelayState = proxyDelayState;
   @Local private link: DashboardLink = dashboardLink;
   @Local stats: Traffic = traffic;
   @Local probe: ExitIpProbe = exitIpProbe;
@@ -120,11 +124,12 @@ export struct DashboardHero {
     'conn.intent', 'link.connected')
   sync(): void {
     if (!this.appeared) { return; }
-    const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
-      `${this.conn.sessionMode}:${this.conn.forward}`;
-    // 出口只在连接后探测，未连接时出口卡显示连接后获取。探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧
-    // 不动出口结果。link.connected 为真时连接一定不在切换中，不另看 conn.busy，免得断开那一帧就中止探测。
-    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible && this.link.connected);
+    const route = this.link.connected ?
+      `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:${this.conn.sessionMode}:${this.conn.forward}` :
+      'direct';
+    // 未连接时直连探测当前正常网络的出口 IP 与类型质量；连接/断开切换时 routed 变化会自动重测。
+    // 探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧不动出口结果。
+    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible);
     if (this.visible && this.conn.connected) {
       this.stats.start(this.context.filesDir, 'dashboard-hero');
     } else {
@@ -141,7 +146,31 @@ export struct DashboardHero {
     }
   }
 
-  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state', 'latencyRevision')
+  private withSharedDelay(group: GroupSummary | undefined): GroupSummary | undefined {
+    if (group === undefined || group.nodeId === '' || group.testUrl === '') {
+      return group;
+    }
+    const shared = getSharedProxyDelay(this.conn.bootId, this.conn.configRevision, group.testUrl, group.nodeId);
+    if (shared === undefined || shared === group.delay) {
+      return group;
+    }
+    return {
+      group: group.group, node: group.node, nodeId: group.nodeId, testUrl: group.testUrl,
+      type: group.type, delay: shared, retired: group.retired, groups: group.groups
+    };
+  }
+
+  @Monitor('delayState.version')
+  syncSharedDelay(): void {
+    const next = this.withSharedDelay(this.group);
+    if (next !== this.group) {
+      lastGroup = next;
+      this.group = next;
+    }
+  }
+
+  @Monitor('visible', 'profileId', 'conn.coreReady', 'conn.routeRevision', 'conn.mode', 'conn.state',
+    'latencyRevision', 'general.saved')
   refreshGroup(): void {
     const generation = ++this.groupGeneration;
     if (this.profileId === '') {
@@ -150,11 +179,12 @@ export struct DashboardHero {
       return;
     }
     if (!this.appeared || !this.visible || !this.conn.coreReady) { return; }
-    getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
+    getMainGroup(this.context.filesDir, generalTestUrl(this.general.saved)).then((group: GroupSummary | undefined): void => {
       // 直连模式没有可见的组，保留上一次的节点，变淡显示。
       if (generation === this.groupGeneration && this.appeared && !(group === undefined && this.conn.mode === 'direct')) {
-        lastGroup = group;
-        this.group = group;
+        const merged = this.withSharedDelay(group);
+        lastGroup = merged;
+        this.group = merged;
       }
     }).catch((): void => {});
   }
@@ -209,9 +239,13 @@ export struct DashboardHero {
     }
   }
 
-  private failed(): boolean {
-    return (this.conn.connectFailed || this.conn.forward === 'failed') && !this.conn.connected && !this.conn.busy &&
-      !this.cleanupPending() && this.conn.hostState !== 'unknown';
+  @Monitor('conn.backgroundConnectFailureId')
+  onBackgroundConnectFailure(): void {
+    if (!this.appeared || !this.visible || this.conn.backgroundConnectFailureId <= 0) {
+      return;
+    }
+    this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
+      $r('app.string.dash_vpn_connect_failed')));
   }
 
   private statusText(): ResourceStr {
@@ -233,15 +267,11 @@ export struct DashboardHero {
     if (this.conn.forward === 'preparing' || this.conn.state === ConnectionState.Connecting) {
       return $r('app.string.status_connecting');
     }
-    return this.failed() ? $r('app.string.dash_connect_failed') : $r('app.string.status_disconnected');
+    return $r('app.string.status_disconnected');
   }
 
   private statusColor(): ResourceColor {
-    if (this.failed()) {
-      return $r('app.color.status_error');
-    }
-    if (this.cleanupPending() || this.conn.forward === 'failed' ||
-      (this.conn.hostState === 'unknown' && !this.conn.busy)) {
+    if (this.cleanupPending() || (this.conn.hostState === 'unknown' && !this.conn.busy)) {
       return $r('app.color.warning');
     }
     if (this.conn.connected) {
@@ -255,9 +285,6 @@ export struct DashboardHero {
     if ((this.cleanupPending() || this.conn.hostState === 'unknown') &&
       this.conn.state !== ConnectionState.Disconnecting) {
       this.toggleRun();
-    } else if (this.conn.error !== '') {
-      this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
-        $r('app.string.dash_runtime_error')));
     }
   }
 
@@ -280,12 +307,12 @@ export struct DashboardHero {
     return this.conn.mode === 'direct' ? DIRECT_OPACITY : 1;
   }
 
-  // 已连接显示时长；未连接和切换中显示节点的地区和协议；失败时让位给重试。
+  // 已连接显示时长；未连接和切换中显示节点的地区和协议。
   private statusDetail(): string {
     if (this.conn.connected && this.conn.connectedAt > 0) {
       return heroUptime(this.clock - this.conn.connectedAt);
     }
-    if (this.failed() || this.group === undefined) {
+    if (this.group === undefined) {
       return '';
     }
     const detail = [nodeRegionName(this.group.node), this.group.type]
@@ -293,8 +320,10 @@ export struct DashboardHero {
     return detail !== '' ? detail : displayNodeText(this.group.group);
   }
 
-  private latency(): string {
+  private latency(): ResourceStr {
     const delay = this.group?.delay ?? 0;
+    if (delay === -1) { return $r('app.string.proxy_test_timeout'); }
+    if (delay === -2) { return $r('app.string.proxy_test_failed'); }
     return delay > 0 ? `${delay}` : '—';
   }
 
@@ -375,7 +404,8 @@ export struct DashboardHero {
         .width(6)
         .height(6)
         .borderRadius(3)
-        .backgroundColor(this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary'))
+        .backgroundColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') :
+          (this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary')))
         .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
       if (this.latencyTesting) {
         PulseDots({ motionEnabled: this.motionEnabled })
@@ -385,7 +415,7 @@ export struct DashboardHero {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13.5)
             .fontWeight(600)
-            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.warning') : $r('sys.color.font_primary'))
+            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') : $r('sys.color.font_primary'))
           Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(10.5)
@@ -471,40 +501,27 @@ export struct DashboardHero {
                 .maxLines(1)
             }
             .flexShrink(0)
+            .alignItems(VerticalAlign.Center)
             .onClick((): void => { this.statusTap(); })
             .accessibilityGroup(true)
-            .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(),
-              homeRunFailureMessage(this.conn.error, this.cleanupPending(), $r('app.string.dash_runtime_error'))))
-            if (this.failed()) {
-              Text($r('app.string.dash_retry'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .lineHeight(18)
-                .height(18)
-                .fontWeight(600)
-                .fontColor(this.appStyle.palette.brand)
-                .padding({ left: 2, right: 2, top: 4, bottom: 4 })
-                .margin({ top: -4, bottom: -4 })
-                .onClick((): void => { if (this.canToggle()) { this.toggleRun(); } })
-            } else {
-              // 已连接时是时长：给固定最小宽度，秒数变化不会推着后面的倍率标签左右抖。
-              Text(this.statusDetail())
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .lineHeight(18)
-                .height(18)
-                .fontColor($r('sys.color.font_secondary'))
-                .fontFeature('"tnum" on')
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ minWidth: this.conn.connected ? UPTIME_MIN_WIDTH : 0 })
-                .flexShrink(1)
-            }
+            // 已连接时是时长：给固定最小宽度，秒数变化不会推着后面的倍率标签左右抖。
+            Text(this.statusDetail())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(18)
+              .height(18)
+              .fontColor($r('sys.color.font_secondary'))
+              .fontFeature('"tnum" on')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ minWidth: this.conn.connected ? UPTIME_MIN_WIDTH : 0 })
+              .flexShrink(1)
             if (this.nodeParts().tag !== '') {
               NodeTagChip({ tag: this.nodeParts().tag, multiplier: this.nodeParts().multiplier, vertical: 2 })
             }
           }
           .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
           .clip(true)
           this.LatencyPill()
         }
@@ -621,7 +638,7 @@ export struct DashboardHero {
         DashboardMask({
           power: this.power(),
           stale: this.conn.connected && this.stats.stale,
-          failed: this.failed(),
+          failedTrigger: this.conn.connectFailureId,
           motionEnabled: this.motionEnabled,
           interactive: this.canToggle(),
           maskWidth: this.maskWidth(),
@@ -652,10 +669,10 @@ export struct DashboardHero {
     .width('100%')
     .padding({ bottom: 14 })
     .onAppear((): void => { this.shown = true; })
-    .translate({ y: parallaxShift(this.scrollOffset) })
-    .scale({ x: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK,
-      y: 1 - parallaxProgress(this.scrollOffset) * PARALLAX_SHRINK, centerY: 0 })
-    .opacity(1 - parallaxProgress(this.scrollOffset))
+    .translate({ y: parallaxShift(this.scroll.offset) })
+    .scale({ x: 1 - parallaxProgress(this.scroll.offset) * PARALLAX_SHRINK,
+      y: 1 - parallaxProgress(this.scroll.offset) * PARALLAX_SHRINK, centerY: 0 })
+    .opacity(1 - parallaxProgress(this.scroll.offset))
     .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => { this.heroWidth = Number(current.width); })
   }
 }

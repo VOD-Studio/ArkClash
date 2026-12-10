@@ -32,7 +32,7 @@
 判断标准：去掉注释，调用方能不能从字段名和类型推断出正确用法？能就不写，不能就写。需要写的通常是：
 
 - 零值、空串、`undefined` 的含义：`stack: string // 空串 = gvisor`
-- 合法取值：`stack: string // 'gvisor' | 'system' | 'mixed'`
+- 合法取值：`stack: string // 'gvisor' | 'system' | 'mixed' | 'mips'`
 - 单位和格式：`timeoutMs`、`// RFC3339`
 - 跨进程共享的结构（`RuntimeConfig`、`startOptions`、`CoreOptions`）：写清楚哪边写、哪边读。
 

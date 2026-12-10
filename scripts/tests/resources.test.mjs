@@ -258,9 +258,18 @@ test('文件列表缺失状态、毫秒mtime、排序和大小写与固定路径
   assert.equal(items[0].fileName, 'GEOIP.DB');
   assert.equal(items[0].size, Buffer.byteLength('first-regular'));
   assert.equal(items[0].modifiedAt, seconds * 1000);
+  assert.equal(items[0].managed, false);
   assert.equal(items[1].fileName, 'AsN.MmDb');
   assert.equal(items[2].exists, false);
   assert.equal(items[3].fileName, 'GEOSITE.DAT');
+
+  // 已在线校验通过但内容未变时，metadata.lastUpdatedAt 覆盖较旧的磁盘 mtime 供界面展示真实更新时间。
+  const checkedAt = (seconds + 7200) * 1000;
+  await fsp.writeFile(path.join(dir, 'geo-mmdb.json'),
+    JSON.stringify({ version: 1, managed: true, lastAttemptAt: checkedAt, lastUpdatedAt: checkedAt }));
+  items = await geo.readGeoFileInfos(dir);
+  assert.equal(items[0].managed, true);
+  assert.equal(items[0].modifiedAt, checkedAt);
 }));
 
 test('元数据缺失与损坏可区分，权限/stat/list故障不伪装成未下载', async () => sandbox(async (dir, { geo, controls }) => {
@@ -1243,3 +1252,143 @@ test('核心已就绪但未连接 VPN 时仍允许手动刷新远程 HTTP Provid
   assert.equal(h.store.proxyItems[0].count, 4);
   assert.equal(h.store.notice?.kind, 'updated');
 }));
+
+test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性时不断流且保持可刷新', async () => {
+  await resourceStoreCase(async h => {
+    h.store.setConnection(true, h.server.snapshot.bootId);
+    h.store.setVisible(true, 'kernel_resources');
+    await h.store.load(h.context);
+    await untilResource(() => h.sockets.length === 1 && h.store.canSync);
+    // 模拟二级页 ResourcesPage 先 onShown，旧页 KernelResourcesPage 后 onHidden。
+    h.store.setVisible(true, 'resources');
+    h.store.setVisible(false, 'kernel_resources');
+    assert.equal(h.store.canSync, true);
+    assert.equal(h.sockets.length, 1);
+    assert.equal(h.sockets[0].closed, false);
+    // 全部页面隐藏后立即退订并释放时钟。
+    h.store.setVisible(false, 'resources');
+    assert.equal(h.store.canSync, false);
+    assert.equal(h.sockets[0].closed, true);
+  });
+
+  await sandbox(async dir => {
+    const h = runtimeProvidersHarness(dir);
+    const snap = {
+      bootId: 'boot-4', configRevision: 1, profile: 'p1', revision: 1,
+      items: [
+        { kind: 'proxy', name: 'p-http', vehicleType: 'http', count: 2, updatedAt: 1000, intervalSeconds: 3600, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'rule', name: 'r-http', vehicleType: 'http', count: 10, updatedAt: 1000, intervalSeconds: 86400, behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'rule', name: 'r-file', vehicleType: 'file', count: 5, updatedAt: 1000, behavior: 'domain', format: 'yaml', updatable: false, replaceable: true, phase: 'idle', outcome: 'none', error: '' }
+      ]
+    };
+    h.server.get = async () => JSON.stringify(snap);
+    h.store.load(h.context);
+    h.store.setVisible(true, 'kernel_resources');
+    h.store.setConnection(true, true, 'boot-4', 1);
+    await untilResource(() => h.store.loaded);
+    assert.equal(h.store.canRefreshRemote, true);
+    assert.equal(h.store.hasUpdatableRemote, true);
+    assert.equal(h.store.proxyItems[0].intervalSeconds, 3600);
+    assert.equal(h.store.ruleItems.find(item => item.name === 'r-http').intervalSeconds, 86400);
+    assert.equal(h.store.ruleItems.find(item => item.name === 'r-file').intervalSeconds, 0);
+
+    h.store.setVisible(true, 'resources');
+    h.store.setVisible(false, 'kernel_resources');
+    assert.equal(h.store.canRefreshRemote, true);
+    assert.equal(h.sockets.length, 1);
+    assert.equal(h.sockets[0].active, true);
+
+    const updatedNames = [];
+    let rev = 2;
+    h.server.update = async body => {
+      updatedNames.push(`${body.kind}:${body.name}`);
+      if (body.name === 'r-http') {
+        throw new Error('provider_timeout');
+      }
+      return JSON.stringify({
+        ...snap,
+        revision: rev++,
+        items: snap.items.map(item => item.name === body.name ? { ...item, count: 6, outcome: 'updated' } : item)
+      });
+    };
+    await h.store.refreshAllRemote('proxy');
+    assert.deepEqual(updatedNames, ['proxy:p-http']);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 1);
+    assert.equal(h.store.notice?.failed, 0);
+
+    updatedNames.length = 0;
+    await h.store.refreshAllRemote('rule');
+    assert.deepEqual(updatedNames, ['rule:r-http']);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 0);
+    assert.equal(h.store.notice?.failed, 1);
+
+    updatedNames.length = 0;
+    await h.store.refreshAllRemote();
+    assert.deepEqual(updatedNames.sort(), ['proxy:p-http', 'rule:r-http']);
+    assert.equal(h.store.bulkRefreshing, false);
+    assert.equal(h.store.notice?.kind, 'batch');
+    assert.equal(h.store.notice?.completed, 1);
+    assert.equal(h.store.notice?.failed, 1);
+
+    h.store.setVisible(false, 'resources');
+    assert.equal(h.store.canRefreshRemote, false);
+    assert.equal(h.sockets[0].active, false);
+  });
+});
+
+test('refreshAllRemote 点击后全部待刷新项同时进入更新态并按 4 路并发逐项落定', async () => {
+  await sandbox(async filesDir => {
+    const h = runtimeProvidersHarness(filesDir);
+    const items = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'].map(name => ({
+      kind: 'rule', name, vehicleType: 'http', count: 10, updatedAt: 1000, intervalSeconds: 86400,
+      behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: ''
+    }));
+    const snap = { bootId: 'boot-batch', configRevision: 1, profile: 'p1', revision: 1, items };
+    h.server.get = async () => JSON.stringify(snap);
+    h.store.load(h.context);
+    h.store.setVisible(true, 'resources');
+    h.store.setConnection(true, true, 'boot-batch', 1);
+    await untilResource(() => h.store.loaded);
+
+    let rev = 2;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const resolvers = new Map();
+    h.server.update = async body => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => resolvers.set(body.name, resolve));
+      inFlight--;
+      return JSON.stringify({
+        ...snap,
+        revision: rev++,
+        items: items.map(item => item.name === body.name ? { ...item, updatedAt: 2000, outcome: 'updated' } : item)
+      });
+    };
+
+    const batch = h.store.refreshAllRemote('rule');
+    await untilResource(() => resolvers.size === 4);
+    // 全部 6 项在点击瞬间已同时进入 updating，而不是仅前 4 项转圈。
+    assert.equal(h.store.ruleItems.every(row => row.phase === 'updating'), true);
+    assert.equal(maxInFlight, 4);
+
+    // 放行第一项后，该项立即落回 idle，其余 5 项仍保持 updating。
+    resolvers.get('r1')();
+    await untilResource(() => h.store.ruleItems.find(row => row.name === 'r1').phase === 'idle');
+    assert.equal(h.store.ruleItems.filter(row => row.phase === 'updating').length, 5);
+
+    while (resolvers.size > 0) {
+      const pending = Array.from(resolvers.entries());
+      resolvers.clear();
+      for (const [, done] of pending) { done(); }
+      await new Promise(r => setTimeout(r, 10));
+    }
+    await batch;
+    assert.equal(h.store.bulkRefreshing, false);
+    assert.equal(h.store.ruleItems.every(row => row.phase === 'idle'), true);
+    assert.equal(h.store.notice?.completed, 6);
+    assert.equal(h.store.notice?.failed, 0);
+  });
+});

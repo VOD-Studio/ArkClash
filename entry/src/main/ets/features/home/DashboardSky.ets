@@ -1,7 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { alphaColor, clearColor, mixColor, MaskPower, skyColors, SkyColors } from './DashboardHeroColors';
-import { PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
+import { HeroScrollState, PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 
 // 设计稿以 390 宽画板、首屏内容从 114 开始为基准，光晕位置都换算成相对首屏顶部的偏移。
 const SKY_HEIGHT = 446;
@@ -85,7 +85,7 @@ export struct DashboardSky {
   @Param skyWidth: number = 0;
   @Param motionEnabled: boolean = false;
   @Param entering: boolean = false;
-  @Param scrollOffset: number = 0;
+  @Param scroll: HeroScrollState = new HeroScrollState();
   @Local private shown: boolean = true;
 
   aboutToAppear(): void {
@@ -120,6 +120,11 @@ export struct DashboardSky {
     return this.power === 'on' ? 0 : 1;
   }
 
+  private bloomsActive(): boolean {
+    // 首屏滚出视野后暂停 5 团色晕漂移，避免后台持续重绘并反复失效标题栏模糊缓存。
+    return this.motionEnabled && this.power !== 'off' && this.scroll.offset < 240;
+  }
+
   // 参数只用来区分两层；随状态变化的值都在内部读 this，按值传参的 @Builder 才能刷新。
   @Builder
   Layer(on: boolean) {
@@ -127,15 +132,15 @@ export struct DashboardSky {
       if (on) {
         // 几团小而软的色晕，散在左边缘 / 右上 / 右下，眼罩周围和大部分区域保持干净的底色（设计稿「流动晕染」）
         SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 130, color: this.bloom(0), driftX: 130, driftY: 70,
-          period: 9000, active: this.motionEnabled && this.power !== 'off' })
+          period: 9000, active: this.bloomsActive() })
         SkyBloom({ centerX: this.skyWidth - 30, centerY: this.contentTop - 10, radius: 125, color: this.bloom(1), driftX: -120, driftY: 80,
-          period: 11000, active: this.motionEnabled && this.power !== 'off' })
+          period: 11000, active: this.bloomsActive() })
         SkyBloom({ centerX: this.skyWidth - 60, centerY: this.contentTop + 330, radius: 135, color: this.bloom(2), driftX: -130, driftY: -70,
-          period: 13000, active: this.motionEnabled && this.power !== 'off' })
+          period: 13000, active: this.bloomsActive() })
         SkyBloom({ centerX: 40, centerY: this.contentTop + 340, radius: 110, color: this.bloom(3), driftX: 110, driftY: -55,
-          period: 10000, active: this.motionEnabled && this.power !== 'off' })
+          period: 10000, active: this.bloomsActive() })
         SkyBloom({ centerX: this.skyWidth - 10, centerY: this.contentTop + 180, radius: 100, color: this.bloom(4), driftX: -100, driftY: 60,
-          period: 12000, active: this.motionEnabled && this.power !== 'off' })
+          period: 12000, active: this.bloomsActive() })
       } else {
         // 未连接：珍珠白底上几乎看不见的冷蓝 / 淡紫 / 暖桃，静止不动
         SkyBloom({ centerX: 10, centerY: this.contentTop + 90, radius: 125, color: this.offBloom(0), active: false })
@@ -158,13 +163,13 @@ export struct DashboardSky {
 
   // 上滑时让光晕中心和眼罩中心走同样的距离，包括首屏缩小带来的那一段。
   private rise(): number {
-    const offset = Math.max(0, this.scrollOffset);
+    const offset = Math.max(0, this.scroll.offset);
     return offset - parallaxShift(offset) + MASK_CENTER * PARALLAX_SHRINK * parallaxProgress(offset);
   }
 
   // 顶部下拉时不能整层下移，否则屏幕顶端露出页面底色：以顶边为锚点拉长，让光晕中心跟上眼罩。
   private stretch(): number {
-    return 1 + Math.max(0, -this.scrollOffset) / (this.contentTop + MASK_CENTER);
+    return 1 + Math.max(0, -this.scroll.offset) / (this.contentTop + MASK_CENTER);
   }
 
   @Builder
@@ -205,7 +210,7 @@ export struct DashboardSky {
     .height(this.contentTop + SKY_HEIGHT)
     .translate({ y: -this.rise() })
     .scale({ y: this.stretch(), centerY: 0 })
-    .opacity(1 - SCROLL_FADE * parallaxProgress(this.scrollOffset))
+    .opacity(1 - SCROLL_FADE * parallaxProgress(this.scroll.offset))
     .hitTestBehavior(HitTestMode.None)
     .accessibilityLevel('no')
   }

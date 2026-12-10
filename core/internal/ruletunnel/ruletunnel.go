@@ -83,7 +83,8 @@ func NewTransport() (*http.Transport, error) {
 	return &http.Transport{
 		DialContext:         dialRuleRequest,
 		DisableKeepAlives:   true,
-		TLSHandshakeTimeout: 5 * time.Second,
+		ForceAttemptHTTP2:   true,
+		TLSHandshakeTimeout: 10 * time.Second,
 		TLSClientConfig:     tlsConfig,
 	}, nil
 }

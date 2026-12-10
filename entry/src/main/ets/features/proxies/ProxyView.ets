@@ -140,7 +140,8 @@ export class ProxyGroupReveal {
     this.crop = distance - skipped;
   }
 
-  begin(rows: ProxyNodeRow[], extents: number[], viewportHeight: number, expanded: boolean): void {
+  begin(rows: ProxyNodeRow[], extents: number[], viewportHeight: number, expanded: boolean,
+    extraRow: boolean = true): void {
     this.firstRow = Math.max(0, Math.min(rows.length - 1, this.firstRow));
     this.crop = Math.max(0, Math.min(extents[this.firstRow] ?? 0, this.crop));
     this.skipped = 0;
@@ -153,8 +154,8 @@ export class ProxyGroupReveal {
       height += extents[end];
       end++;
     }
-    // 多绘一行，弹簧回弹时下沿不露空。
-    if (end < rows.length) {
+    // 欠阻尼弹簧需要多绘一行防回弹露空；临界阻尼时可关闭以消除视口外空跑延迟。
+    if (extraRow && end < rows.length) {
       height += extents[end];
       end++;
     }
@@ -272,6 +273,61 @@ function describeCurrent(group: ProxyGroupView, input: ProxyViewBuild, source: P
   group.phase = input.phases.get(group.delayKey) ?? 'idle';
 }
 
+/** 仅刷新单个分组的节点行列表，避免折叠/展开时整表重建全部代理组。 */
+export function syncProxyGroupRows(group: ProxyGroupView, columns: number, style: ProxyStyle, picker: boolean): void {
+  const sections = proxySections(group.nodes,
+    group.expanded && columns === 1 && !picker && style.sortType === 'none');
+  if (sections.length > 1) {
+    const ordered: ProxyNodeView[] = [];
+    for (const section of sections) {
+      for (const card of section.nodes) {
+        ordered.push(card);
+      }
+    }
+    group.nodes = ordered;
+  }
+  const tight = style.layout === 'compact';
+  const previousRows = group.rows.values();
+  const rows: ProxyNodeRow[] = [];
+  if (group.expanded) {
+    for (const section of sections) {
+      for (let index = 0; index < section.nodes.length; index += columns) {
+        const cards = section.nodes.slice(index, index + columns);
+        const heading = index === 0 ? section.region : '';
+        let rowKey = `${group.key}.${columns}.${tight ? 1 : 0}`;
+        if (heading !== '') {
+          rowKey += `.${heading}#${section.nodes.length}`;
+        }
+        for (const card of cards) {
+          rowKey += `.${card.id.length}:${card.id}`;
+        }
+        const previousRow = previousRows[rows.length];
+        if (previousRow !== undefined && previousRow.key === rowKey && previousRow.nodes.length === cards.length &&
+          previousRow.nodes.every((card: ProxyNodeView, position: number): boolean => card === cards[position])) {
+          rows.push(previousRow);
+        } else {
+          const row = new ProxyNodeRow(rowKey, cards, columns);
+          row.heading = heading;
+          row.headingCount = section.nodes.length;
+          row.tight = tight;
+          rows.push(row);
+        }
+      }
+    }
+    rows.forEach((row: ProxyNodeRow, index: number): void => {
+      row.first = index === 0;
+      row.last = index === rows.length - 1;
+    });
+  }
+  group.rowCount = rows.length;
+  const rowsSame = group.rowItems.length === rows.length &&
+    rows.every((row: ProxyNodeRow, index: number): boolean => row === group.rowItems[index]);
+  if (!rowsSame) {
+    group.rowItems = rows;
+  }
+  group.rows.replace(rows);
+}
+
 export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
   const defaultTestUrl = input.defaultTestUrl ?? PROXY_TEST_URL;
   const result: ProxyGroupView[] = [];
@@ -334,57 +390,7 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
         group.allNodes.delete(nodeName);
       }
     });
-    const sections = proxySections(group.nodes,
-      group.expanded && input.columns === 1 && !input.picker && input.style.sortType === 'none');
-    if (sections.length > 1) {
-      const ordered: ProxyNodeView[] = [];
-      for (const section of sections) {
-        for (const card of section.nodes) {
-          ordered.push(card);
-        }
-      }
-      group.nodes = ordered;
-    }
-    const tight = input.style.layout === 'compact';
-    const previousRows = group.rows.values();
-    const rows: ProxyNodeRow[] = [];
-    if (group.expanded) {
-      for (const section of sections) {
-        for (let index = 0; index < section.nodes.length; index += input.columns) {
-          const cards = section.nodes.slice(index, index + input.columns);
-          const heading = index === 0 ? section.region : '';
-          let rowKey = `${group.key}.${input.columns}.${tight ? 1 : 0}`;
-          if (heading !== '') {
-            rowKey += `.${heading}#${section.nodes.length}`;
-          }
-          for (const card of cards) {
-            rowKey += `.${card.id.length}:${card.id}`;
-          }
-          const previousRow = previousRows[rows.length];
-          if (previousRow !== undefined && previousRow.key === rowKey && previousRow.nodes.length === cards.length &&
-            previousRow.nodes.every((card: ProxyNodeView, position: number): boolean => card === cards[position])) {
-            rows.push(previousRow);
-          } else {
-            const row = new ProxyNodeRow(rowKey, cards, input.columns);
-            row.heading = heading;
-            row.headingCount = section.nodes.length;
-            row.tight = tight;
-            rows.push(row);
-          }
-        }
-      }
-      rows.forEach((row: ProxyNodeRow, index: number): void => {
-        row.first = index === 0;
-        row.last = index === rows.length - 1;
-      });
-    }
-    group.rowCount = rows.length;
-    const rowsSame = group.rowItems.length === rows.length &&
-      rows.every((row: ProxyNodeRow, index: number): boolean => row === group.rowItems[index]);
-    if (!rowsSame) {
-      group.rowItems = rows;
-    }
-    group.rows.replace(rows);
+    syncProxyGroupRows(group, input.columns, input.style, input.picker);
     result.push(group);
   }
   return result;

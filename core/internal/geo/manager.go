@@ -22,6 +22,7 @@ type ResourceStatus struct {
 	ID            ResourceID `json:"id"`
 	FileName      string     `json:"fileName"`
 	Exists        bool       `json:"exists"`
+	Managed       bool       `json:"managed"`
 	Size          int64      `json:"size"`
 	ModifiedAt    int64      `json:"modifiedAt"`
 	Phase         string     `json:"phase"`
@@ -67,15 +68,12 @@ type Manager struct {
 	metadata     map[ResourceID]Metadata
 	metadataOK   map[ResourceID]bool
 	jobs         map[ResourceID]*geoJob
-	queue        []*geoJob
-	active       *geoJob
 	sequence     uint64
 	revision     uint64
 	closed       bool
 	ctx          context.Context
 	cancel       context.CancelFunc
-	wake         chan struct{}
-	done         chan struct{}
+	wg           sync.WaitGroup
 	snapshot     atomic.Pointer[Snapshot]
 	subscribers  map[chan *Snapshot]struct{}
 	now          func() time.Time
@@ -101,7 +99,6 @@ func NewManagerWithClock(home, bootID string, settings Settings, commitSwap Swap
 		paths: make(map[ResourceID]string), metadata: make(map[ResourceID]Metadata),
 		metadataOK: make(map[ResourceID]bool), jobs: make(map[ResourceID]*geoJob),
 		subscribers: make(map[chan *Snapshot]struct{}), ctx: ctx, cancel: cancel,
-		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		now: now, afterFunc: afterFunc, startupFloor: now().Add(10 * time.Second),
 	}
 	manager.cleanTemps()
@@ -122,6 +119,11 @@ func NewManagerWithClock(home, bootID string, settings Settings, commitSwap Swap
 		manager.metadataOK[id] = err == nil
 		if err != nil {
 			item.Error = err.Error()
+		} else {
+			item.Managed = metadata.Managed
+			if item.Exists && metadata.Managed && metadata.LastUpdatedAt > item.ModifiedAt {
+				item.ModifiedAt = metadata.LastUpdatedAt
+			}
 		}
 		manager.items = append(manager.items, item)
 	}
@@ -129,7 +131,6 @@ func NewManagerWithClock(home, bootID string, settings Settings, commitSwap Swap
 	manager.publishLocked()
 	manager.scheduleLocked()
 	manager.mu.Unlock()
-	go manager.run()
 	return manager, nil
 }
 
@@ -250,17 +251,12 @@ func (m *Manager) enqueueItemsLocked(ids []ResourceID, automatic bool) bool {
 		job := &geoJob{id: id, bootID: m.bootID, source: m.settings.source(id), path: m.paths[id],
 			operationID: fmt.Sprintf("%s-%x", m.bootID, m.sequence), automatic: automatic, ctx: ctx, cancel: cancel}
 		m.jobs[id] = job
-		m.queue = append(m.queue, job)
 		item := &m.items[geoIndex(id)]
-		item.Phase, item.OperationID, item.Outcome, item.Error = "queued", job.operationID, "none", ""
+		item.Phase, item.OperationID, item.Outcome, item.Error = "updating", job.operationID, "none", ""
 		item.ReceivedBytes, item.TotalBytes = 0, 0
+		m.wg.Add(1)
+		go m.runJob(job)
 		changed = true
-	}
-	if changed {
-		select {
-		case m.wake <- struct{}{}:
-		default:
-		}
 	}
 	return changed
 }
@@ -275,20 +271,10 @@ func (m *Manager) ApplySettings(settings Settings) error {
 		return errors.New("geo_canceled")
 	}
 	m.settings = settings
-	kept := m.queue[:0]
-	for _, job := range m.queue {
+	for _, job := range m.jobs {
 		if job.source != settings.source(job.id) || (job.automatic && !settings.AutoUpdate) {
 			job.cancel()
-			delete(m.jobs, job.id)
-			item := &m.items[geoIndex(job.id)]
-			item.Phase, item.Outcome, item.Error = "idle", "canceled", "geo_canceled"
-		} else {
-			kept = append(kept, job)
 		}
-	}
-	m.queue = kept
-	if job := m.active; job != nil && (job.source != settings.source(job.id) || (job.automatic && !settings.AutoUpdate)) {
-		job.cancel()
 	}
 	m.publishLocked()
 	m.scheduleLocked()
@@ -374,7 +360,6 @@ func (m *Manager) Close() {
 		item := &m.items[geoIndex(job.id)]
 		item.Phase, item.Outcome, item.Error = "idle", "canceled", "geo_canceled"
 	}
-	m.queue = nil
 	m.publishLocked()
 	for channel := range m.subscribers {
 		close(channel)
@@ -382,46 +367,29 @@ func (m *Manager) Close() {
 	}
 }
 
-func (m *Manager) Wait() { <-m.done }
+func (m *Manager) Wait() { m.wg.Wait() }
 
-func (m *Manager) run() {
-	defer close(m.done)
-	for {
-		m.mu.Lock()
-		if m.closed {
-			m.mu.Unlock()
-			return
-		}
-		if len(m.queue) == 0 {
-			m.mu.Unlock()
-			select {
-			case <-m.wake:
-			case <-m.ctx.Done():
-				return
-			}
-			continue
-		}
-		job := m.queue[0]
-		m.queue[0] = nil
-		m.queue = m.queue[1:]
-		m.active = job
-		m.mu.Unlock()
-		outcome, err := m.update(job)
-		job.cancel()
-		m.mu.Lock()
-		m.active = nil
+// 四项 Geo 资源各自独立下载与校验，热换提交仍经 commitSwapFn 串行进入核心锁。
+func (m *Manager) runJob(job *geoJob) {
+	defer m.wg.Done()
+	defer job.cancel()
+	outcome, err := m.update(job)
+	m.mu.Lock()
+	if m.jobs[job.id] == job {
 		delete(m.jobs, job.id)
-		if !m.closed {
-			item := &m.items[geoIndex(job.id)]
+	}
+	if !m.closed {
+		item := &m.items[geoIndex(job.id)]
+		if item.OperationID == job.operationID {
 			item.Phase, item.Outcome, item.Error = "idle", outcome, ""
 			if err != nil {
 				item.Error = err.Error()
 			}
 			m.publishLocked()
-			m.scheduleLocked()
 		}
-		m.mu.Unlock()
+		m.scheduleLocked()
 	}
+	m.mu.Unlock()
 }
 
 func readGeoRequest(r *http.Request, value any, fields ...string) error {

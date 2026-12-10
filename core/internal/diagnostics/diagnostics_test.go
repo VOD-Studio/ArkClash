@@ -672,3 +672,38 @@ func TestDiagnosticsInitializationReconcilesLifecycleAndSnapshot(t *testing.T) {
 		t.Fatal("initial queue lost final observed counters")
 	}
 }
+
+func TestDiagnosticsFailedCountTracksRecentEviction(t *testing.T) {
+	diagFixture(t)
+	s, _ := diagnosticTestSubscribe(t, "connections")
+	c := s.collector
+	now := time.Now()
+	diagnosticTestFrame(t, s, now)
+
+	c.failConnection(statistic.DialFailure{
+		Metadata: &C.Metadata{NetWork: C.TCP, Host: "evict-fail.diag.test", DstPort: 443},
+		Chains:   []string{"JP-01"},
+		Error:    "dial tcp: i/o timeout",
+	})
+	if got := c.failedAtomic.Load(); got != 1 {
+		t.Fatalf("failedAtomic=%d want 1", got)
+	}
+	for range diagnosticRecentLimit {
+		left, peer := net.Pipe()
+		tracker := statistic.NewTCPTracker(outbound.NewConn(left, outbound.NewDirect()), statistic.DefaultManager, &C.Metadata{Host: "fill.diag.test"}, nil, 0, 0, false)
+		_ = tracker.Close()
+		_ = peer.Close()
+	}
+	if got := c.failedAtomic.Load(); got != 0 {
+		t.Fatalf("failedAtomic after eviction=%d want 0", got)
+	}
+	frame := diagnosticTestFrame(t, s, now.Add(time.Second))
+	if frame.Kind != "reset" || len(frame.Recent) != diagnosticRecentLimit {
+		t.Fatalf("post-eviction frame=%+v want reset with %d recent", frame.Kind, diagnosticRecentLimit)
+	}
+	for _, item := range frame.Recent {
+		if item.Error != "" {
+			t.Fatalf("evicted failed record still present in recent: %+v", item)
+		}
+	}
+}

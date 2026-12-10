@@ -77,6 +77,8 @@ interface ProxiesResponse {
 export interface GroupSummary {
   group: string;
   node: string;
+  nodeId: string;
+  testUrl: string;
   type: string; // 节点协议
   delay: number;
   retired: boolean;
@@ -163,20 +165,44 @@ async function loadGroupGraph(filesDir: string): Promise<GroupGraph | undefined>
 }
 
 interface ResolvedNode {
+  nodeId: string;
   node?: ProxyInfo;
   // 链条停在没有当前节点的组上（如负载均衡）时，记下这个组，界面用它代替节点名。
   through?: ProxyInfo;
+  testUrl: string;
   retired: boolean;
 }
 
-/** 顺着嵌套的组一路找到真正选中的节点；成环或断链时 node 为空。 */
-function resolveSelectedNode(graph: ProxiesResponse, group: string): ResolvedNode {
+function validDelayUrl(candidate: string | undefined): string {
+  if (candidate === undefined) {
+    return '';
+  }
+  return new RegExp('^https?://[^\\s/]+(?:/[^\\s]*)?$').test(candidate) ? candidate : '';
+}
+
+function groupTestUrl(info: ProxyInfo | undefined): string {
+  const explicit = validDelayUrl(info?.testUrl);
+  return explicit !== '' ? explicit : validDelayUrl(info?.url);
+}
+
+/** 顺着嵌套的组一路找到真正选中的节点与生效测速地址；成环或断链时 node 为空。 */
+function resolveSelectedNode(graph: ProxiesResponse, group: string, defaultTestUrl: string = ''): ResolvedNode {
+  const rootRef = graph.proxies[group];
+  const rootNode = rootRef !== undefined ? graph.nodes[rootRef.id] : undefined;
+  let testUrl = groupTestUrl(rootNode);
+  if (testUrl === '') {
+    testUrl = validDelayUrl(defaultTestUrl);
+  }
   let actualId = graph.actual[group] ?? '';
   let node: ProxyInfo | undefined = graph.nodes[actualId];
   let retired = graph.retired?.[actualId] === true;
   const seen: Set<string> = new Set<string>([group]);
   let through: ProxyInfo | undefined = undefined;
   while (node !== undefined && GROUP_TYPES.includes(node.type)) {
+    const nestedUrl = groupTestUrl(node);
+    if (nestedUrl !== '') {
+      testUrl = nestedUrl;
+    }
     if (seen.has(node.name)) {
       node = undefined;
       through = undefined;
@@ -188,14 +214,18 @@ function resolveSelectedNode(graph: ProxiesResponse, group: string): ResolvedNod
     through = node;
     node = graph.nodes[actualId];
   }
-  return { node: node, through: node === undefined ? through : undefined, retired: retired };
+  return { nodeId: node !== undefined ? actualId : '', node: node, through: node === undefined ? through : undefined,
+    testUrl: testUrl, retired: retired };
 }
 
-// 测速结果按测试地址分开记在 extra 里（代理页也读它），默认 history 往往是空的；取时间最新的一条。
-// time 是同一进程写出的 RFC 3339 时间，按字符串比较即按时间先后。
-function lastDelay(node: ProxyInfo | undefined): number {
+// 测速结果按测试地址分开记在 extra 里（与代理页 ProxyTests.seed 口径一致）；未指定地址时退回到时间最新的一条。
+function lastDelay(node: ProxyInfo | undefined, testUrl: string = ''): number {
   if (node === undefined) {
     return 0;
+  }
+  if (testUrl !== '') {
+    const history = node.extra?.[testUrl]?.history ?? [];
+    return history.length > 0 ? history[history.length - 1]?.delay ?? 0 : 0;
   }
   let latest: DelayHistory | undefined = undefined;
   const histories: DelayHistory[][] = [node.history ?? []];
@@ -212,33 +242,37 @@ function lastDelay(node: ProxyInfo | undefined): number {
   return latest?.delay ?? 0;
 }
 
-export async function getMainGroup(filesDir: string): Promise<GroupSummary | undefined> {
+export async function getMainGroup(filesDir: string, defaultTestUrl: string = ''): Promise<GroupSummary | undefined> {
   const loaded = await loadGroupGraph(filesDir);
   if (loaded === undefined) {
     return undefined;
   }
   const group = loaded.groups[0];
-  const resolved = resolveSelectedNode(loaded.graph, group);
+  const resolved = resolveSelectedNode(loaded.graph, group, defaultTestUrl);
   const shown = resolved.node ?? resolved.through;
-  return { group: group, node: shown?.name ?? '', type: shown?.type ?? '',
-    delay: lastDelay(shown), retired: resolved.retired, groups: loaded.groups };
+  return { group: group, node: shown?.name ?? '', nodeId: resolved.nodeId, testUrl: resolved.testUrl,
+    type: shown?.type ?? '', delay: lastDelay(shown, resolved.testUrl), retired: resolved.retired,
+    groups: loaded.groups };
 }
 
-/** 首页代理组卡的一行：组名、当前选中的节点和它最近一次的延迟（0 表示没测过或超时）。 */
+/** 首页代理组卡的一行：组名、当前选中的节点和它最近一次的延迟（0 未测、-1 超时、-2 失败）。 */
 export interface GroupRow {
   name: string;
   node: string;
+  nodeId: string;
+  testUrl: string;
   delay: number;
 }
 
-export async function getGroupRows(filesDir: string): Promise<GroupRow[] | undefined> {
+export async function getGroupRows(filesDir: string, defaultTestUrl: string = ''): Promise<GroupRow[] | undefined> {
   const loaded = await loadGroupGraph(filesDir);
   if (loaded === undefined) {
     return undefined;
   }
   return loaded.groups.map((name: string): GroupRow => {
-    const resolved = resolveSelectedNode(loaded.graph, name);
+    const resolved = resolveSelectedNode(loaded.graph, name, defaultTestUrl);
     const shown = resolved.node ?? resolved.through;
-    return { name: name, node: shown?.name ?? '', delay: lastDelay(shown) };
+    return { name: name, node: shown?.name ?? '', nodeId: resolved.nodeId, testUrl: resolved.testUrl,
+      delay: lastDelay(shown, resolved.testUrl) };
   });
 }

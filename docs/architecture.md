@@ -101,7 +101,7 @@ sequenceDiagram
 | 应用更新设置和临时 HAP | UI 的 `app-update` preferences 与缓存 | UI、系统下载服务 | UI |
 | 应用主题（深浅色、色板、导航及字体） | UI 的 `appearance` preferences | UI | UI；不进入 VPN 进程 |
 | 运行时状态（节点选择、连接、流量、正在运行的配置） | 内核内存 | 内核 | UI，经 controller |
-| `traffic-usage.json`（最近 8 天按小时的流量用量） | 应用沙箱 | Go 内核（[ADR-0048](adr/0048-hourly-traffic-usage-in-core.md)） | 首页流量使用卡：离线读文件，在线订阅 `/arkclash/usage` |
+| `traffic-usage.json`（最近 31 天按小时的流量用量与明细） | 应用沙箱 | Go 内核（[ADR-0048](adr/0048-hourly-traffic-usage-in-core.md)） | 首页与流量统计页：离线读文件，在线订阅轻量 `/arkclash/usage`，统计页按需查询 `/arkclash/usage/breakdown` |
 | 连接 recent/live 与 DNS 诊断历史 | 内核与 UI 内存，不落盘 | 内核观察 hook 写入有界历史，应用级接收端维持采集 | 对应工具页，经独立诊断 WebSocket |
 
 Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/update` 和独立 `/arkclash/geo/events` 最新值快照流。离线只读文件信息和编辑设置，页面可见且本次 boot 转发就绪后才订阅、下载；隐藏不取消内核任务。下载串行、可取消，文件与 reader/cache 原子切换，不重建 TUN。归属与 bundle 保护见 [ADR-0015](adr/0015-geo-resource-management.md)。

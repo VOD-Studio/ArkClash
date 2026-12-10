@@ -8,6 +8,47 @@ export const PROXY_TEST_URL = 'https://www.gstatic.com/generate_204';
 export const PROXY_TEST_TIMEOUT = 8000;
 const MAX_ACTIVE_TESTS = 8;
 const MAX_QUEUED_TESTS = 2048;
+const MAX_SHARED_DELAYS = 8192;
+
+@ObservedV2
+export class ProxyDelayState {
+  @Trace version: number = 0;
+}
+
+export const proxyDelayState: ProxyDelayState = new ProxyDelayState();
+
+const sharedProxyDelays: Map<string, number> = new Map<string, number>();
+const sharedProxyDelayOrder: string[] = [];
+
+function sharedProxyDelayKey(bootId: string, configRevision: number, url: string, id: string): string {
+  return JSON.stringify([bootId, configRevision, url, id]);
+}
+
+export function getSharedProxyDelay(bootId: string, configRevision: number, url: string, id: string): number | undefined {
+  if (bootId === '' || url === '' || id === '') {
+    return undefined;
+  }
+  return sharedProxyDelays.get(sharedProxyDelayKey(bootId, configRevision, url, id));
+}
+
+export function recordSharedProxyDelay(bootId: string, configRevision: number, url: string, id: string,
+  delay: number): void {
+  if (bootId === '' || url === '' || id === '') {
+    return;
+  }
+  const key = sharedProxyDelayKey(bootId, configRevision, url, id);
+  if (!sharedProxyDelays.has(key)) {
+    sharedProxyDelayOrder.push(key);
+  }
+  sharedProxyDelays.set(key, delay);
+  if (sharedProxyDelayOrder.length > MAX_SHARED_DELAYS) {
+    const oldest = sharedProxyDelayOrder.shift();
+    if (oldest !== undefined) {
+      sharedProxyDelays.delete(oldest);
+    }
+  }
+  proxyDelayState.version++;
+}
 
 export interface ProxyDelayHistory {
   delay: number;
@@ -641,6 +682,10 @@ class ProxyDelayScheduler {
       if (!job.cancelled) {
         if (this.jobs.get(job.target.key) === job) {
           this.jobs.delete(job.target.key);
+        }
+        if (delay !== undefined) {
+          recordSharedProxyDelay(job.target.expectedBootId, job.target.expectedRevision,
+            job.target.url, job.target.id, delay);
         }
         const update: ProxyDelayUpdate = {
           key: job.target.key, phase: 'idle', delay: delay, noConclusion: delay === undefined

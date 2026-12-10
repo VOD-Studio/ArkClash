@@ -4,8 +4,10 @@ import (
 	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
@@ -38,6 +40,7 @@ type Connection struct {
 	RulePayload    string   `json:"rulePayload"`
 	Upload         int64    `json:"upload"`
 	Download       int64    `json:"download"`
+	Error          string   `json:"error"`
 }
 
 type Traffic struct {
@@ -61,6 +64,7 @@ type diagnosticConnectionEntry struct {
 	live   bool
 	recent bool
 	closed bool
+	failed bool
 	stable int
 }
 
@@ -80,20 +84,60 @@ func diagnosticCounter(value int64) int64 {
 	return value
 }
 
+func diagnosticMetadata(m *C.Metadata) Metadata {
+	if m == nil {
+		return Metadata{
+			SourcePort:       "0",
+			DestinationPort:  "0",
+			SourceGeoIP:      []string{},
+			DestinationGeoIP: []string{},
+		}
+	}
+	return Metadata{
+		Network: m.NetWork.String(), Type: m.Type.String(), SourceIP: diagnosticAddress(m.SrcIP),
+		SourcePort: strconv.FormatUint(uint64(m.SrcPort), 10), DestinationIP: diagnosticAddress(m.DstIP),
+		DestinationPort: strconv.FormatUint(uint64(m.DstPort), 10), Host: m.Host, DNSMode: m.DNSMode.String(),
+		RemoteDestination: m.RemoteDst, SourceIPASN: m.SrcIPASN, DestinationIPASN: m.DstIPASN,
+		SpecialProxy: m.SpecialProxy, SpecialRules: m.SpecialRules, SniffHost: m.SniffHost,
+		SourceGeoIP: diagnosticStrings(m.SrcGeoIP), DestinationGeoIP: diagnosticStrings(m.DstGeoIP),
+	}
+}
+
 func newDiagnosticConnection(tracker statistic.Tracker) *diagnosticConnectionEntry {
 	info := tracker.Info()
 	dto := Connection{ID: tracker.ID(), Start: info.Start.Format(time.RFC3339Nano), Chains: diagnosticStrings(info.Chain),
 		ProviderChains: diagnosticStrings(info.ProviderChain), Rule: info.Rule, RulePayload: info.RulePayload,
 		Upload: diagnosticCounter(info.UploadTotal.Load()), Download: diagnosticCounter(info.DownloadTotal.Load()),
-		Metadata: Metadata{SourceGeoIP: []string{}, DestinationGeoIP: []string{}}}
-	if m := info.Metadata; m != nil {
-		dto.Metadata = Metadata{Network: m.NetWork.String(), Type: m.Type.String(), SourceIP: diagnosticAddress(m.SrcIP),
-			SourcePort: strconv.FormatUint(uint64(m.SrcPort), 10), DestinationIP: diagnosticAddress(m.DstIP), DestinationPort: strconv.FormatUint(uint64(m.DstPort), 10),
-			Host: m.Host, DNSMode: m.DNSMode.String(), RemoteDestination: m.RemoteDst, SourceIPASN: m.SrcIPASN, DestinationIPASN: m.DstIPASN,
-			SpecialProxy: m.SpecialProxy, SpecialRules: m.SpecialRules, SniffHost: m.SniffHost,
-			SourceGeoIP: diagnosticStrings(m.SrcGeoIP), DestinationGeoIP: diagnosticStrings(m.DstGeoIP)}
-	}
+		Metadata: diagnosticMetadata(info.Metadata)}
 	return &diagnosticConnectionEntry{dto: dto, info: info}
+}
+
+func newFailedConnection(failure statistic.DialFailure) *diagnosticConnectionEntry {
+	start := failure.Start
+	if start.IsZero() {
+		start = time.Now()
+	}
+	ruleType := ""
+	rulePayload := ""
+	if failure.Rule != nil {
+		ruleType = failure.Rule.RuleType().String()
+		rulePayload = failure.Rule.Payload()
+	}
+	errText := strings.TrimSpace(failure.Error)
+	if errText == "" {
+		errText = "dial failed"
+	}
+	dto := Connection{
+		ID:             "fail-" + diagnosticID(),
+		Start:          start.Format(time.RFC3339Nano),
+		Metadata:       diagnosticMetadata(failure.Metadata),
+		Chains:         diagnosticStrings(failure.Chains),
+		ProviderChains: []string{},
+		Rule:           ruleType,
+		RulePayload:    rulePayload,
+		Error:          errText,
+	}
+	return &diagnosticConnectionEntry{dto: dto, recent: true, closed: true, failed: true}
 }
 
 func (c *diagnosticCollector) baselineConnection(tracker statistic.Tracker) {
@@ -133,6 +177,7 @@ func (c *diagnosticCollector) openConnection(tracker statistic.Tracker) {
 	entry.recent = true
 	c.appendRecentLocked(entry)
 	c.recentAtomic.Store(int64(len(c.recent)))
+	c.failedAtomic.Store(int64(c.failedCount))
 	c.openedAtomic.Add(1)
 	c.hub.notifyStats()
 	if len(c.sessions) != 0 {
@@ -141,24 +186,37 @@ func (c *diagnosticCollector) openConnection(tracker statistic.Tracker) {
 	}
 }
 
-// 拨号失败没有 tracker，不进连接历史，只计数。
-func (c *diagnosticCollector) failConnection() {
+// 拨号失败没有 tracker，只写入请求历史与失败计数，不进入活跃连接。
+func (c *diagnosticCollector) failConnection(failure statistic.DialFailure) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
-	c.failedAtomic.Add(1)
+	entry := newFailedConnection(failure)
+	c.appendRecentLocked(entry)
+	c.recentAtomic.Store(int64(len(c.recent)))
+	c.failedAtomic.Store(int64(c.failedCount))
+	c.openedAtomic.Add(1)
 	c.hub.notifyStats()
+	if len(c.sessions) != 0 {
+		c.broadcastLocked(diagnosticEvent{kind: "opened", connection: entry.dto})
+	}
 }
 
 func (c *diagnosticCollector) appendRecentLocked(entry *diagnosticConnectionEntry) {
+	if entry.failed {
+		c.failedCount++
+	}
 	if len(c.recent) < diagnosticRecentLimit {
 		c.recent = append(c.recent, entry)
 		return
 	}
 	previous := c.recent[c.recentHead]
 	previous.recent = false
+	if previous.failed {
+		c.failedCount--
+	}
 	c.evicted++
 	if !previous.live {
 		previous.info = nil

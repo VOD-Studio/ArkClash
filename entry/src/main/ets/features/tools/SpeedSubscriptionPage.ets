@@ -7,10 +7,12 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   compactGeneralCoreOverrides, DEFAULT_GENERAL_TEST_URL, GeneralCoreOverrides, GeneralSettings,
   generalTestUrl, validGeneralTestUrl, validGeneralUserAgent
 } from '../../shared/GeneralSettings';
+import { USER_AGENT } from '../../shared/profiles/Download';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -30,6 +32,20 @@ const AUTO_UPDATE_OPTIONS: CapsuleSegOption[] = [
   { key: '360', label: $r('app.string.speed_sub_6h') },
   { key: '720', label: $r('app.string.speed_sub_12h') },
   { key: '1440', label: $r('app.string.speed_sub_daily') }
+];
+
+const SPEED_SHEET_INPUT_ID = 'speed-subscription-sheet-input';
+
+interface SpeedTestUrlPreset {
+  readonly key: string;
+  readonly label: string;
+  readonly url: string;
+}
+
+const TEST_URL_PRESETS: SpeedTestUrlPreset[] = [
+  { key: 'gstatic', label: 'gstatic', url: DEFAULT_GENERAL_TEST_URL },
+  { key: 'cloudflare', label: 'Cloudflare', url: 'https://cp.cloudflare.com/generate_204' },
+  { key: 'google', label: 'Google', url: 'https://www.google.com/generate_204' }
 ];
 
 type SpeedSheetKind = 'none' | 'testUrl' | 'userAgent';
@@ -68,6 +84,7 @@ export struct SpeedSubscriptionPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private saving: boolean = false;
   @Local private verifyTls: boolean = true;
@@ -148,9 +165,13 @@ export struct SpeedSubscriptionPage {
   }
 
   private setUnifiedDelay(isOn: boolean): void {
+    const current = this.general.saved.coreOverrides?.unifiedDelay !== false;
+    if (isOn === current) {
+      return;
+    }
     this.saveGeneral((draft: GeneralSettings): void => {
       const overrides: GeneralCoreOverrides = draft.coreOverrides ?? {};
-      overrides.unifiedDelay = isOn;
+      overrides.unifiedDelay = isOn ? undefined : false;
       draft.coreOverrides = overrides;
     });
   }
@@ -322,7 +343,7 @@ export struct SpeedSubscriptionPage {
           .fontSize(16)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
-        Text(this.general.saved.userAgent !== '' ? this.general.saved.userAgent : 'clash.meta')
+        Text(this.general.saved.userAgent !== '' ? this.general.saved.userAgent : USER_AGENT)
           .fontFamily('monospace')
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
@@ -374,16 +395,46 @@ export struct SpeedSubscriptionPage {
         .fontWeight(600)
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
+      if (this.sheetKind === 'testUrl') {
+        Row({ space: 8 }) {
+          ForEach(TEST_URL_PRESETS, (preset: SpeedTestUrlPreset) => {
+            Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+              Text(preset.label)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(this.draftText.trim() === preset.url ? 600 : FontWeight.Medium)
+                .fontColor(this.draftText.trim() === preset.url ?
+                  this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+            .layoutWeight(1)
+            .height(34)
+            .padding({ left: 6, right: 6 })
+            .backgroundColor(this.draftText.trim() === preset.url ?
+              this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
+            .onClick((): void => {
+              this.draftText = preset.url;
+              this.sheetError = '';
+            })
+          }, (preset: SpeedTestUrlPreset): string => preset.key)
+        }
+        .width('100%')
+      }
       TextInput({
         text: this.draftText,
-        placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : 'clash.meta'
+        placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : USER_AGENT
       })
+        .id(SPEED_SHEET_INPUT_ID)
+        .defaultFocus(true)
         .type(this.sheetKind === 'testUrl' ? InputType.URL : InputType.Normal)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus(SPEED_SHEET_INPUT_ID);
+        })
         .onChange((value: string): void => {
           this.draftText = value;
           this.sheetError = '';
@@ -415,7 +466,10 @@ export struct SpeedSubscriptionPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   build() {
@@ -451,7 +505,7 @@ export struct SpeedSubscriptionPage {
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }

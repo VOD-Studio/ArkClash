@@ -3,7 +3,7 @@ import { ComponentContent, curves, UIUtils } from '@kit.ArkUI';
 import { EmptyState } from '../../components/EmptyState';
 import { FLOATING_BAR_INSET, PAGE_GUTTER } from '../../components/Theme';
 import { ProxyBrowser } from './Proxies';
-import { ProxyGroupHeader } from './ProxyGroupHeader';
+import { PROXY_FOLD_CURVE, ProxyGroupHeader } from './ProxyGroupHeader';
 import {
   PROXY_GROUP_GAP, PROXY_GROUP_RADIUS, proxyBodySide, proxyBodyTop, proxyHeaderHeight, proxyRowExtent, proxyTextScale
 } from './ProxyMetrics';
@@ -13,6 +13,8 @@ import { ProxyGroupView, ProxyListEnv, ProxyLocateTarget, ProxyNodeRow } from '.
 
 // 对齐 FlClash 的 Curves.easeOutCubic 控制点，避免在点击或滚动回调里重复创建曲线。
 const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
+// 折叠弹簧优先请求高刷，兼容 LTPO 触控升频结束后维持跟手帧率。
+const PROXY_FOLD_FRAME_RATE: ExpectedFrameRateRange = { min: 60, max: 120, expected: 120 };
 
 // 逐帧更新布局高度；普通 height 动画只插值绘制尺寸，不能驱动懒加载列表逐帧排版。
 @AnimatableExtend(ListItem)
@@ -40,6 +42,10 @@ export struct ProxyGroupList {
   @Local viewportHeight: number = 0;
   private textScale: number = 1;
   private listBound: boolean = false;
+  private listDragging: boolean = false;
+  private listScrolling: boolean = false;
+  private revealDragged: boolean = false;
+  private pendingFinishGroup: ProxyGroupView | undefined = undefined;
   private lastScrollOffset: number = 0;
   private locateTargetOffset: number | undefined = undefined;
   // 组标题挂在分组外单独建一次，避免分组属性变化时把标题整个重建。
@@ -122,9 +128,9 @@ export struct ProxyGroupList {
     this.syncFloating();
   }
 
-  // 组标题由 ComponentContent 单独构建，不随系统深浅色切换刷新 sys.color 资源，需手动下发配置变化。
-  @Monitor('appStyle.colorEpoch')
-  refreshHeaderColors(): void {
+  // 组标题由 ComponentContent 单独构建，不随系统深浅色或语言切换刷新 sys.color 和字符串资源，需手动下发配置变化。
+  @Monitor('appStyle.configEpoch')
+  refreshHeaderConfig(): void {
     this.headers.forEach((content: ComponentContent<ProxyHeaderSlot>): void => content.updateConfiguration());
   }
 
@@ -160,16 +166,40 @@ export struct ProxyGroupList {
   private foldAnimation(group: ProxyGroupView): AnimateParam {
     const version = group.reveal.version;
     return {
-      curve: curves.springMotion(0.36, 1),
+      curve: PROXY_FOLD_CURVE,
+      expectedFrameRateRange: PROXY_FOLD_FRAME_RATE,
       onFinish: (): void => {
         if (this.listBound && this.movingGroup === group && group.reveal.version === version) {
-          this.finishReveal(true);
-          if (group.expanded) {
-            this.settleUnderTitle(group);
-          }
+          this.onRevealFinished(group);
         }
       }
     };
+  }
+
+  private onRevealFinished(group: ProxyGroupView): void {
+    const reveal = group.reveal;
+    const needsRestore = group.expanded && (reveal.firstRow > 0 || reveal.crop > 0);
+    // 动画停稳时若仍在拖动或惯性滚动，延后到列表静止再切换虚拟列表，避免手势中重排错位。
+    if (this.listDragging || this.listScrolling) {
+      this.pendingFinishGroup = group;
+      return;
+    }
+    const dragged = this.revealDragged;
+    this.finishReveal(true);
+    if (group.expanded && !needsRestore && !dragged) {
+      this.settleUnderTitle(group);
+    }
+  }
+
+  private flushPendingFinish(): void {
+    const group = this.pendingFinishGroup;
+    if (group === undefined || this.listDragging || this.listScrolling) {
+      return;
+    }
+    this.pendingFinishGroup = undefined;
+    if (this.listBound && this.movingGroup === group) {
+      this.finishReveal(true);
+    }
   }
 
   private canUse(group: ProxyGroupView): boolean {
@@ -255,15 +285,26 @@ export struct ProxyGroupList {
     if (!this.motionEnabled || this.viewportHeight <= 0 || group.nodes.length === 0 || rect === undefined) {
       this.finishReveal(true);
       UIUtils.applySync<void>((): void => this.browser.toggleGroup(group.name));
+      if (group.expanded && group.nodes.length > 0) {
+        this.settleUnderTitle(group);
+      }
       this.syncFloating();
       return;
     }
     const reveal = group.reveal;
     reveal.version++;
     if (this.movingGroup !== group) {
+      this.revealDragged = false;
+      this.pendingFinishGroup = undefined;
       const expanded = group.expanded;
       const rows = group.rows.values();
       const distance = expanded ? Math.max(0, this.contentInset - rect.y) : 0;
+      // 收起按标题下方可见高度裁剪，避免屏幕外多余行造成起手空跑；展开至少给足一屏高度，
+      // 防止点击靠近底部的分组后立即上滑拖动时动画窗口过短而停在首一两行。
+      const headerTop = Math.max(this.contentInset, rect.y);
+      const visibleBelow = Math.max(1, this.viewportHeight - headerTop - this.headerExtent());
+      const usableViewport = Math.max(1, this.viewportHeight - this.contentInset - this.headerExtent());
+      const revealWindow = expanded ? visibleBelow : Math.max(visibleBelow, usableViewport);
       const offset = this.scroller.currentOffset().yOffset;
       // 只绘制当前视口内的节点，ListItem 的真实高度驱动后续分组布局。
       this.getUIContext().animateToImmediately({ duration: 0 }, (): void => {
@@ -275,7 +316,7 @@ export struct ProxyGroupList {
           const list = expanded ? rows : group.rows.values();
           const extents = list.map((row: ProxyNodeRow): number => this.rowExtent(group, row));
           reveal.seek(extents, distance);
-          reveal.begin(list, extents, this.viewportHeight - this.contentInset - this.headerExtent(), expanded);
+          reveal.begin(list, extents, revealWindow, expanded, false);
           if (expanded) {
             this.browser.toggleGroup(group.name);
             this.resetFloating(group);
@@ -286,15 +327,22 @@ export struct ProxyGroupList {
           this.scroller.scrollTo({ xOffset: 0, yOffset: reveal.anchorOffset, animation: false });
         }
       });
+      UIUtils.applySync<void>((): void => {
+        reveal.extent = group.expanded ? reveal.fullExtent : 0;
+      });
     } else {
-      UIUtils.applySync<void>((): void => this.browser.toggleGroup(group.name));
+      // 动画中途反切：单次同步提交展开状态与新目标高度，让响应式弹簧继承当前高度和速度顺滑折返。
+      this.pendingFinishGroup = undefined;
+      UIUtils.applySync<void>((): void => {
+        this.browser.toggleGroup(group.name);
+        reveal.extent = group.expanded ? reveal.fullExtent : 0;
+      });
     }
-    UIUtils.applySync<void>((): void => {
-      reveal.extent = group.expanded ? reveal.fullExtent : 0;
-    });
   }
 
   private finishReveal(commit: boolean): void {
+    this.pendingFinishGroup = undefined;
+    this.revealDragged = false;
     const group = this.movingGroup;
     if (group === undefined) {
       return;
@@ -302,7 +350,9 @@ export struct ProxyGroupList {
     const reveal = group.reveal;
     const current = this.listBound && this.browser.groups.includes(group);
     const restore = current && group.expanded && (reveal.firstRow > 0 || reveal.crop > 0);
-    const restoreOffset = reveal.anchorOffset + reveal.skipped + reveal.crop;
+    // 动画期间若用户拖动了列表，基于当前实时偏移叠加 skipped + crop，避免回弹到动画前的旧锚点。
+    const baseOffset = current ? this.scroller.currentOffset().yOffset : reveal.anchorOffset;
+    const restoreOffset = Math.max(0, baseOffset + reveal.skipped + reveal.crop);
     if (group.expanded && (reveal.firstRow > 0 || reveal.crop > 0)) {
       this.browser.listOffsets.set(group.profile, restoreOffset);
     }
@@ -367,7 +417,7 @@ export struct ProxyGroupList {
     this.scrollWithin(currentOffset, Math.max(0, currentOffset + rect.y - this.contentInset + above));
   }
 
-  // 展开后把分组标题滚到页面标题下方，节点尽量多露出来。
+  // 展开后把分组标题滚到页面标题下方，让本组节点尽量完整露出。
   private settleUnderTitle(group: ProxyGroupView): void {
     const rect = this.groupRect(group);
     if (!this.canUse(group) || rect === undefined) {
@@ -546,13 +596,21 @@ export struct ProxyGroupList {
     })
     .onDisAppear((): void => {
       this.listBound = false;
+      this.listDragging = false;
+      this.listScrolling = false;
+      this.revealDragged = false;
+      this.pendingFinishGroup = undefined;
       this.locateTargetOffset = undefined;
       this.onScrollerRelease();
     })
     .onTouch((event: TouchEvent): void => {
       if (event.type === TouchType.Down) {
         // 触摸按下时立即停掉定位滚动，避免高速滚动期间屏蔽子按钮点击或与拖动冲突。
+        this.listDragging = true;
         this.stopLocateScroll();
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.listDragging = false;
+        this.flushPendingFinish();
       }
     })
     .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
@@ -563,12 +621,20 @@ export struct ProxyGroupList {
       this.listEnv.textScale = this.textScale;
       this.syncFloating();
     })
+    .onScrollStart((): void => {
+      this.listScrolling = true;
+    })
+    .onScrollStop((): void => {
+      this.listScrolling = false;
+      this.listDragging = false;
+      this.flushPendingFinish();
+    })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
+      if (this.movingGroup !== undefined && source !== ScrollSource.SCROLLER &&
+        source !== ScrollSource.SCROLLER_ANIMATION) {
+        this.revealDragged = true;
+      }
       if (this.listBound) {
-        // 开始拖动前切回懒加载列表，避免在折叠窗口中滚动。
-        if (source === ScrollSource.DRAG && this.movingGroup !== undefined) {
-          this.finishReveal(true);
-        }
         this.onListScroll(offset, source);
       }
     })

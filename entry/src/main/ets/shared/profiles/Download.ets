@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 import { generalUserAgent } from '../GeneralSettings';
 import { util, url as urlKit } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -7,7 +8,13 @@ import { logEvent } from '../EventLog';
 import { errorString, ProfileError } from './Errors';
 import { SubscriptionUsage } from './Store';
 
-export const USER_AGENT = 'ArkClash clash.meta';
+function defaultUserAgent(coreVersion: string): string {
+  const version = coreVersion.trim().replace(new RegExp('^v', 'i'), '');
+  return version !== '' ? `clash.meta/${version} ArkClash` : 'clash.meta ArkClash';
+}
+
+// 将 clash.meta/<内核版本> 放在首位，满足 XBoard/V2Board 对 Hysteria2、AnyTLS、ECH 的版本号识别。
+export const USER_AGENT = defaultUserAgent(BuildProfile.MIHOMO_VERSION);
 export const DOWNLOAD_TIMEOUT_MS = 20000;
 export const CONNECT_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
 export const READ_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;

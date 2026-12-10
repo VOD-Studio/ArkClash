@@ -27,7 +27,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 打开「工具 → 进阶配置 → 网络」可调整 VPN 隧道参数：
 
-- **TUN 协议栈**：默认使用 gVisor。
+- **TUN 协议栈**：默认使用 gVisor，也可选系统、混合或 Mips。
 - **MTU**：默认 1500。仅 IPv4 时可设为 576–1500，开启 IPv6 时可设为 1280–1500。
 - **路由与 DNS 劫持**：可设置包含路由、排除路由和绕过私有网段。「DNS 劫持」控制进入 TUN 的通用 TCP/UDP 53 端口请求，系统分配的 VPN DNS 仍由内核处理。
 - **绕过 VPN 的应用**：每行填写一个应用包名，使该应用走系统网络。ArkClash 的包名会自动加入排除名单。

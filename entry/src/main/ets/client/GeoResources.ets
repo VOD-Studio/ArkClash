@@ -46,6 +46,7 @@ function checkedGeoSnapshot(snapshot: GeoSnapshot): GeoSnapshot {
   for (const item of snapshot.items) {
     if (item === null || typeof item !== 'object' || !GEO_RESOURCE_IDS.includes(item.id) || seen.includes(item.id) ||
       typeof item.fileName !== 'string' || typeof item.exists !== 'boolean' ||
+      (item.managed !== undefined && typeof item.managed !== 'boolean') ||
       !Number.isFinite(item.size) || item.size < 0 || !Number.isFinite(item.modifiedAt) || item.modifiedAt < 0 ||
       !['idle', 'queued', 'updating'].includes(item.phase) || typeof item.operationId !== 'string' ||
       !['none', 'updated', 'unchanged', 'failed', 'canceled'].includes(item.outcome) || typeof item.error !== 'string' ||

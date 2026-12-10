@@ -2,8 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,10 +20,12 @@ import (
 	"github.com/VOD-Studio/ArkClash/core/internal/providers"
 	"github.com/metacubex/http"
 	"github.com/metacubex/http/httptest"
+	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
 	RP "github.com/metacubex/mihomo/rules/provider"
 	"github.com/metacubex/mihomo/tunnel"
+	D "github.com/miekg/dns"
 )
 
 func waitForCondition(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
@@ -207,6 +212,7 @@ func TestProvidersUpdateAndReplaceLiveEffect(t *testing.T) {
 proxy-providers:
   remote-p:
     type: http
+    interval: 3600
     url: %s/proxies.yaml
     path: %s/remote-p.yaml
 rule-providers:
@@ -214,6 +220,7 @@ rule-providers:
     type: http
     behavior: domain
     format: yaml
+    interval: 86400
     url: %s/rules.yaml
     path: %s/remote-r.yaml
   local-mrs:
@@ -254,8 +261,16 @@ rules:
 	var snap providers.Snapshot
 	_ = json.Unmarshal(rec.Body.Bytes(), &snap)
 	item := findProviderItem(t, snap.Items, "proxy", "remote-p")
-	if item.Count != 2 || item.Outcome != "updated" || item.Phase != "idle" || item.Error != "" {
+	if item.Count != 2 || item.Outcome != "updated" || item.Phase != "idle" || item.Error != "" || item.IntervalSeconds != 3600 {
 		t.Fatalf("unexpected updated proxy provider: %+v", item)
+	}
+	ruleSnap := findProviderItem(t, snap.Items, "rule", "remote-r")
+	if ruleSnap.IntervalSeconds != 86400 {
+		t.Fatalf("unexpected remote rule interval: %+v", ruleSnap)
+	}
+	localSnap := findProviderItem(t, snap.Items, "rule", "local-mrs")
+	if localSnap.IntervalSeconds != 0 {
+		t.Fatalf("unexpected local rule interval: %+v", localSnap)
 	}
 	if tunnel.Providers()["remote-p"].Count() != 2 {
 		t.Fatalf("live proxy provider count not updated")
@@ -1035,5 +1050,421 @@ rules:
 	}
 	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
 		t.Fatalf("Engine.Stop() took %v waiting on corrupt-cache async fallback", elapsed)
+	}
+}
+
+func TestOwnRequestConnPreservesPacketConnAndUDPProviderFetch(t *testing.T) {
+	// 1. 验证 OwnRequestConn 包装 UDP 连接后保留 net.PacketConn，且流式 TCP 连接不误判为 PacketConn。
+	reqCtx, release := resolver.WithRequestContext(context.Background())
+
+	udpListener, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp: %v", err)
+	}
+	defer udpListener.Close()
+	udpConn, err := net.Dial("udp4", udpListener.LocalAddr().String())
+	if err != nil {
+		t.Fatalf("dial udp: %v", err)
+	}
+	ownedUDP := resolver.OwnRequestConn(reqCtx, udpConn)
+	if _, ok := ownedUDP.(net.PacketConn); !ok {
+		t.Fatalf("OwnRequestConn stripped net.PacketConn from %T", ownedUDP)
+	}
+
+	tcpA, tcpB := net.Pipe()
+	defer tcpB.Close()
+	ownedTCP := resolver.OwnRequestConn(reqCtx, tcpA)
+	if _, ok := ownedTCP.(net.PacketConn); ok {
+		t.Fatalf("OwnRequestConn unexpectedly exposed net.PacketConn on stream conn %T", ownedTCP)
+	}
+	// 释放请求上下文时，被纳管的连接应被自动关闭，避免释放阻塞。
+	release()
+
+	// 2. 端到端验证：纯 UDP 上游 DNS 解析域名型 HTTP proxy-provider 不被 miekg/dns 误加 TCP 长度前缀。
+	var dnsQueries atomic.Int32
+	var badPacket atomic.Value
+	dnsConn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp dns: %v", err)
+	}
+	defer dnsConn.Close()
+
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, readErr := dnsConn.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			var req D.Msg
+			if unpackErr := req.Unpack(buf[:n]); unpackErr != nil {
+				badPacket.Store(fmt.Sprintf("invalid UDP DNS datagram (%d bytes): %v", n, unpackErr))
+				continue
+			}
+			dnsQueries.Add(1)
+			resp := new(D.Msg)
+			resp.SetReply(&req)
+			for _, q := range req.Question {
+				if q.Qtype == D.TypeA && strings.EqualFold(q.Name, "provider.example.test.") {
+					resp.Answer = append(resp.Answer, &D.A{
+						Hdr: D.RR_Header{Name: q.Name, Rrtype: D.TypeA, Class: D.ClassINET, Ttl: 60},
+						A:   net.ParseIP("127.0.0.1").To4(),
+					})
+				}
+			}
+			packed, packErr := resp.Pack()
+			if packErr == nil {
+				_, _ = dnsConn.WriteTo(packed, addr)
+			}
+		}
+	}()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("proxies:\n  - { name: UDP-DNS-Node, type: ss, server: 10.5.0.1, port: 8388, cipher: aes-128-gcm, password: pass }\n"))
+	}))
+	defer srv.Close()
+	_, httpPort, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split http addr: %v", err)
+	}
+
+	home := t.TempDir()
+	cfg := fmt.Sprintf(`mode: rule
+dns:
+  enable: true
+  ipv6: false
+  nameserver:
+    - udp://%s
+proxy-providers:
+  sub:
+    type: http
+    url: http://provider.example.test:%s/sub.yaml
+    path: %s/sub.yaml
+proxy-groups:
+  - name: Proxy
+    type: select
+    use: [sub]
+    proxies: [DIRECT]
+rules:
+  - MATCH,DIRECT
+`, dnsConn.LocalAddr().String(), httpPort, home)
+	providerTestStart(t, home, "p-udp-dns-provider", cfg)
+
+	waitForCondition(t, 3*time.Second, "UDP-DNS-Node loaded via UDP DNS", func() bool {
+		return hasSnapshotNode(t, "Proxy", "UDP-DNS-Node")
+	})
+	if msg, ok := badPacket.Load().(string); ok && msg != "" {
+		t.Fatal(msg)
+	}
+	if dnsQueries.Load() == 0 {
+		t.Fatal("expected local UDP DNS server to handle provider hostname query")
+	}
+}
+
+func startStaticUDPDNSServer(t *testing.T, ipv4 string) string {
+	t.Helper()
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp dns: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	targetIP := net.ParseIP(ipv4).To4()
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, readErr := conn.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			var req D.Msg
+			if req.Unpack(buf[:n]) != nil {
+				continue
+			}
+			resp := new(D.Msg)
+			resp.SetReply(&req)
+			for _, q := range req.Question {
+				if q.Qtype == D.TypeA {
+					resp.Answer = append(resp.Answer, &D.A{
+						Hdr: D.RR_Header{Name: q.Name, Rrtype: D.TypeA, Class: D.ClassINET, Ttl: 300},
+						A:   targetIP,
+					})
+				}
+			}
+			if packed, packErr := resp.Pack(); packErr == nil {
+				_, _ = conn.WriteTo(packed, addr)
+			}
+		}
+	}()
+	return conn.LocalAddr().String()
+}
+
+func TestDNSRuleProviderAsyncPriorityAndCacheInvalidation(t *testing.T) {
+	foreignDNS := startStaticUDPDNSServer(t, "203.0.113.9")
+	chinaDNS := startStaticUDPDNSServer(t, "114.114.114.1")
+
+	cnRequested := make(chan struct{})
+	releaseCN := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var cnReqOnce, releaseCNOnce, releaseSlowOnce sync.Once
+	var cnVersion atomic.Int32
+	cnVersion.Store(1)
+
+	unlockAll := func() {
+		releaseCNOnce.Do(func() { close(releaseCN) })
+		releaseSlowOnce.Do(func() { close(releaseSlow) })
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cn.yaml" {
+			cnReqOnce.Do(func() { close(cnRequested) })
+			select {
+			case <-r.Context().Done():
+				return
+			case <-releaseCN:
+			}
+			if cnVersion.Load() == 1 {
+				_, _ = w.Write([]byte("payload:\n  - 'baidu.test'\n  - 'qq.test'\n"))
+			} else {
+				_, _ = w.Write([]byte("payload:\n  - 'baidu.test'\n  - 'qq.test'\n  - 'bilibili.test'\n"))
+			}
+			return
+		}
+		// 其余 20 个普通分流规则集持续挂起，用来验证 DNS 依赖规则集必须抢先获得并发槽位。
+		select {
+		case <-r.Context().Done():
+		case <-releaseSlow:
+		}
+	}))
+	defer func() {
+		unlockAll()
+		srv.Close()
+	}()
+
+	home := t.TempDir()
+	var rpBuf, ruleBuf strings.Builder
+	for i := 1; i <= 20; i++ {
+		name := fmt.Sprintf("slow_%02d", i)
+		fmt.Fprintf(&rpBuf, "  %s:\n    type: http\n    behavior: domain\n    format: yaml\n    url: %s/%s.yaml\n    path: %s/%s.yaml\n    interval: 86400\n",
+			name, srv.URL, name, home, name)
+		fmt.Fprintf(&ruleBuf, "  - RULE-SET,%s,DIRECT\n", name)
+	}
+	fmt.Fprintf(&rpBuf, "  cn:\n    type: http\n    behavior: domain\n    format: yaml\n    url: %s/cn.yaml\n    path: %s/cn.yaml\n    interval: 86400\n",
+		srv.URL, home)
+
+	cfg := fmt.Sprintf(`mode: rule
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - 'rule-set:cn'
+  nameserver:
+    - udp://%s
+  nameserver-policy:
+    'rule-set:cn':
+      - udp://%s
+rule-providers:
+%sproxies:
+  - { name: Proxy-1, type: ss, server: 10.9.0.1, port: 8388, cipher: aes-128-gcm, password: pass }
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [Proxy-1, DIRECT]
+rules:
+%s  - MATCH,DIRECT
+`, foreignDNS, chinaDNS, rpBuf.String(), ruleBuf.String())
+
+	bootID, _ := providerTestStart(t, home, "dns-rule-priority", cfg)
+
+	// 即使 20 个普通规则集挂死，被 DNS 引用的 cn 规则集仍必须在首批并发槽中立即发起拉取。
+	select {
+	case <-cnRequested:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DNS-referenced rule-provider cn was starved behind slow non-DNS providers")
+	}
+
+	// cn 尚未落盘前：国内域名落入默认海外 DNS 并被缓存，海外域名分配 Fake-IP。
+	beforeIP, err := resolver.ResolveIPv4(context.Background(), "baidu.test")
+	if err != nil {
+		t.Fatalf("resolve baidu.test before cn loaded: %v", err)
+	}
+	if beforeIP.String() != "203.0.113.9" {
+		t.Fatalf("expected foreign DNS IP before cn loaded, got %s", beforeIP)
+	}
+
+	queryServiceA := func(host string) netip.Addr {
+		t.Helper()
+		req := new(D.Msg)
+		req.SetQuestion(D.Fqdn(host), D.TypeA)
+		resp, qErr := resolver.DefaultService.ServeMsg(context.Background(), req)
+		if qErr != nil || resp == nil || len(resp.Answer) == 0 {
+			t.Fatalf("DNS service query %s failed: resp=%v err=%v", host, resp, qErr)
+		}
+		a, ok := resp.Answer[0].(*D.A)
+		if !ok {
+			t.Fatalf("expected A record for %s, got %T", host, resp.Answer[0])
+		}
+		ip, ok := netip.AddrFromSlice(a.A)
+		if !ok {
+			t.Fatalf("invalid IPv4 answer for %s", host)
+		}
+		return ip.Unmap()
+	}
+
+	googleFakeIP := queryServiceA("google.test")
+	if !resolver.IsFakeIP(googleFakeIP) {
+		t.Fatalf("expected google.test to receive Fake-IP, got %s", googleFakeIP)
+	}
+
+	// 放行 cn（20 个普通规则集仍保持挂起），等待 cn 加载生效。
+	releaseCNOnce.Do(func() { close(releaseCN) })
+	waitForCondition(t, 3*time.Second, "cn rule-provider loaded", func() bool {
+		rp, ok := tunnel.RuleProviders()["cn"]
+		return ok && rp.Count() == 2
+	})
+
+	// cn 加载完成后，旧的海外 DNS 缓存应已自动清理，立刻命中国内 DNS 且跳过 Fake-IP。
+	waitForCondition(t, 3*time.Second, "baidu.test resolves via china DNS after cn loaded", func() bool {
+		ip, err := resolver.ResolveIPv4(context.Background(), "baidu.test")
+		return err == nil && ip.String() == "114.114.114.1"
+	})
+	serviceIP := queryServiceA("baidu.test")
+	if serviceIP.String() != "114.114.114.1" {
+		t.Fatalf("expected real china DNS IP via DefaultService after cn loaded, got %s", serviceIP)
+	}
+
+	// 清理 DNS 缓存不得 FlushFakeIP：已分配给海外站点的 Fake-IP 反查必须保持有效。
+	if host, existed := resolver.FindHostByIP(googleFakeIP); !existed || host != "google.test" {
+		t.Fatalf("existing Fake-IP mapping lost after cn update: host=%q existed=%v", host, existed)
+	}
+
+	// 热更新常规设置重建 Resolvers 后，再更新 cn 规则集仍应清理到最新 Resolvers 的缓存。
+	prevResolver := resolver.DefaultResolver
+	if err := updateGeneralSettings(corecfg.SettingsRequest[corecfg.GeneralSettings]{
+		BootID:           bootID,
+		ExpectedRevision: "default",
+		Settings: corecfg.GeneralSettings{
+			Revision:        "rev-1",
+			DelayTimeout:    5000,
+			LogLevel:        "info",
+			AppendSystemDNS: false,
+			CoreOverrides:   &corecfg.GeneralCoreOverrides{IPv6: new(true)},
+		},
+	}); err != nil {
+		t.Fatalf("updateGeneralSettings failed: %v", err)
+	}
+	if resolver.DefaultResolver == prevResolver {
+		t.Fatal("expected updateGeneralSettings(IPv6) to rebuild DefaultResolver")
+	}
+	biliBefore, err := resolver.ResolveIPv4(context.Background(), "bilibili.test")
+	if err != nil || biliBefore.String() != "203.0.113.9" {
+		t.Fatalf("expected bilibili.test to hit foreign DNS before cn v2, got %v err=%v", biliBefore, err)
+	}
+	cnVersion.Store(2)
+	if err := tunnel.RuleProviders()["cn"].Update(); err != nil {
+		t.Fatalf("update cn rule-provider v2: %v", err)
+	}
+	waitForCondition(t, 3*time.Second, "bilibili.test resolves via china DNS after cn v2 update", func() bool {
+		ip, err := resolver.ResolveIPv4(context.Background(), "bilibili.test")
+		return err == nil && ip.String() == "114.114.114.1"
+	})
+
+	// 停止引擎必须立刻取消那 20 个仍在挂起的慢速规则集。
+	stopAt := time.Now()
+	if err := stop(); err != nil {
+		t.Fatalf("Engine.Stop() failed: %v", err)
+	}
+	if elapsed := time.Since(stopAt); elapsed > 2*time.Second {
+		t.Fatalf("Engine.Stop() took %v waiting on slow providers", elapsed)
+	}
+}
+
+func TestIPv4OnlyTunBlocksFakeIPv6WithoutBreakingOutboundIPv6(t *testing.T) {
+	// 鸿蒙禁用 netlink，net.InterfaceAddrs() 失败会导致 mihomo 的 verifyIP6() 恒返 true；
+	// 宿主测试设置该环境变量复现真实鸿蒙行为。
+	t.Setenv("SKIP_SYSTEM_IPV6_CHECK", "1")
+
+	home := t.TempDir()
+	cfg := `mode: rule
+ipv6: true
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/15
+  fake-ip-range6: 2001:2::1/48
+  nameserver:
+    - 223.5.5.5
+proxies:
+  - { name: Proxy-1, type: ss, server: 10.9.0.1, port: 8388, cipher: aes-128-gcm, password: pass }
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [Proxy-1, DIRECT]
+rules:
+  - MATCH,DIRECT
+`
+	bootID, rev := providerTestStart(t, home, "ipv4-tun-fakeip6", cfg)
+
+	queryDNS := func(host string, qtype uint16) *D.Msg {
+		t.Helper()
+		req := new(D.Msg)
+		req.SetQuestion(D.Fqdn(host), qtype)
+		resp, err := resolver.DefaultService.ServeMsg(context.Background(), req)
+		if err != nil {
+			t.Fatalf("ServeMsg %s type=%d failed: %v", host, qtype, err)
+		}
+		return resp
+	}
+
+	// 挂载 TUN 前配置自身允许 Fake-IPv6。
+	if resp := queryDNS("before.test", D.TypeAAAA); len(resp.Answer) != 1 {
+		t.Fatalf("expected Fake-IPv6 before TUN attach, got answers=%v", resp.Answer)
+	}
+
+	// 挂载 IPv4-only TUN：禁止下发 Fake-IPv6，保持 Fake-IPv4 与内核出站 IPv6 正常。
+	if err := attachTun(42, TunNetworkOptions{Stack: "gvisor", IPv6: false, MTU: 1500}, AttachIdentity{
+		BootID: bootID, Profile: "ipv4-tun-fakeip6", ConfigRevision: rev,
+	}); err != nil {
+		t.Fatalf("attach IPv4-only TUN: %v", err)
+	}
+	if resp := queryDNS("foreign.test", D.TypeAAAA); resp.Rcode != D.RcodeSuccess || len(resp.Answer) != 0 {
+		t.Fatalf("expected empty AAAA under IPv4-only TUN, got rcode=%d answers=%v", resp.Rcode, resp.Answer)
+	}
+	if resp := queryDNS("foreign.test", D.TypeA); len(resp.Answer) != 1 {
+		t.Fatalf("expected Fake-IPv4 under IPv4-only TUN, got answers=%v", resp.Answer)
+	}
+	if resolver.DisableIPv6 {
+		t.Fatal("IPv4-only TUN must not disable kernel outbound IPv6 (resolver.DisableIPv6)")
+	}
+
+	// 挂着 IPv4-only TUN 执行热切换，Fake-IPv6 仍应保持屏蔽。
+	cfgPath := filepath.Join(home, "profiles", "ipv4-tun-fakeip6.yaml")
+	if err := reload(cfgPath, "ipv4-tun-fakeip6", nil); err != nil {
+		t.Fatalf("reload under IPv4-only TUN: %v", err)
+	}
+	if resp := queryDNS("reloaded.test", D.TypeAAAA); resp.Rcode != D.RcodeSuccess || len(resp.Answer) != 0 {
+		t.Fatalf("expected empty AAAA after reload under IPv4-only TUN, got rcode=%d answers=%v", resp.Rcode, resp.Answer)
+	}
+	if resp := queryDNS("reloaded.test", D.TypeA); len(resp.Answer) != 1 {
+		t.Fatalf("expected Fake-IPv4 after reload under IPv4-only TUN, got answers=%v", resp.Answer)
+	}
+
+	// 卸载并改挂支持 IPv6 的 TUN：Fake-IPv6 应立即恢复。
+	if err := detachTun(); err != nil {
+		t.Fatalf("detach TUN: %v", err)
+	}
+	status := eng.Status()
+	if err := attachTun(43, TunNetworkOptions{Stack: "gvisor", IPv6: true, MTU: 1500}, AttachIdentity{
+		BootID: status.BootID, Profile: "ipv4-tun-fakeip6", ConfigRevision: status.ConfigRevision,
+	}); err != nil {
+		t.Fatalf("attach IPv6 TUN: %v", err)
+	}
+	if resp := queryDNS("foreign.test", D.TypeAAAA); len(resp.Answer) != 1 {
+		t.Fatalf("expected Fake-IPv6 answer when TUN IPv6 is enabled, got answers=%v", resp.Answer)
+	}
+	if err := detachTun(); err != nil {
+		t.Fatalf("detach IPv6 TUN: %v", err)
 	}
 }

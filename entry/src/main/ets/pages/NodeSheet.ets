@@ -23,9 +23,9 @@ import { ProfileSummary } from '../shared/profiles/Summary';
 const CLOSE_DELAY_MS = 280;
 // 打开或切换代理组时滚到选中的节点，上方留两行做上下文。
 const ROWS_ABOVE_SELECTED = 2;
-// 延迟分档和代理组卡一致。
-const FAST_DELAY_MS = 100;
-const SLOW_DELAY_MS = 200;
+// 延迟分档与代理页、代理组卡保持一致：150ms 以内绿、300ms 以内黄、其余及超时/失败红。
+const FAST_DELAY_MS = 150;
+const SLOW_DELAY_MS = 300;
 const NODE_ROW_HEIGHT = 62;
 const NODE_DELAY_MIN_WIDTH = 66;
 const SKELETON_ROWS: number[] = [0, 1, 2, 3, 4, 5];
@@ -402,9 +402,9 @@ struct NodeSheetRow {
 
   // 未连接时的延迟是旧结果，统一用次要色。
   private delayColor(): ResourceColor {
-    if (!this.connected || this.node.delay <= 0) { return $r('sys.color.font_tertiary'); }
-    if (this.node.delay < FAST_DELAY_MS) { return $r('app.color.success_foreground'); }
-    return this.node.delay < SLOW_DELAY_MS ? $r('app.color.warning') : $r('app.color.status_error');
+    if (!this.connected || this.node.delay === 0) { return $r('sys.color.font_tertiary'); }
+    if (this.node.delay < 0 || this.node.delay >= SLOW_DELAY_MS) { return $r('app.color.status_error'); }
+    return this.node.delay < FAST_DELAY_MS ? $r('app.color.success_foreground') : $r('app.color.warning');
   }
 
   // 嵌套代理组的名字不拆；普通节点把「【1.5x】」前缀提成小标签，名字只留线路和地区。

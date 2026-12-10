@@ -12,6 +12,7 @@ import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -38,6 +39,7 @@ export struct RunPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private keep: BackgroundKeep = backgroundKeep;
   @Local private trustedWifi: TrustedWifiState = trustedWifiState;
@@ -852,11 +854,16 @@ export struct RunPage {
           .width('100%')
 
         TextInput({ text: this.wifiDraft, placeholder: $r('app.string.run_trusted_wifi_placeholder') })
+          .id('run-trusted-wifi-input')
+          .defaultFocus(true)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(15)
           .height(46)
           .borderRadius(12)
           .backgroundColor(this.appStyle.palette.surfaceBlock)
+          .onAppear((): void => {
+            this.getUIContext().getFocusController().requestFocus('run-trusted-wifi-input');
+          })
           .onChange((value: string): void => { this.wifiDraft = value; })
           .onSubmit((): void => { this.submitWifi(this.wifiDraft); })
 
@@ -910,7 +917,10 @@ export struct RunPage {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+      .padding({
+        left: 20, right: 20, top: 20,
+        bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+      })
     } else if (this.sheetKind === 'removeWifi') {
       Column({ space: 16 }) {
         Text($r('app.string.run_trusted_wifi_remove_title', this.removingSsid))
@@ -978,7 +988,7 @@ export struct RunPage {
         height: SheetSize.FIT_CONTENT,
         preferType: SheetType.BOTTOM,
         showClose: false,
-        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }

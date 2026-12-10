@@ -95,7 +95,7 @@
 +}
 --- a/tunnel/statistic/observation.go
 +++ b/tunnel/statistic/observation.go
-@@ -11,10 +11,20 @@
+@@ -25,10 +25,33 @@
  }
  
  var trackerObserver atomic.Pointer[TrackerObserver]
@@ -113,10 +113,23 @@
 +	}
 +	usageCloseObserver.Store(&observer)
 +}
++
++// CountsInManagerTotal 判断追踪器是否计入 Manager.Total；代理拨号与 DNS 内部传输连接（pushToManager=false）
++// 已由外层连接统计，按出口/域名聚合时必须跳过，避免与总量重复计数。
++func CountsInManagerTotal(tracker Tracker) bool {
++	switch t := tracker.(type) {
++	case *tcpTracker:
++		return t.pushToManager
++	case *udpTracker:
++		return t.pushToManager
++	default:
++		return true
++	}
++}
  
  func notifyTrackerOpen(tracker Tracker) {
  	if observer := trackerObserver.Load(); observer != nil && observer.Open != nil {
-@@ -33,4 +43,7 @@
+@@ -48,4 +71,7 @@
  	if observer := trackerObserver.Load(); observer != nil && observer.Close != nil {
  		observer.Close(tracker)
  	}

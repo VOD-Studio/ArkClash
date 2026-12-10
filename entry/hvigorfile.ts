@@ -1,7 +1,20 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { getNode, HvigorNode } from '@ohos/hvigor';
 import { hapTasks, OhosHapContext, OhosPluginId } from '@ohos/hvigor-ohos-plugin';
 
 const RESTRICTED_APP_PICKER_PERMISSION = 'ohos.permission.USE_FRAUD_APP_PICKER';
+
+// 内核版本只维护 core/go.mod 一处，构建期同步注入到 BuildProfile，供 UI 离线直连拉订阅时拼默认 User-Agent。
+function readMihomoVersion(): string {
+  const goModPath = path.resolve(__dirname, '../core/go.mod');
+  const goMod = fs.readFileSync(goModPath, 'utf8');
+  const match = /^\s*(?:require\s+)?github\.com\/metacubex\/mihomo\s+v?([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/m.exec(goMod);
+  if (match === null) {
+    throw new Error(`未能在 ${goModPath} 中解析 mihomo 版本号`);
+  }
+  return match[1];
+}
 
 getNode(__filename).afterNodeEvaluate((node: HvigorNode) => {
   const abi = process.env.ABI ?? 'arm64-v8a';
@@ -26,6 +39,12 @@ getNode(__filename).afterNodeEvaluate((node: HvigorNode) => {
     excludes: [...(nativeLib.filter?.excludes ?? []), `!${abi}/**`]
   };
   buildOption.nativeLib = nativeLib;
+  const arkOptions = buildOption.arkOptions ?? {};
+  arkOptions.buildProfileFields = {
+    ...(arkOptions.buildProfileFields ?? {}),
+    MIHOMO_VERSION: readMihomoVersion()
+  };
+  buildOption.arkOptions = arkOptions;
   profile.buildOption = buildOption;
   hapContext.setBuildProfileOpt(profile);
 

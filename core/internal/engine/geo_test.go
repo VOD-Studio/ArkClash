@@ -425,6 +425,163 @@ func TestGeoDownloadFailuresPreserveDataAndTimestamp(t *testing.T) {
 	}
 }
 
+func TestGeoSlowSteadyDownloadExceedsIdleTimeout(t *testing.T) {
+	valid := geoSiteData(t, "steady.example", false)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, _ := w.(http.Flusher)
+		chunks := 4
+		step := max(1, len(valid)/chunks)
+		for offset := 0; offset < len(valid); offset += step {
+			end := min(len(valid), offset+step)
+			if _, err := w.Write(valid[offset:end]); err != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if end < len(valid) {
+				time.Sleep(35 * time.Millisecond)
+			}
+		}
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	oldTimeout := geo.DownloadTimeout
+	// 总传输约 105ms 超过单次空闲超时 60ms，但每段持续到达字节不应误判超时。
+	geo.DownloadTimeout = 60 * time.Millisecond
+	defer func() { geo.DownloadTimeout = oldTimeout }()
+	geoAdmit(t, manager, geoSite)
+	item := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if item.Outcome != "updated" || item.Error != "" {
+		t.Fatalf("steady download failed: %+v", item)
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
+func TestGeoETagNotModifiedSkipsDownload(t *testing.T) {
+	valid := geoSiteData(t, "etag.example", false)
+	const etag = `"geo-etag-v1"`
+	var requests atomic.Int32
+	var sawIfNoneMatch atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			sawIfNoneMatch.Store(true)
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = w.Write(valid)
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	geoAdmit(t, manager, geoSite)
+	first := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if first.Outcome != "updated" || first.Error != "" {
+		t.Fatalf("first download failed: %+v", first)
+	}
+	geoAdmit(t, manager, geoSite)
+	second := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if second.Outcome != "unchanged" || second.Error != "" {
+		t.Fatalf("second download expected unchanged via 304, got %+v", second)
+	}
+	if !sawIfNoneMatch.Load() || requests.Load() != 2 {
+		t.Fatalf("expected 2 requests with If-None-Match on second, got requests=%d sawIfNoneMatch=%v", requests.Load(), sawIfNoneMatch.Load())
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
+func TestGeoRangeResumeAfterMidStreamStall(t *testing.T) {
+	valid := geoSiteData(t, "resume.example", false)
+	split := len(valid) / 2
+	const etag = `"geo-resume-v1"`
+	var attempts atomic.Int32
+	var sawRange atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := attempts.Add(1)
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("ETag", etag)
+		if attempt == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(valid)))
+			_, _ = w.Write(valid[:split])
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			// 模拟半途卡死触发单段空闲超时，交由客户端 Range 续传。
+			<-r.Context().Done()
+			return
+		}
+		wantRange := fmt.Sprintf("bytes=%d-", split)
+		if r.Header.Get("Range") == wantRange && r.Header.Get("If-Range") == etag {
+			sawRange.Store(true)
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", split, len(valid)-1, len(valid)))
+			w.Header().Set("Content-Length", fmt.Sprint(len(valid)-split))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(valid[split:])
+			return
+		}
+		_, _ = w.Write(valid)
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	oldTimeout := geo.DownloadTimeout
+	geo.DownloadTimeout = 60 * time.Millisecond
+	defer func() { geo.DownloadTimeout = oldTimeout }()
+	geoAdmit(t, manager, geoSite)
+	item := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if item.Outcome != "updated" || item.Error != "" {
+		t.Fatalf("resumed download failed: %+v", item)
+	}
+	if !sawRange.Load() || attempts.Load() != 2 {
+		t.Fatalf("expected Range resume on attempt 2, got attempts=%d sawRange=%v", attempts.Load(), sawRange.Load())
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
+func TestGeoRangeResumeRejectsShortTail(t *testing.T) {
+	previous := geoSiteData(t, "previous.example", false)
+	valid := geoSiteData(t, "resume.example", false)
+	split := len(valid) / 2
+	const etag = `"geo-resume-short-v1"`
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := attempts.Add(1)
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("ETag", etag)
+		if attempt == 1 {
+			w.Header().Set("Content-Length", fmt.Sprint(len(valid)))
+			_, _ = w.Write(valid[:split])
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
+		// 续传只返回尾段的一部分：Content-Range 末位置早于资源末尾，内容本身是合法 protobuf 前缀。
+		end := split + (len(valid)-split)/2
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", split, end-1, len(valid)))
+		w.Header().Set("Content-Length", fmt.Sprint(end-split))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(valid[split:end])
+	}))
+	defer server.Close()
+	manager := geoFixture(t, geoTestSettings(server.URL))
+	path := filepath.Join(eng.current.HomeDir, "geosite.dat")
+	geoWrite(t, path, previous)
+	oldTimeout := geo.DownloadTimeout
+	geo.DownloadTimeout = 60 * time.Millisecond
+	defer func() { geo.DownloadTimeout = oldTimeout }()
+	geoAdmit(t, manager, geoSite)
+	item := geoItem(t, geoWait(t, manager, geoSite), geoSite)
+	if item.Outcome != "failed" || item.Error != "geo_invalid_data" {
+		t.Fatalf("short ranged tail must fail, got %+v", item)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, previous) {
+		t.Fatal("short ranged tail replaced the existing database")
+	}
+	geoAssertNoTemps(t, eng.current.HomeDir)
+}
+
 func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 	payload := geoSiteData(t, "old.example", false)
 	var response atomic.Pointer[[]byte]
@@ -445,6 +602,9 @@ func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 	if item.Outcome != "unchanged" || !stat.ModTime().Equal(stamp) {
 		t.Fatalf("identical file changed: %+v", item)
 	}
+	if !item.Managed || item.ModifiedAt <= stamp.UnixMilli() {
+		t.Fatalf("unchanged update did not refresh logical updated time: %+v", item)
+	}
 	if eng.Status().Revision != runtimeBefore {
 		t.Fatal("unchanged content invalidated runtime generation")
 	}
@@ -452,10 +612,12 @@ func TestGeoUnchangedValidatesAndPreservesModificationTime(t *testing.T) {
 		Version       int
 		Managed       bool
 		LastAttemptAt int64
+		LastUpdatedAt int64
 	}
 	data, err := os.ReadFile(filepath.Join(eng.current.HomeDir, "geo-geosite.json"))
-	if err != nil || json.Unmarshal(data, &metadata) != nil || !metadata.Managed || metadata.LastAttemptAt <= stamp.UnixMilli() {
-		t.Fatal("unchanged update omitted durable attempt/ownership")
+	if err != nil || json.Unmarshal(data, &metadata) != nil || !metadata.Managed ||
+		metadata.LastAttemptAt <= stamp.UnixMilli() || metadata.LastUpdatedAt <= stamp.UnixMilli() {
+		t.Fatal("unchanged update omitted durable attempt/ownership/updatedAt")
 	}
 	geoAssertNoTemps(t, eng.current.HomeDir)
 	invalid := []byte("invalid existing bytes")
@@ -518,7 +680,7 @@ func TestGeoMMDBCandidateSwitchRetainsActiveReaders(t *testing.T) {
 }
 
 func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
-	entered, release := make(chan struct{}, 1), make(chan struct{})
+	entered, release := make(chan struct{}, 4), make(chan struct{})
 	var total atomic.Int32
 	var live, peak atomic.Int32
 	geoReaderHome(t)
@@ -530,13 +692,12 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 		defer live.Add(-1)
 		for previous := peak.Load(); n > previous && !peak.CompareAndSwap(previous, n); previous = peak.Load() {
 		}
-		if total.Add(1) == 1 {
-			entered <- struct{}{}
-			select {
-			case <-release:
-			case <-r.Context().Done():
-				return
-			}
+		total.Add(1)
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
 		}
 		switch r.URL.Path {
 		case "/mmdb":
@@ -552,7 +713,9 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 	t.Cleanup(server.Close)
 	manager := geoFixture(t, geoTestSettings(server.URL))
 	first := geoAdmit(t, manager, geoSite, geoMMDB, geoIP, geoASN)
-	receiveProbeSignal(t, entered, "Geo download did not start")
+	for range 4 {
+		receiveProbeSignal(t, entered, "Geo downloads did not start concurrently")
+	}
 	second := geoAdmit(t, manager, geoSite, geoMMDB, geoIP, geoSite)
 	for _, id := range geoIDs {
 		if geoItem(t, first, id).OperationID != geoItem(t, second, id).OperationID {
@@ -568,8 +731,8 @@ func TestGeoQueueDeduplicatesAndKeepsControllerResponsive(t *testing.T) {
 	receiveProbeSignal(t, controller, "controller blocked behind download")
 	close(release)
 	geoWait(t, manager, geoIDs...)
-	if total.Load() != 4 || peak.Load() != 1 {
-		t.Fatalf("download count=%d concurrency=%d", total.Load(), peak.Load())
+	if total.Load() != 4 || peak.Load() != 4 {
+		t.Fatalf("download count=%d concurrency=%d want 4/4", total.Load(), peak.Load())
 	}
 }
 

@@ -118,6 +118,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/proxy-filters/validate", s.postProxyFilterValidation)
 		s.eng.Diagnostics().RegisterRoutes(r)
 		r.Get("/usage", s.eng.Usage().ServeHTTP)
+		r.Get("/usage/breakdown", s.eng.Usage().ServeBreakdown)
 		r.Post("/profiles/{name}", ctrl.ForwardCommand)
 		r.Post("/vpn/connect", ctrl.ForwardCommand)
 		r.Post("/vpn/disconnect", ctrl.ForwardCommand)

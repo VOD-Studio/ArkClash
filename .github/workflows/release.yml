@@ -32,6 +32,11 @@ on:
         required: false
         type: string
         default: ""
+      version:
+        description: 仅 prepare 可选填写，手动指定版本号（如 0.7.1）；留空按提交自动推导
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -54,12 +59,13 @@ jobs:
       pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName }}
     steps:
       # draft: true 时草稿发布不会创建 git tag，未公开前跑 prepare 会让 release-please 找不到当前版本锚点而回扫历史提交。
-      - name: 校验上一版已正式发布
+      - name: 校验上一版已正式发布与目标版本号
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TARGET_VERSION: ${{ inputs.version }}
         run: |
           version="$(gh api -X GET -H "Accept: application/vnd.github.raw+json" "repos/${REPO}/contents/.release-please-manifest.json" -f "ref=${DEFAULT_BRANCH}" | jq -r '."." // empty')"
           if [[ -z "$version" ]]; then
@@ -71,6 +77,21 @@ jobs:
             echo "::error::上一版 ${tag} 尚未正式发布（可能仍处于 Draft Release 状态）；请先在 Releases 页面点击 Publish release 公开 ${tag} 并生成 tag，再运行 prepare"
             exit 1
           fi
+          if [[ -n "$TARGET_VERSION" ]]; then
+            target="${TARGET_VERSION#v}"
+            if [[ ! "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::目标版本号 ${TARGET_VERSION} 不合法，请填写 SemVer（如 0.7.1 或 0.7.1-rc.1）"
+              exit 1
+            fi
+            if [[ "$target" == "$version" ]]; then
+              echo "::error::目标版本号 ${target} 与当前已发布版本 ${version} 相同"
+              exit 1
+            fi
+            if gh api "repos/${REPO}/git/ref/tags/v${target}" >/dev/null 2>&1 || gh api "repos/${REPO}/releases/tags/v${target}" >/dev/null 2>&1; then
+              echo "::error::目标版本 v${target} 已存在，请换一个未发布的版本号"
+              exit 1
+            fi
+          fi
       # 合并发版 PR（push）只建草稿不提前开下个 PR；手动 prepare 只维护发版 PR 不建发布。
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
@@ -80,6 +101,46 @@ jobs:
           manifest-file: .release-please-manifest.json
           skip-github-pull-request: ${{ github.event_name == 'push' }}
           skip-github-release: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: 校验指定版本号时已生成发版 PR
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'prepare' && inputs.version != '' && steps.release.outputs.pr == ''
+        run: |
+          echo "::error::当前没有可发版的提交（feat/fix/perf），未能创建发版 PR，因此无法应用指定版本号"
+          exit 1
+      - name: 检出发版 PR 分支以应用指定版本号
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'prepare' && inputs.version != '' && steps.release.outputs.pr != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          # 需推送修改后的版本号到发版 PR 分支；该 job 不上传任何 artifact。
+          persist-credentials: true # zizmor: ignore[artipacked]
+      - name: 覆盖发版 PR 版本号
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'prepare' && inputs.version != '' && steps.release.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_VERSION: ${{ inputs.version }}
+          PR_NUMBER: ${{ fromJSON(steps.release.outputs.pr).number }}
+          PR_BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+        run: |
+          pr_json="$(gh pr view "$PR_NUMBER" --json title,body)"
+          pr_title="$(jq -r '.title' <<<"$pr_json")"
+          jq -r '.body' <<<"$pr_json" > /tmp/release-pr-body-in.md
+          python3 scripts/ci/override-release-version.py \
+            --version "$TARGET_VERSION" \
+            --pr-title "$pr_title" \
+            --pr-body-in /tmp/release-pr-body-in.md \
+            --pr-body-out /tmp/release-pr-body-out.md \
+            --meta-out /tmp/release-pr-meta.json
+          changed="$(jq -r '.changed' /tmp/release-pr-meta.json)"
+          if [[ "$changed" == "true" ]]; then
+            new_version="$(jq -r '.newVersion' /tmp/release-pr-meta.json)"
+            new_title="$(jq -r '.prTitle' /tmp/release-pr-meta.json)"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .release-please-manifest.json AppScope/app.json5 CHANGELOG.md
+            git commit -q -m "chore(main): release ${new_version}"
+            git push origin "HEAD:${PR_BRANCH}"
+            gh pr edit "$PR_NUMBER" --title "$new_title" --body-file /tmp/release-pr-body-out.md
+          fi
 
   # GITHUB_TOKEN 创建的发版 PR 不会自动跑 pull_request，经 workflow_dispatch 触发 CI。
   release-pr-ci:
@@ -136,12 +197,20 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      issues: read
     steps:
       # Draft Release 尚未在仓库创建 refs/tags/vX.Y.Z，直接检出触发提交 github.sha（即发版合并提交或选中的 tag）。
+      # fetch-depth: 0 保留完整提交历史，供刷新贡献者与首次参与日期。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: 刷新贡献者与开源组件数据
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/tools/gen-about-data.mjs --strict
       - uses: ./.github/actions/build-core
         with:
           fresh-tools: "false"

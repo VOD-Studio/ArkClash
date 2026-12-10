@@ -1,5 +1,5 @@
 import {
-  cancelProxyDelayOwner, ProxyDelayPhase, ProxyDelayTarget, ProxyDelayUpdate,
+  cancelProxyDelayOwner, getSharedProxyDelay, ProxyDelayPhase, ProxyDelayTarget, ProxyDelayUpdate,
   proxyMemberNode, ProxyNodeSnapshot, ProxySnapshot, PROXY_TEST_URL, testProxyDelays
 } from '../../client/Proxies';
 import { newId } from '../../shared/profiles/Store';
@@ -52,9 +52,11 @@ export class ProxyTestSession {
           continue;
         }
         const key = proxyDelayKey(snapshot, leaf);
+        const shared = getSharedProxyDelay(snapshot.bootId, snapshot.configRevision, leaf.url, leaf.id);
         const history = proxyMemberNode(snapshot, leaf.group, leaf.id)?.extra[leaf.url]?.history ?? [];
-        const delay = history[history.length - 1]?.delay ?? 0;
-        if (delay > 0 && !this.latest.has(key)) {
+        const historyDelay = history[history.length - 1]?.delay ?? 0;
+        const delay = shared !== undefined ? shared : historyDelay;
+        if (delay !== 0) {
           this.remember(key, delay);
           this.completed.set(key, delay);
         }

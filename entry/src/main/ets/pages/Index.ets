@@ -41,7 +41,7 @@ import { ToolRowGhost, ToolRowOrigin, ToolsEntry, toolRowCorners } from '../feat
 import { ToolRoute } from '../features/tools/ToolRoutes';
 import { ToolsPage } from '../features/tools/ToolsPage';
 import { KernelResourcesPage } from '../features/resources/KernelResourcesPage';
-import { ResourcesPage } from '../features/resources/ResourcesPage';
+import { ResourcesPage, ResourcesScope } from '../features/resources/ResourcesPage';
 import { ConnectionsPage } from '../features/tools/ConnectionsPage';
 import { RequestFeed } from '../features/tools/RecordLogic';
 import { DnsPage } from '../features/tools/DnsPage';
@@ -88,6 +88,10 @@ interface ConnectionsRouteArgument {
 
 interface LogsRouteArgument {
   initialView?: string;
+}
+
+interface ResourcesRouteArgument {
+  scope?: ResourcesScope;
 }
 
 interface RuleTestRouteArgument {
@@ -186,8 +190,8 @@ struct Index {
     this.pipHost = undefined;
   }
 
-  // 画中画状态卡由 BuilderNode 构建，不随系统深浅色切换刷新，需手动下发。
-  @Monitor('appStyle.colorEpoch')
+  // 画中画状态卡由 BuilderNode 构建，不随系统深浅色或语言切换刷新，需手动下发。
+  @Monitor('appStyle.configEpoch')
   refreshPipColors(): void {
     this.pipHost?.refreshColors();
   }
@@ -584,7 +588,10 @@ struct Index {
       KernelResourcesPage({
         foreground: this.foreground,
         reduceMotion: this.reduceMotion,
-        onOpenResources: (): void => { this.stack.pushPath({ name: ToolRoute.Resources }); },
+        onOpenResources: (scope: ResourcesScope): void => {
+          const argument: ResourcesRouteArgument = { scope: scope };
+          this.stack.pushPath({ name: ToolRoute.Resources, param: argument });
+        },
         onOpenEvents: (): void => {
           const argument: LogsRouteArgument = { initialView: 'events' };
           this.stack.pushPath({ name: ToolRoute.Logs, param: argument });
@@ -626,7 +633,11 @@ struct Index {
         foreground: this.foreground, reduceMotion: this.reduceMotion,
         onGlobalRules: (): void => { this.stack.pushPath({ name: ToolRoute.AddedRules }); } })
     } else if (name === ToolRoute.Resources) {
-      ResourcesPage({ foreground: this.foreground, onScript: (id: string): void => this.openScriptEditor(id) })
+      ResourcesPage({
+        foreground: this.foreground,
+        scope: param !== undefined ? ((param as ResourcesRouteArgument).scope ?? 'all') : 'all',
+        onScript: (id: string): void => this.openScriptEditor(id)
+      })
     } else if (name === ToolRoute.Connections) {
       ConnectionsPage({
         foreground: this.foreground,
@@ -761,6 +772,7 @@ struct Index {
               store: this.profiles,
               topInset: this.topInset(),
               visible: this.foreground && this.tab === Tab.Profiles,
+              reduceMotion: this.reduceMotion,
               onExtension: (profile: string): void => this.openProfileExtension(profile),
               onRuntimePreview: (profile: string, name: string): void => this.openProfileRuntimePreview(profile, name),
             })

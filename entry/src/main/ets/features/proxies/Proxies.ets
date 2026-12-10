@@ -12,7 +12,8 @@ import { ProxyViewPatch } from './ProxyPreferences';
 import { ProxySelectionSession } from './ProxySelection';
 import { ProxyTestSession } from './ProxyTests';
 import {
-  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView
+  applyProxyDelayViews, buildProxyViews, ProxyBrowserInput, ProxyGroupView, ProxyLocateTarget, ProxyNodeRow,
+  ProxyNodeView, syncProxyGroupRows
 } from './ProxyView';
 
 // 定位到的节点高亮这么久后自己褪去。
@@ -162,6 +163,10 @@ export class ProxyBrowser {
       this.snapshot.online === input.online && previous?.mode === input.mode &&
       previous?.summary === input.summary && previous?.ready === input.ready;
     if (returningTab) {
+      if (this.snapshot !== undefined) {
+        this.tests.seed(this.snapshot, this.defaultTestUrl());
+        applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
+      }
       this.refreshTimer = setTimeout((): void => {
         this.refreshTimer = -1;
         if (this.input?.visible !== true) {
@@ -199,17 +204,28 @@ export class ProxyBrowser {
     }
   }
 
+  private needsPreload(input: ProxyBrowserInput): boolean {
+    if (input.visible || input.picker || input.profile === '' || (!input.online && input.summary === undefined)) {
+      return false;
+    }
+    if (this.snapshot === undefined) {
+      return true;
+    }
+    // 离屏期间发生离线切在线、配置热重载或出站模式变化时，后台更新缓存快照，避免切入代理页签时整列节点与延迟跳变。
+    return this.snapshotEpoch !== this.contextEpoch ||
+      this.snapshot.online !== input.online ||
+      this.snapshot.mode !== input.mode;
+  }
+
   private schedulePreload(): void {
     const input = this.input;
-    if (input === undefined || input.visible || input.picker || input.profile === '' ||
-      this.snapshot !== undefined || (!input.online && input.summary === undefined)) {
+    if (input === undefined || !this.needsPreload(input)) {
       return;
     }
     this.preloadTimer = setTimeout((): void => {
       this.preloadTimer = -1;
       const current = this.input;
-      if (current === undefined || current.visible || current.picker || current.profile === '' ||
-        this.snapshot !== undefined) {
+      if (current === undefined || !this.needsPreload(current)) {
         return;
       }
       const sequence = ++this.refreshSequence;
@@ -279,6 +295,10 @@ export class ProxyBrowser {
           snapshot = await readOnlineProxies(input.context.filesDir, input.profile, input.summary);
         } catch (onlineError) {
           if (isReloadingSnapshotError(onlineError as Object) && input.summary !== undefined) {
+            if (silent && this.snapshot !== undefined && this.snapshot.profile === input.profile && this.snapshot.online) {
+              // 离屏热重载短暂冲突时保留已有在线快照，等待新 configRevision 触发下一次预热，避免回退为离线未测状态。
+              return;
+            }
             // 核心热切换配置期间先用只读本地摘要渲染代理组，待 reloaded / configRevision 就绪后原地升级。
             snapshot = await readOfflineProxies(input.context.filesDir, input.profile, input.summary, input.mode, false);
             previewOnly = true;
@@ -357,6 +377,14 @@ export class ProxyBrowser {
       this.view.expanded.filter((candidate: string): boolean => candidate !== name) : [...this.view.expanded, name];
     this.view = { expanded: expanded, currentGroup: this.view.currentGroup };
     this.persistView(expanded, undefined);
+    // 仅原地更新目标分组的展开态与行列表，避免折叠首帧重算全部代理组并触发 groups 监听。
+    const target = this.groups.find((group: ProxyGroupView): boolean => group.name === name);
+    if (this.snapshot !== undefined && target !== undefined) {
+      const picker = this.input?.picker ?? false;
+      target.expanded = picker || this.query.trim() !== '' || expanded.includes(name);
+      syncProxyGroupRows(target, proxyColumnCount(this.availableWidth, this.style.layout), this.style, picker);
+      return;
+    }
     this.rebuild();
   }
 

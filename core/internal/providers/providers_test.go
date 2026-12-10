@@ -35,6 +35,7 @@ var (
 type stubProxyProvider struct {
 	name      string
 	vehicle   P.VehicleType
+	interval  time.Duration
 	count     atomic.Int32
 	updatedAt atomic.Int64
 	onUpdate  func() (bool, error)
@@ -61,6 +62,7 @@ func (s *stubProxyProvider) ArkClashUpdatedAt() time.Time {
 	}
 	return time.Time{}
 }
+func (s *stubProxyProvider) ArkClashInterval() time.Duration { return s.interval }
 func (s *stubProxyProvider) ArkClashUpdate() (bool, error) {
 	if s.onUpdate != nil {
 		return s.onUpdate()
@@ -79,6 +81,7 @@ type stubRuleProvider struct {
 	vehicle   P.VehicleType
 	behavior  P.RuleBehavior
 	format    P.RuleFormat
+	interval  time.Duration
 	count     atomic.Int32
 	updatedAt atomic.Int64
 	onUpdate  func() (bool, error)
@@ -103,6 +106,7 @@ func (s *stubRuleProvider) ArkClashUpdatedAt() time.Time {
 	}
 	return time.Time{}
 }
+func (s *stubRuleProvider) ArkClashInterval() time.Duration { return s.interval }
 func (s *stubRuleProvider) ArkClashUpdate() (bool, error) {
 	if s.onUpdate != nil {
 		return s.onUpdate()
@@ -147,7 +151,7 @@ func TestProviderHubUnitSnapshotMutexAndStaleReset(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	proxyStub := &stubProxyProvider{
-		name: "shared", vehicle: P.HTTP,
+		name: "shared", vehicle: P.HTTP, interval: 3600 * time.Second,
 		onUpdate: func() (bool, error) {
 			entered <- struct{}{}
 			<-release
@@ -156,7 +160,7 @@ func TestProviderHubUnitSnapshotMutexAndStaleReset(t *testing.T) {
 	}
 	proxyStub.count.Store(2)
 	ruleStub := &stubRuleProvider{
-		name: "shared", vehicle: P.HTTP, behavior: P.Domain, format: P.YamlRule,
+		name: "shared", vehicle: P.HTTP, behavior: P.Domain, format: P.YamlRule, interval: 86400 * time.Second,
 		onUpdate: func() (bool, error) { return false, context.DeadlineExceeded },
 	}
 	ruleStub.count.Store(3)
@@ -181,6 +185,9 @@ func TestProviderHubUnitSnapshotMutexAndStaleReset(t *testing.T) {
 	}
 	if len(snap.Items) != 2 || snap.Items[0].Kind != "proxy" || snap.Items[1].Kind != "rule" {
 		t.Fatalf("unexpected items: %+v", snap.Items)
+	}
+	if snap.Items[0].IntervalSeconds != 3600 || snap.Items[1].IntervalSeconds != 86400 {
+		t.Fatalf("unexpected intervalSeconds: proxy=%d rule=%d", snap.Items[0].IntervalSeconds, snap.Items[1].IntervalSeconds)
 	}
 
 	// 并发更新同一 proxy 互斥，但同名 rule 独立且超时映射为 504。

@@ -18,8 +18,18 @@ import (
 
 	"github.com/VOD-Studio/ArkClash/core/internal/ruletunnel"
 	"github.com/metacubex/http"
+	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 )
+
+// DefaultUserAgent 以当前编译进内核的 mihomo 版本号生成默认订阅 UA，避免面板按旧版 Clash 过滤新协议。
+func DefaultUserAgent() string {
+	version := strings.TrimPrefix(strings.TrimSpace(constant.Version), "v")
+	if version == "" {
+		return "clash.meta ArkClash"
+	}
+	return fmt.Sprintf("clash.meta/%s ArkClash", version)
+}
 
 // 经内核下载的订阅最大字节数，超过就算失败，防止异常响应占满内存。
 const Limit = 64 << 20
@@ -120,6 +130,9 @@ func Fetch(req Request, observe func() RuntimeView) (result Result) {
 	}
 	for key, item := range req.Header {
 		request.Header.Set(key, item)
+	}
+	if request.Header.Get("User-Agent") == "" {
+		request.Header.Set("User-Agent", DefaultUserAgent())
 	}
 	transport, err := ruletunnel.NewTransport()
 	if err != nil {

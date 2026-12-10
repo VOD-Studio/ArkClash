@@ -93,6 +93,9 @@ export function createToolsHarness(extraKits = {}) {
             const failure = controls.actionError;
             await controls.actionGate;
             if (failure) throw new Error('private transport failure fixture.example');
+            if (controls.httpHandler) {
+              return controls.httpHandler(address, options);
+            }
             return { responseCode: status, result: status === 204 ? '' : JSON.stringify({ message }) };
           },
           destroy() { ++controls.destroyed; }
@@ -1986,7 +1989,7 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   assert.equal(recordDomainSuggestion('api.v2.github.com:443'), 'github.com');
   assert.equal(recordDomainSuggestion('1.1.1.1'), '1.1.1.1');
 
-  const mkConn = (id, host, chains, rule = 'MATCH') => ({
+  const mkConn = (id, host, chains, rule = 'MATCH', error = '') => ({
     id, start: '2026-04-01T10:00:00Z',
     metadata: {
       network: 'tcp', type: 'TUN', sourceIP: '198.18.0.1', sourcePort: '1234',
@@ -1994,21 +1997,23 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
       remoteDestination: '', sourceIPASN: '', destinationIPASN: '', specialProxy: '',
       specialRules: '', sniffHost: '', sourceGeoIP: [], destinationGeoIP: []
     },
-    chains, providerChains: [], rule, rulePayload: '', upload: 100, download: 500
+    chains, providerChains: [], rule, rulePayload: '', upload: 100, download: 500, error
   });
   const mkView = (c) => ({ key: c.id, connection: c, uploadSpeed: 0, downloadSpeed: 0, rankSpeed: 0, duration: 1000 });
 
   const cProxy = mkConn('1', 'www.youtube.com', ['东京 02', '节点选择']);
   const cDirect = mkConn('2', 'www.bilibili.com', ['DIRECT']);
   const cReject = mkConn('3', 'ads.example.net', ['REJECT'], 'RULE-SET');
+  const cDialFail = mkConn('4', 'api.openai.com', ['日本 JP2', '节点选择'], 'RULE-SET', 'dial tcp: i/o timeout');
   assert.equal(connectionExitKind(cProxy), 'proxy');
   assert.equal(connectionExitKind(cDirect), 'direct');
   assert.equal(connectionExitKind(cReject), 'reject');
 
-  const all = [mkView(cProxy), mkView(cDirect), mkView(cReject)];
-  assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1']);
+  const all = [mkView(cProxy), mkView(cDirect), mkView(cReject), mkView(cDialFail)];
+  assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1', '4']);
   assert.deepEqual(filterConnections(all, '', { route: ['direct'] }).map(r => r.key), ['2']);
-  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3']);
+  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3', '4']);
+  assert.deepEqual(filterConnections(all, 'timeout', {}).map(r => r.key), ['4']);
 
   const store = h.track(new ConnectionRecordsStore());
   store.setConnection(true, 'boot-a', 1, true);
@@ -2024,12 +2029,12 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   });
   assert.equal(store.visibleRecords, 1);
 
-  // 实时暂停后新到达的连接攒进 pendingLive，不打断当前列表。
+  // 实时暂停后新到达的连接攒进 pendingLive，拨号失败记录只进请求历史、不进 live 也不增加 pendingLive。
   store.setLivePaused(true);
   socket.emit({
     type: 'connections', kind: 'delta', bootId: 'boot-a', configRevision: 1,
     sessionId: 's1', seq: 2, sampledAt: 2000, dropped: 0, evicted: 0,
-    live: [], recent: [], opened: [cDirect], traffic: [], closed: []
+    live: [], recent: [], opened: [cDirect, cDialFail], traffic: [], closed: []
   });
   assert.equal(store.pendingLive, 1);
   assert.equal(store.visibleRecords, 1);
@@ -2039,11 +2044,20 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   assert.equal(store.livePaused, false);
   assert.equal(store.visibleRecords, 2);
 
-  // 切到请求列表并清空记录。
+  // 切到请求列表，筛选只看失败命中拒绝与拨号失败，清空记录调用内核接口并清掉历史。
   store.setFeed('recent');
-  assert.equal(store.visibleRecords, 3);
-  store.clearRecent();
+  assert.equal(store.visibleRecords, 4);
+  store.setFacetSingle('status', 'failed');
+  assert.equal(store.visibleRecords, 2);
+  store.clearFacets();
+  assert.equal(store.canClearRecent, true);
+  await store.clearRecent();
   assert.equal(store.visibleRecords, 0);
+  assert.equal(store.notice, 'cleared');
+  const clearReq = h.requests.find(r => r.route === '/arkclash/diagnostics/connections/clear');
+  assert.ok(clearReq);
+  assert.equal(clearReq.method, 'POST');
+  assert.deepEqual(clearReq.body, { expectedBootId: 'boot-a', expectedConfigRevision: 1 });
 }));
 
 test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排行汇总', async () => {
@@ -2067,17 +2081,19 @@ test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排�
       { hour: hourOf(2, 12), upload: 50, download: 450 },
       { hour: hourOf(20, 12), upload: 200, download: 1800 }
     ],
-    days: [
+    hourBreakdowns: [
       {
-        day: dayOf(0),
+        hour: hourOf(0, 9),
         outbounds: [{ name: '东京 02', upload: 100, download: 900 }],
         domains: [{ name: 'youtube.com', upload: 100, download: 900 }]
       },
       {
-        day: dayOf(2),
+        hour: hourOf(2, 12),
         outbounds: [{ name: '东京 02', upload: 50, download: 450 }, { name: 'DIRECT', upload: 10, download: 40 }],
         domains: [{ name: 'github.com', upload: 50, download: 450 }]
-      },
+      }
+    ],
+    days: [
       {
         day: dayOf(20),
         outbounds: [{ name: '香港 01', upload: 200, download: 1800 }],
@@ -2086,20 +2102,20 @@ test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排�
     ]
   }));
 
-  const today = trafficRangeReport(snapshot.hours, snapshot.days, 'today', now);
+  const today = trafficRangeReport(snapshot.hours, snapshot.hourBreakdowns, 'today', now, snapshot.days);
   assert.equal(today.bars.length, 6);
   assert.equal(today.download, 900);
   assert.equal(today.upload, 100);
   assert.equal(today.outbounds[0].name, '东京 02');
   assert.equal(today.domains[0].name, 'youtube.com');
 
-  const week = trafficRangeReport(snapshot.hours, snapshot.days, 'week', now);
+  const week = trafficRangeReport(snapshot.hours, snapshot.hourBreakdowns, 'week', now, snapshot.days);
   assert.equal(week.bars.length, 7);
   assert.equal(week.download, 1350);
   assert.equal(week.upload, 150);
   assert.equal(week.outbounds[0].download, 1350);
 
-  const month = trafficRangeReport(snapshot.hours, snapshot.days, 'month', now);
+  const month = trafficRangeReport(snapshot.hours, snapshot.hourBreakdowns, 'month', now, snapshot.days);
   assert.equal(month.bars.length, 4);
   assert.equal(month.download, 3150);
   assert.equal(month.outbounds[0].name, '香港 01');
@@ -2107,48 +2123,287 @@ test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排�
   } finally { await h.cleanup(); }
 });
 
-test('TrafficUsage 今天分柱在夏令时 23/25 小时切换日严格对齐本地零点', () => {
-  const script = `
-    const assert = require('node:assert/strict');
-    const fs = require('node:fs');
-    const vm = require('node:vm');
-    const ts = require(process.env.ARKCLASH_TYPESCRIPT);
-    const src = fs.readFileSync(${JSON.stringify(path.join(etsDir, 'client/TrafficUsage.ets'))}, 'utf8')
-      .replace(/^\\s*@ObservedV2\\s*$/gm, '').replace(/@Trace\\s+/g, '');
-    const code = ts.transpileModule(src, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-    }).outputText;
-    const mod = { exports: {} };
-    vm.runInNewContext(code, {
-      Date, Math, Number, Array, Map, Set, Error, JSON, String, Promise,
-      require: (id) => id === '@kit.CoreFileKit' ? { fileIo: {} } : { ControllerSocket: class {} },
-      module: mod, exports: mod.exports
+test('TrafficUsage 非 UTC 跨日与夏令时 23/25 小时切换日严格按本地零点聚合分柱与明细', () => {
+  const runInTz = (tz, body) => {
+    const script = `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const vm = require('node:vm');
+      const ts = require(process.env.ARKCLASH_TYPESCRIPT);
+      const src = fs.readFileSync(${JSON.stringify(path.join(etsDir, 'client/TrafficUsage.ets'))}, 'utf8')
+        .replace(/^\\s*@ObservedV2\\s*$/gm, '').replace(/@Trace\\s+/g, '');
+      const code = ts.transpileModule(src, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+      }).outputText;
+      const mod = { exports: {} };
+      vm.runInNewContext(code, {
+        Date, Math, Number, Array, Map, Set, Error, JSON, String, Promise,
+        require: (id) => {
+          if (id === '@kit.CoreFileKit') return { fileIo: {} };
+          if (id === '@kit.NetworkKit') return { http: { RequestMethod: { GET: 'GET' } } };
+          if (id === '../shared/ControllerRequest') return { call: async () => '' };
+          return { ControllerSocket: class {} };
+        },
+        module: mod, exports: mod.exports
+      });
+      const { trafficRangeReport, trafficRangeWindow } = mod.exports;
+      const plain = (v) => JSON.parse(JSON.stringify(v));
+      ${body}
+    `;
+    execFileSync(process.execPath, ['-e', script], {
+      env: { ...process.env, TZ: tz },
+      stdio: 'pipe'
     });
-    const { trafficRangeReport } = mod.exports;
-    // 2026-03-08 America/New_York: 23 小时（跳过 02:00）
+  };
+
+  // 1. Asia/Shanghai (UTC+8)：2026-12-08 15:00Z 是前一天 23:00，16:00Z 是今天 00:00；同属一个 UTC 日但本地日不同。
+  runInTz('Asia/Shanghai', `
+    const now = Date.parse('2026-12-09T02:30:00+08:00');
+    const win = trafficRangeWindow('today', now);
+    assert.equal(win.endHour - win.startHour, 24);
+    const yesterdayLate = win.startHour - 1; // 2026-12-08 15:00Z = 23:00+08:00 昨日
+    const todayEarly = win.startHour;        // 2026-12-08 16:00Z = 00:00+08:00 今日
+    const todayLate = win.endHour - 1;       // 2026-12-09 15:00Z = 23:00+08:00 今日
+    const tomorrowEarly = win.endHour;       // 2026-12-09 16:00Z = 00:00+08:00 明日
+    const report = trafficRangeReport(
+      [
+        { hour: yesterdayLate, upload: 500, download: 500 },
+        { hour: todayEarly, upload: 10, download: 90 },
+        { hour: todayLate, upload: 20, download: 80 },
+        { hour: tomorrowEarly, upload: 700, download: 700 }
+      ],
+      [
+        { hour: yesterdayLate, outbounds: [{ name: '昨日节点', upload: 500, download: 500 }], domains: [{ name: 'yesterday.test', upload: 500, download: 500 }] },
+        { hour: todayEarly, outbounds: [{ name: '今日节点', upload: 10, download: 90 }], domains: [{ name: 'today.test', upload: 10, download: 90 }] },
+        { hour: todayLate, outbounds: [{ name: '今日节点', upload: 20, download: 80 }], domains: [{ name: 'today.test', upload: 20, download: 80 }] },
+        { hour: tomorrowEarly, outbounds: [{ name: '明日节点', upload: 700, download: 700 }], domains: [{ name: 'tomorrow.test', upload: 700, download: 700 }] }
+      ],
+      'today',
+      now
+    );
+    assert.equal(report.total, 200);
+    assert.deepEqual(plain(report.outbounds), [{ name: '今日节点', upload: 30, download: 170 }]);
+    assert.deepEqual(plain(report.domains), [{ name: 'today.test', upload: 30, download: 170 }]);
+  `);
+
+  // 2. America/New_York 夏令时 23/25 小时切换日：分柱与小时明细均严格对齐本地零点。
+  runInTz('America/New_York', `
     const springStart = new Date(2026, 2, 8, 0, 0, 0).getTime();
     const springEnd = new Date(2026, 2, 9, 0, 0, 0).getTime();
     assert.equal((springEnd - springStart) / 3600000, 23);
-    const spring = trafficRangeReport([
-      { hour: springStart / 3600000 + 22, upload: 10, download: 20 },
-      { hour: springEnd / 3600000, upload: 999, download: 999 }
-    ], [], 'today', springStart + 12 * 3600000);
+    const spring = trafficRangeReport(
+      [
+        { hour: springStart / 3600000 + 22, upload: 10, download: 20 },
+        { hour: springEnd / 3600000, upload: 999, download: 999 }
+      ],
+      [
+        { hour: springStart / 3600000 + 22, outbounds: [{ name: 'DST-Spring', upload: 10, download: 20 }], domains: [{ name: 'spring.test', upload: 10, download: 20 }] },
+        { hour: springEnd / 3600000, outbounds: [{ name: 'Next-Day', upload: 999, download: 999 }], domains: [{ name: 'next.test', upload: 999, download: 999 }] }
+      ],
+      'today',
+      springStart + 12 * 3600000
+    );
     assert.equal(spring.total, 30);
+    assert.deepEqual(plain(spring.outbounds), [{ name: 'DST-Spring', upload: 10, download: 20 }]);
 
-    // 2026-11-01 America/New_York: 25 小时（重复 01:00）
     const fallStart = new Date(2026, 10, 1, 0, 0, 0).getTime();
     const fallEnd = new Date(2026, 10, 2, 0, 0, 0).getTime();
     assert.equal((fallEnd - fallStart) / 3600000, 25);
-    const fall = trafficRangeReport([
-      { hour: fallStart / 3600000 + 24, upload: 40, download: 60 },
-      { hour: fallEnd / 3600000, upload: 888, download: 888 }
-    ], [], 'today', fallStart + 12 * 3600000);
+    const fall = trafficRangeReport(
+      [
+        { hour: fallStart / 3600000 + 24, upload: 40, download: 60 },
+        { hour: fallEnd / 3600000, upload: 888, download: 888 }
+      ],
+      [
+        { hour: fallStart / 3600000 + 24, outbounds: [{ name: 'DST-Fall', upload: 40, download: 60 }], domains: [{ name: 'fall.test', upload: 40, download: 60 }] },
+        { hour: fallEnd / 3600000, outbounds: [{ name: 'Next-Day', upload: 888, download: 888 }], domains: [{ name: 'next.test', upload: 888, download: 888 }] }
+      ],
+      'today',
+      fallStart + 12 * 3600000
+    );
     assert.equal(fall.total, 100);
-  `;
-  execFileSync(process.execPath, ['-e', script], {
-    env: { ...process.env, TZ: 'America/New_York' },
-    stdio: 'pipe'
-  });
+    assert.deepEqual(plain(fall.outbounds), [{ name: 'DST-Fall', upload: 40, download: 60 }]);
+  `);
+
+  // 3. Asia/Kolkata (UTC+5:30) 半小时偏移时区：分柱与明细统一按小时桶起始时刻归属，跨零点边界不重不漏且总计一致。
+  runInTz('Asia/Kolkata', `
+    const now = Date.parse('2026-12-09T12:00:00+05:30');
+    const win = trafficRangeWindow('today', now);
+    assert.equal(win.endHour - win.startHour, 24);
+    const prevOverlap = win.startHour - 1; // 18:00Z，起始时刻在本地 23:30（归属前一天）
+    const firstToday = win.startHour;      // 19:00Z，起始时刻在本地 00:30（归属今天）
+    const lastToday = win.endHour - 1;     // 次日 18:00Z，起始时刻在本地 23:30（归属今天）
+    const nextDay = win.endHour;           // 次日 19:00Z，起始时刻在本地次日 00:30（归属明天）
+    const report = trafficRangeReport(
+      [
+        { hour: prevOverlap, upload: 900, download: 900 },
+        { hour: firstToday, upload: 12, download: 88 },
+        { hour: lastToday, upload: 30, download: 70 },
+        { hour: nextDay, upload: 800, download: 800 }
+      ],
+      [
+        { hour: prevOverlap, outbounds: [{ name: '昨日节点', upload: 900, download: 900 }], domains: [] },
+        { hour: firstToday, outbounds: [{ name: '印度今日', upload: 12, download: 88 }], domains: [] },
+        { hour: lastToday, outbounds: [{ name: '印度今日', upload: 30, download: 70 }], domains: [] },
+        { hour: nextDay, outbounds: [{ name: '明日节点', upload: 800, download: 800 }], domains: [] }
+      ],
+      'today',
+      now
+    );
+    assert.equal(report.total, 200);
+    assert.deepEqual(plain(report.outbounds), [{ name: '印度今日', upload: 42, download: 158 }]);
+  `);
+
+  // 4. Asia/Shanghai (UTC+8) 离线回退聚合 legacyDays：跨本地零点仅部分重叠的旧天桶按未覆盖小时流量占比折算。
+  runInTz('Asia/Shanghai', `
+    const now = Date.parse('2026-12-10T12:00:00+08:00');
+    const utcDay = Math.floor(Date.parse('2026-12-09T00:00:00Z') / 86400000);
+    const yesterdayHour = utcDay * 24 + 10; // 2026-12-09 18:00 CST（昨天）
+    const todayEarlyHour = utcDay * 24 + 18; // 2026-12-10 02:00 CST（今天，落在同一个 UTC 日）
+    const hours = [
+      { hour: yesterdayHour, upload: 80, download: 720 },  // 800
+      { hour: todayEarlyHour, upload: 20, download: 180 }  // 200
+    ];
+    const legacyDays = [
+      {
+        day: utcDay,
+        outbounds: [{ name: 'DIRECT', upload: 100, download: 900 }],
+        domains: [{ name: 'legacy.example', upload: 100, download: 900 }]
+      }
+    ];
+    const today = trafficRangeReport(hours, [], 'today', now, legacyDays);
+    assert.equal(today.total, 200);
+    assert.deepEqual(plain(today.outbounds), [{ name: 'DIRECT', upload: 20, download: 180 }]);
+    assert.deepEqual(plain(today.domains), [{ name: 'legacy.example', upload: 20, download: 180 }]);
+
+    const week = trafficRangeReport(hours, [], 'week', now, legacyDays);
+    assert.equal(week.total, 1000);
+    assert.deepEqual(plain(week.outbounds), [{ name: 'DIRECT', upload: 100, download: 900 }]);
+  `);
+});
+
+test('TrafficUsage 轻量推送不替首页拉取明细，仅统计页按需按本地窗口拉取并在修订变化时刷新', async () => {
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => false, readText: async () => '' } } });
+  try {
+    let breakdownRev = 1;
+    h.controls.httpHandler = (address) => {
+      const url = new URL(address);
+      const startHour = Number(url.searchParams.get('startHour'));
+      const endHour = Number(url.searchParams.get('endHour'));
+      const span = endHour - startHour;
+      return {
+        responseCode: 200,
+        result: JSON.stringify({
+          startHour,
+          endHour,
+          breakdownRev,
+          outbounds: [{ name: span > 24 ? '七日节点' : `今日节点-r${breakdownRev}`, upload: 10 * breakdownRev, download: 90 * breakdownRev }],
+          domains: [{ name: span > 24 ? 'week.test' : 'today.test', upload: 10 * breakdownRev, download: 90 * breakdownRev }]
+        })
+      };
+    };
+
+    const { TrafficUsage, trafficRangeWindow } = h.load('client/TrafficUsage.ets');
+    const usage = h.track(new TrafficUsage());
+
+    // 1. 仅首页订阅：收到带 breakdownRev 的轻量帧，绝不发 HTTP 明细请求。
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'dashboard');
+    await h.flush();
+    h.sockets[0].open();
+    h.sockets[0].emit({ type: 'usage', version: 1, hours: [], breakdownRev: 1 });
+    await h.flush();
+    assert.equal(h.requests.length, 0, '首页订阅不应拉取明细接口');
+
+    // 2. 打开流量统计页：按今天本地窗口拉取一次。
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats');
+    await h.flush();
+    assert.equal(h.requests.length, 1);
+    const todayWin = trafficRangeWindow('today', Date.parse('2026-01-01T00:00:00Z'));
+    assert.equal(h.requests[0].route, '/arkclash/usage/breakdown');
+    assert.ok(h.requests[0].address.includes(`startHour=${todayWin.startHour}&endHour=${todayWin.endHour}`));
+    assert.equal(usage.report('today').outbounds[0].name, '今日节点-r1');
+
+    // 3. 推送帧 breakdownRev 未变时不重复拉取；修订号递增后自动拉取最新明细。
+    h.sockets[0].emit({ type: 'usage', version: 1, hours: [], breakdownRev: 1 });
+    await h.flush();
+    assert.equal(h.requests.length, 1);
+
+    breakdownRev = 2;
+    h.sockets[0].emit({ type: 'usage', version: 1, hours: [], breakdownRev: 2 });
+    await h.flush();
+    assert.equal(h.requests.length, 2);
+    assert.equal(usage.report('today').outbounds[0].name, '今日节点-r2');
+
+    // 4. 切换到 7 天范围按新窗口拉取。
+    usage.setRange('week');
+    await h.flush();
+    assert.equal(h.requests.length, 3);
+    assert.equal(usage.report('week').outbounds[0].name, '七日节点');
+
+    // 5. 离开统计页后不再响应 breakdownRev 变更拉取。
+    usage.stop('traffic-stats');
+    breakdownRev = 3;
+    h.sockets[0].emit({ type: 'usage', version: 1, hours: [], breakdownRev: 3 });
+    await h.flush();
+    assert.equal(h.requests.length, 3);
+    usage.stop('dashboard');
+  } finally { await h.cleanup(); }
+});
+
+test('TrafficUsage 明细请求在途期间离开并重进统计页时立即重拉且丢弃旧代次响应', async () => {
+  const pending = [];
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => false, readText: async () => '' } } });
+  try {
+    h.controls.httpHandler = (address) => {
+      if (new URL(address).pathname === '/arkclash/usage/breakdown') {
+        return new Promise((resolve) => { pending.push(resolve); });
+      }
+      return { responseCode: 200, result: '{}' };
+    };
+    const { TrafficUsage, trafficRangeWindow } = h.load('client/TrafficUsage.ets');
+    const usage = h.track(new TrafficUsage());
+    const win = trafficRangeWindow('today', h.now);
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'dashboard');
+    await h.flush();
+    h.sockets[0].open();
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats');
+    await h.flush();
+    assert.equal(pending.length, 1);
+
+    // 离开统计页再立即重进：旧代次请求仍在途，新代次应立即发起第二次请求而不是卡死在 dirty。
+    usage.observe(h.context.filesDir, false, true, 'boot-1', 'traffic-stats');
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats');
+    await h.flush();
+    assert.equal(pending.length, 2);
+
+    // 先落地旧代次响应：不能覆盖缓存，也不能破坏新代次在途状态。
+    pending[0]({
+      responseCode: 200,
+      result: JSON.stringify({
+        startHour: win.startHour, endHour: win.endHour, breakdownRev: 1,
+        outbounds: [{ name: '旧代次节点', upload: 1, download: 1 }],
+        domains: [{ name: 'stale.test', upload: 1, download: 1 }]
+      })
+    });
+    await h.flush();
+    assert.equal(usage.report('today').outbounds.length, 0);
+
+    // 新代次响应落地后展示最新排行。
+    pending[1]({
+      responseCode: 200,
+      result: JSON.stringify({
+        startHour: win.startHour, endHour: win.endHour, breakdownRev: 2,
+        outbounds: [{ name: '新代次节点', upload: 20, download: 80 }],
+        domains: [{ name: 'fresh.test', upload: 20, download: 80 }]
+      })
+    });
+    await h.flush();
+    assert.equal(usage.report('today').outbounds[0].name, '新代次节点');
+    usage.stop('traffic-stats');
+    usage.stop('dashboard');
+  } finally { await h.cleanup(); }
 });
 
 test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {

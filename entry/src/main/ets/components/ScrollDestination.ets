@@ -3,15 +3,15 @@ import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
 import { DestinationMaskState, destinationMask } from './RowExpandTransition';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 const DEFAULT_TITLE_HEIGHT = 56;
 // ✕ 从搜索框右端「鼓出」的起点：向左偏 34、缩到 0.3 倍，随后滑回原位（录屏逐帧测量）。
 const SPLIT_OFFSET = 34;
-// ✕ 出入场时序：展开 +100ms 起 110ms 长出；收起先 70ms 缩成小圈消失。右侧其余按钮展开 +30ms 起 60ms 淡出，收起 +190ms 起 70ms 淡回。
-const SPLIT_IN: TransitionEffect = TransitionEffect.opacity(0.35)
+// ✕ 从搜索框右端「鼓出」的起点：从完全透明起步，避免 100ms 延迟期间露出缩小的静态 ✕。
+const SPLIT_IN: TransitionEffect = TransitionEffect.OPACITY
   .combine(TransitionEffect.translate({ x: -SPLIT_OFFSET }))
   .combine(TransitionEffect.scale({ x: 0.3, y: 0.3 }))
   .animation({ duration: 110, delay: 100, curve: curves.cubicBezierCurve(0.2, 0.7, 0.3, 1) });
@@ -63,12 +63,17 @@ struct DestinationToolbar {
         // 搜索展开：右侧只留一枚 ✕，其余操作键让位；标题区随之变宽，搜索框跟着长。
         Row() {
           Button({ type: ButtonType.Circle }) {
-            AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            Stack() {
+              AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
+            }
+            .width('100%')
+            .height('100%')
+            // 动态转场挂载的 Button 叠加 systemMaterial 时会丢失 ButtonStyleMode.NORMAL 底色，内层显式补齐以与返回键、搜索框一致。
+            .backgroundColor($r('sys.color.comp_background_tertiary'))
           }
-          .width(HEADER_ACTION_SIZE)
-          .height(HEADER_ACTION_SIZE)
-          .padding(0)
+          .attributeModifier(HEADER_ACTION)
           .backgroundColor(Color.Transparent)
+          .clip(true)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText(uiResourceText(this.getUIContext(), this.search.closeLabel))
           .onClick((): void => this.search.closeAction())

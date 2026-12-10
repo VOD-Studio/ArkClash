@@ -4869,8 +4869,16 @@
       "value": "仅配置及资源"
     },
     {
+      "name": "backup_profiles_hint",
+      "value": "订阅、脚本、规则与本地节点，保留本机设置"
+    },
+    {
       "name": "backup_all",
       "value": "全部数据"
+    },
+    {
+      "name": "backup_all_hint",
+      "value": "包含配置、资源与本机全部应用设置"
     },
     {
       "name": "backup_restore_hint",
@@ -5357,6 +5365,14 @@
       "value": "规则集合（Rule Providers）"
     },
     {
+      "name": "provider_proxy_title",
+      "value": "代理集合"
+    },
+    {
+      "name": "provider_rule_title",
+      "value": "规则集合"
+    },
+    {
       "name": "provider_vehicle_http",
       "value": "HTTP"
     },
@@ -5405,6 +5421,22 @@
       "value": "运行配置中定义的代理集合与规则集合将显示在这里。"
     },
     {
+      "name": "provider_proxy_empty_title",
+      "value": "当前配置没有代理集合"
+    },
+    {
+      "name": "provider_proxy_empty_hint",
+      "value": "运行配置中定义的代理集合将显示在这里。"
+    },
+    {
+      "name": "provider_rule_empty_title",
+      "value": "当前配置没有规则集合"
+    },
+    {
+      "name": "provider_rule_empty_hint",
+      "value": "运行配置中定义的规则集合将显示在这里。"
+    },
+    {
       "name": "provider_connect_to_refresh",
       "value": "连接代理后可刷新远程 HTTP Provider，当前可执行本地文件替换。"
     },
@@ -5423,6 +5455,10 @@
     {
       "name": "provider_replaced",
       "value": "已替换 %s"
+    },
+    {
+      "name": "provider_batch_result",
+      "value": "集合更新：%1$d 项完成，%2$d 项未成功"
     },
     {
       "name": "provider_err_unavailable",
@@ -8199,6 +8235,58 @@
     {
       "name": "rule_set_content_empty",
       "value": "点击编辑规则内容"
+    },
+    {
+      "name": "provider_interval_days",
+      "value": "每 %d 天"
+    },
+    {
+      "name": "provider_interval_seconds",
+      "value": "每 %d 秒"
+    },
+    {
+      "name": "provider_manual_only",
+      "value": "仅手动"
+    },
+    {
+      "name": "geo_interval_preset_days",
+      "value": "%d 天"
+    },
+    {
+      "name": "profile_detail_rules_section",
+      "value": "外部资源"
+    },
+    {
+      "name": "profile_detail_rule_sets_count",
+      "value": "%d 规则集"
+    },
+    {
+      "name": "profile_detail_proxy_sets_count",
+      "value": "%d 代理集"
+    },
+    {
+      "name": "profile_detail_providers_inactive_hint",
+      "value": "启用并连接此配置后，可在此查看并刷新外部资源。"
+    },
+    {
+      "name": "profile_detail_providers_connect_hint",
+      "value": "连接代理后可刷新远程资源。"
+    },
+    {
+      "name": "profile_detail_providers_expand",
+      "value": "展开全部（共 %d 项）"
+    },
+    {
+      "name": "profile_detail_providers_collapse",
+      "value": "收起"
+    },
+    {
+      "name": "profile_detail_kind_proxy",
+      "value": "代理"
+    },
+    {
+      "name": "profile_detail_kind_rule",
+      "value": "规则"
     }
   ]
 }

@@ -877,6 +877,79 @@ func TestRuleProbeNoneDoesNotReadBodyAndDelayEndsAtResponseHeaders(t *testing.T)
 	}
 }
 
+func TestRuleProbeUnifiedDelayExcludesDialHandshake(t *testing.T) {
+	fixture(t)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+	targetAddr := strings.TrimPrefix(target.URL, "http://")
+
+	const handshakeDelay = 180 * time.Millisecond
+	proxyListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyListener.Close()
+	go func() {
+		for {
+			client, err := proxyListener.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				buf := make([]byte, 4096)
+				if _, err := conn.Read(buf); err != nil {
+					return
+				}
+				time.Sleep(handshakeDelay)
+				upstream, err := net.Dial("tcp", targetAddr)
+				if err != nil {
+					return
+				}
+				defer upstream.Close()
+				if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+					return
+				}
+				done := make(chan struct{})
+				go func() {
+					_, _ = io.Copy(upstream, conn)
+					close(done)
+				}()
+				_, _ = io.Copy(conn, upstream)
+				<-done
+			}(client)
+		}
+	}()
+
+	installProbeConfig(t, "mode: rule\nlog-level: silent\nproxies:\n"+
+		probeProxyConfig(t, "SlowHandshake", proxyListener.Addr().String())+"rules: ['MATCH,SlowHandshake']\n")
+
+	prevUnified := adapter.UnifiedDelay.Load()
+	t.Cleanup(func() { adapter.UnifiedDelay.Store(prevUnified) })
+
+	adapter.UnifiedDelay.Store(true)
+	recorder := httptest.NewRecorder()
+	postProbe(recorder, probeRequestWithOptions(context.Background(), probeRequestBody{
+		URL: target.URL, Method: http.MethodGet, BodyMode: "none", Timeout: 2000,
+	}))
+	unified := decodeProbeReply(t, recorder)
+	if unified.Status != http.StatusNoContent || unified.Delay < 1 || unified.Delay >= 100 {
+		t.Fatalf("unified-delay probe included dial handshake: %+v", unified)
+	}
+
+	adapter.UnifiedDelay.Store(false)
+	recorder = httptest.NewRecorder()
+	postProbe(recorder, probeRequestWithOptions(context.Background(), probeRequestBody{
+		URL: target.URL, Method: http.MethodGet, BodyMode: "none", Timeout: 2000,
+	}))
+	full := decodeProbeReply(t, recorder)
+	if full.Status != http.StatusNoContent || full.Delay < 150 {
+		t.Fatalf("non-unified probe missed dial handshake: %+v", full)
+	}
+}
+
 func TestRuleProbeRejectsUnsafeOrUnboundedProtocolInputsBeforeDial(t *testing.T) {
 	fixture(t)
 	var calls atomic.Int32

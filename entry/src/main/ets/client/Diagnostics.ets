@@ -51,6 +51,7 @@ export interface DiagnosticConnection {
   rulePayload: string;
   upload: number;
   download: number;
+  error?: string;
 }
 
 export interface DiagnosticTraffic {
@@ -158,7 +159,8 @@ function diagnosticConnection(record: DiagnosticConnection): boolean {
   return diagnosticObject(record) && typeof record.id === 'string' && record.id !== '' &&
     diagnosticTime(record.start) && diagnosticMetadata(record.metadata) && diagnosticStrings(record.chains) &&
     diagnosticStrings(record.providerChains) && typeof record.rule === 'string' && typeof record.rulePayload === 'string' &&
-    diagnosticCount(record.upload) && diagnosticCount(record.download);
+    diagnosticCount(record.upload) && diagnosticCount(record.download) &&
+    (record.error === undefined || typeof record.error === 'string');
 }
 function diagnosticTraffic(record: DiagnosticTraffic): boolean {
   return diagnosticObject(record) && typeof record.id === 'string' && record.id !== '' &&
@@ -191,6 +193,9 @@ export function parseDiagnosticConnections(text: string, runtime: DiagnosticRunt
     !diagnosticStrings(frame.closed) || frame.closed.some((id: string): boolean => id === '')) {
     throw new Error('diagnostics_invalid_data');
   }
+  for (const record of frame.live) { if (record.error === undefined) { record.error = ''; } }
+  for (const record of frame.recent) { if (record.error === undefined) { record.error = ''; } }
+  for (const record of frame.opened) { if (record.error === undefined) { record.error = ''; } }
   return frame;
 }
 
@@ -400,6 +405,13 @@ export async function closeDiagnosticConnections(filesDir: string, runtime: Diag
   const body: DiagnosticActionBody = { expectedBootId: runtime.bootId,
     expectedConfigRevision: runtime.configRevision, scope: scope, id: id };
   try { await call(filesDir, http.RequestMethod.POST, '/arkclash/diagnostics/connections/close', JSON.stringify(body)); }
+  catch (error) { throw new Error(diagnosticError(error as Object)); }
+}
+
+export async function clearDiagnosticConnections(filesDir: string, runtime: DiagnosticRuntime): Promise<void> {
+  if (!validDiagnosticRuntime(runtime)) { throw new Error('diagnostics_invalid_request'); }
+  const body: DiagnosticActionBody = { expectedBootId: runtime.bootId, expectedConfigRevision: runtime.configRevision };
+  try { await call(filesDir, http.RequestMethod.POST, '/arkclash/diagnostics/connections/clear', JSON.stringify(body)); }
   catch (error) { throw new Error(diagnosticError(error as Object)); }
 }
 

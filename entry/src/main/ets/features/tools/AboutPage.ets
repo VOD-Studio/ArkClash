@@ -472,7 +472,8 @@ export struct AboutPage {
                     .layoutWeight(1)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text(item.license)
+                  // 生成脚本取不到许可证时写空串，显示为占位而不是留空。
+                  Text(item.license !== '' ? item.license : '—')
                     .fontFamily('monospace')
                     .fontSize(12)
                     .fontColor($r('sys.color.font_secondary'))

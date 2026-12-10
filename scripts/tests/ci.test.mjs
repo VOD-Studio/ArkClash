@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CHANGES_PY = path.join(ROOT, 'scripts/ci/changes.py');
 const FORMAT_NOTES_PY = path.join(ROOT, 'scripts/ci/format-release-notes.py');
 const NOTIFY_TG_PY = path.join(ROOT, 'scripts/ci/notify-telegram.py');
+const OVERRIDE_VER_PY = path.join(ROOT, 'scripts/ci/override-release-version.py');
+const GEN_ABOUT_DATA_MJS = path.join(ROOT, 'scripts/tools/gen-about-data.mjs');
 
 function runChanges(files) {
   const stdout = execFileSync('python3', [CHANGES_PY, '--files', ...files], {
@@ -271,4 +273,152 @@ test('notify-telegram.py 裁掉折叠技术明细、转义 HTML 并支持话题�
     website: false,
     deps: false,
   });
+});
+
+test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--strict 模式在拉取失败时报错', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-about-'));
+  try {
+    const seed = {
+      generatedAt: '2026-12-05',
+      totalCommits: 10,
+      totalIssues: 98,
+      milestones: [],
+      code: [{ name: 'mizuki', count: 10, color: '#F59E0B', firstAt: '2026-11-07', login: 'xunrua' }],
+      issues: [{ name: 'xunrua', count: 80, color: '#F59E0B', login: 'xunrua', firstAt: '2026-11-07' }],
+    };
+    writeFileSync(path.join(dir, 'contributors.json'), JSON.stringify(seed, null, 2) + '\n', 'utf8');
+
+    // 使用不存在的仓库触发 gh 失败，验证本地非严格模式不会清空已有 issues 与 login。
+    const offlineEnv = { ...process.env, GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test', GH_HOST: '127.0.0.1:1' };
+    execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--out-dir', dir], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: offlineEnv,
+    });
+    const merged = JSON.parse(readFileSync(path.join(dir, 'contributors.json'), 'utf8'));
+    assert.ok(merged.totalCommits > 100);
+    assert.equal(merged.totalIssues, 98);
+    assert.deepEqual(merged.issues, seed.issues);
+    assert.equal(merged.code.find((entry) => entry.name === 'mizuki')?.login, 'xunrua');
+
+    // 许可证列只能是许可证标识或空串，不能把 go.mod / oh-package.json5 里的版本号当成许可证。
+    const oss = JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'), 'utf8'));
+    assert.ok(oss.length > 4);
+    for (const item of oss) {
+      assert.doesNotMatch(item.license, /^[\^~]?v?\d/, `${item.name} 的许可证被写成了版本号：${item.license}`);
+    }
+    assert.equal(oss.find((item) => item.name === 'github.com/miekg/dns')?.license, 'BSD-3-Clause');
+
+    assert.throws(
+      () =>
+        execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--strict', '--out-dir', dir], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          env: offlineEnv,
+          stdio: 'pipe',
+        }),
+      /拉取 GitHub/
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('override-release-version.py 精确改写发版 PR 文件与标题正文并保留历史版本段', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-ver-'));
+  try {
+    mkdirSync(path.join(dir, 'AppScope'), { recursive: true });
+    writeFileSync(path.join(dir, '.release-please-manifest.json'), '{\n  ".": "0.8.0"\n}\n', 'utf8');
+    writeFileSync(
+      path.join(dir, 'AppScope/app.json5'),
+      '{\n  "app": {\n    "versionName": "0.8.0", // x-release-please-version\n  }\n}\n',
+      'utf8'
+    );
+    writeFileSync(
+      path.join(dir, 'CHANGELOG.md'),
+      [
+        '# Changelog',
+        '',
+        '## [0.8.0](https://github.com/VOD-Studio/ArkClash/compare/v0.7.0...v0.8.0) (2026-12-10)',
+        '',
+        '### 新增功能',
+        '',
+        '* 示例改动',
+        '',
+        '## [0.7.0](https://github.com/VOD-Studio/ArkClash/compare/v0.6.9...v0.7.0) (2026-12-08)',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+    const bodyIn = path.join(dir, 'body-in.md');
+    const bodyOut = path.join(dir, 'body-out.md');
+    const metaOut = path.join(dir, 'meta.json');
+    writeFileSync(
+      bodyIn,
+      ':robot: I have created a release *beep* *boop*\n---\n\n\n## [0.8.0](https://github.com/VOD-Studio/ArkClash/compare/v0.7.0...v0.8.0) (2026-12-10)\n\n* 示例改动\n',
+      'utf8'
+    );
+
+    execFileSync(
+      'python3',
+      [
+        OVERRIDE_VER_PY,
+        '--version',
+        'v0.7.1',
+        '--root',
+        dir,
+        '--pr-title',
+        'chore(main): release 0.8.0',
+        '--pr-body-in',
+        bodyIn,
+        '--pr-body-out',
+        bodyOut,
+        '--meta-out',
+        metaOut,
+      ],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+
+    const meta = JSON.parse(readFileSync(metaOut, 'utf8'));
+    assert.deepEqual(meta, {
+      oldVersion: '0.8.0',
+      newVersion: '0.7.1',
+      changed: true,
+      prTitle: 'chore(main): release 0.7.1',
+    });
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, '.release-please-manifest.json'), 'utf8')), { '.': '0.7.1' });
+    assert.match(readFileSync(path.join(dir, 'AppScope/app.json5'), 'utf8'), /"versionName": "0\.7\.1", \/\/ x-release-please-version/);
+    const changelog = readFileSync(path.join(dir, 'CHANGELOG.md'), 'utf8');
+    assert.match(changelog, /## \[0\.7\.1\]\(https:\/\/github\.com\/VOD-Studio\/ArkClash\/compare\/v0\.7\.0\.\.\.v0\.7\.1\) \(2026-12-10\)/);
+    assert.match(changelog, /## \[0\.7\.0\]\(https:\/\/github\.com\/VOD-Studio\/ArkClash\/compare\/v0\.6\.9\.\.\.v0\.7\.0\)/);
+    assert.match(readFileSync(bodyOut, 'utf8'), /## \[0\.7\.1\]\(.*compare\/v0\.7\.0\.\.\.v0\.7\.1\)/);
+
+    // 同版本再次执行应为 no-op（changed=false）。
+    execFileSync('python3', [OVERRIDE_VER_PY, '--version', '0.7.1', '--root', dir, '--meta-out', metaOut], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(readFileSync(metaOut, 'utf8')).changed, false);
+
+    // 非法版本号应被拒绝。
+    assert.throws(
+      () => execFileSync('python3', [OVERRIDE_VER_PY, '--version', 'bad version', '--root', dir], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }),
+      /版本号不合法/
+    );
+
+    // changes.py 将 override-release-version.py 归为轻量 CI 脚本，不触发 HAP 重编。
+    assert.deepEqual(runChanges(['scripts/ci/override-release-version.py']), {
+      core: false,
+      ui: false,
+      build: false,
+      website: false,
+      deps: false,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

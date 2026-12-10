@@ -40,18 +40,19 @@ type Identity struct {
 }
 
 type Item struct {
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	VehicleType string `json:"vehicleType"`
-	Count       int    `json:"count"`
-	UpdatedAt   int64  `json:"updatedAt"`
-	Behavior    string `json:"behavior,omitempty"`
-	Format      string `json:"format,omitempty"`
-	Updatable   bool   `json:"updatable"`
-	Replaceable bool   `json:"replaceable"`
-	Phase       string `json:"phase"`
-	Outcome     string `json:"outcome"`
-	Error       string `json:"error"`
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	VehicleType     string `json:"vehicleType"`
+	Count           int    `json:"count"`
+	UpdatedAt       int64  `json:"updatedAt"`
+	IntervalSeconds int64  `json:"intervalSeconds,omitempty"`
+	Behavior        string `json:"behavior,omitempty"`
+	Format          string `json:"format,omitempty"`
+	Updatable       bool   `json:"updatable"`
+	Replaceable     bool   `json:"replaceable"`
+	Phase           string `json:"phase"`
+	Outcome         string `json:"outcome"`
+	Error           string `json:"error"`
 }
 
 type Snapshot struct {
@@ -93,6 +94,10 @@ type replaceableProvider interface {
 
 type updatedAtProvider interface {
 	ArkClashUpdatedAt() time.Time
+}
+
+type intervalProvider interface {
+	ArkClashInterval() time.Duration
 }
 
 type ruleFormatProvider interface {
@@ -354,6 +359,15 @@ func updatedMillis(item any) int64 {
 	return 0
 }
 
+func intervalSeconds(item any) int64 {
+	if scheduled, ok := item.(intervalProvider); ok {
+		if d := scheduled.ArkClashInterval(); d > 0 {
+			return int64(d / time.Second)
+		}
+	}
+	return 0
+}
+
 func (m *manager) rebuildSnapshotLocked() *Snapshot {
 	m.revision++
 	items := make([]Item, 0, len(m.proxyProviders)+len(m.ruleProviders))
@@ -369,16 +383,17 @@ func (m *manager) rebuildSnapshotLocked() *Snapshot {
 			outcome = "none"
 		}
 		items = append(items, Item{
-			Kind:        "proxy",
-			Name:        name,
-			VehicleType: vehicleString(vt),
-			Count:       item.Count(),
-			UpdatedAt:   updatedMillis(item),
-			Updatable:   vt == P.HTTP,
-			Replaceable: vt == P.HTTP || vt == P.File,
-			Phase:       phase,
-			Outcome:     outcome,
-			Error:       state.errCode,
+			Kind:            "proxy",
+			Name:            name,
+			VehicleType:     vehicleString(vt),
+			Count:           item.Count(),
+			UpdatedAt:       updatedMillis(item),
+			IntervalSeconds: intervalSeconds(item),
+			Updatable:       vt == P.HTTP,
+			Replaceable:     vt == P.HTTP || vt == P.File,
+			Phase:           phase,
+			Outcome:         outcome,
+			Error:           state.errCode,
 		})
 	}
 	for name, item := range m.ruleProviders {
@@ -397,18 +412,19 @@ func (m *manager) rebuildSnapshotLocked() *Snapshot {
 			format = formatString(formatted.ArkClashFormat())
 		}
 		items = append(items, Item{
-			Kind:        "rule",
-			Name:        name,
-			VehicleType: vehicleString(vt),
-			Count:       item.Count(),
-			UpdatedAt:   updatedMillis(item),
-			Behavior:    behaviorString(item.Behavior()),
-			Format:      format,
-			Updatable:   vt == P.HTTP,
-			Replaceable: vt == P.HTTP || vt == P.File,
-			Phase:       phase,
-			Outcome:     outcome,
-			Error:       state.errCode,
+			Kind:            "rule",
+			Name:            name,
+			VehicleType:     vehicleString(vt),
+			Count:           item.Count(),
+			UpdatedAt:       updatedMillis(item),
+			IntervalSeconds: intervalSeconds(item),
+			Behavior:        behaviorString(item.Behavior()),
+			Format:          format,
+			Updatable:       vt == P.HTTP,
+			Replaceable:     vt == P.HTTP || vt == P.File,
+			Phase:           phase,
+			Outcome:         outcome,
+			Error:           state.errCode,
 		})
 	}
 	sort.Slice(items, func(i, j int) bool {

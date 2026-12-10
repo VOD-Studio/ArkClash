@@ -8,12 +8,14 @@ import { GeneralSettingsState, generalSettingsState } from '../../client/General
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { GeneralSettings } from '../../shared/GeneralSettings';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
 import { SettingsSection } from './SettingsSection';
@@ -100,6 +102,7 @@ export struct DnsOverridesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = true;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private settings: DnsOverrideSettings = cachedDnsOverrides ?? emptyDnsOverrides();
   @Local private loading: boolean = cachedDnsOverrides === undefined;
@@ -567,12 +570,15 @@ export struct DnsOverridesPage {
 
   @Builder
   AddedSections() {
-    ForEach(DNS_OVERRIDE_SECTIONS, (section: DnsOverrideSection) => {
-      if (this.fields(section, true).length > 0) {
-        SettingsSection({ heading: section.title, rows: (): void => this.AddedSectionRows(section) })
-          .transition(this.reduceMotion ? TransitionEffect.IDENTITY : TransitionEffect.OPACITY)
-      }
-    }, (section: DnsOverrideSection): string => section.fields[0].key)
+    Column({ space: 16 }) {
+      ForEach(DNS_OVERRIDE_SECTIONS, (section: DnsOverrideSection) => {
+        if (this.fields(section, true).length > 0) {
+          SettingsSection({ heading: section.title, rows: (): void => this.AddedSectionRows(section) })
+        }
+      }, (section: DnsOverrideSection): string => section.fields[0].key)
+    }
+    .width('100%')
+    .padding({ top: 16 })
   }
 
   @Builder
@@ -662,47 +668,74 @@ export struct DnsOverridesPage {
   @Builder
   Editor() {
     Scroll() {
-      Column({ space: 12 }) {
+      Column({ space: 14 }) {
+        SheetTitleBar({
+          heading: this.field?.label ?? 'DNS',
+          subheading: this.field?.kind === 'policy' ? $r('app.string.dns_override_policy_hint') :
+            this.field?.kind === 'list' ? $r('app.string.dns_override_list_hint') : '',
+          closable: !this.saving,
+          onClose: (): void => { this.editorShown = false; }
+        })
         if (this.field?.kind === 'choice') {
-          ForEach(this.field?.choices ?? [], (choice: string) => {
-            ListRow({ title: choice, chevron: false, value: this.draft === choice ? '✓' : '',
-              onTap: (): void => { if (this.field !== undefined) { this.commit(this.field, choice); } } })
-              .enabled(!this.saving)
-          }, (choice: string): string => choice)
+          Column() {
+            ForEach(this.field?.choices ?? [], (choice: string, index: number) => {
+              if (index > 0) {
+                Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+              }
+              ListRow({
+                title: choice,
+                chevron: false,
+                trailingIcon: this.draft === choice ? $r('sys.symbol.checkmark') : undefined,
+                onTap: (): void => { if (this.field !== undefined) { this.commit(this.field, choice); } }
+              })
+                .enabled(!this.saving)
+            }, (choice: string): string => choice)
+          }
+          .width('100%')
+          .backgroundColor(this.appStyle.palette.cardBackground)
+          .borderRadius(SHEET_CARD_RADIUS)
+          .clip(true)
         } else {
           if (this.field?.kind === 'text' || this.field?.kind === 'number') {
             TextInput({ text: this.draft, placeholder: this.textPlaceholder(this.field) })
+              .id('dns-override-field-input')
+              .defaultFocus(true)
               .type(this.field?.kind === 'number' ? InputType.Number : InputType.Normal)
               .maxLength(this.field?.kind === 'number' ? 10 : 320)
+              .fontFamily('monospace')
+              .fontSize(15)
+              .height(48)
+              .borderRadius(14)
+              .backgroundColor(this.appStyle.palette.cardBackground)
+              .caretColor(this.appStyle.palette.brand)
+              .onAppear((): void => {
+                this.getUIContext().getFocusController().requestFocus('dns-override-field-input');
+              })
               .onChange((text: string): void => { this.draft = text; this.editorError = ''; })
+              .onSubmit((): void => { this.saveEditor(); })
           } else {
-            Text(this.field?.kind === 'policy' ? $r('app.string.dns_override_policy_hint') :
-              $r('app.string.dns_override_list_hint')).fontSize(14).fontColor($r('sys.color.font_secondary'))
             TextArea({ text: this.draft })
-              .height(168)
+              .fontFamily('monospace')
+              .fontSize(14)
+              .height(180)
               .maxLength(40 * 1024)
+              .borderRadius(SHEET_CARD_RADIUS)
+              .backgroundColor(this.appStyle.palette.cardBackground)
+              .caretColor(this.appStyle.palette.brand)
               .onChange((text: string): void => { this.draft = text; this.editorError = ''; })
           }
-          Row({ space: 12 }) {
-            Button($r('app.string.action_cancel'))
-              .buttonStyle(ButtonStyleMode.NORMAL)
-              .layoutWeight(1)
-              .enabled(!this.saving)
-              .onClick((): void => { this.editorShown = false; })
-            Button() {
-              Row({ space: 8 }) {
-                if (this.saving) {
-                  LoadingProgress().width(18).height(18).color(this.appStyle.palette.onBrand)
-                }
-                Text($r('app.string.action_save')).fontFamily(this.appStyle.fontFamily)
-                  .fontColor(this.appStyle.palette.onBrand)
-              }
-            }
-            .height(40)
-            .layoutWeight(1)
-            .enabled(!this.saving)
-            .accessibilityText($r('app.string.action_save'))
-            .onClick((): void => this.saveEditor())
+          Row({ space: 10 }) {
+            SecondaryButton({
+              label: $r('app.string.action_cancel'),
+              available: !this.saving,
+              onPress: (): void => { this.editorShown = false; }
+            }).layoutWeight(1)
+            PrimaryButton({
+              label: $r('app.string.action_save'),
+              busy: this.saving,
+              available: !this.saving,
+              onPress: (): void => this.saveEditor()
+            }).layoutWeight(1)
           }
           .width('100%')
         }
@@ -712,10 +745,16 @@ export struct DnsOverridesPage {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 24 })
+      .padding({
+        left: PAGE_GUTTER,
+        right: PAGE_GUTTER,
+        top: 20,
+        bottom: this.field?.kind === 'text' || this.field?.kind === 'number' ?
+          sheetKeyboardBottom(this.getUIContext(), this.insets) : 24
+      })
     }
     .width('100%')
-    .height('100%')
+    .height(this.field?.kind === 'list' || this.field?.kind === 'policy' ? '100%' : undefined)
     .align(Alignment.Top)
     .nestedScroll(SHEET_NESTED_SCROLL)
   }
@@ -865,7 +904,7 @@ export struct DnsOverridesPage {
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
-        SymbolIcon({ symbol: this.moreOpen ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'), iconSize: 15, iconColor: $r('sys.color.icon_secondary') })
+        ExpandChevron({ expanded: this.moreOpen, reduceMotion: this.reduceMotion, iconSize: 15 })
       }
       .width('100%')
       .constraintSize({ minHeight: 54 })
@@ -889,11 +928,16 @@ export struct DnsOverridesPage {
         .fontColor($r('sys.color.font_primary'))
         .width('100%')
       TextInput({ text: this.serverDraft, placeholder: 'https://dns.alidns.com/dns-query' })
+        .id('dns-override-server-input')
+        .defaultFocus(true)
         .fontFamily('monospace')
         .fontSize(14)
         .height(46)
         .borderRadius(12)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onAppear((): void => {
+          this.getUIContext().getFocusController().requestFocus('dns-override-server-input');
+        })
         .onChange((value: string): void => {
           this.serverDraft = value;
           this.serverError = '';
@@ -939,7 +983,10 @@ export struct DnsOverridesPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
@@ -1019,14 +1066,17 @@ export struct DnsOverridesPage {
             SettingsSection({
               rows: (): void => this.HostsAndSystemRows()
             })
-            SettingsSection({
-              rows: (): void => this.MoreOverridesHeader()
-            })
-            InlineExpand({
-              expanded: this.moreOpen,
-              reduceMotion: this.reduceMotion,
-              content: (): void => this.AddedSections()
-            })
+            Column() {
+              SettingsSection({
+                rows: (): void => this.MoreOverridesHeader()
+              })
+              InlineExpand({
+                expanded: this.moreOpen,
+                reduceMotion: this.reduceMotion,
+                content: (): void => this.AddedSections()
+              })
+            }
+            .width('100%')
           }
           Text($r('app.string.dns_override_description'))
             .fontFamily(this.appStyle.fontFamily)
@@ -1067,16 +1117,18 @@ export struct DnsOverridesPage {
         Column()
           .bindSheet($$this.editorShown, this.Editor, {
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            title: { title: this.field?.label ?? 'DNS' },
-            height: this.field?.kind === 'list' || this.field?.kind === 'policy' ? SheetSize.LARGE : SheetSize.MEDIUM,
-            preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
+            height: this.field?.kind === 'list' || this.field?.kind === 'policy' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM, showClose: false,
+            keyboardAvoidMode: this.field?.kind === 'text' || this.field?.kind === 'number' ?
+              SheetKeyboardAvoidMode.NONE : SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+            systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           })
         Column()
           .bindSheet($$this.serverSheetOpen, this.AddServerSheet, {
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
-            keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
             systemMaterial: this.appStyle.sheetMaterial(),
             backgroundColor: this.appStyle.palette.cardBackground
           })
