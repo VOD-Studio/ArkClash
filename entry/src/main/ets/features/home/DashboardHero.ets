@@ -4,7 +4,6 @@ import { curves, display } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { NodeTagChip } from '../../components/NodeTagChip';
-import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
 import { getMainGroup, GroupSummary } from '../../client/Controller';
@@ -209,9 +208,13 @@ export struct DashboardHero {
     }
   }
 
-  private failed(): boolean {
-    return (this.conn.connectFailed || this.conn.forward === 'failed') && !this.conn.connected && !this.conn.busy &&
-      !this.cleanupPending() && this.conn.hostState !== 'unknown';
+  @Monitor('conn.backgroundConnectFailureId')
+  onBackgroundConnectFailure(): void {
+    if (!this.appeared || !this.visible || this.conn.backgroundConnectFailureId <= 0) {
+      return;
+    }
+    this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
+      $r('app.string.dash_vpn_connect_failed')));
   }
 
   private statusText(): ResourceStr {
@@ -233,15 +236,11 @@ export struct DashboardHero {
     if (this.conn.forward === 'preparing' || this.conn.state === ConnectionState.Connecting) {
       return $r('app.string.status_connecting');
     }
-    return this.failed() ? $r('app.string.dash_connect_failed') : $r('app.string.status_disconnected');
+    return $r('app.string.status_disconnected');
   }
 
   private statusColor(): ResourceColor {
-    if (this.failed()) {
-      return $r('app.color.status_error');
-    }
-    if (this.cleanupPending() || this.conn.forward === 'failed' ||
-      (this.conn.hostState === 'unknown' && !this.conn.busy)) {
+    if (this.cleanupPending() || (this.conn.hostState === 'unknown' && !this.conn.busy)) {
       return $r('app.color.warning');
     }
     if (this.conn.connected) {
@@ -255,9 +254,6 @@ export struct DashboardHero {
     if ((this.cleanupPending() || this.conn.hostState === 'unknown') &&
       this.conn.state !== ConnectionState.Disconnecting) {
       this.toggleRun();
-    } else if (this.conn.error !== '') {
-      this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
-        $r('app.string.dash_runtime_error')));
     }
   }
 
@@ -280,12 +276,12 @@ export struct DashboardHero {
     return this.conn.mode === 'direct' ? DIRECT_OPACITY : 1;
   }
 
-  // 已连接显示时长；未连接和切换中显示节点的地区和协议；失败时让位给重试。
+  // 已连接显示时长；未连接和切换中显示节点的地区和协议。
   private statusDetail(): string {
     if (this.conn.connected && this.conn.connectedAt > 0) {
       return heroUptime(this.clock - this.conn.connectedAt);
     }
-    if (this.failed() || this.group === undefined) {
+    if (this.group === undefined) {
       return '';
     }
     const detail = [nodeRegionName(this.group.node), this.group.type]
@@ -471,40 +467,27 @@ export struct DashboardHero {
                 .maxLines(1)
             }
             .flexShrink(0)
+            .alignItems(VerticalAlign.Center)
             .onClick((): void => { this.statusTap(); })
             .accessibilityGroup(true)
-            .accessibilityDescription(this.conn.error === '' ? '' : uiResourceText(this.getUIContext(),
-              homeRunFailureMessage(this.conn.error, this.cleanupPending(), $r('app.string.dash_runtime_error'))))
-            if (this.failed()) {
-              Text($r('app.string.dash_retry'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .lineHeight(18)
-                .height(18)
-                .fontWeight(600)
-                .fontColor(this.appStyle.palette.brand)
-                .padding({ left: 2, right: 2, top: 4, bottom: 4 })
-                .margin({ top: -4, bottom: -4 })
-                .onClick((): void => { if (this.canToggle()) { this.toggleRun(); } })
-            } else {
-              // 已连接时是时长：给固定最小宽度，秒数变化不会推着后面的倍率标签左右抖。
-              Text(this.statusDetail())
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13)
-                .lineHeight(18)
-                .height(18)
-                .fontColor($r('sys.color.font_secondary'))
-                .fontFeature('"tnum" on')
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ minWidth: this.conn.connected ? UPTIME_MIN_WIDTH : 0 })
-                .flexShrink(1)
-            }
+            // 已连接时是时长：给固定最小宽度，秒数变化不会推着后面的倍率标签左右抖。
+            Text(this.statusDetail())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .lineHeight(18)
+              .height(18)
+              .fontColor($r('sys.color.font_secondary'))
+              .fontFeature('"tnum" on')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ minWidth: this.conn.connected ? UPTIME_MIN_WIDTH : 0 })
+              .flexShrink(1)
             if (this.nodeParts().tag !== '') {
               NodeTagChip({ tag: this.nodeParts().tag, multiplier: this.nodeParts().multiplier, vertical: 2 })
             }
           }
           .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
           .clip(true)
           this.LatencyPill()
         }
@@ -621,7 +604,7 @@ export struct DashboardHero {
         DashboardMask({
           power: this.power(),
           stale: this.conn.connected && this.stats.stale,
-          failed: this.failed(),
+          failedTrigger: this.conn.connectFailureId,
           motionEnabled: this.motionEnabled,
           interactive: this.canToggle(),
           maskWidth: this.maskWidth(),

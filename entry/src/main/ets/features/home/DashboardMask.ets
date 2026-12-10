@@ -9,6 +9,8 @@ import {
 // 失败时的晃动：每帧 [位移, 时长]，对应设计稿 550ms 的关键帧。
 const SHAKE_FRAMES: number[][] = [[-7, 83], [6, 83], [-4, 83], [3, 83], [-1, 83], [0, 135]];
 const SHAKE_DELAY = 150;
+// 失败描边闪红时长，略长于延迟加晃动总耗时，结束后回到常态描边。
+const FAILED_RIM_MS = 750;
 // 液体容器高 152（设计坐标），未连接沉到眼罩下方，连接中半满，已连接把波浪推出上沿。
 const LIQUID_HEIGHT = 152;
 const LIQUID_BODY_TOP = 15;
@@ -74,8 +76,8 @@ export struct DashboardMask {
   @Param stale: boolean = false;
   @Param motionEnabled: boolean = false;
   @Param interactive: boolean = true;
-  // 连接失败：描边转红并左右轻晃一下。
-  @Param failed: boolean = false;
+  // 连接失败递增序号：触发一次短暂红边与左右轻晃，不常驻红框。
+  @Param failedTrigger: number = 0;
   @Param maskWidth: number = 304;
   @Param label: Resource = $r('app.string.action_connect');
   // 冷启动首次显示首页时为 true：笔触、刻痕和鼻子从未出现状态过渡到当前状态。
@@ -89,10 +91,39 @@ export struct DashboardMask {
   @Local private pixels: number = 1;
   @Local private drawn: boolean = true;
   @Local private shift: number = 0;
+  @Local private rimAlert: boolean = false;
+  private mounted: boolean = false;
+  private rimTimer: number = -1;
 
-  @Monitor('failed')
+  private clearRimTimer(): void {
+    if (this.rimTimer !== -1) {
+      clearTimeout(this.rimTimer);
+      this.rimTimer = -1;
+    }
+  }
+
+  @Monitor('power')
+  onPowerChange(): void {
+    if (this.power !== 'off') {
+      this.clearRimTimer();
+      this.rimAlert = false;
+    }
+  }
+
+  @Monitor('failedTrigger')
   shake(): void {
-    if (!this.failed || !this.motionEnabled) {
+    if (this.failedTrigger <= 0 || !this.mounted) {
+      return;
+    }
+    this.clearRimTimer();
+    this.rimAlert = true;
+    this.rimTimer = setTimeout((): void => {
+      this.rimTimer = -1;
+      if (this.mounted) {
+        this.rimAlert = false;
+      }
+    }, FAILED_RIM_MS);
+    if (!this.motionEnabled) {
       return;
     }
     const frames: KeyframeState[] = SHAKE_FRAMES.map((frame: number[]): KeyframeState => ({
@@ -102,8 +133,14 @@ export struct DashboardMask {
   }
 
   aboutToAppear(): void {
+    this.mounted = true;
     this.drawn = !this.entering;
     this.updatePaths();
+  }
+
+  aboutToDisappear(): void {
+    this.mounted = false;
+    this.clearRimTimer();
   }
 
   private swooshShown(): boolean {
@@ -319,7 +356,7 @@ export struct DashboardMask {
       Path()
         .commands(this.outlinePath)
         .fillOpacity(0)
-        .stroke(this.failed ? $r('app.color.mask_rim_failed') : this.base.rim)
+        .stroke(this.rimAlert ? $r('app.color.mask_rim_failed') : this.base.rim)
         .strokeWidth(`${this.pixels}px`)
         .width(this.maskWidth)
         .height(MASK_VIEW_HEIGHT * this.unit())
