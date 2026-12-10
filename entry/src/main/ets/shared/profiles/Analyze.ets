@@ -16,6 +16,9 @@ export interface SummaryGroup {
 export interface ProfileSummary {
   groups: SummaryGroup[];
   proxies: number; // 配置里直接写的节点数，不含 proxy-providers
+  rules?: number; // 顶层 rules 数组条数
+  ruleProviders?: number; // rule-providers 定义数量
+  proxyProviders?: number; // proxy-providers 定义数量
   nodes?: SummaryProxy[];
   revision?: string;
 }
@@ -135,9 +138,14 @@ export function analyzeText(text: string): AnalyzeResult {
       }
     }
   }
+  const rawRules = root['rules'];
+  const rawRuleProviders = root['rule-providers'];
   const summary: ProfileSummary = {
     groups: groups,
     proxies: nodes.length,
+    rules: Array.isArray(rawRules) ? (rawRules as Object[]).length : 0,
+    ruleProviders: isRecord(rawRuleProviders) ? Object.keys(rawRuleProviders as Record<string, Object>).length : 0,
+    proxyProviders: isRecord(providers) ? Object.keys(providers as Record<string, Object>).length : 0,
     nodes: nodes
   };
   return { error: '', summary: JSON.stringify(summary) };

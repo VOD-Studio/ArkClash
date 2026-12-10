@@ -2310,3 +2310,30 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.equal(dismissed, 1);
   assert.equal(page.sortDiscardRequested, false);
 });
+
+test('analyzeText 统计顶层规则数与 proxy/rule providers 数量', () => {
+  const { analyzeText } = load(path.join(etsDir, 'shared/profiles/Analyze.ets'));
+  const yaml = [
+    'proxies:',
+    '  - { name: HK, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: p }',
+    'proxy-providers:',
+    '  sub-a: { type: http, url: https://a.example/p.yaml, path: ./a.yaml, interval: 3600 }',
+    'rule-providers:',
+    '  cn: { type: http, behavior: domain, url: https://a.example/cn.yaml, path: ./cn.yaml, interval: 86400 }',
+    '  ads: { type: http, behavior: domain, url: https://a.example/ads.yaml, path: ./ads.yaml }',
+    'proxy-groups:',
+    '  - { name: Proxy, type: select, proxies: [HK] }',
+    'rules:',
+    '  - RULE-SET,ads,REJECT',
+    '  - RULE-SET,cn,DIRECT',
+    '  - MATCH,Proxy'
+  ].join('\n');
+  const result = analyzeText(yaml);
+  assert.equal(result.error, '');
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.proxies, 1);
+  assert.equal(summary.groups.length, 1);
+  assert.equal(summary.rules, 3);
+  assert.equal(summary.ruleProviders, 2);
+  assert.equal(summary.proxyProviders, 1);
+});

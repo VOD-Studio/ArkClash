@@ -15,7 +15,7 @@ import {
   ProfileRecord, readListAsync, removeProfileFile, SubscriptionRecord, withProfileStorage,
   withProfileTask, writeList, writeProfileText, yamlPath
 } from '../../shared/profiles/Store';
-import { analyze, ProfileSummary, readSummary } from '../../shared/profiles/Summary';
+import { analyze, ProfileSummary, readSummary, writeSummary } from '../../shared/profiles/Summary';
 import { commitCandidate, downloadNewSubscription, ProfileCandidateChange, UpdateEnv, UpdateOutcome,
   UpdateScheduler } from '../../shared/profiles/Updater';
 import { parseProfileLinks, readSourceText, removeSavedProfile, saveProfileEdit, saveProfileOrder } from './ProfileActions';
@@ -486,7 +486,21 @@ export class ProfileStore {
 
   async profileSummary(id: string): Promise<ProfileSummary | undefined> {
     await this.ensureLoaded();
-    return await readSummary(this.filesDir, id);
+    const cached = await readSummary(this.filesDir, id);
+    if (cached !== undefined && cached.rules !== undefined) {
+      return cached;
+    }
+    // 兼容升级前生成的旧摘要：缺少规则与集合计数时在 TaskPool 重算并回写缓存。
+    const fresh = await analyze(yamlPath(this.filesDir, id));
+    if (fresh.error === '' && fresh.summary !== '') {
+      await writeSummary(this.filesDir, id, fresh.summary).catch((): void => {});
+      const parsed = JSON.parse(fresh.summary) as ProfileSummary;
+      if (this.summaryProfile === id) {
+        this.summary = parsed;
+      }
+      return parsed;
+    }
+    return cached;
   }
 
   private async ensureLoaded(): Promise<void> {

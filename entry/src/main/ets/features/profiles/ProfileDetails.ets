@@ -1,6 +1,13 @@
+import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { curves } from '@kit.ArkUI';
+import { Connection, connection } from '../../client/Connection';
+import { ControllerSocket } from '../../client/ControllerSocket';
+import {
+  getRuntimeProviders, parseRuntimeProvidersEvent, RuntimeProviderItem, RuntimeProvidersSnapshot,
+  runtimeProviderError, runtimeProviderKey, updateRuntimeProvider
+} from '../../client/RuntimeProviders';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { formatBytes, formatDate, formatDateTime, splitBytes } from '../../components/Format';
 import { PAGE_GUTTER } from '../../components/Theme';
@@ -10,6 +17,7 @@ import { ProfileSummary } from '../../shared/profiles/Summary';
 import { DETAIL_CARD_RADIUS, DetailAction, DetailChip, DetailInfoRow, DetailMeter, DetailStat,
   DetailTone } from './ProfileDetailParts';
 import { describeError } from './ProfileErrors';
+import { ProfileProvidersCard } from './ProfileProvidersCard';
 import { ProfileItem, ProfileStore } from './Profiles';
 import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -29,6 +37,7 @@ const SECTION_TRANSITION: TransitionEffect = TransitionEffect.OPACITY
 @ComponentV2
 export struct ProfileDetails {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private conn: Connection = connection;
   @Param @Require store: ProfileStore;
   @Param @Require item: ProfileItem;
   @Param runtimePreviewAvailable: boolean = false;
@@ -36,6 +45,10 @@ export struct ProfileDetails {
   @Event onRuntimePreview: () => void = (): void => {};
   @Local details: ProfileSummary | undefined = undefined;
   @Local detailsLoading: boolean = true;
+  @Local providers: RuntimeProviderItem[] = [];
+  @Local providersLoading: boolean = false;
+  @Local batchUpdating: boolean = false;
+  @Local updatingKeys: string[] = [];
   @Local sourceShown: boolean = false;
   @Local sourceText: string = '';
   @Local loadingSource: boolean = false;
@@ -46,6 +59,12 @@ export struct ProfileDetails {
   @Local clock: number = Date.now();
   private visible: boolean = true;
   private copyTimer: number = -1;
+  private providerSocket: ControllerSocket | undefined = undefined;
+  private providersBootId: string = '';
+  private providersConfigRev: number = 0;
+  private providersRev: number = -1;
+  private providersFetchSeq: number = 0;
+  private summarySeq: number = 0;
   private readonly copyEffect: ReplaceSymbolEffect = new ReplaceSymbolEffect(EffectScope.WHOLE);
   private readonly numeric: NumericTextTransition =
     new NumericTextTransition({ flipDirection: FlipDirection.UP, enableBlur: true });
@@ -59,20 +78,233 @@ export struct ProfileDetails {
     // 减弱动态时首帧就是终态，不播入场。
     this.entered = this.reduceMotion;
     accessibility.onAnimationReduceStateChange(this.reductionListener);
-    this.store.profileSummary(this.item.id).then((summary: ProfileSummary | undefined): void => {
-      if (this.visible) { this.details = summary; this.detailsLoading = false; }
-    }).catch((error: Error): void => {
-      if (this.visible) { this.detailsLoading = false; }
-      this.toastFailure(errorString(error));
-    });
+    this.loadSummary();
+    this.syncProviders();
   }
 
   aboutToDisappear(): void {
     this.visible = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
+    this.stopProviders();
     if (this.copyTimer !== -1) {
       clearTimeout(this.copyTimer);
       this.copyTimer = -1;
+    }
+  }
+
+  private filesDir(): string {
+    return (this.getUIContext().getHostContext() as common.UIAbilityContext).filesDir;
+  }
+
+  private loadSummary(): void {
+    const seq = ++this.summarySeq;
+    const targetId = this.item.id;
+    this.store.profileSummary(targetId).then((summary: ProfileSummary | undefined): void => {
+      if (this.visible && seq === this.summarySeq && this.item.id === targetId) {
+        this.details = summary;
+        this.detailsLoading = false;
+      }
+    }).catch((error: Error): void => {
+      if (this.visible && seq === this.summarySeq) {
+        this.detailsLoading = false;
+      }
+      this.toastFailure(errorString(error));
+    });
+  }
+
+  @Computed
+  get isRunningProfile(): boolean {
+    return this.conn.coreReady && !this.conn.busy && this.store.running === this.item.id && this.conn.bootId !== '';
+  }
+
+  @Monitor('item.id')
+  onItemChanged(): void {
+    if (!this.visible) { return; }
+    this.detailsLoading = true;
+    this.loadSummary();
+    this.syncProviders();
+  }
+
+  @Monitor('conn.coreReady', 'conn.connected', 'conn.busy', 'conn.bootId', 'conn.configRevision', 'store.running')
+  syncProviders(): void {
+    if (!this.visible || !this.isRunningProfile) {
+      this.stopProviders();
+      return;
+    }
+    const bootId = this.conn.bootId;
+    const configRev = this.conn.configRevision;
+    const changed = this.providersBootId !== bootId || this.providersConfigRev !== configRev;
+    if (changed) {
+      this.providersBootId = bootId;
+      this.providersConfigRev = configRev;
+      this.providersRev = -1;
+      this.providers = [];
+      this.updatingKeys = [];
+      this.batchUpdating = false;
+      this.providersLoading = true;
+    }
+    if (this.providerSocket === undefined) {
+      this.providerSocket = new ControllerSocket('/arkclash/providers/events', (text: string): void => {
+        try {
+          this.applyProvidersSnapshot(parseRuntimeProvidersEvent(text));
+        } catch (_error) {
+          // 忽略无法识别的事件帧，等下一次快照或手动刷新同步。
+        }
+      });
+    }
+    this.providerSocket.start(this.filesDir());
+    if (changed || this.providersRev < 0) {
+      const seq = ++this.providersFetchSeq;
+      getRuntimeProviders(this.filesDir()).then((snapshot: RuntimeProvidersSnapshot): void => {
+        if (this.visible && seq === this.providersFetchSeq) {
+          this.applyProvidersSnapshot(snapshot);
+        }
+      }).catch((): void => {
+        if (this.visible && seq === this.providersFetchSeq) {
+          this.providersLoading = false;
+        }
+      });
+    }
+  }
+
+  private stopProviders(): void {
+    this.providersFetchSeq++;
+    if (this.providerSocket !== undefined) {
+      this.providerSocket.stop();
+      this.providerSocket = undefined;
+    }
+    this.providersBootId = '';
+    this.providersConfigRev = 0;
+    this.providersRev = -1;
+    this.providers = [];
+    this.providersLoading = false;
+    this.updatingKeys = [];
+    this.batchUpdating = false;
+  }
+
+  private applyProvidersSnapshot(snapshot: RuntimeProvidersSnapshot): void {
+    if (!this.visible || !this.isRunningProfile) { return; }
+    if (snapshot.bootId !== this.conn.bootId || snapshot.configRevision !== this.conn.configRevision) {
+      return;
+    }
+    if (snapshot.profile !== this.item.id) {
+      return;
+    }
+    if (snapshot.revision < this.providersRev) {
+      return;
+    }
+    this.providersRev = snapshot.revision;
+    this.providers = snapshot.items;
+    this.providersLoading = false;
+    this.clock = Date.now();
+  }
+
+  private setUpdatingKey(key: string, busy: boolean): void {
+    const exists = this.updatingKeys.includes(key);
+    if (busy && !exists) {
+      this.updatingKeys = [...this.updatingKeys, key];
+    } else if (!busy && exists) {
+      this.updatingKeys = this.updatingKeys.filter((item: string): boolean => item !== key);
+    }
+  }
+
+  private providerErrorMessage(code: string): ResourceStr {
+    switch (code) {
+      case 'provider_unavailable': return $r('app.string.provider_err_unavailable');
+      case 'provider_stale_config': return $r('app.string.provider_err_stale_config');
+      case 'provider_not_found': return $r('app.string.provider_err_not_found');
+      case 'provider_not_updatable': return $r('app.string.provider_err_not_updatable');
+      case 'provider_not_replaceable': return $r('app.string.provider_err_not_replaceable');
+      case 'provider_busy': return $r('app.string.provider_err_busy');
+      case 'provider_invalid_content': return $r('app.string.provider_err_invalid_content');
+      case 'provider_timeout': return $r('app.string.provider_err_timeout');
+      case 'provider_io': return $r('app.string.provider_err_io');
+      default: return $r('app.string.provider_err_update_failed');
+    }
+  }
+
+  private async refreshProfile(): Promise<void> {
+    if (!this.item.isSubscription || this.item.updating) { return; }
+    const failure = await this.store.update(this.item.id);
+    if (!this.visible) { return; }
+    if (failure !== undefined) {
+      this.toastFailure(failure);
+      return;
+    }
+    this.clock = Date.now();
+    this.loadSummary();
+    this.toast($r('app.string.profile_updated_toast'));
+  }
+
+  private async refreshProvider(item: RuntimeProviderItem): Promise<void> {
+    if (!item.updatable) { return; }
+    if (!this.isRunningProfile || !this.conn.connected || this.conn.busy) {
+      this.toast($r('app.string.provider_connect_to_refresh'));
+      return;
+    }
+    const key = runtimeProviderKey(item.kind, item.name);
+    if (this.updatingKeys.includes(key) || this.batchUpdating) { return; }
+    this.setUpdatingKey(key, true);
+    try {
+      const snapshot = await updateRuntimeProvider(this.filesDir(), this.conn.bootId,
+        this.conn.configRevision, item.kind, item.name);
+      this.applyProvidersSnapshot(snapshot);
+      const updated = snapshot.items.find((candidate: RuntimeProviderItem): boolean =>
+        candidate.kind === item.kind && candidate.name === item.name);
+      if (updated !== undefined && updated.outcome === 'unchanged') {
+        this.toast($r('app.string.provider_unchanged', item.name));
+      } else {
+        this.toast($r('app.string.provider_updated', item.name));
+      }
+    } catch (error) {
+      this.toast(this.providerErrorMessage(runtimeProviderError(error as Object)));
+    } finally {
+      if (this.visible) {
+        this.setUpdatingKey(key, false);
+      }
+    }
+  }
+
+  private async refreshAllProviders(): Promise<void> {
+    if (this.batchUpdating) { return; }
+    if (!this.isRunningProfile || !this.conn.connected || this.conn.busy) {
+      this.toast($r('app.string.provider_connect_to_refresh'));
+      return;
+    }
+    const targets = this.providers.filter((item: RuntimeProviderItem): boolean => item.updatable);
+    if (targets.length === 0) { return; }
+    this.batchUpdating = true;
+    const bootId = this.conn.bootId;
+    const configRev = this.conn.configRevision;
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const item of targets) {
+        if (!this.visible || !this.isRunningProfile || !this.conn.connected ||
+          this.conn.bootId !== bootId || this.conn.configRevision !== configRev) {
+          break;
+        }
+        const key = runtimeProviderKey(item.kind, item.name);
+        this.setUpdatingKey(key, true);
+        try {
+          const snapshot = await updateRuntimeProvider(this.filesDir(), bootId, configRev, item.kind, item.name);
+          this.applyProvidersSnapshot(snapshot);
+          succeeded++;
+        } catch (_error) {
+          failed++;
+        } finally {
+          if (this.visible) {
+            this.setUpdatingKey(key, false);
+          }
+        }
+      }
+      if (this.visible && (succeeded > 0 || failed > 0)) {
+        this.toast($r('app.string.provider_batch_result', succeeded, failed));
+      }
+    } finally {
+      if (this.visible) {
+        this.batchUpdating = false;
+      }
     }
   }
 
@@ -156,7 +388,7 @@ export struct ProfileDetails {
     const order: string[] = ['hero'];
     if (this.item.state.error !== undefined) { order.push('error'); }
     if (this.hasUsage) { order.push('usage'); }
-    order.push('stats', 'info', 'actions');
+    order.push('stats', 'providers', 'info', 'actions');
     return order;
   }
 
@@ -475,6 +707,11 @@ export struct ProfileDetails {
   @Builder
   Actions() {
     Column() {
+      if (this.item.isSubscription) {
+        DetailAction({ icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.action_update'),
+          busy: this.item.updating, onTap: (): void => { this.refreshProfile(); } })
+        this.Separator(62)
+      }
       DetailAction({ icon: $r('sys.symbol.doc_plaintext'), label: $r('app.string.profile_source_preview'),
         busy: this.loadingSource, onTap: (): void => { this.openSource(); } })
       if (this.runtimePreviewAvailable) {
@@ -521,6 +758,27 @@ export struct ProfileDetails {
           .opacity(this.entered ? 1 : 0)
           .translate({ y: this.entered ? 0 : ENTER_OFFSET })
           .animation(this.enterAnimation('stats'))
+        Column() {
+          ProfileProvidersCard({
+            rulesCount: this.details?.rules ?? -1,
+            staticRuleProviders: this.details?.ruleProviders ?? 0,
+            staticProxyProviders: this.details?.proxyProviders ?? 0,
+            isRunningProfile: this.isRunningProfile,
+            connected: this.conn.connected && !this.conn.busy,
+            providers: this.providers,
+            providersLoading: this.providersLoading,
+            batchUpdating: this.batchUpdating,
+            updatingKeys: this.updatingKeys,
+            now: this.clock,
+            reduceMotion: this.reduceMotion,
+            onRefreshOne: (provider: RuntimeProviderItem): void => { this.refreshProvider(provider); },
+            onRefreshAll: (): void => { this.refreshAllProviders(); }
+          })
+        }
+          .width('100%')
+          .opacity(this.entered ? 1 : 0)
+          .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+          .animation(this.enterAnimation('providers'))
         Column() { this.Info() }
           .width('100%')
           .opacity(this.entered ? 1 : 0)
