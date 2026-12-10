@@ -1267,8 +1267,8 @@ test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性�
     const snap = {
       bootId: 'boot-4', configRevision: 1, profile: 'p1', revision: 1,
       items: [
-        { kind: 'proxy', name: 'p-http', vehicleType: 'http', count: 2, updatedAt: 1000, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
-        { kind: 'rule', name: 'r-http', vehicleType: 'http', count: 10, updatedAt: 1000, behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'proxy', name: 'p-http', vehicleType: 'http', count: 2, updatedAt: 1000, intervalSeconds: 3600, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
+        { kind: 'rule', name: 'r-http', vehicleType: 'http', count: 10, updatedAt: 1000, intervalSeconds: 86400, behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' },
         { kind: 'rule', name: 'r-file', vehicleType: 'file', count: 5, updatedAt: 1000, behavior: 'domain', format: 'yaml', updatable: false, replaceable: true, phase: 'idle', outcome: 'none', error: '' }
       ]
     };
@@ -1279,6 +1279,9 @@ test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性�
     await untilResource(() => h.store.loaded);
     assert.equal(h.store.canRefreshRemote, true);
     assert.equal(h.store.hasUpdatableRemote, true);
+    assert.equal(h.store.proxyItems[0].intervalSeconds, 3600);
+    assert.equal(h.store.ruleItems.find(item => item.name === 'r-http').intervalSeconds, 86400);
+    assert.equal(h.store.ruleItems.find(item => item.name === 'r-file').intervalSeconds, 0);
 
     h.store.setVisible(true, 'resources');
     h.store.setVisible(false, 'kernel_resources');

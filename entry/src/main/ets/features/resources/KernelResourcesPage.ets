@@ -44,6 +44,7 @@ const LOADER_OPTIONS: CapsuleSegOption[] = [
   { key: 'standard', label: $r('app.string.general_core_geodata_standard') },
   { key: 'memconservative', label: $r('app.string.general_core_geodata_memconservative') }
 ];
+const GEO_INTERVAL_PRESETS: number[] = [12, 24, 72, 168];
 const KERNEL_RESOURCES_OWNER = 'kernel_resources';
 
 function randomControllerSecret(): string {
@@ -97,6 +98,9 @@ export struct KernelResourcesPage {
   @Local private exporting: boolean = false;
   @Local private secretSheetOpen: boolean = false;
   @Local private secretDraft: string = '';
+  @Local private geoIntervalSheetOpen: boolean = false;
+  @Local private geoIntervalDraft: string = '';
+  @Local private geoIntervalError: string = '';
   @Local private diagSheetOpen: boolean = false;
   private shown: boolean = false;
   private active: boolean = false;
@@ -276,6 +280,50 @@ export struct KernelResourcesPage {
     }
     try {
       await this.store.saveAutoUpdate(isOn);
+    } catch (error) {
+      this.toast(geoErrorText((error as Error).message));
+    }
+  }
+
+  private geoIntervalPresetLabel(hours: number): ResourceStr {
+    return hours > 24 && hours % 24 === 0 ?
+      $r('app.string.geo_interval_preset_days', hours / 24) :
+      $r('app.string.geo_interval_value', hours);
+  }
+
+  private geoIntervalValueText(hours: number): ResourceStr {
+    return hours > 24 && hours % 24 === 0 ?
+      $r('app.string.provider_interval_days', hours / 24) :
+      $r('app.string.profile_detail_every_hours', hours);
+  }
+
+  private parseGeoInterval(text: string): number {
+    const trimmed = text.trim();
+    if (!new RegExp('^[0-9]+$').test(trimmed)) {
+      return -1;
+    }
+    const hours = Number(trimmed);
+    return Number.isInteger(hours) && hours >= 1 && hours <= 8760 ? hours : -1;
+  }
+
+  private openGeoIntervalSheet(): void {
+    this.geoIntervalDraft = `${this.store.settings.intervalHours}`;
+    this.geoIntervalError = '';
+    this.geoIntervalSheetOpen = true;
+  }
+
+  private async saveGeoInterval(): Promise<void> {
+    if (!this.store.loaded || this.store.saving) {
+      return;
+    }
+    const hours = this.parseGeoInterval(this.geoIntervalDraft);
+    if (hours < 0) {
+      this.geoIntervalError = 'geo_invalid_interval';
+      return;
+    }
+    try {
+      await this.store.saveInterval(hours);
+      this.geoIntervalSheetOpen = false;
     } catch (error) {
       this.toast(geoErrorText((error as Error).message));
     }
@@ -501,6 +549,12 @@ export struct KernelResourcesPage {
         .constraintSize({ minHeight: 52 })
         .padding({ left: 14, right: 14, top: 8, bottom: 8 })
         .alignItems(VerticalAlign.Center)
+
+        InlineExpand({
+          expanded: this.store.settings.autoUpdate,
+          reduceMotion: this.reduceMotion,
+          content: (): void => this.GeoIntervalRow()
+        })
       }
       .width('100%')
       .borderRadius(12)
@@ -509,6 +563,126 @@ export struct KernelResourcesPage {
     }
     .width('100%')
     .padding({ left: 12, right: 12, bottom: 12 })
+  }
+
+  @Builder
+  GeoIntervalRow() {
+    Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 8 }) {
+        Text($r('app.string.geo_interval'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+        Text(this.geoIntervalValueText(this.store.settings.intervalHours))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 13, iconColor: $r('sys.color.icon_secondary') })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 44 })
+      .padding({ left: 14, right: 14 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .padding(0)
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
+    .enabled(this.store.loaded && !this.store.saving)
+    .onClick((): void => { this.openGeoIntervalSheet(); })
+  }
+
+  @Builder
+  GeoIntervalSheet() {
+    Column({ space: 14 }) {
+      Column({ space: 4 }) {
+        Text($r('app.string.geo_interval'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(19)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        Text($r('app.string.geo_interval_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        ForEach(GEO_INTERVAL_PRESETS, (hours: number) => {
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, stateEffect: true }) {
+            Text(this.geoIntervalPresetLabel(hours))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(13)
+              .fontWeight(this.parseGeoInterval(this.geoIntervalDraft) === hours ? 600 : FontWeight.Medium)
+              .fontColor(this.parseGeoInterval(this.geoIntervalDraft) === hours ?
+                this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+              .maxLines(1)
+          }
+          .layoutWeight(1)
+          .height(34)
+          .padding({ left: 6, right: 6 })
+          .backgroundColor(this.parseGeoInterval(this.geoIntervalDraft) === hours ?
+            this.appStyle.palette.brandSoft : this.appStyle.palette.surfaceBlock)
+          .onClick((): void => {
+            this.geoIntervalDraft = `${hours}`;
+            this.geoIntervalError = '';
+          })
+        }, (hours: number): string => `${hours}`)
+      }
+      .width('100%')
+
+      TextInput({ text: this.geoIntervalDraft, placeholder: $r('app.string.geo_interval_hours') })
+        .type(InputType.Number)
+        .maxLength(4)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(15)
+        .height(46)
+        .borderRadius(12)
+        .backgroundColor(this.appStyle.palette.surfaceBlock)
+        .onChange((value: string): void => {
+          this.geoIntervalDraft = value;
+          this.geoIntervalError = '';
+        })
+        .onSubmit((): void => { this.saveGeoInterval(); })
+
+      if (this.geoIntervalError !== '') {
+        Text(geoErrorText(this.geoIntervalError))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('app.color.status_error'))
+          .width('100%')
+      }
+
+      Row({ space: 10 }) {
+        Button($r('app.string.action_cancel'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .onClick((): void => { this.geoIntervalSheetOpen = false; })
+        Button($r('app.string.action_save'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 44 })
+          .backgroundColor(this.appStyle.palette.brand)
+          .fontColor(this.appStyle.palette.onBrand)
+          .enabled(!this.store.saving && this.parseGeoInterval(this.geoIntervalDraft) > 0)
+          .onClick((): void => { this.saveGeoInterval(); })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({
+      left: 20, right: 20, top: 20,
+      bottom: sheetKeyboardBottom(this.getUIContext(), this.insets)
+    })
   }
 
   @Builder
@@ -861,9 +1035,19 @@ export struct KernelResourcesPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-        // 两个半模态分挂独立空节点，避免同节点后一个覆盖前一个。
+        // 多个半模态分挂独立空节点，避免同节点后一个覆盖前一个。
         Column()
           .bindSheet($$this.secretSheetOpen, this.SecretSheet, {
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            height: SheetSize.FIT_CONTENT,
+            preferType: SheetType.BOTTOM,
+            showClose: false,
+            keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            backgroundColor: this.appStyle.palette.cardBackground
+          })
+        Column()
+          .bindSheet($$this.geoIntervalSheetOpen, this.GeoIntervalSheet, {
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
             preferType: SheetType.BOTTOM,

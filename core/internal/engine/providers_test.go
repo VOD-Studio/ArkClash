@@ -212,6 +212,7 @@ func TestProvidersUpdateAndReplaceLiveEffect(t *testing.T) {
 proxy-providers:
   remote-p:
     type: http
+    interval: 3600
     url: %s/proxies.yaml
     path: %s/remote-p.yaml
 rule-providers:
@@ -219,6 +220,7 @@ rule-providers:
     type: http
     behavior: domain
     format: yaml
+    interval: 86400
     url: %s/rules.yaml
     path: %s/remote-r.yaml
   local-mrs:
@@ -259,8 +261,16 @@ rules:
 	var snap providers.Snapshot
 	_ = json.Unmarshal(rec.Body.Bytes(), &snap)
 	item := findProviderItem(t, snap.Items, "proxy", "remote-p")
-	if item.Count != 2 || item.Outcome != "updated" || item.Phase != "idle" || item.Error != "" {
+	if item.Count != 2 || item.Outcome != "updated" || item.Phase != "idle" || item.Error != "" || item.IntervalSeconds != 3600 {
 		t.Fatalf("unexpected updated proxy provider: %+v", item)
+	}
+	ruleSnap := findProviderItem(t, snap.Items, "rule", "remote-r")
+	if ruleSnap.IntervalSeconds != 86400 {
+		t.Fatalf("unexpected remote rule interval: %+v", ruleSnap)
+	}
+	localSnap := findProviderItem(t, snap.Items, "rule", "local-mrs")
+	if localSnap.IntervalSeconds != 0 {
+		t.Fatalf("unexpected local rule interval: %+v", localSnap)
 	}
 	if tunnel.Providers()["remote-p"].Count() != 2 {
 		t.Fatalf("live proxy provider count not updated")

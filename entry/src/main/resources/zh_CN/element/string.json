@@ -8235,6 +8235,58 @@
     {
       "name": "rule_set_content_empty",
       "value": "点击编辑规则内容"
+    },
+    {
+      "name": "provider_interval_days",
+      "value": "每 %d 天"
+    },
+    {
+      "name": "provider_interval_seconds",
+      "value": "每 %d 秒"
+    },
+    {
+      "name": "provider_manual_only",
+      "value": "仅手动"
+    },
+    {
+      "name": "geo_interval_preset_days",
+      "value": "%d 天"
+    },
+    {
+      "name": "profile_detail_rules_section",
+      "value": "规则与集合"
+    },
+    {
+      "name": "profile_detail_rule_sets_count",
+      "value": "%d 规则集"
+    },
+    {
+      "name": "profile_detail_proxy_sets_count",
+      "value": "%d 代理集"
+    },
+    {
+      "name": "profile_detail_providers_inactive_hint",
+      "value": "启用并连接此配置后，可在此查看并刷新外部集合。"
+    },
+    {
+      "name": "profile_detail_providers_connect_hint",
+      "value": "连接代理后可刷新远程集合。"
+    },
+    {
+      "name": "profile_detail_providers_expand",
+      "value": "展开全部（共 %d 项）"
+    },
+    {
+      "name": "profile_detail_providers_collapse",
+      "value": "收起"
+    },
+    {
+      "name": "profile_detail_kind_proxy",
+      "value": "代理"
+    },
+    {
+      "name": "profile_detail_kind_rule",
+      "value": "规则"
     }
   ]
 }

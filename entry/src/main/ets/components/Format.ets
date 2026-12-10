@@ -52,3 +52,20 @@ export function formatUpdatedAgo(updatedAt: number, clock: number): ResourceStr 
   if (minutes >= 1) { return $r('app.string.dash_updated_minutes', minutes); }
   return $r('app.string.dash_updated_just_now');
 }
+
+/** 格式化 provider 配置的自动更新周期：优先按天/小时/分钟可读展示，HTTP 无周期时显式标注仅手动。 */
+export function formatProviderSchedule(intervalSeconds: number, vehicleType: string): ResourceStr {
+  if (intervalSeconds > 0) {
+    if (intervalSeconds > 86400 && intervalSeconds % 86400 === 0) {
+      return $r('app.string.provider_interval_days', intervalSeconds / 86400);
+    }
+    if (intervalSeconds >= 3600 && intervalSeconds % 3600 === 0) {
+      return $r('app.string.profile_detail_every_hours', intervalSeconds / 3600);
+    }
+    if (intervalSeconds >= 60 && intervalSeconds % 60 === 0) {
+      return $r('app.string.profile_detail_every_minutes', intervalSeconds / 60);
+    }
+    return $r('app.string.provider_interval_seconds', intervalSeconds);
+  }
+  return vehicleType === 'http' ? $r('app.string.provider_manual_only') : '';
+}

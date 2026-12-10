@@ -8255,6 +8255,58 @@
     {
       "name": "rule_set_content_empty",
       "value": "Tap to edit rules"
+    },
+    {
+      "name": "provider_interval_days",
+      "value": "Every %d days"
+    },
+    {
+      "name": "provider_interval_seconds",
+      "value": "Every %d s"
+    },
+    {
+      "name": "provider_manual_only",
+      "value": "Manual only"
+    },
+    {
+      "name": "geo_interval_preset_days",
+      "value": "%d days"
+    },
+    {
+      "name": "profile_detail_rules_section",
+      "value": "Rules & providers"
+    },
+    {
+      "name": "profile_detail_rule_sets_count",
+      "value": "%d rule sets"
+    },
+    {
+      "name": "profile_detail_proxy_sets_count",
+      "value": "%d proxy sets"
+    },
+    {
+      "name": "profile_detail_providers_inactive_hint",
+      "value": "Activate and connect this profile to inspect and refresh external providers."
+    },
+    {
+      "name": "profile_detail_providers_connect_hint",
+      "value": "Connect to refresh remote providers."
+    },
+    {
+      "name": "profile_detail_providers_expand",
+      "value": "Show all (%d)"
+    },
+    {
+      "name": "profile_detail_providers_collapse",
+      "value": "Show less"
+    },
+    {
+      "name": "profile_detail_kind_proxy",
+      "value": "Proxy"
+    },
+    {
+      "name": "profile_detail_kind_rule",
+      "value": "Rule"
     }
   ]
 }

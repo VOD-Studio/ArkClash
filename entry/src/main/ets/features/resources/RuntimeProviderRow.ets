@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { formatUpdatedAgo } from '../../components/Format';
+import { formatProviderSchedule, formatUpdatedAgo } from '../../components/Format';
 import { providerErrorText, RuntimeProviderRowModel } from './RuntimeProvidersStore';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -32,6 +32,10 @@ export struct RuntimeProviderRow {
     return this.item.updatedAt > 0 ?
       formatUpdatedAgo(this.item.updatedAt, this.now) :
       $r('app.string.provider_never_updated');
+  }
+
+  private scheduleText(): ResourceStr {
+    return formatProviderSchedule(this.item.intervalSeconds, this.item.vehicleType);
   }
 
   private hasActions(): boolean {
@@ -81,17 +85,31 @@ export struct RuntimeProviderRow {
               .fontColor($r('sys.color.font_secondary'))
               .maxLines(1)
           }
-          Text('·')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .fontColor($r('sys.color.font_tertiary'))
+        }
+        .width('100%')
+
+        Row({ space: 6 }) {
           Text(this.updatedText())
             .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
+            .fontSize(12.5)
             .fontColor($r('sys.color.font_secondary'))
+            .fontFeature('"tnum" on')
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
+          if (this.scheduleText() !== '') {
+            Text('·')
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .fontColor($r('sys.color.font_tertiary'))
+            Text(this.scheduleText())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .fontColor($r('sys.color.font_secondary'))
+              .fontFeature('"tnum" on')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
         }
         .width('100%')
 

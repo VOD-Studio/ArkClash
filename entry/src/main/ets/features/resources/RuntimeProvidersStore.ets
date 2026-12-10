@@ -13,6 +13,7 @@ export class RuntimeProviderRowModel implements RuntimeProviderItem {
   @Trace vehicleType: RuntimeProviderVehicle;
   @Trace count: number;
   @Trace updatedAt: number;
+  @Trace intervalSeconds: number;
   @Trace behavior: string;
   @Trace format: string;
   @Trace updatable: boolean;
@@ -27,6 +28,7 @@ export class RuntimeProviderRowModel implements RuntimeProviderItem {
     this.vehicleType = item.vehicleType;
     this.count = item.count;
     this.updatedAt = item.updatedAt;
+    this.intervalSeconds = item.intervalSeconds;
     this.behavior = item.behavior ?? '';
     this.format = item.format ?? '';
     this.updatable = item.updatable;
@@ -44,6 +46,7 @@ export class RuntimeProviderRowModel implements RuntimeProviderItem {
     this.vehicleType = item.vehicleType;
     this.count = item.count;
     this.updatedAt = item.updatedAt;
+    this.intervalSeconds = item.intervalSeconds;
     this.behavior = item.behavior ?? '';
     this.format = item.format ?? '';
     this.updatable = item.updatable;

@@ -112,10 +112,14 @@
  	hash         utils.HashType
  	parser       Parser[V]
  	interval     time.Duration
-@@ -47,6 +49,14 @@
+@@ -47,6 +49,18 @@
  
  func (f *Fetcher[V]) VehicleType() P.VehicleType {
  	return f.vehicle.Type()
++}
++
++func (f *Fetcher[V]) ArkClashInterval() time.Duration {
++	return f.interval
 +}
 +
 +func (f *Fetcher[V]) ArkClashUpdatedAt() time.Time {
@@ -127,7 +131,7 @@
  }
  
  func (f *Fetcher[V]) UpdatedAt() time.Time {
-@@ -60,6 +70,7 @@
+@@ -60,6 +74,7 @@
  		modTime := stat.ModTime()
  		contents, _, err := f.loadBuf(buf, utils.MakeHash(buf), false)
  		f.updatedAt = modTime // reset updatedAt to file's modTime
@@ -135,7 +139,7 @@
  
  		if err == nil {
  			err = f.startPullLoop(time.Since(modTime) > f.interval)
-@@ -82,6 +93,7 @@
+@@ -82,6 +97,7 @@
  			}
  			contents, _, err := f.loadBuf(buf, utils.MakeHash(buf), true)
  			f.updatedAt = modTime // reset updatedAt to file's modTime
@@ -143,7 +147,7 @@
  
  			if err == nil {
  				log.Infoln("[Provider] %s extract successful from bundle file", f.Name())
-@@ -139,6 +151,7 @@
+@@ -139,6 +155,7 @@
  			_ = os.Chtimes(f.vehicle.Path(), now, now)
  		}
  		f.updatedAt = now
@@ -151,7 +155,7 @@
  		f.backoff.Reset() // no error, reset backoff
  		return lo.Empty[V](), true, nil
  	}
-@@ -160,6 +173,7 @@
+@@ -160,6 +177,7 @@
  		}
  	}
  	f.updatedAt = now
@@ -159,7 +163,7 @@
  	f.hash = hash
  
  	if f.onUpdate != nil {
-@@ -181,7 +195,7 @@
+@@ -181,7 +199,7 @@
  }
  
  func (f *Fetcher[V]) pullLoop(forceUpdate bool) {
@@ -170,7 +174,7 @@
  	}
 --- /dev/null
 +++ b/adapter/provider/arkclash_manage.go
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,27 @@
 +package provider
 +
 +import "time"
@@ -191,12 +195,16 @@
 +	return pp.Fetcher.ArkClashUpdatedAt()
 +}
 +
++func (pp *proxySetProvider) ArkClashInterval() time.Duration {
++	return pp.Fetcher.ArkClashInterval()
++}
++
 +func (ip *inlineProvider) ArkClashUpdatedAt() time.Time {
 +	return ip.updateAt
 +}
 --- /dev/null
 +++ b/rules/provider/arkclash_manage.go
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,39 @@
 +package provider
 +
 +import (
@@ -223,6 +231,10 @@
 +
 +func (rp *ruleSetProvider) ArkClashUpdatedAt() time.Time {
 +	return rp.Fetcher.ArkClashUpdatedAt()
++}
++
++func (rp *ruleSetProvider) ArkClashInterval() time.Duration {
++	return rp.Fetcher.ArkClashInterval()
 +}
 +
 +func (i *inlineProvider) ArkClashFormat() P.RuleFormat {
