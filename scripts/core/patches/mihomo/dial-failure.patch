@@ -1,22 +1,42 @@
 --- a/tunnel/statistic/observation.go
 +++ b/tunnel/statistic/observation.go
-@@ -6,6 +6,8 @@ import "sync/atomic"
+@@ -1,11 +1,27 @@
+ package statistic
+ 
+-import "sync/atomic"
++import (
++	"sync/atomic"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// DialFailure 描述一次未产生 tracker 的出站拨号失败，用于写入请求历史。
++type DialFailure struct {
++	Metadata *C.Metadata
++	Rule     C.Rule
++	Chains   []string
++	Error    string
++	Start    time.Time
++}
+ 
+ // 观察者只在工具页可见时安装；不介入逐字节读写路径。
  type TrackerObserver struct {
  	Open  func(Tracker)
  	Close func(Tracker)
 +	// 业务连接的出站拨号最终失败，不会产生 tracker。
-+	Fail func()
++	Fail func(DialFailure)
  }
  
  var trackerObserver atomic.Pointer[TrackerObserver]
-@@ -20,6 +22,13 @@ func notifyTrackerOpen(tracker Tracker) {
+@@ -20,6 +36,13 @@ func notifyTrackerOpen(tracker Tracker) {
  	}
  }
  
 +// NotifyDialFailure 由 tunnel 在放弃一次业务拨号时调用。
-+func NotifyDialFailure() {
++func NotifyDialFailure(failure DialFailure) {
 +	if observer := trackerObserver.Load(); observer != nil && observer.Fail != nil {
-+		observer.Fail()
++		observer.Fail(failure)
 +	}
 +}
 +
@@ -31,19 +51,59 @@
  			if err != nil {
 +				// 断开或热切换取消的拨号不是节点失败。
 +				if !errors.Is(ctx.Err(), context.Canceled) {
-+					statistic.NotifyDialFailure()
++					statistic.NotifyDialFailure(arkClashDialFailure(metadata, rule, proxy, err))
 +				}
  				return nil, nil, err
  			}
  			rawPc = arkClashOwnForwardingPacketConn(generation, rawPc)
-@@ -687,6 +691,10 @@ func handleTCPConn(connCtx C.ConnContext) {
+@@ -687,20 +691,50 @@ func handleTCPConn(connCtx C.ConnContext) {
  		logMetadataErr(metadata, rule, proxy, err)
  	})
  	if err != nil {
 +		// 断开或热切换取消的拨号不是节点失败。
 +		if !errors.Is(ctx.Err(), context.Canceled) {
-+			statistic.NotifyDialFailure()
++			statistic.NotifyDialFailure(arkClashDialFailure(metadata, rule, proxy, err))
 +		}
  		return
  	}
  	logMetadata(metadata, rule, remoteConn)
+ 
+ 	remoteConn = statistic.NewTCPTracker(remoteConn, statistic.DefaultManager, metadata, rule, int64(peekLen), 0, true)
+ 	defer func(remoteConn C.Conn) {
+ 		_ = remoteConn.Close()
+ 	}(remoteConn)
+ 
+ 	_ = conn.SetReadDeadline(time.Now()) // stop unfinished peek
+ 	peekMutex.Lock()
+ 	defer peekMutex.Unlock()
+ 	_ = conn.SetReadDeadline(time.Time{}) // reset
+ 	handleSocket(conn, remoteConn)
+ }
+ 
++func arkClashDialFailure(metadata *C.Metadata, rule C.Rule, proxy C.Proxy, err error) statistic.DialFailure {
++	failure := statistic.DialFailure{
++		Metadata: metadata,
++		Rule:     rule,
++		Start:    time.Now(),
++	}
++	if err != nil {
++		failure.Error = err.Error()
++	}
++	if proxy != nil {
++		seen := make(map[string]bool)
++		for current := proxy; current != nil; current = current.Unwrap(metadata, false) {
++			name := current.Name()
++			if seen[name] {
++				break
++			}
++			seen[name] = true
++			failure.Chains = append(failure.Chains, name)
++		}
++		for i, j := 0, len(failure.Chains)-1; i < j; i, j = i+1, j-1 {
++			failure.Chains[i], failure.Chains[j] = failure.Chains[j], failure.Chains[i]
++		}
++	}
++	return failure
++}
++
+ func logMetadataErr(metadata *C.Metadata, rule C.Rule, proxy C.ProxyAdapter, err error) {

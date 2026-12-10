@@ -138,6 +138,7 @@ export struct ConnectionsPage {
     this.store.clearNotice();
     if (!this.active) { return; }
     if (notice === 'closed') { this.toast($r('app.string.diagnostics_closed')); }
+    else if (notice === 'cleared') { this.toast($r('app.string.records_cleared')); }
     else if (notice === 'error') { this.toast(recordErrorText(error)); }
   }
 
@@ -252,6 +253,7 @@ export struct ConnectionsPage {
     if (!this.active || this.detailsShown || this.actionsShown ||
       this.detailOpen || this.actionOpen || this.confirmationOpen) { return; }
     if (kind === 'closeAll' && (!this.isLive() || !this.store.canAct)) { return; }
+    if (kind === 'clearRecent' && (this.isLive() || !this.store.canClearRecent)) { return; }
     this.confirmKind = kind;
     this.confirmationOpen = true;
     const closeAll = kind === 'closeAll';
@@ -283,8 +285,8 @@ export struct ConnectionsPage {
       await this.store.closeAll();
       return;
     }
-    this.store.clearRecent();
-    this.toast($r('app.string.records_cleared'));
+    if (!this.store.canClearRecent) { return; }
+    await this.store.clearRecent();
   }
 
   private async retryPreferences(): Promise<void> {
@@ -454,7 +456,7 @@ export struct ConnectionsPage {
             startIcon: menuIcon($r('sys.symbol.trash'), true)
           })
             .contentFontColor($r('app.color.status_error'))
-            .enabled(this.store.totalRecords > 0)
+            .enabled(this.store.canClearRecent)
             .onClick((): void => { this.openConfirm('clearRecent'); })
         }
       }

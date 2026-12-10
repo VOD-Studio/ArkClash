@@ -423,7 +423,7 @@ function recordConnectionCell(view: ConnectionRecordView, field: string): Resour
     case 'protocol': return record.metadata.network;
     case 'rule': return connectionRule(record);
     case 'exit': return record.chains[0] || $r('app.string.diagnostics_unknown');
-    case 'traffic': return formatBytes(record.download + record.upload);
+    case 'traffic': return (record.error ?? '') !== '' ? (record.error ?? '') : formatBytes(record.download + record.upload);
     case 'download': return formatBytes(record.download);
     case 'upload': return formatBytes(record.upload);
     case 'downloadSpeed': return formatSpeed(view.downloadSpeed);
@@ -458,6 +458,7 @@ struct ConnectionRecordLine {
   @Local downloadText: string = '';
   @Local uploadText: string = '';
   @Local totalTrafficText: string = '';
+  @Local errorText: string = '';
   @Local exitName: string = '';
   @Local exitKind: ConnectionExitKind = 'proxy';
   @Local isUdp: boolean = false;
@@ -512,6 +513,7 @@ struct ConnectionRecordLine {
       this.downloadText = formatSpeed(view.downloadSpeed);
       this.uploadText = formatSpeed(view.uploadSpeed);
       this.totalTrafficText = formatBytes(record.download + record.upload);
+      this.errorText = record.error ?? '';
       this.exitName = record.chains.length > 0 ? record.chains[0] : '';
       this.exitKind = connectionExitKind(record);
       if (record.chains !== this.presentedChains) {
@@ -528,7 +530,9 @@ struct ConnectionRecordLine {
         cell.text = recordConnectionCell(view, slot.key);
         cell.proxy = slot.key === 'exit' ? (record.chains[0] ?? '') : '';
         cell.color = slot.key === 'downloadSpeed' ? this.appStyle.palette.brand :
-          (slot.key === 'uploadSpeed' ? $r('app.color.upload') : $r('sys.color.font_primary'));
+          (slot.key === 'uploadSpeed' ? $r('app.color.upload') :
+            (slot.key === 'traffic' && (record.error ?? '') !== '' ? $r('app.color.status_error') :
+              $r('sys.color.font_primary')));
       }
       cell.extent = slot.extent;
       cell.numeric = slot.column.numeric;
@@ -738,7 +742,15 @@ struct ConnectionRecordLine {
         .width('100%')
       } else {
         Row({ space: 12 }) {
-          if (this.exitKind === 'reject') {
+          if (this.errorText !== '') {
+            Text(this.errorText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12)
+              .fontColor($r('app.color.status_error'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          } else if (this.exitKind === 'reject') {
             Text($r('app.string.records_rejected_by_rule'))
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)
@@ -750,7 +762,7 @@ struct ConnectionRecordLine {
               .fontColor($r('sys.color.font_tertiary'))
               .fontFeature('"tnum" on')
           }
-          if (this.sourceText !== '' && !this.sourceText.startsWith('127.') && !this.sourceText.startsWith('198.18.')) {
+          if (this.errorText === '' && this.sourceText !== '' && !this.sourceText.startsWith('127.') && !this.sourceText.startsWith('198.18.')) {
             Text(this.sourceText)
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(12)

@@ -163,7 +163,7 @@ func TestForwardingDetachCancelsAndJoinsPreTrackerDial(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.Close()
-			failures := forwardingDialFailures(t)
+			failures, _ := forwardingDialFailures(t)
 			if protocol == "http" {
 				_, err = io.WriteString(client, "CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n")
 			} else {
@@ -191,13 +191,18 @@ func TestForwardingDetachCancelsAndJoinsPreTrackerDial(t *testing.T) {
 	}
 }
 
-// 记录本测试期间 tunnel 报告的拨号失败次数。
-func forwardingDialFailures(t *testing.T) *atomic.Int64 {
+// 记录本测试期间 tunnel 报告的拨号失败次数与最后一次失败信息。
+func forwardingDialFailures(t *testing.T) (*atomic.Int64, *atomic.Pointer[statistic.DialFailure]) {
 	t.Helper()
 	count := new(atomic.Int64)
-	statistic.SetTrackerObserver(&statistic.TrackerObserver{Fail: func() { count.Add(1) }})
+	last := new(atomic.Pointer[statistic.DialFailure])
+	statistic.SetTrackerObserver(&statistic.TrackerObserver{Fail: func(failure statistic.DialFailure) {
+		copied := failure
+		last.Store(&copied)
+		count.Add(1)
+	}})
 	t.Cleanup(func() { statistic.SetTrackerObserver(nil) })
-	return count
+	return count, last
 }
 
 func TestForwardingReportsExhaustedDialAsFailure(t *testing.T) {
@@ -209,7 +214,7 @@ func TestForwardingReportsExhaustedDialAsFailure(t *testing.T) {
 			if protocol == "udp" {
 				port = ports[4]
 			}
-			failures := forwardingDialFailures(t)
+			failures, lastFailure := forwardingDialFailures(t)
 			client, err := net.DialTimeout(protocol, fmt.Sprintf("127.0.0.1:%d", port), time.Second)
 			if err != nil {
 				t.Fatal(err)
@@ -224,6 +229,10 @@ func TestForwardingReportsExhaustedDialAsFailure(t *testing.T) {
 			}
 			if count := failures.Load(); count != 1 {
 				t.Fatalf("dial failures=%d want 1", count)
+			}
+			failure := lastFailure.Load()
+			if failure == nil || failure.Metadata == nil || failure.Error == "" || len(failure.Chains) == 0 {
+				t.Fatalf("dial failure missing metadata/error/chains: %+v", failure)
 			}
 		})
 	}

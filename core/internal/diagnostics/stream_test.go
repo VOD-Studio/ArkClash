@@ -72,6 +72,8 @@ func newDiagnosticStreamServer(t *testing.T, wrap func(net.Conn, *bufio.ReadWrit
 			testHub.GetLogs(w, r.WithContext(ctx))
 		case "/logs/clear":
 			testHub.PostLogsClear(w, r.WithContext(ctx))
+		case "/connections/clear":
+			testHub.PostConnectionsClear(w, r.WithContext(ctx))
 		default:
 			testHub.GetConnections(w, r.WithContext(ctx))
 		}
@@ -971,6 +973,22 @@ func readDiagnosticStatsFrame(t *testing.T, conn net.Conn, reader *bufio.Reader)
 	return payload
 }
 
+func readDiagnosticConnectionsFrame(t *testing.T, conn net.Conn, reader *bufio.Reader) ConnectionsFrame {
+	t.Helper()
+	frame := readDiagnosticWSFrame(t, conn, reader)
+	if frame.Header.OpCode != ws.OpText {
+		t.Fatalf("connections opcode=%d", frame.Header.OpCode)
+	}
+	var payload ConnectionsFrame
+	if err := json.Unmarshal(frame.Payload, &payload); err != nil {
+		t.Fatalf("invalid connections json %q: %v", frame.Payload, err)
+	}
+	if payload.Type != "connections" || payload.BootID != testBootID || payload.ConfigRevision != testConfigRevision {
+		t.Fatalf("unexpected connections frame: %+v", payload)
+	}
+	return payload
+}
+
 func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.T) {
 	diagFixture(t)
 	previousInterval := StatsInterval
@@ -1001,7 +1019,11 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 	diagnosticTestQuery(t, rs, "one.stats.test.")
 	diagnosticTestQuery(t, rs, "two.stats.test.")
 	diagnosticTestQuery(t, rs, "one.stats.test.")
-	statistic.NotifyDialFailure()
+	statistic.NotifyDialFailure(statistic.DialFailure{
+		Metadata: &C.Metadata{NetWork: C.TCP, Host: "fail.stats.test", DstPort: 443},
+		Chains:   []string{"JP-01", "Proxy"},
+		Error:    "dial tcp 198.51.100.1:443: i/o timeout",
+	})
 
 	connections.mu.Lock()
 	noSampling := len(connections.sessions) == 0 && connections.sampleDue.IsZero() && connections.timer == nil &&
@@ -1018,9 +1040,9 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 			break
 		}
 	}
-	if updated.Live != 2 || updated.Recent != 2 || updated.Opened != 2 || updated.Failed != 1 ||
+	if updated.Live != 2 || updated.Recent != 3 || updated.Opened != 3 || updated.Failed != 1 ||
 		updated.DNS != 3 || updated.Queried != 3 || updated.DNSCached != 1 {
-		t.Fatalf("coalesced stats=%+v want live=2 recent=2 opened=2 failed=1 dns=3 queried=3 cached=1", updated)
+		t.Fatalf("coalesced stats=%+v want live=2 recent=3 opened=3 failed=1 dns=3 queried=3 cached=1", updated)
 	}
 
 	// 无变化期间不推送冗余帧，ping 应直接收到 pong。
@@ -1043,8 +1065,8 @@ func TestDiagnosticsStatsPushesCoalescedCountsWithoutTrafficSampling(t *testing.
 			break
 		}
 	}
-	if closedFrame.Live != 0 || closedFrame.Recent != 2 || closedFrame.DNS != 3 {
-		t.Fatalf("post-close stats=%+v want live=0 recent=2 dns=3", closedFrame)
+	if closedFrame.Live != 0 || closedFrame.Recent != 3 || closedFrame.DNS != 3 {
+		t.Fatalf("post-close stats=%+v want live=0 recent=3 dns=3", closedFrame)
 	}
 
 	closeDiagnosticClient(t, conn, reader)
@@ -1123,4 +1145,107 @@ func TestDiagnosticsStatsLifecycleCoexistenceAndValidation(t *testing.T) {
 	if !cleared {
 		t.Fatal("reload did not retire stats stream and collectors")
 	}
+}
+
+func TestDiagnosticsDialFailureInRecentAndClearPersists(t *testing.T) {
+	diagFixture(t)
+	previousInterval := StatsInterval
+	StatsInterval = 50 * time.Millisecond
+	t.Cleanup(func() { StatsInterval = previousInterval })
+
+	server := newDiagnosticStreamServer(t, nil)
+	capture, captureReader, captureExecution := dialDiagnosticStream(t, server, "capture", false)
+	readDiagnosticCaptureReady(t, capture, captureReader)
+	statsConn, statsReader, statsExecution := dialDiagnosticStream(t, server, "stats", false)
+	readDiagnosticStatsFrame(t, statsConn, statsReader)
+	connWS, connReader, connExecution := dialDiagnosticStream(t, server, "connections", false)
+	initial := readDiagnosticConnectionsFrame(t, connWS, connReader)
+	if initial.Kind != "snapshot" || len(initial.Live) != 0 || len(initial.Recent) != 0 {
+		t.Fatalf("initial connections=%+v want empty snapshot", initial)
+	}
+
+	liveTracker := newDiagnosticStreamTracker(t, "ok.diag.test")
+	defer liveTracker.Close()
+	statistic.NotifyDialFailure(statistic.DialFailure{
+		Metadata: &C.Metadata{NetWork: C.TCP, Host: "fail.diag.test", DstPort: 443},
+		Chains:   []string{"JP-02", "Proxy"},
+		Error:    "dial tcp 203.0.113.5:443: connect: connection refused",
+	})
+
+	var delta ConnectionsFrame
+	for attempt := 0; attempt < 3; attempt++ {
+		delta = readDiagnosticConnectionsFrame(t, connWS, connReader)
+		if len(delta.Opened) >= 2 {
+			break
+		}
+	}
+	if delta.Kind != "delta" || len(delta.Opened) != 2 || delta.Opened[1].Error == "" ||
+		delta.Opened[1].Metadata.Host != "fail.diag.test" || len(delta.Opened[1].Chains) != 2 || delta.Opened[1].Chains[0] != "JP-02" {
+		t.Fatalf("delta missing dial failure record: %+v", delta)
+	}
+
+	// 非法或过期请求应被拒绝且不清空历史。
+	for _, tc := range []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"invalid-field", fmt.Sprintf(`{"expectedBootId":%q,"expectedConfigRevision":%d,"extra":1}`, testBootID, testConfigRevision), http.StatusBadRequest},
+		{"stale-revision", fmt.Sprintf(`{"expectedBootId":%q,"expectedConfigRevision":999}`, testBootID), http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/connections/clear", strings.NewReader(tc.body))
+			testHub.PostConnectionsClear(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status=%d want %d body=%s", w.Code, tc.status, w.Body.String())
+			}
+		})
+	}
+
+	// 清空请求历史后，内核立即下发 reset（保留 live、清空 recent），统计帧归零，重连不再还原旧记录。
+	clearBody := fmt.Sprintf(`{"expectedBootId":%q,"expectedConfigRevision":%d}`, testBootID, testConfigRevision)
+	w := httptest.NewRecorder()
+	testHub.PostConnectionsClear(w, httptest.NewRequest(http.MethodPost, "/connections/clear", strings.NewReader(clearBody)))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("clear status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var reset ConnectionsFrame
+	for attempt := 0; attempt < 3; attempt++ {
+		reset = readDiagnosticConnectionsFrame(t, connWS, connReader)
+		if reset.Kind == "reset" {
+			break
+		}
+	}
+	if reset.Kind != "reset" || len(reset.Recent) != 0 || len(reset.Live) != 1 || reset.Live[0].ID != liveTracker.ID() {
+		t.Fatalf("post-clear reset=%+v want empty recent and preserved live", reset)
+	}
+
+	var clearedStats StatsFrame
+	for attempt := 0; attempt < 4; attempt++ {
+		clearedStats = readDiagnosticStatsFrame(t, statsConn, statsReader)
+		if clearedStats.Recent == 0 && clearedStats.Failed == 0 {
+			break
+		}
+	}
+	if clearedStats.Live != 1 || clearedStats.Recent != 0 || clearedStats.Failed != 0 {
+		t.Fatalf("post-clear stats=%+v want live=1 recent=0 failed=0", clearedStats)
+	}
+
+	// 退出再重新订阅连接流，历史保持为空，不还原已清空记录。
+	closeDiagnosticClient(t, connWS, connReader)
+	waitDiagnosticStream(t, connExecution.done)
+	reopenedWS, reopenedReader, reopenedExecution := dialDiagnosticStream(t, server, "connections", false)
+	reopened := readDiagnosticConnectionsFrame(t, reopenedWS, reopenedReader)
+	if reopened.Kind != "snapshot" || len(reopened.Recent) != 0 || len(reopened.Live) != 1 {
+		t.Fatalf("reopened snapshot=%+v want empty recent and live=1", reopened)
+	}
+
+	closeDiagnosticClient(t, reopenedWS, reopenedReader)
+	waitDiagnosticStream(t, reopenedExecution.done)
+	closeDiagnosticClient(t, statsConn, statsReader)
+	waitDiagnosticStream(t, statsExecution.done)
+	closeDiagnosticClient(t, capture, captureReader)
+	waitDiagnosticStream(t, captureExecution.done)
 }

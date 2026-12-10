@@ -95,7 +95,7 @@
 +}
 --- a/tunnel/statistic/observation.go
 +++ b/tunnel/statistic/observation.go
-@@ -11,10 +11,20 @@
+@@ -25,10 +25,20 @@
  }
  
  var trackerObserver atomic.Pointer[TrackerObserver]
@@ -116,7 +116,7 @@
  
  func notifyTrackerOpen(tracker Tracker) {
  	if observer := trackerObserver.Load(); observer != nil && observer.Open != nil {
-@@ -33,4 +43,7 @@
+@@ -48,4 +58,7 @@
  	if observer := trackerObserver.Load(); observer != nil && observer.Close != nil {
  		observer.Close(tracker)
  	}

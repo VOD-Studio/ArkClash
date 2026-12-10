@@ -1989,7 +1989,7 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   assert.equal(recordDomainSuggestion('api.v2.github.com:443'), 'github.com');
   assert.equal(recordDomainSuggestion('1.1.1.1'), '1.1.1.1');
 
-  const mkConn = (id, host, chains, rule = 'MATCH') => ({
+  const mkConn = (id, host, chains, rule = 'MATCH', error = '') => ({
     id, start: '2026-04-01T10:00:00Z',
     metadata: {
       network: 'tcp', type: 'TUN', sourceIP: '198.18.0.1', sourcePort: '1234',
@@ -1997,21 +1997,23 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
       remoteDestination: '', sourceIPASN: '', destinationIPASN: '', specialProxy: '',
       specialRules: '', sniffHost: '', sourceGeoIP: [], destinationGeoIP: []
     },
-    chains, providerChains: [], rule, rulePayload: '', upload: 100, download: 500
+    chains, providerChains: [], rule, rulePayload: '', upload: 100, download: 500, error
   });
   const mkView = (c) => ({ key: c.id, connection: c, uploadSpeed: 0, downloadSpeed: 0, rankSpeed: 0, duration: 1000 });
 
   const cProxy = mkConn('1', 'www.youtube.com', ['东京 02', '节点选择']);
   const cDirect = mkConn('2', 'www.bilibili.com', ['DIRECT']);
   const cReject = mkConn('3', 'ads.example.net', ['REJECT'], 'RULE-SET');
+  const cDialFail = mkConn('4', 'api.openai.com', ['日本 JP2', '节点选择'], 'RULE-SET', 'dial tcp: i/o timeout');
   assert.equal(connectionExitKind(cProxy), 'proxy');
   assert.equal(connectionExitKind(cDirect), 'direct');
   assert.equal(connectionExitKind(cReject), 'reject');
 
-  const all = [mkView(cProxy), mkView(cDirect), mkView(cReject)];
-  assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1']);
+  const all = [mkView(cProxy), mkView(cDirect), mkView(cReject), mkView(cDialFail)];
+  assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1', '4']);
   assert.deepEqual(filterConnections(all, '', { route: ['direct'] }).map(r => r.key), ['2']);
-  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3']);
+  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3', '4']);
+  assert.deepEqual(filterConnections(all, 'timeout', {}).map(r => r.key), ['4']);
 
   const store = h.track(new ConnectionRecordsStore());
   store.setConnection(true, 'boot-a', 1, true);
@@ -2027,12 +2029,12 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   });
   assert.equal(store.visibleRecords, 1);
 
-  // 实时暂停后新到达的连接攒进 pendingLive，不打断当前列表。
+  // 实时暂停后新到达的连接攒进 pendingLive，拨号失败记录只进请求历史、不进 live 也不增加 pendingLive。
   store.setLivePaused(true);
   socket.emit({
     type: 'connections', kind: 'delta', bootId: 'boot-a', configRevision: 1,
     sessionId: 's1', seq: 2, sampledAt: 2000, dropped: 0, evicted: 0,
-    live: [], recent: [], opened: [cDirect], traffic: [], closed: []
+    live: [], recent: [], opened: [cDirect, cDialFail], traffic: [], closed: []
   });
   assert.equal(store.pendingLive, 1);
   assert.equal(store.visibleRecords, 1);
@@ -2042,11 +2044,20 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   assert.equal(store.livePaused, false);
   assert.equal(store.visibleRecords, 2);
 
-  // 切到请求列表并清空记录。
+  // 切到请求列表，筛选只看失败命中拒绝与拨号失败，清空记录调用内核接口并清掉历史。
   store.setFeed('recent');
-  assert.equal(store.visibleRecords, 3);
-  store.clearRecent();
+  assert.equal(store.visibleRecords, 4);
+  store.setFacetSingle('status', 'failed');
+  assert.equal(store.visibleRecords, 2);
+  store.clearFacets();
+  assert.equal(store.canClearRecent, true);
+  await store.clearRecent();
   assert.equal(store.visibleRecords, 0);
+  assert.equal(store.notice, 'cleared');
+  const clearReq = h.requests.find(r => r.route === '/arkclash/diagnostics/connections/clear');
+  assert.ok(clearReq);
+  assert.equal(clearReq.method, 'POST');
+  assert.deepEqual(clearReq.body, { expectedBootId: 'boot-a', expectedConfigRevision: 1 });
 }));
 
 test('TrafficUsage 支持今天/7天/30天分柱统计及按出口和域名排行汇总', async () => {

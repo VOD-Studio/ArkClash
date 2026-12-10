@@ -89,6 +89,7 @@ type diagnosticCollector struct {
 	recent       []*diagnosticConnectionEntry
 	recentHead   int
 	recentAtomic atomic.Int64
+	failedCount  int
 	// 以下累计值不受历史上限影响，供仪表盘按差值画趋势。
 	openedAtomic    atomic.Int64
 	failedAtomic    atomic.Int64
@@ -150,6 +151,7 @@ func (h *Hub) RegisterRoutes(r chi.Router) {
 	r.Get("/diagnostics/logs", h.GetLogs)
 	r.Post("/diagnostics/logs/clear", h.PostLogsClear)
 	r.Post("/diagnostics/connections/close", h.PostConnectionsClose)
+	r.Post("/diagnostics/connections/clear", h.PostConnectionsClear)
 	r.Post("/diagnostics/dns/clear-cache", h.PostDNSClearCache)
 }
 
@@ -594,7 +596,9 @@ func (c *diagnosticCollector) retireLocked() {
 	c.liveCount = 0
 	c.liveAtomic.Store(0)
 	c.recent = nil
+	c.recentHead = 0
 	c.recentAtomic.Store(0)
+	c.failedCount = 0
 	c.openedAtomic.Store(0)
 	c.failedAtomic.Store(0)
 	c.dnsRecords = nil
@@ -777,6 +781,69 @@ func readDiagnosticAction(r *http.Request, connections bool) (diagnosticActionRe
 
 func (h *Hub) PostConnectionsClose(w http.ResponseWriter, r *http.Request) {
 	h.diagnosticAction(w, r, true)
+}
+
+func (h *Hub) PostConnectionsClear(w http.ResponseWriter, r *http.Request) {
+	request, err := readDiagnosticAction(r, false)
+	if err != nil {
+		ctrl.WriteError(w, r, http.StatusBadRequest, err)
+		return
+	}
+	h.mu.Lock()
+	status, err := h.runtimeErrorLocked(request.ExpectedBootID, request.ExpectedConfigRevision)
+	if err == nil {
+		h.clearRecentConnectionsLocked()
+	}
+	h.mu.Unlock()
+	if err != nil {
+		ctrl.WriteError(w, r, status, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Hub) clearRecentConnectionsLocked() {
+	c := h.connections
+	if c == nil {
+		return
+	}
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	for _, entry := range c.recent {
+		entry.recent = false
+		if !entry.live {
+			entry.info = nil
+			delete(c.connections, entry.dto.ID)
+		}
+	}
+	c.recent = nil
+	c.recentHead = 0
+	c.evicted = 0
+	c.failedCount = 0
+	c.recentAtomic.Store(0)
+	c.failedAtomic.Store(0)
+	for s := range c.sessions {
+		if s.closed {
+			continue
+		}
+		clear(s.queue)
+		s.queue = s.queue[:0]
+		clear(s.traffic)
+		s.dropped = 0
+		if s.initial != nil {
+			s.initial = c.snapshotLocked(s, "snapshot", now)
+		} else {
+			s.needsReset = true
+			s.lastFrame = time.Time{}
+		}
+		s.signalLocked()
+	}
+	c.kickLocked()
+	h.notifyStats()
 }
 
 func (h *Hub) PostDNSClearCache(w http.ResponseWriter, r *http.Request) {
