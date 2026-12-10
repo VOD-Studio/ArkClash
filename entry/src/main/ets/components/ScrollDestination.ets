@@ -3,7 +3,7 @@ import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
 import { DestinationMaskState, destinationMask } from './RowExpandTransition';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
@@ -65,10 +65,7 @@ struct DestinationToolbar {
           Button({ type: ButtonType.Circle }) {
             AppGlyph({ name: 'close', iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.icon_primary') })
           }
-          .width(HEADER_ACTION_SIZE)
-          .height(HEADER_ACTION_SIZE)
-          .padding(0)
-          .backgroundColor(Color.Transparent)
+          .attributeModifier(HEADER_ACTION)
           .systemMaterial(this.appStyle.headerMaterial())
           .accessibilityText(uiResourceText(this.getUIContext(), this.search.closeLabel))
           .onClick((): void => this.search.closeAction())

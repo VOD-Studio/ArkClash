@@ -236,7 +236,7 @@ export struct HeaderSearch {
       .height(HEADER_ACTION_SIZE)
       .borderRadius(HEADER_ACTION_SIZE / 2)
       .clip(true)
-      .backgroundColor(this.appStyle.glass === 'none' ? $r('sys.color.comp_background_tertiary') : Color.Transparent)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
       .systemMaterial(this.appStyle.headerMaterial())
       .margin({ right: this.trailingGap })
       .animation(this.fieldAnimation())
