@@ -967,8 +967,8 @@ test('实际Controller首页摘要按运行顺序列出可见组，保留自动�
       { id: 'first', name: 'Shared' }, { id: 'second', name: 'Shared' }
     ] }, actual: { Auto: 'second' }
   }));
-  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', type: 'Trojan', delay: 123, retired: false,
-    groups: ['Auto', 'Extra'] });
+  assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', nodeId: 'second', testUrl: '',
+    type: 'Trojan', delay: 123, retired: false, groups: ['Auto', 'Extra'] });
 });
 
 test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
@@ -991,7 +991,7 @@ test('实际Controller代理组行从按测试地址分开记录的历史里取�
     members: { GLOBAL: [{ id: 'auto', name: 'Auto' }], Auto: [{ id: 'node', name: 'Node' }] },
     actual: { Auto: 'node' }
   }));
-  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', delay: 120 }]);
+  assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', nodeId: 'node', testUrl: '', delay: 120 }]);
 });
 
 function retiredActualWireGraph() {

@@ -1330,8 +1330,8 @@ test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性�
 });
 
 test('refreshAllRemote 点击后全部待刷新项同时进入更新态并按 4 路并发逐项落定', async () => {
-  await withDir(async filesDir => {
-    const h = makeRuntimeProvidersHarness(filesDir);
+  await sandbox(async filesDir => {
+    const h = runtimeProvidersHarness(filesDir);
     const items = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'].map(name => ({
       kind: 'rule', name, vehicleType: 'http', count: 10, updatedAt: 1000, intervalSeconds: 86400,
       behavior: 'domain', format: 'yaml', updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: ''
