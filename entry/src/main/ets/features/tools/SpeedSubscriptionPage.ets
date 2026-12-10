@@ -12,6 +12,7 @@ import {
   compactGeneralCoreOverrides, DEFAULT_GENERAL_TEST_URL, GeneralCoreOverrides, GeneralSettings,
   generalTestUrl, validGeneralTestUrl, validGeneralUserAgent
 } from '../../shared/GeneralSettings';
+import { USER_AGENT } from '../../shared/profiles/Download';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -326,7 +327,7 @@ export struct SpeedSubscriptionPage {
           .fontSize(16)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
-        Text(this.general.saved.userAgent !== '' ? this.general.saved.userAgent : 'clash.meta')
+        Text(this.general.saved.userAgent !== '' ? this.general.saved.userAgent : USER_AGENT)
           .fontFamily('monospace')
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
@@ -380,7 +381,7 @@ export struct SpeedSubscriptionPage {
         .width('100%')
       TextInput({
         text: this.draftText,
-        placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : 'clash.meta'
+        placeholder: this.sheetKind === 'testUrl' ? DEFAULT_GENERAL_TEST_URL : USER_AGENT
       })
         .id(SPEED_SHEET_INPUT_ID)
         .defaultFocus(true)

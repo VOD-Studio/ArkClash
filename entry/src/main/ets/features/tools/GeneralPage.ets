@@ -16,6 +16,7 @@ import {
   GeneralGeodataLoader, GeneralPorts, GeneralSettings, GENERAL_GEODATA_LOADERS, GENERAL_LEVELS, GENERAL_TIMEOUTS,
   GENERAL_USER_AGENT_LIMIT, validGeneralTestUrl, validGeneralUserAgent
 } from '../../shared/GeneralSettings';
+import { USER_AGENT } from '../../shared/profiles/Download';
 import { SettingsSection } from './SettingsSection';
 import { logLevelLabel } from './LogLabels';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -826,7 +827,7 @@ export struct GeneralPage {
   @Builder
   UserAgentEditor() {
     if (this.agentEditorOpen) {
-      TextInput({ text: this.editorText, placeholder: 'ArkClash clash.meta' }).maxLength(512)
+      TextInput({ text: this.editorText, placeholder: USER_AGENT }).maxLength(512)
         .accessibilityText($r('app.string.general_ua'))
         .onChange((text: string): void => { this.editorText = text; })
       Row({ space: 8 }) {

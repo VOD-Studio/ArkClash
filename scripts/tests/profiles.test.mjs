@@ -63,7 +63,14 @@ class OhosURL extends URL {
   get params() { return this.searchParams; }
 }
 
+const testMihomoVersion = (() => {
+  const goMod = fs.readFileSync(path.resolve(scriptDir, '../../core/go.mod'), 'utf8');
+  const match = /^\s*(?:require\s+)?github\.com\/metacubex\/mihomo\s+v?([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/m.exec(goMod);
+  return match ? match[1] : '1.19.0';
+})();
+
 const kits = {
+  'BuildProfile': { default: { MIHOMO_VERSION: testMihomoVersion }, MIHOMO_VERSION: testMihomoVersion },
   '@kit.AbilityKit': {},
   '@kit.BasicServicesKit': {},
   '@kit.CoreFileKit': { fileIo },
@@ -573,6 +580,7 @@ async function actualProfileConsumer(filesDir,
       fileName: `${absolute}.ts`, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
     }).outputText;
     const scopedRequire = (name) => {
+      if (name === 'BuildProfile') { return kits.BuildProfile; }
       if (name === '@kit.AbilityKit' || name === '@kit.BasicServicesKit') { return {}; }
       if (name === '@kit.ArkData') { return { preferences: {
         async getPreferences() { return { async get(_key, fallback) { return fallback; } }; }
