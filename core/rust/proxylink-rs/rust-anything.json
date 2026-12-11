@@ -1,0 +1,53 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "internal/proxylink/",
+  "language": "go",
+  "kind": "ffi",
+  "crate_name": "proxylink-rs",
+  "exports": [
+    {
+      "name": "LooksLikeShareLinks",
+      "file": "internal/proxylink/subscription.go",
+      "line": 22,
+      "params": [
+        {
+          "name": "head",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "[]byte"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(bool)",
+      "prototype": "func LooksLikeShareLinks(head []byte) bool"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "Encode",
+      "file": "internal/proxylink/links.go",
+      "line": 18,
+      "reason": "`any`: values of any type"
+    },
+    {
+      "name": "Decode",
+      "file": "internal/proxylink/links.go",
+      "line": 33,
+      "reason": "`any`: values of any type"
+    },
+    {
+      "name": "SubscriptionProfile",
+      "file": "internal/proxylink/subscription.go",
+      "line": 43,
+      "reason": "depends on unported mihomo/common/convert.ConvertsV2Ray and go.yaml.in/yaml/v3"
+    }
+  ],
+  "end_state": "replace"
+}

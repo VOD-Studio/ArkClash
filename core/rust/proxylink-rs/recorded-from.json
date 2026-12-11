@@ -1,0 +1,48 @@
+{
+  "unit": "internal/proxylink/",
+  "files": 4,
+  "fingerprint": "15d4df77c897fa13",
+  "file_sha256": {
+    "internal/proxylink/links.go": "85ceb4e6e96e607941500c864c3f7ec42bbea94fe00243422246766b1601d3ef",
+    "internal/proxylink/links_test.go": "e80e6c6c2355586a3a5386337293376bcd7e775d2edeb03348928b0e43c6f57a",
+    "internal/proxylink/subscription.go": "45522b15370df32e8cffa6a65d6a3efbfd9c934968f7cd4aca2a491e91bb8d9c",
+    "internal/proxylink/subscription_test.go": "f690dd22aa6d8199780a95dffd67b9d78b7df4da34ac426cd5520e9494994e61"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Shanghai"
+  },
+  "locale": {
+    "LC_ALL": "",
+    "LC_CTYPE": "en_US.UTF-8",
+    "LC_MESSAGES": "C",
+    "LANG": "C"
+  },
+  "cases": 99,
+  "cases_hash": "1302fa9974eff06a",
+  "generated": 247,
+  "dropped": 0,
+  "inapplicable": 148,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "go",
+    "version": "go version go1.27.5 darwin/arm64"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "core/rust/proxylink-rs",
+      "--inputs",
+      "/tmp/proxylink-inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}
