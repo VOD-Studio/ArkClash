@@ -17,6 +17,7 @@ import {
   loadOssComponents, OssComponentEntry
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
+import { CrashReportSetting } from './CrashReportSetting';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const SOURCE_URL = 'https://github.com/VOD-Studio/ArkClash';
@@ -574,6 +575,7 @@ export struct AboutPage {
             heading: $r('app.string.about_section_community'),
             rows: (): void => this.CommunityRows()
           })
+          CrashReportSetting({ foreground: this.foreground, reduceMotion: this.reduceMotion })
           SettingsSection({
             heading: $r('app.string.contributors_title'),
             rows: (): void => this.ContributorsCardRows()

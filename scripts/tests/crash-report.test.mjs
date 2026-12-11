@@ -76,18 +76,21 @@ const sdkFs = {
 };
 bindings.set('@kit.CoreFileKit', { fileIo: sdkFs });
 bindings.set('@kit.ArkTS', { util: { generateRandomUUID: () => globalThis.crypto.randomUUID() } });
-bindings.set('../shared/Files', {
+const mockFiles = {
   listDir: (dir) => realFs.readdir(dir).catch(() => []),
   removeFile: (file) => realFs.rm(file, { force: true }),
   writeTextAsync: async (file, text) => {
     await realFs.writeFile(file + '.tmp', text);
     await realFs.rename(file + '.tmp', file);
   }
-});
-const profile = { DEBUG: false };
+};
+bindings.set('../shared/Files', mockFiles);
+bindings.set('./Files', mockFiles);
+const profile = { DEBUG: true };
 bindings.set('BuildProfile', { default: profile });
 bindings.set('@kit.BasicServicesKit', { deviceInfo: { abiList: 'arm64-v8a', sdkApiVersion: 26 } });
 const requests = [];
+let testRelay;
 const contractURL = process.env.MUNIN_CONTRACT_URL;
 bindings.set('@kit.NetworkKit', {
   connection: { createNetConnection: () => ({ on() {}, register(done) { done(); }, unregister() {} }) },
@@ -97,6 +100,7 @@ bindings.set('@kit.NetworkKit', {
       return {
         async request(url, options) {
           requests.push({ url, options });
+          if (testRelay !== undefined) { return testRelay(this, options); }
           if (contractURL === undefined) { throw new Error('offline'); }
           const response = await fetch(contractURL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: options.extraData, redirect: 'manual' });
@@ -109,7 +113,7 @@ bindings.set('@kit.NetworkKit', {
           }
           return { responseCode: 200, result: JSON.stringify(relay) };
         },
-        destroy() {}
+        destroy() { this.abort?.(); }
       };
     }
   }
@@ -118,7 +122,7 @@ bindings.set('../shared/Runtime', { CONTROLLER_ADDRESS: '127.0.0.1:1234', readRu
 
 const { CrashReportOutbox } = load('client/CrashReportOutbox');
 const { CrashReporting, confirmsReport, crashRetryAt } = load('client/CrashReporting');
-const { debugCrashReportsSince } = load('shared/CrashReportAuthorization');
+const { readCrashReportConsent } = load('shared/CrashReportAuthorization');
 
 test('outbox atomically retains identity and retry across restart, then keeps a dedup receipt', async () => {
   const dir = path.join(temporary, 'outbox-case');
@@ -158,7 +162,10 @@ test('release authorization ignores even a valid debug marker', async () => {
   const dir = path.join(temporary, 'release');
   await realFs.mkdir(dir);
   await realFs.writeFile(path.join(dir, 'munin-test-since'), String(Date.now() - 1000));
-  assert.equal(await debugCrashReportsSince(dir), 0);
+  profile.DEBUG = false;
+  try {
+    assert.equal(await readCrashReportConsent(dir), 0);
+  } finally { profile.DEBUG = true; }
 });
 
 async function until(predicate) {
@@ -180,39 +187,94 @@ test('disabled startup performs no request or queue creation', async () => {
   assert.ok(!await sdkFs.access(path.join(dir, 'munin-outbox')));
 });
 
-test('real Munin accepts a safe report once when the client loses the response and restarts', {
+test('production consent starts with new faults and revocation cancels a request and purges its queue', async () => {
+  profile.DEBUG = false;
+  const dir = path.join(temporary, 'release-consent');
+  await realFs.mkdir(dir);
+  const reporter = new CrashReporting(dir);
+  let aborted = false;
+  testRelay = (request) => new Promise((_resolve, reject) => {
+    request.abort = () => {
+      aborted = true;
+      reject(new Error('revoked'));
+    };
+  });
+  reporter.foreground();
+  try {
+    assert.equal(await reporter.enabled(), false);
+    const previous = Date.now() - 1000;
+    await reporter.fault(true, { ...build, time: previous }, 'ui');
+    assert.equal(requests.length, 0);
+    await reporter.setEnabled(true);
+    const since = await readCrashReportConsent(dir);
+    assert.ok(since > previous);
+    assert.equal(await reporter.enabled(), true);
+    assert.equal(await readCrashReportConsent(dir), since);
+    await reporter.fault(true, { ...build, time: previous }, 'ui');
+    assert.equal(requests.length, 0);
+    await reporter.fault(true, { ...build, time: since }, 'ui');
+    await until(() => requests.length === 1);
+    assert.equal(JSON.parse(requests[0].options.extraData).occurred_at, new Date(since).toISOString());
+    await reporter.setEnabled(false);
+    assert.ok(aborted);
+    assert.equal(await reporter.enabled(), false);
+    assert.equal(await new CrashReporting(dir).enabled(), false);
+    assert.deepEqual(await realFs.readdir(path.join(dir, 'munin-production-outbox')), []);
+    await reporter.fault(true, { ...build, time: Date.now() }, 'ui');
+    assert.equal(requests.length, 1);
+    await reporter.setEnabled(true);
+    await reporter.fault(true, { ...build, time: previous }, 'ui');
+    assert.equal(requests.length, 1);
+    await reporter.setEnabled(false);
+  } finally {
+    reporter.background();
+    testRelay = undefined;
+    requests.length = 0;
+    profile.DEBUG = true;
+  }
+});
+
+test('real Munin accepts a report after opt-in and deduplicates a lost response across restart', {
   skip: contractURL === undefined
 }, async () => {
   const dir = path.join(temporary, 'contract');
   await realFs.mkdir(dir);
-  const now = Date.now();
-  await realFs.writeFile(path.join(dir, 'munin-test-since'), String(now - 1000));
+  profile.DEBUG = false;
   const reporter = new CrashReporting(dir);
-  reporter.foreground();
+  const queue = path.join(dir, 'munin-production-outbox');
   try {
-    await reporter.fault(false, { ...build, time: now, crash_type: 'NativeCrash',
+    reporter.foreground();
+    await reporter.setEnabled(true);
+    const since = await readCrashReportConsent(dir);
+    await reporter.fault(false, { ...build, time: since, crash_type: 'NativeCrash',
       exception: { signal: { signo: 6, code: -6 }, frames: [{ file: 'libclash.so', pc: '0x1234' }] }
     }, 'vpn');
     await until(async () => {
-      const queue = path.join(dir, 'munin-outbox');
       const name = (await realFs.readdir(queue)).find((item) => item.endsWith('.json'));
       return name !== undefined && JSON.parse(await realFs.readFile(path.join(queue, name), 'utf8')).attempts === 1;
     });
-  } finally { reporter.background(); }
-  const restored = new CrashReporting(dir);
-  restored.foreground();
-  try {
-    await until(async () => {
-      if (requests.length < 2) { return false; }
-      const name = (await realFs.readdir(path.join(dir, 'munin-outbox'))).find((item) => item.endsWith('.json'));
-      const record = JSON.parse(await realFs.readFile(path.join(dir, 'munin-outbox', name), 'utf8'));
-      return record.body === '';
-    });
-    assert.equal(requests.length, 2);
-    assert.equal(requests[0].options.extraData, requests[1].options.extraData);
-    assert.match(requests[0].url, /^http:\/\/127\.0\.0\.1:\d+\/arkclash\/diagnostics\/crash-report$/);
-    assert.equal(requests[0].options.header.Authorization, 'Bearer local');
-  } finally { restored.background(); }
+    reporter.background();
+
+    const restored = new CrashReporting(dir);
+    try {
+      restored.foreground();
+      await until(async () => {
+        if (requests.length < 2) { return false; }
+        const name = (await realFs.readdir(queue)).find((item) => item.endsWith('.json'));
+        const record = JSON.parse(await realFs.readFile(path.join(queue, name), 'utf8'));
+        return record.body === '';
+      });
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].options.extraData, requests[1].options.extraData);
+      assert.match(requests[0].url, /^http:\/\/127\.0\.0\.1:\d+\/arkclash\/diagnostics\/crash-report$/);
+      assert.equal(requests[0].options.header.Authorization, 'Bearer local');
+    } finally {
+      restored.background();
+    }
+  } finally {
+    reporter.background();
+    profile.DEBUG = true;
+  }
 });
 
 test.after(async () => { await realFs.rm(temporary, { recursive: true, force: true }); });

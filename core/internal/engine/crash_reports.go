@@ -18,6 +18,7 @@ import (
 
 const (
 	MuninReportLimit = 64 << 10
+	muninReportURL   = "https://munin.rua.plus/v1/projects/arkclash/reports"
 	muninTestURL     = "https://munin.rua.plus/v1/projects/arkclash-test/reports"
 	muninReplyLimit  = 4096
 )
@@ -60,8 +61,12 @@ type MuninReply struct {
 	Body       string `json:"body"`
 }
 
-func debugMuninSince(home string) int64 {
-	file, err := os.Open(filepath.Join(home, "munin-test-since"))
+func muninConsentSince(home string, testProject bool) int64 {
+	name := "munin-since"
+	if testProject {
+		name = "munin-test-since"
+	}
+	file, err := os.Open(filepath.Join(home, name))
 	if err != nil {
 		return 0
 	}
@@ -78,9 +83,13 @@ func debugMuninSince(home string) int64 {
 	return ms
 }
 
-func (e *Engine) SendMuninTestReport(ctx context.Context, body []byte) (MuninReply, int, error) {
+func (e *Engine) SendMuninReport(ctx context.Context, body []byte) (MuninReply, int, error) {
 	view := e.View()
-	if view == nil || !view.MuninTest {
+	if view == nil {
+		return MuninReply{}, http.StatusForbidden, errors.New("munin_disabled")
+	}
+	since := muninConsentSince(view.HomeDir, view.MuninTest)
+	if since == 0 {
 		return MuninReply{}, http.StatusForbidden, errors.New("munin_disabled")
 	}
 	if !view.Status.Running || view.Status.Forward != "running" {
@@ -92,8 +101,7 @@ func (e *Engine) SendMuninTestReport(ctx context.Context, body []byte) (MuninRep
 		report.Frames == nil || len(report.Frames) > 64 {
 		return MuninReply{}, http.StatusBadRequest, errors.New("munin_invalid_report")
 	}
-	since := debugMuninSince(view.HomeDir)
-	if since == 0 || report.OccurredAt.UnixMilli() < since {
+	if report.OccurredAt.UnixMilli() < since {
 		return MuninReply{}, http.StatusForbidden, errors.New("munin_disabled")
 	}
 	if !e.muninBusy.CompareAndSwap(false, true) {
@@ -103,7 +111,7 @@ func (e *Engine) SendMuninTestReport(ctx context.Context, body []byte) (MuninRep
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	routeCurrent := func() bool {
-		return e.subscriptionRouteCurrent(&view.Status) && debugMuninSince(view.HomeDir) == since
+		return e.subscriptionRouteCurrent(&view.Status) && muninConsentSince(view.HomeDir, view.MuninTest) == since
 	}
 	ctx, stop := ruletunnel.RequestContext(ctx, &ruletunnel.RoutePolicy{StillCurrent: routeCurrent})
 	defer stop()
@@ -111,7 +119,11 @@ func (e *Engine) SendMuninTestReport(ctx context.Context, body []byte) (MuninRep
 	if err == nil {
 		defer transport.CloseIdleConnections()
 		var reply MuninReply
-		reply, err = sendMunin(ctx, transport, muninTestURL, body)
+		target := muninReportURL
+		if view.MuninTest {
+			target = muninTestURL
+		}
+		reply, err = sendMunin(ctx, transport, target, body)
 		if err == nil {
 			return reply, http.StatusOK, nil
 		}

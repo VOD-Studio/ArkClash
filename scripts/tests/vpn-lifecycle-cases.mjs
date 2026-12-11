@@ -186,7 +186,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     ['@kit.AbilityKit', { appManager: {}, AbilityConstant: { MemoryLevel: {
       MEMORY_LEVEL_LOW: 1, MEMORY_LEVEL_CRITICAL: 2, MEMORY_LEVEL_BACKGROUND_LOW: 5, MEMORY_LEVEL_BACKGROUND_CRITICAL: 6
     } } }],
-    ['@kit.BasicServicesKit', {}],
+    ['@kit.BasicServicesKit', { deviceInfo: { sdkApiVersion: 26 } }],
     ['@kit.IPCKit', { rpc: { RemoteObject: class { constructor(descriptor) { this.descriptor = descriptor; } } } }],
     ['@kit.ArkTS', { process: { pid: 20, ProcessManager: class { exit(code) { calls.push({ name: 'exit', args: [code] }); } } },
       util: { TextEncoder: class { encodeInto(value) { return new TextEncoder().encode(value); } } }, url: { URL },
@@ -199,7 +199,8 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
         async stopVpnExtensionAbility() { await invoke('stopVpnExtensionAbility'); }
       } }],
     ['libarkclash.so', { default: native }],
-    ['BuildProfile', { default: { MIHOMO_VERSION: '1.19.34' }, MIHOMO_VERSION: '1.19.34' }],
+    ['BuildProfile', { default: { MIHOMO_VERSION: '1.19.34', VERSION_NAME: '0.7.3', DEBUG: false },
+      MIHOMO_VERSION: '1.19.34' }],
     [new URL('shared/profiles/Updater.ets', root).href, { UpdateScheduler: Scheduler,
       async downloadNewSubscription() { throw new Error('unexpected subscription download'); } }],
     [new URL('vpn/GeoData.ets', root).href, { async installGeoData() { await invoke('installGeoData'); } }],
@@ -353,6 +354,9 @@ test('VPN宿主预热不创建系统VPN，历史连接意图也不自动接管',
   const options = f.calls.find(call => call.name === 'start').args[0];
   assert.equal(options.profile, 'fixture');
   assert.equal('tunFd' in options, false);
+  assert.equal(options.muninTest, false);
+  assert.equal(options.muninAppVersion, '0.7.3');
+  assert.equal(options.muninOSAPI, 26);
 });
 
 test('空配置可以预热，但不能创建系统VPN', async t => {

@@ -8049,6 +8049,38 @@
       "value": "Open-source libraries"
     },
     {
+      "name": "about_crash_toggle",
+      "value": "Automatically Send Crash Reports"
+    },
+    {
+      "name": "about_crash_summary",
+      "value": "Help diagnose crashes and freezes"
+    },
+    {
+      "name": "about_crash_consent",
+      "value": "Send crash reports?"
+    },
+    {
+      "name": "about_crash_consent_hint",
+      "value": "Reports cover crashes and freezes that occur after you turn this on."
+    },
+    {
+      "name": "about_crash_payload",
+      "value": "Munin receives details such as the time and type of failure, app and system versions, and stack frames."
+    },
+    {
+      "name": "about_crash_privacy",
+      "value": "Subscriptions, proxy details, and raw logs stay on this device. Turning this off deletes unsent reports."
+    },
+    {
+      "name": "about_crash_allow",
+      "value": "Agree and Turn On"
+    },
+    {
+      "name": "about_crash_save_failed",
+      "value": "Couldn’t save your crash reporting preference. Try again."
+    },
+    {
       "name": "about_disclaimer",
       "value": "Disclaimer"
     },

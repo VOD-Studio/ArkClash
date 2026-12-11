@@ -1,7 +1,7 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { connection, http } from '@kit.NetworkKit';
-import { debugCrashReportsSince } from '../shared/CrashReportAuthorization';
+import { readCrashReportConsent, writeCrashReportConsent } from '../shared/CrashReportAuthorization';
 import { CONTROLLER_ADDRESS, readRuntime } from '../shared/Runtime';
 import { arktsFrames, CrashProcess, FaultParams, systemEvidence } from './CrashReport';
 import { CrashReportOutbox, OutboxFile } from './CrashReportOutbox';
@@ -42,6 +42,7 @@ export class CrashReporting {
   private filesDir: string;
   private outbox: CrashReportOutbox;
   private authorization: Promise<number>;
+  private changingConsent: boolean = false;
   private foregroundActive: boolean = false;
   private sending: boolean = false;
   private wakeAgain: boolean = false;
@@ -57,7 +58,7 @@ export class CrashReporting {
   }
 
   private async initialize(): Promise<number> {
-    const since = await debugCrashReportsSince(this.filesDir);
+    const since = await readCrashReportConsent(this.filesDir);
     if (since === 0) {
       await this.outbox.clear();
       return 0;
@@ -70,6 +71,39 @@ export class CrashReporting {
       return since;
     } catch (_error) {
       return 0;
+    }
+  }
+
+  async enabled(): Promise<boolean> {
+    return (await readCrashReportConsent(this.filesDir)) > 0;
+  }
+
+  async setEnabled(enabled: boolean): Promise<void> {
+    if (this.changingConsent) { throw new Error('munin_consent_busy'); }
+    this.changingConsent = true;
+    try {
+      if (!enabled) { this.cancelUpload(); }
+      const previous = await this.authorization;
+      const stored = await readCrashReportConsent(this.filesDir);
+      if (enabled && previous > 0 && previous === stored) { return; }
+      this.cancelUpload();
+      this.paused = false;
+      if (enabled) {
+        const since = Date.now();
+        await this.outbox.open(since, since);
+        await writeCrashReportConsent(this.filesDir, since);
+        this.authorization = Promise.resolve(since);
+      } else {
+        this.authorization = Promise.resolve(0);
+        try {
+          await writeCrashReportConsent(this.filesDir, 0);
+        } finally {
+          await this.outbox.clear();
+        }
+      }
+    } finally {
+      this.changingConsent = false;
+      this.wake();
     }
   }
 
@@ -92,6 +126,7 @@ export class CrashReporting {
       const go = await this.queueGoCrashes(since);
       associateNativeAbort(evidence, params, go);
     }
+    if (!await this.authorized(since)) { return; }
     try {
       await this.outbox.enqueue(evidence, since, Date.now());
     } catch (_error) {
@@ -112,11 +147,15 @@ export class CrashReporting {
 
   background(): void {
     this.foregroundActive = false;
+    this.cancelUpload();
+  }
+
+  private cancelUpload(): void {
     this.cancelTimer();
-    this.unwatchNetwork();
     const request = this.request;
     this.request = undefined;
     request?.destroy();
+    this.unwatchNetwork();
   }
 
   private async queueGoCrashes(since: number): Promise<GoCrashEvidence[]> {
@@ -124,18 +163,21 @@ export class CrashReporting {
     const now = Date.now();
     const reports = await collectGoCrashes(this.filesDir, since, now);
     for (const report of reports) {
+      if (!await this.authorized(since)) { break; }
       await this.outbox.enqueue(report.evidence, since, now).catch((): void => {});
     }
     return reports;
   }
 
   private async authorized(since: number): Promise<boolean> {
-    if (since > 0 && await debugCrashReportsSince(this.filesDir) === since) { return true; }
-    if (since > 0) {
-      this.authorization = Promise.resolve(0);
-      this.background();
-      await this.outbox.clear();
-    }
+    const current = this.authorization;
+    if (since <= 0 || this.changingConsent || await current !== since) { return false; }
+    const stored = await readCrashReportConsent(this.filesDir);
+    if (this.authorization !== current || this.changingConsent) { return false; }
+    if (stored === since) { return true; }
+    this.authorization = Promise.resolve(0);
+    this.cancelUpload();
+    await this.outbox.clear();
     return false;
   }
 
@@ -172,7 +214,7 @@ export class CrashReporting {
   }
 
   private wake(): void {
-    if (!this.foregroundActive || this.paused) { return; }
+    if (!this.foregroundActive || this.paused || this.changingConsent) { return; }
     if (this.sending) {
       this.wakeAgain = true;
       return;
@@ -193,7 +235,8 @@ export class CrashReporting {
   private async drain(): Promise<void> {
     const since = await this.authorization;
     if (!this.foregroundActive || !await this.authorized(since) || !this.foregroundActive) { return; }
-    while (this.foregroundActive && !this.paused) {
+    while (this.foregroundActive && !this.paused && !this.changingConsent &&
+      await this.authorization === since) {
       const entry = await this.outbox.next(since, Date.now());
       if (!this.foregroundActive) { return; }
       if (entry === undefined) {
@@ -256,4 +299,14 @@ export class CrashReporting {
       }
     }
   }
+}
+
+
+let appCrashReporting: CrashReporting | undefined;
+
+export function crashReportingFor(filesDir: string): CrashReporting {
+  if (appCrashReporting === undefined) {
+    appCrashReporting = new CrashReporting(filesDir);
+  }
+  return appCrashReporting;
 }

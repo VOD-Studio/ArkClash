@@ -126,9 +126,9 @@ Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/
 
 关闭连接使用 `POST /arkclash/diagnostics/connections/close`，清理全部网络 DNS 缓存/传输使用 `POST /arkclash/diagnostics/dns/clear-cache`（不清 FakeIP 或诊断历史）。动作和页面流均以 bootId/configRevision 保护，旧代次动作在核心事务内拒绝；成功热切换退休旧数据会话与历史，不关闭绑定 bootId 的采集通道。普通 VPN 断开保留同代次历史。秒级增量及有界 reset 不经过允许丢事件的通用事件通道。
 
-崩溃上报由 UI 处理字段过滤、授权、幂等队列与重试。调试联调时使用认证的
-`POST /arkclash/diagnostics/crash-report` 按当前规则转发至固定 Munin HTTPS 测试项目。
-正式包上报关闭。见 [ADR-0054](adr/0054-munin-crash-reporting.md)。
+崩溃上报由 UI 处理字段过滤、授权、幂等队列与重试。获得「关于」页授权后使用认证的
+`POST /arkclash/diagnostics/crash-report` 按当前规则转发至固定 Munin HTTPS 项目。调试与正式项目的授权与队列各自独立。
+自动上报默认关闭。见 [ADR-0054](adr/0054-munin-crash-reporting.md)。
 
 同一个应用的 UI 进程和扩展进程共享模块级的 `filesDir`。preferences 只在 UI 进程里用，扩展进程需要的信息都要落到文件通道里。两个进程都会写的文件一律先写临时文件再改名（`shared/Files.ets`），同一时刻只有一方在更新订阅，交接见 ADR-0009。
 

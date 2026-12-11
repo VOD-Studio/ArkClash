@@ -8029,6 +8029,38 @@
       "value": "开源组件"
     },
     {
+      "name": "about_crash_toggle",
+      "value": "自动上报崩溃"
+    },
+    {
+      "name": "about_crash_summary",
+      "value": "帮助排查崩溃和无响应"
+    },
+    {
+      "name": "about_crash_consent",
+      "value": "发送崩溃报告？"
+    },
+    {
+      "name": "about_crash_consent_hint",
+      "value": "仅上报开启后发生的崩溃和无响应。"
+    },
+    {
+      "name": "about_crash_payload",
+      "value": "Munin 会收到故障时间、类型、应用与系统版本及调用栈等诊断信息。"
+    },
+    {
+      "name": "about_crash_privacy",
+      "value": "订阅、节点和原始日志留在本机。关闭后会删除待发报告。"
+    },
+    {
+      "name": "about_crash_allow",
+      "value": "同意并开启"
+    },
+    {
+      "name": "about_crash_save_failed",
+      "value": "无法保存上报设置，请重试。"
+    },
+    {
       "name": "about_disclaimer",
       "value": "免责声明"
     },

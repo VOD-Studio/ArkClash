@@ -1,5 +1,6 @@
 import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { crashReportOutboxDirectory } from '../shared/CrashReportAuthorization';
 import { listDir, removeFile, writeTextAsync } from '../shared/Files';
 import { CrashEvidence, CRASH_REPORT_AGE_MS, CRASH_REPORT_LIMIT, reportFromEvidence } from './CrashReport';
 
@@ -28,7 +29,7 @@ export class CrashReportOutbox {
   private work: Promise<void> = Promise.resolve();
 
   constructor(filesDir: string) {
-    this.dir = `${filesDir}/munin-outbox`;
+    this.dir = crashReportOutboxDirectory(filesDir);
   }
 
   private run(action: () => Promise<void>): Promise<void> {
@@ -39,6 +40,8 @@ export class CrashReportOutbox {
 
   open(since: number, now: number): Promise<void> {
     return this.run(async (): Promise<void> => {
+      this.records.clear();
+      this.sizes.clear();
       try {
         if (!(await fs.access(this.dir))) { await fs.mkdir(this.dir, true); }
       } catch (_error) {

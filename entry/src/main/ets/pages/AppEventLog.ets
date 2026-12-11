@@ -1,4 +1,3 @@
-import BuildProfile from 'BuildProfile';
 import { AbilityConstant, common } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -6,7 +5,7 @@ import { hiAppEvent } from '@kit.PerformanceAnalysisKit';
 import { EventValue, initEventLog, logEvent } from '../shared/EventLog';
 import { removeFile } from '../shared/Files';
 import { CrashProcess, FaultFrame, FaultParams } from '../client/CrashReport';
-import { CrashReporting } from '../client/CrashReporting';
+import { crashReportingFor } from '../client/CrashReporting';
 
 // 事件日志首批写盘推到首帧之后，冷启动路径上不做文件 I/O。
 const EVENT_LOG_DELAY_MS = 1500;
@@ -178,17 +177,13 @@ export interface AppFaultLifecycle {
 }
 
 /** 界面进程入口调用一次。上次退出原因只对界面进程有效；VPN 进程的异常退出由崩溃事件与宿主取证体现。 */
-export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): AppFaultLifecycle | undefined {
+export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): AppFaultLifecycle {
   initEventLog(context.filesDir, 'ui', EVENT_LOG_DELAY_MS);
   const exit = lastExitName(launchParam.lastExitReason);
   logEvent(exit === 'normal' || exit === 'unknown' ? 'info' : 'warning', 'app_launch',
     { msg: launchParam.lastExitMessage ?? '', kv: { 'lastExit': exit } });
-  const reporting = BuildProfile.DEBUG ? new CrashReporting(context.filesDir) : undefined;
-  if (reporting !== undefined) {
-    watchFaults((freeze, params, role): Promise<void> => reporting.fault(freeze, params, role));
-  } else {
-    watchFaults();
-  }
+  const reporting = crashReportingFor(context.filesDir);
+  watchFaults((freeze, params, role): Promise<void> => reporting.fault(freeze, params, role));
   // 0.6.7 的单条启动失败记录已由事件日志取代。
   removeFile(`${context.filesDir}/last-core-error.json`).catch((): void => {});
   return reporting;

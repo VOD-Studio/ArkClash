@@ -379,8 +379,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       mode: runtime.mode,
       allowLan: runtime.allowLan,
       muninTest: BuildProfile.DEBUG,
-      muninAppVersion: BuildProfile.DEBUG ? BuildProfile.VERSION_NAME : undefined,
-      muninOSAPI: BuildProfile.DEBUG ? deviceInfo.sdkApiVersion : undefined,
+      muninAppVersion: BuildProfile.VERSION_NAME,
+      muninOSAPI: deviceInfo.sdkApiVersion,
       trace: this.run
     };
     const env: UpdateEnv = {

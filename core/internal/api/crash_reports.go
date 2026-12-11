@@ -27,7 +27,7 @@ func (s *Server) postCrashReport(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	reply, status, err := s.eng.SendMuninTestReport(r.Context(), body)
+	reply, status, err := s.eng.SendMuninReport(r.Context(), body)
 	if err != nil {
 		ctrl.WriteError(w, r, status, err)
 		return
