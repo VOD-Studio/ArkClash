@@ -24,8 +24,14 @@ export function connectionIsRejected(record: DiagnosticConnection): boolean {
   return connectionExitKind(record) === 'reject';
 }
 
+/** 拨号失败：内核只给拨号失败的记录写错误原因。「只看失败」和工具页「N 个失败」都按这个口径，规则拒绝不算。 */
+export function connectionDialFailed(record: DiagnosticConnection): boolean {
+  return (record.error ?? '') !== '';
+}
+
+/** 详情页是否展示「失败原因」：拨号失败或被规则拒绝。 */
 export function connectionIsFailed(record: DiagnosticConnection): boolean {
-  return (record.error ?? '') !== '' || connectionIsRejected(record);
+  return connectionDialFailed(record) || connectionIsRejected(record);
 }
 
 export function recordHostOrIp(record: DiagnosticConnection): string {
@@ -142,7 +148,7 @@ function connectionFacet(record: DiagnosticConnection, field: string): string[] 
     return [connectionExitKind(record)];
   }
   if (field === 'status') {
-    return [connectionIsFailed(record) ? 'failed' : 'ok'];
+    return [connectionDialFailed(record) ? 'failed' : 'ok'];
   }
   return field === 'proxy' ? record.chains : [];
 }
