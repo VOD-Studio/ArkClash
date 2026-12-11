@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,82 @@ const FORMAT_NOTES_PY = path.join(ROOT, 'scripts/ci/format-release-notes.py');
 const NOTIFY_TG_PY = path.join(ROOT, 'scripts/ci/notify-telegram.py');
 const OVERRIDE_VER_PY = path.join(ROOT, 'scripts/ci/override-release-version.py');
 const GEN_ABOUT_DATA_MJS = path.join(ROOT, 'scripts/tools/gen-about-data.mjs');
+
+test('预发布草稿绑定构建提交，只续传缺失文件并拒绝重用已公开 tag', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-beta-release-'));
+  const scripts = path.join(dir, 'scripts', 'ci');
+  const dist = path.join(dir, 'dist');
+  const bin = path.join(dir, 'bin');
+  const sha = 'a'.repeat(40);
+  const tag = 'v0.7.3-beta.1';
+  const version = tag.slice(1);
+  const hap = `ArkClash-${version}-unsigned.hap`;
+  const tablet = `ArkClash-${version}-tablet-pc-unsigned.hap`;
+  const script = path.join(scripts, 'publish-release.sh');
+  const state = path.join(dir, 'state.json');
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
+  const run = (args, options = {}) => spawnSync('bash', [script, ...args], { cwd: dir, env: { ...env, ...options }, encoding: 'utf8' });
+  const load = () => JSON.parse(readFileSync(state, 'utf8'));
+  const save = value => writeFileSync(state, JSON.stringify(value));
+  try {
+    mkdirSync(scripts, { recursive: true });
+    mkdirSync(dist);
+    mkdirSync(bin);
+    writeFileSync(script, readFileSync(path.join(ROOT, 'scripts/ci/publish-release.sh')));
+    writeFileSync(path.join(dist, `ArkClash-${version}-release-unsigned.hap`), 'default');
+    writeFileSync(path.join(dist, `ArkClash-${version}-release-tablet-pc-unsigned.hap`), 'tablet-pc');
+    writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit "${BETA_TAG_STATUS:-2}"\n', { mode: 0o755 });
+    writeFileSync(path.join(bin, 'gh'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const file = process.env.BETA_STATE;
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const save = () => fs.writeFileSync(file, JSON.stringify(state));
+const print = value => process.stdout.write(JSON.stringify(value));
+if (args[0] === 'api') {
+  print(state.assets);
+} else if (args[1] === 'create') {
+  state.create = args;
+  state.release = { databaseId: 1, isDraft: true, isPrerelease: true, targetCommitish: args[args.indexOf('--target') + 1] };
+  save();
+} else if (args[1] === 'view' && args.includes('.body')) {
+  process.stdout.write('<!-- arkclash-release-notes -->');
+} else if (args[1] === 'view' && state.release) {
+  print(state.release);
+} else if (args[1] === 'upload') {
+  state.uploads.push(args.slice(3));
+  save();
+} else {
+  process.exitCode = 1;
+}
+`, { mode: 0o755 });
+    save({ assets: [], uploads: [] });
+    assert.equal(run(['prepare', tag]).status, 0);
+
+    const publish = ['prerelease', tag, 'v0.7.2'];
+    const first = run(publish);
+    assert.equal(first.status, 0, first.stderr);
+    const draft = load();
+    assert.ok(draft.create.includes('--draft') && draft.create.includes('--prerelease') && draft.create.includes('--latest=false'));
+    assert.equal(draft.release.targetCommitish, sha);
+    assert.equal(draft.create.at(-1), 'v0.7.2');
+    assert.deepEqual(draft.uploads, [[`./${tablet}`, `./${hap}`, 'SHA256SUMS']]);
+
+    draft.assets = [{ name: hap, digest: `sha256:${createHash('sha256').update('default').digest('hex')}` }];
+    save(draft);
+    assert.equal(run(publish).status, 0);
+    assert.deepEqual(load().uploads.at(-1), [`./${tablet}`, 'SHA256SUMS']);
+
+    draft.assets[0].digest = 'sha256:mismatch';
+    save(draft);
+    assert.match(run(publish).stderr, /校验和与本次产物不同/);
+    assert.match(run(publish, { GITHUB_SHA: 'b'.repeat(40) }).stderr, /必须是指向/);
+    assert.match(run(publish, { BETA_TAG_STATUS: '0' }).stderr, /已打 tag/);
+    assert.equal(load().uploads.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function runChanges(files) {
   const stdout = execFileSync('python3', [CHANGES_PY, '--files', ...files], {
