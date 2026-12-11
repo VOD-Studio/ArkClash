@@ -467,6 +467,8 @@ struct ConnectionRecordLine {
   @Local popped: boolean = false;
   @Local lightX: number = 0;
   @Local lightY: number = 0;
+  @Local cardWidth: number = 0;
+  @Local cardHeight: number = 0;
   @Local chainChips: RecordProxyChip[] = [];
   @Local groupText: ResourceStr = '';
   private consumed: boolean = false;
@@ -476,11 +478,13 @@ struct ConnectionRecordLine {
   aboutToAppear(): void { this.present(); }
   aboutToReuse(): void {
     this.consumed = false;
+    this.pressed = false;
+    this.popped = false;
     this.presentedView = undefined;
     this.presentedChains = undefined;
     this.present();
   }
-  aboutToRecycle(): void { this.consumed = false; }
+  aboutToRecycle(): void { this.consumed = false; this.pressed = false; this.popped = false; }
 
   @Monitor('row', 'row.record', 'row.group', 'layout.revision', 'live')
   updatePresentation(): void { this.present(); }
@@ -781,6 +785,10 @@ struct ConnectionRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
+    .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
+      this.cardWidth = Number(size.width);
+      this.cardHeight = Number(size.height);
+    })
     .overlay(this.pressLight())
     .scale(this.cardScale())
     .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
@@ -790,7 +798,10 @@ struct ConnectionRecordLine {
 
   @Builder
   pressLight() {
-    PressLight({ on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion })
+    PressLight({
+      on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion,
+      boxWidth: this.cardWidth, boxHeight: this.cardHeight
+    })
   }
 
   // 按下压到 0.97；长按触发时弹起到 1.015，松手回到 1。
@@ -875,6 +886,8 @@ struct DnsRecordLine {
   @Local popped: boolean = false;
   @Local lightX: number = 0;
   @Local lightY: number = 0;
+  @Local cardWidth: number = 0;
+  @Local cardHeight: number = 0;
   private consumed: boolean = false;
   private presentedRecord?: DiagnosticDnsRecord;
 
@@ -885,7 +898,7 @@ struct DnsRecordLine {
     this.presentedRecord = undefined;
     this.present();
   }
-  aboutToRecycle(): void { this.consumed = false; this.pressed = false; }
+  aboutToRecycle(): void { this.consumed = false; this.pressed = false; this.popped = false; }
 
   @Monitor('row', 'layout.revision')
   updatePresentation(): void { this.present(); }
@@ -1026,6 +1039,10 @@ struct DnsRecordLine {
     .padding({ left: 16, right: 16, top: 13, bottom: 13 })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(16)
+    .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
+      this.cardWidth = Number(size.width);
+      this.cardHeight = Number(size.height);
+    })
     .overlay(this.pressLight())
     .scale(this.cardScale())
     .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
@@ -1035,7 +1052,10 @@ struct DnsRecordLine {
 
   @Builder
   pressLight() {
-    PressLight({ on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion })
+    PressLight({
+      on: this.pressed, pointX: this.lightX, pointY: this.lightY, cornerRadius: 16, reduceMotion: this.reduceMotion,
+      boxWidth: this.cardWidth, boxHeight: this.cardHeight
+    })
   }
 
   // 按下压到 0.97；长按触发时弹起到 1.015，松手回到 1。
