@@ -59,7 +59,8 @@ jobs:
       pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName }}
     steps:
       # draft: true 时草稿发布不会创建 git tag，未公开前跑 prepare 会让 release-please 找不到当前版本锚点而回扫历史提交。
-      - name: 校验上一版已正式发布与目标版本号
+      # 只认 tag 是否存在：公开后又撤回成草稿的版本 tag 受保护仍在，可以接着发下一版。
+      - name: 校验上一版已有 tag 与目标版本号
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,8 +74,8 @@ jobs:
             exit 1
           fi
           tag="v${version}"
-          if ! gh api "repos/${REPO}/releases/tags/${tag}" >/dev/null 2>&1; then
-            echo "::error::上一版 ${tag} 尚未正式发布（可能仍处于 Draft Release 状态）；请先在 Releases 页面点击 Publish release 公开 ${tag} 并生成 tag，再运行 prepare"
+          if ! gh api "repos/${REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::上一版 ${tag} 还没有 tag（Draft Release 尚未公开）；请先在 Releases 页面点击 Publish release 公开 ${tag} 并生成 tag，再运行 prepare"
             exit 1
           fi
           if [[ -n "$TARGET_VERSION" ]]; then
