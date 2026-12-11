@@ -5,6 +5,7 @@ import { debugCrashReportsSince } from '../shared/CrashReportAuthorization';
 import { CONTROLLER_ADDRESS, readRuntime } from '../shared/Runtime';
 import { arktsFrames, CrashProcess, FaultParams, systemEvidence } from './CrashReport';
 import { CrashReportOutbox, OutboxFile } from './CrashReportOutbox';
+import { associateNativeAbort, collectGoCrashes, GoCrashEvidence } from './GoCrashReports';
 
 const START_DELAY_MS = 1500;
 const RETRY_MAX_MS = 60 * 60 * 1000;
@@ -87,6 +88,10 @@ export class CrashReporting {
         } catch (_error) {}
       }
     }
+    if (role === 'vpn') {
+      const go = await this.queueGoCrashes(since);
+      associateNativeAbort(evidence, params, go);
+    }
     try {
       await this.outbox.enqueue(evidence, since, Date.now());
     } catch (_error) {
@@ -100,7 +105,9 @@ export class CrashReporting {
   foreground(): void {
     this.foregroundActive = true;
     this.paused = false;
-    this.wake();
+    this.authorization.then(async (since: number): Promise<void> => {
+      await this.queueGoCrashes(since);
+    }).catch((): void => {}).finally((): void => this.wake());
   }
 
   background(): void {
@@ -110,6 +117,16 @@ export class CrashReporting {
     const request = this.request;
     this.request = undefined;
     request?.destroy();
+  }
+
+  private async queueGoCrashes(since: number): Promise<GoCrashEvidence[]> {
+    if (!await this.authorized(since)) { return []; }
+    const now = Date.now();
+    const reports = await collectGoCrashes(this.filesDir, since, now);
+    for (const report of reports) {
+      await this.outbox.enqueue(report.evidence, since, now).catch((): void => {});
+    }
+    return reports;
   }
 
   private async authorized(since: number): Promise<boolean> {
@@ -183,7 +200,12 @@ export class CrashReporting {
         this.unwatchNetwork();
         return;
       }
-      this.watchNetwork();
+      try {
+        this.watchNetwork();
+      } catch (_error) {
+        // 网络监听是唤醒提示；注册失败仍按队列的重试时刻运行。
+        this.network = undefined;
+      }
       if (entry.record.next > Date.now()) {
         this.schedule(entry.record.next);
         return;

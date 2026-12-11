@@ -3,7 +3,7 @@ import BuildProfile from 'BuildProfile';
 import { refreshDueScripts } from './ScriptUpdates';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { connection as networkConnection, vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import core from 'libarkclash.so';
@@ -51,6 +51,8 @@ interface CoreOptions {
   mode: string;
   allowLan?: boolean;
   muninTest: boolean;
+  muninAppVersion?: string;
+  muninOSAPI?: number;
   trace: string; // 诊断关联号，内核只写进落盘事件日志
 }
 
@@ -377,6 +379,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       mode: runtime.mode,
       allowLan: runtime.allowLan,
       muninTest: BuildProfile.DEBUG,
+      muninAppVersion: BuildProfile.DEBUG ? BuildProfile.VERSION_NAME : undefined,
+      muninOSAPI: BuildProfile.DEBUG ? deviceInfo.sdkApiVersion : undefined,
       trace: this.run
     };
     const env: UpdateEnv = {

@@ -73,7 +73,7 @@ func NewEventLog() *EventLog {
 }
 
 // Bind 指定沙箱目录与本次启动的关联号；目录变化时换文件，并在新目录挂上崩溃输出。
-func (l *EventLog) Bind(homeDir, run string) {
+func (l *EventLog) Bind(homeDir, run string, build *CrashHostBuild) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.run = cleanLogField(run, 32)
@@ -85,40 +85,44 @@ func (l *EventLog) Bind(homeDir, run string) {
 	if homeDir == "" {
 		return
 	}
-	l.armCrashOutputLocked()
+	l.armCrashOutputLocked(build)
 	l.armCrashTestLocked()
 }
 
 // 崩溃输出是进程级设置，SetCrashOutput 会复制描述符，这里打开后即可关闭。
-func (l *EventLog) armCrashOutputLocked() {
+func (l *EventLog) armCrashOutputLocked(build *CrashHostBuild) {
 	dir := filepath.Join(l.homeDir, "logs")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
 	path := filepath.Join(dir, crashFileName)
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-		archiveCrashOutput(path, filepath.Join(dir, fmt.Sprintf("core-crash-%d.txt", info.ModTime().UnixMilli())))
-		pruneCrashArchives(dir)
+		archived := filepath.Join(dir, fmt.Sprintf("core-crash-%d.txt", info.ModTime().UnixMilli()))
+		if archiveCrashOutput(path, archived) {
+			_ = os.Rename(crashHostPath(path), crashHostPath(archived))
+			pruneCrashArchives(dir)
+		}
 	}
+	// 当前报告可能刚被归档，先退休旧宿主身份再重开文件。
+	_ = os.Remove(crashHostPath(path))
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return
 	}
-	_ = debug.SetCrashOutput(file, debug.CrashOptions{})
+	if err := debug.SetCrashOutput(file, debug.CrashOptions{}); err == nil && build != nil {
+		storeCrashHost(path, l.pid, *build)
+	}
 	_ = file.Close()
 }
 
-func archiveCrashOutput(from, to string) {
+func archiveCrashOutput(from, to string) bool {
 	source, err := os.Open(from)
 	if err != nil {
-		return
+		return false
 	}
 	data, err := io.ReadAll(io.LimitReader(source, crashArchiveBytes))
 	_ = source.Close()
-	if err == nil {
-		_ = os.WriteFile(to, data, 0o600)
-	}
-	_ = os.Remove(from)
+	return err == nil && writeCrashFile(to, data) == nil
 }
 
 func pruneCrashArchives(dir string) {
@@ -130,6 +134,7 @@ func pruneCrashArchives(dir string) {
 	sort.Strings(matches)
 	for _, old := range matches[:len(matches)-crashArchiveLimit] {
 		_ = os.Remove(old)
+		_ = os.Remove(crashHostPath(old))
 	}
 }
 

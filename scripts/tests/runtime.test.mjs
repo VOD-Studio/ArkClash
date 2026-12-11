@@ -1591,6 +1591,8 @@ test('内核崩溃原文在读取运行事件时现场转成事件：取 panic �
 test('系统崩溃与冻屏事件按进程归属写成运行事件，时间用系统记录的发生时刻', async () => {
   const recorded = [];
   const appLog = loadConsumer('../../entry/src/main/ets/pages/AppEventLog.ets', {
+    'BuildProfile': { default: { DEBUG: false } },
+    '../client/CrashReporting': { CrashReporting: class { constructor() { assert.fail('release reporting instantiated'); } } },
     '@kit.AbilityKit': { AbilityConstant: { LastExitReason: {} } },
     '@kit.ArkTS': { process: { pid: 41 } },
     '@kit.CoreFileKit': { fileIo: { async unlink() {} } },
@@ -1629,6 +1631,7 @@ test('系统崩溃与冻屏事件按进程归属写成运行事件，时间用�
   assert.equal(recorded[1].name, 'app_freeze');
   assert.equal(recorded[1].level, 'warning');
   assert.deepEqual({ ...recorded[1].kv }, { process: 'ui', type: 'THREAD_BLOCK_6S' });
+  assert.equal(appLog.startAppEventLog({ filesDir: '/test' }, { lastExitReason: -1 }), undefined);
 });
 
 test('用户主动启动遇到连不上的残留宿主时先停掉再启动，自动预热不停宿主', async () => {

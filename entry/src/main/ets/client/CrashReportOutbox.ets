@@ -24,6 +24,7 @@ export interface OutboxFile {
 export class CrashReportOutbox {
   private dir: string;
   private records: Map<string, OutboxReport> = new Map();
+  private sizes: Map<string, number> = new Map();
   private work: Promise<void> = Promise.resolve();
 
   constructor(filesDir: string) {
@@ -51,7 +52,8 @@ export class CrashReportOutbox {
         if (!RECORD_NAME.test(name)) { continue; }
         try {
           const path = `${this.dir}/${name}`;
-          if ((await fs.stat(path)).size > RECORD_LIMIT) {
+          const size = (await fs.stat(path)).size;
+          if (size > RECORD_LIMIT) {
             await removeFile(path);
             continue;
           }
@@ -61,6 +63,7 @@ export class CrashReportOutbox {
             typeof record.id === 'string' && typeof record.body === 'string' &&
             Number.isInteger(record.attempts) && record.attempts >= 0 && Number.isFinite(record.next)) {
             this.records.set(name, record);
+            this.sizes.set(name, size);
           } else {
             await removeFile(path);
           }
@@ -76,8 +79,13 @@ export class CrashReportOutbox {
     return this.run(async (): Promise<void> => {
       if (since <= 0 || evidence.at < since || evidence.at < now - CRASH_REPORT_AGE_MS ||
         evidence.at > now + 15 * 60000) { return; }
-      const name = `${evidence.at}-${evidence.key.replace(/:/g, '_')}.json`;
-      if (!RECORD_NAME.test(name) || this.records.has(name)) { return; }
+      const key = evidence.key.replace(/:/g, '_');
+      const name = `${evidence.at}-${key}.json`;
+      if (!RECORD_NAME.test(name) || this.records.has(name) ||
+        (evidence.source === 'go_runtime' &&
+          Array.from(this.records.keys()).some((existing: string): boolean => existing.endsWith(`-${key}.json`)))) {
+        return;
+      }
       const id = util.generateRandomUUID(true);
       const body = JSON.stringify(reportFromEvidence(evidence, id));
       // 报告字段限定为 ASCII，字符串长度也是传输字节数。
@@ -120,12 +128,15 @@ export class CrashReportOutbox {
         await removeFile(`${this.dir}/${name}`);
       }
       this.records.clear();
+      this.sizes.clear();
     });
   }
 
   private async save(name: string, record: OutboxReport): Promise<void> {
-    await writeTextAsync(`${this.dir}/${name}`, JSON.stringify(record));
+    const text = JSON.stringify(record);
+    await writeTextAsync(`${this.dir}/${name}`, text);
     this.records.set(name, record);
+    this.sizes.set(name, text.length);
   }
 
   private async trim(now: number): Promise<void> {
@@ -137,22 +148,25 @@ export class CrashReportOutbox {
       if (record.at < now - CRASH_REPORT_AGE_MS) {
         await removeFile(`${this.dir}/${name}`);
         this.records.delete(name);
+        this.sizes.delete(name);
       } else {
-        bytes += JSON.stringify(record).length;
+        bytes += this.sizes.get(name) ?? 0;
       }
     }
     for (const name of names) {
       if (bytes <= MAX_BYTES && this.records.size <= MAX_RECORDS) { break; }
       const record = this.records.get(name);
       if (record === undefined) { continue; }
-      bytes -= JSON.stringify(record).length;
-      if (record.body !== '' && bytes > MAX_BYTES && this.records.size <= MAX_RECORDS) {
-        const receipt: OutboxReport = { id: record.id, body: '', at: record.at, attempts: record.attempts, next: 0 };
-        await this.save(name, receipt);
-        bytes += JSON.stringify(receipt).length;
-      } else {
+      const size = this.sizes.get(name) ?? 0;
+      if (this.records.size > MAX_RECORDS) {
         await removeFile(`${this.dir}/${name}`);
         this.records.delete(name);
+        this.sizes.delete(name);
+        bytes -= size;
+      } else if (record.body !== '') {
+        const receipt: OutboxReport = { id: record.id, body: '', at: record.at, attempts: record.attempts, next: 0 };
+        await this.save(name, receipt);
+        bytes += (this.sizes.get(name) ?? 0) - size;
       }
     }
   }

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"io"
+	"sync/atomic"
 	"testing"
 
 	"github.com/metacubex/http"
@@ -18,10 +19,10 @@ func TestMuninDisabledByDefault(t *testing.T) {
 }
 
 func TestMuninRelayDoesNotRedirectOrForwardCredentials(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	body := `{"schema_version":1}`
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
+		calls.Add(1)
 		data, err := io.ReadAll(r.Body)
 		if err != nil || string(data) != body || r.Method != http.MethodPost || r.URL.Path != "/reports" ||
 			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "" {
@@ -33,7 +34,7 @@ func TestMuninRelayDoesNotRedirectOrForwardCredentials(t *testing.T) {
 	}))
 	defer server.Close()
 	reply, err := sendMunin(context.Background(), server.Client().Transport, server.URL+"/reports", []byte(body))
-	if err != nil || reply.Status != 307 || reply.RetryAfter != "31" || calls != 1 {
-		t.Fatalf("reply=%+v calls=%d err=%v", reply, calls, err)
+	if err != nil || reply.Status != 307 || reply.RetryAfter != "31" || calls.Load() != 1 {
+		t.Fatalf("reply=%+v calls=%d err=%v", reply, calls.Load(), err)
 	}
 }

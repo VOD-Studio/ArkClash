@@ -146,3 +146,39 @@ func TestAPIMemoryEndpointUsesInjectedReaderAndFallback(t *testing.T) {
 		t.Fatalf("injected /arkclash/memory=%d %s, want %s", injectedRec.Code, injectedRec.Body.String(), want)
 	}
 }
+
+func TestCrashReportControllerRequiresAuthenticationAndStaysDisabled(t *testing.T) {
+	opts := apiLifecycleOptions(t)
+	opts.Secret = "integration-fixture"
+	if err := testEng.Start(opts); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = testEng.Stop() })
+
+	endpoint := "http://" + opts.Controller + "/arkclash/diagnostics/crash-report"
+	for _, tc := range []struct {
+		secret string
+		status int
+	}{
+		{"", http.StatusUnauthorized},
+		{"incorrect", http.StatusUnauthorized},
+		{opts.Secret, http.StatusForbidden},
+	} {
+		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if tc.secret != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.secret)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.status {
+			t.Errorf("controller returned %d, want %d", resp.StatusCode, tc.status)
+		}
+	}
+}

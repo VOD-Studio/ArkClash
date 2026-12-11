@@ -37,7 +37,7 @@ func TestEventLogKeepsTextButMasksCredentials(t *testing.T) {
 	home := t.TempDir()
 	events := NewEventLog()
 	events.Record("info", "ignored_before_bind", EventFields{})
-	events.Bind(home, "run-1")
+	events.Bind(home, "run-1", nil)
 	events.Record("error", "core_start_failed", EventFields{
 		Duration: 1500 * time.Millisecond,
 		Message:  "parse " + home + "/profiles/p1.yaml: fetch https://sub.example/token?x=1 failed via 1.2.3.4:443 password=hunter2",
@@ -78,7 +78,7 @@ func TestEventLogKeepsTextButMasksCredentials(t *testing.T) {
 func TestEventLogRotatesAtLimit(t *testing.T) {
 	home := t.TempDir()
 	events := NewEventLog()
-	events.Bind(home, "")
+	events.Bind(home, "", nil)
 	filler := strings.Repeat("x", 200)
 	for i := 0; i < eventFileLimit/200+20; i++ {
 		events.Record("info", "core_stage", EventFields{Values: map[string]any{"stage": filler}})
@@ -100,7 +100,7 @@ func TestEventLogRotatesAtLimit(t *testing.T) {
 func TestEventLogCapturesOnlyWarningsWithinWindow(t *testing.T) {
 	home := t.TempDir()
 	events := NewEventLog()
-	events.Bind(home, "")
+	events.Bind(home, "", nil)
 	stop := events.CaptureWarnings("core_start_log")
 	log.Infoln("[ArkClash] core started")
 	for i := 0; i < eventWindowLimit+5; i++ {
@@ -140,7 +140,7 @@ func TestEventLogArchivesCrashOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := NewEventLog()
-	events.Bind(home, "")
+	events.Bind(home, "", nil)
 	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
 	if info, err := os.Stat(current); err != nil || info.Size() != 0 {
 		t.Fatalf("current crash file must be re-armed empty: %v %v", info, err)
@@ -165,7 +165,7 @@ func TestEventLogCrashTestMarkerIsOneShot(t *testing.T) {
 	events := NewEventLog()
 	events.crash = func(mode string) { modes <- mode }
 	events.crashDelay = 0
-	events.Bind(home, "run-crash")
+	events.Bind(home, "run-crash", nil)
 	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
 	select {
 	case mode := <-modes:
@@ -183,11 +183,42 @@ func TestEventLogCrashTestMarkerIsOneShot(t *testing.T) {
 		t.Fatalf("lines = %+v", lines)
 	}
 	other := t.TempDir()
-	events.Bind(other, "")
-	events.Bind(home, "")
+	events.Bind(other, "", nil)
+	events.Bind(home, "", nil)
 	select {
 	case mode := <-modes:
 		t.Fatalf("marker fired twice: %s", mode)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestCrashHostIdentityFollowsGoOutputAcrossRestart(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "logs", crashFileName)
+	log := NewEventLog()
+	log.Bind(home, "", &CrashHostBuild{AppVersion: "0.7.3.1", OSAPI: 26})
+	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
+	var host crashHost
+	metadata, err := os.ReadFile(crashHostPath(path))
+	if err != nil || json.Unmarshal(metadata, &host) != nil || len(host.IncidentID) != 36 ||
+		host.PID != os.Getpid() || host.AppVersion != "0.7.3.1" || host.OSAPI != 26 || host.StartedAt == 0 {
+		t.Fatalf("invalid host metadata: %+v (%v)", host, err)
+	}
+	if err := os.WriteFile(path, []byte("panic: fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewEventLog()
+	restarted.Bind(home, "", &CrashHostBuild{AppVersion: "0.7.3", OSAPI: 26})
+	archives, err := filepath.Glob(filepath.Join(home, "logs", "core-crash-*.txt"))
+	if err != nil || len(archives) != 1 {
+		t.Fatalf("archived crashes: %v (%v)", archives, err)
+	}
+	archived, err := os.ReadFile(crashHostPath(archives[0]))
+	if err != nil || string(archived) != string(metadata) {
+		t.Fatal("archived crash lost its original host identity")
+	}
+	current, err := os.ReadFile(crashHostPath(path))
+	if err != nil || string(current) == string(metadata) {
+		t.Fatal("new host did not get a new crash identity")
 	}
 }

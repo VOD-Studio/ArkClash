@@ -67,7 +67,11 @@ const realFs = fs.promises;
 const temporary = await realFs.mkdtemp('/tmp/arkclash-crash-outbox-');
 const sdkFs = {
   access: async (file) => realFs.access(file).then(() => true, () => false),
-  mkdir: (dir) => realFs.mkdir(dir, { recursive: true }), stat: realFs.stat, unlink: realFs.unlink,
+  mkdir: (dir) => realFs.mkdir(dir, { recursive: true }), unlink: realFs.unlink,
+  stat: async (file) => {
+    const info = await realFs.stat(file);
+    return { size: info.size, mtime: Math.floor(info.mtimeMs / 1000) };
+  },
   readText: async (file, options) => (await realFs.readFile(file, 'utf8')).slice(0, options?.length)
 };
 bindings.set('@kit.CoreFileKit', { fileIo: sdkFs });
@@ -212,3 +216,71 @@ test('real Munin accepts a safe report once when the client loses the response a
 });
 
 test.after(async () => { await realFs.rm(temporary, { recursive: true, force: true }); });
+
+const { goCrashFrames, collectGoCrashes, associateNativeAbort } = load('client/GoCrashReports');
+const goFixture =
+  'panic: https://sub.example/private\n\ngoroutine 57 gp=0x5 m=3 [running]:\n' +
+  'github.com/metacubex/mihomo/tunnel.(*Tunnel).start(0x1234, 0x4321)\n\t/home/person/private.go:12 +0x1\n' +
+  'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest({0x1, 0x2})\n\t/home/person/private.go:14 +0x1\n\n' +
+  'goroutine 23 [sleep]:\nother.secret(0x44)\n';
+
+test('Go reports preserve only function names from the faulting goroutine', () => {
+  assert.deepEqual(goCrashFrames(goFixture), [
+    { type: 'go', function: 'github.com/metacubex/mihomo/tunnel.(*Tunnel).start' },
+    { type: 'go', function: 'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest' }
+  ]);
+  assert.equal(goCrashFrames('ordinary output\n'), undefined);
+});
+
+test('Go source identity survives rotation and associates only a uniquely matching VPN abort', async () => {
+  const dir = path.join(temporary, 'go');
+  const logs = path.join(dir, 'logs');
+  await realFs.mkdir(logs, { recursive: true });
+  const current = path.join(logs, 'core-crash.txt');
+  const incidentId = '01f5e55d-ee7f-4b22-bd13-d720588b03d6';
+  const metadata = { pid: 17, incidentId, appVersion: '0.7.3.1', abi: 'arm64-v8a', osApi: 26, startedAt: at - 5000 };
+  await realFs.writeFile(current, goFixture);
+  await realFs.utimes(current, new Date(at), new Date(at));
+  await realFs.writeFile(current + '.host.json', JSON.stringify(metadata));
+  const [go] = await collectGoCrashes(dir, at - 10000, at);
+  assert.equal(go.evidence.incidentId, incidentId);
+  assert.equal(go.evidence.build.app_version, '0.7.3-beta.1');
+  const params = { ...build, pid: 17, process_life_time: 6, crash_type: 'NativeCrash',
+    exception: { signal: { signo: 6 } } };
+  const native = systemEvidence(false, params, 'vpn', 26, 'arm64-v8a');
+  associateNativeAbort(native, params, [go, { ...go, evidence: { ...go.evidence, incidentId: 'unrelated' } }]);
+  assert.equal(native.incidentId, undefined);
+  associateNativeAbort(native, { ...params, pid: 18 }, [go]);
+  assert.equal(native.incidentId, undefined);
+  associateNativeAbort(native, params, [go]);
+  assert.equal(native.incidentId, incidentId);
+
+  const outbox = new CrashReportOutbox(dir);
+  await outbox.open(at - 10000, at);
+  await outbox.enqueue(go.evidence, at - 10000, at);
+  const active = await outbox.next(at - 10000, at);
+  await outbox.finish(active, undefined);
+  const archive = path.join(logs, `core-crash-${at + 230}.txt`);
+  await realFs.rename(current, archive);
+  await realFs.rename(current + '.host.json', archive + '.host.json');
+  const [rotated] = await collectGoCrashes(dir, at - 10000, at + 1000);
+  assert.notEqual(rotated.evidence.at, go.evidence.at);
+  await outbox.enqueue(rotated.evidence, at - 10000, at + 1000);
+  assert.equal(await outbox.next(at - 10000, at + 1000), undefined);
+});
+
+test('Munin stores Go panic and matched system abort as one incident', { skip: contractURL === undefined }, async () => {
+  const time = Date.now();
+  const id = globalThis.crypto.randomUUID();
+  const params = { ...build, time, crash_type: 'NativeCrash', pid: 17, exception: { signal: { signo: 6, code: -6 } } };
+  const native = systemEvidence(false, params, 'vpn', 26, 'arm64-v8a');
+  const go = { key: 'synthetic', at: time - 100, kind: 'go_panic', source: 'go_runtime', process: 'vpn',
+    build: native.build, incidentId: id, frames: goCrashFrames(goFixture) };
+  associateNativeAbort(native, params, [{ pid: 17, startedAt: time - 2000, evidence: go }]);
+  assert.equal(native.incidentId, id);
+  for (const item of [native, go]) {
+    const body = JSON.stringify(reportFromEvidence(item, globalThis.crypto.randomUUID()));
+    const reply = await fetch(contractURL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    assert.equal(reply.status, 201, await reply.text());
+  }
+});

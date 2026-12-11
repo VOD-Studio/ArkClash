@@ -25,7 +25,11 @@ import (
 
 // Start 在落盘事件日志里记下每一步：Start 卡住时 controller 还没起来，界面只能从文件看到停在哪里。
 func (e *Engine) Start(opts corecfg.StartOptions) error {
-	e.events.Bind(opts.HomeDir, opts.Trace)
+	var build *diagnostics.CrashHostBuild
+	if opts.MuninTest && debugMuninSince(opts.HomeDir) != 0 {
+		build = &diagnostics.CrashHostBuild{AppVersion: opts.MuninAppVersion, OSAPI: opts.MuninOSAPI}
+	}
+	e.events.Bind(opts.HomeDir, opts.Trace, build)
 	begin := time.Now()
 	stage := "lock"
 	mark := func(next string) {
