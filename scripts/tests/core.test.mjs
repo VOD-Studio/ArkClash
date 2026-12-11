@@ -78,6 +78,17 @@ test('ZIP 备份、原子恢复和 WebDAV', { timeout: 90000 }, () => {
   console.log(result.stdout.trim());
 });
 
+test('独立备份库 Rust 实现与 C ABI 契约', { timeout: 120000 }, () => {
+  const result = spawnSync('cargo', ['test', '--manifest-path', join(coreDir, 'rust/arkstore/Cargo.toml')], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer,
+    timeout: 115000
+  });
+  assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
+  console.log(result.stdout.trim());
+});
+
 test('QuickJS 配置脚本与执行限额', { timeout: 90000 }, () => {
   const result = runGo(['test', '-mod=readonly', '-modfile', modfile, ...raceFlag, '-count=1', '-v', './internal/script'], {
     timeout: 85000

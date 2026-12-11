@@ -162,7 +162,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 | 路径 | 层级 | 职责 |
 |---|---|---|
 | `core/cmd/clash/lib.go` | L0 入口 | `//go:build ohos`：`libclash.so` 唯一 C ABI 入口（全部 16 个 `ArkClash*` 导出符号）、平台日志回调装配与 `api.InstallOnce` 初始化，不直接访问核心状态或锁 |
-| `core/cmd/backupstore/main.go` | L0 入口 | `libarkstore_impl.so` 独立备份库入口（`ArkStoreRun`/`ArkStoreFree`），仅依赖 `internal/backup`，零 mihomo 依赖 |
+| `core/rust/arkstore/` | L0 入口 | `libarkstore_impl.so` 独立备份库纯 Rust 实现（`ArkStoreRun`/`ArkStoreFree`），零 Go 运行时、零 mihomo 依赖 |
 | `core/internal/api/` | L1 控制面 | 零 `init()`：显式 `Mount(chi.Router)` 装配全部 `/arkclash/*` 路由、进程级幂等 `InstallOnce(eng)` 与跨进程存储锁路由中间件 |
 | `core/internal/engine/` | L2 核心引擎 | 唯一持有 `lifecycle` 与 `mu` 锁的 `Engine` 状态机：无 TUN 启动/热切换/回滚事务（`ReloadTx`）、业务入口与 `TunHandle`、`127.0.0.1:9090` 外部面板、代理身份表、幂等节点选择、8 槽测速取消、Tailscale 登录、未变 `rule-provider` 复用与 `WithPortableMutation` 锁守卫 |
 | `core/internal/config/` | L3 配置域 | 零核心锁配置域：`StartOptions`、`ApplyOverrides` 与只读预览组装、常规/DNS/附加规则/规则集/QuickJS 脚本设置与自定义代理/筛选正则校验 |

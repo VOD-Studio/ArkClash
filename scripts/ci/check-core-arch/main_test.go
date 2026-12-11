@@ -29,9 +29,7 @@ func requireProblem(t *testing.T, problems []string, wantSubstr string) {
 }
 
 func validPackageSet(label string) map[string]listedPackage {
-	pkgs := map[string]listedPackage{
-		cmdBackupStorePkg: {ImportPath: cmdBackupStorePkg, Imports: []string{backupPkg}},
-	}
+	pkgs := map[string]listedPackage{}
 	if label == "ohos" {
 		pkgs[cmdClashPkg] = listedPackage{ImportPath: cmdClashPkg, Imports: allowedCmdClashDeps}
 	}
@@ -80,11 +78,6 @@ func TestCheckPackageDAGRejectsViolations(t *testing.T) {
 	clashExtra := validPackageSet("ohos")
 	clashExtra[cmdClashPkg] = listedPackage{ImportPath: cmdClashPkg, Imports: []string{geoPkg}}
 	requireProblem(t, checkPackageDAG("ohos", clashExtra), "不允许依赖 "+geoPkg)
-
-	// 4. cmd/backupstore 禁止依赖 internal/backup 之外的包。
-	storeBad := validPackageSet("host")
-	storeBad[cmdBackupStorePkg] = listedPackage{ImportPath: cmdBackupStorePkg, Imports: []string{backupPkg, enginePkg}}
-	requireProblem(t, checkPackageDAG("host", storeBad), "只允许依赖 "+backupPkg)
 
 	// 5. 未登记的 internal/* 包必须失败。
 	unknownInternal := validPackageSet("host")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 代码检查。用法：lint.sh [go] [shell] [arch] [arkts] [actions] [commits] [vuln]，
+# 代码检查。用法：lint.sh [go] [rust] [shell] [arch] [arkts] [actions] [commits] [vuln]，
 # 不带参数（或 all）时跑除 vuln 以外的全部检查；vuln 要联网下载漏洞库，单独跑。
 # 缺少某个工具时跳过对应检查并提示；CI 里这些工具都齐全。
 set -euo pipefail
@@ -12,7 +12,7 @@ cd "$ROOT"
 
 checks=("$@")
 if [[ ${#checks[@]} -eq 0 || "${checks[0]}" == "all" ]]; then
-  checks=(go shell arch arkts actions commits)
+  checks=(go rust shell arch arkts actions commits)
 fi
 failed=0
 
@@ -49,10 +49,10 @@ lint_go() {
     CGO_ENABLED=0 go vet "$ROOT/scripts/ci/check-core-arch/main.go" "$ROOT/scripts/ci/check-core-arch/main_test.go" || exit 1
     CGO_ENABLED=0 go test -count=1 "$ROOT/scripts/ci/check-core-arch/main.go" "$ROOT/scripts/ci/check-core-arch/main_test.go" || exit 1
 
-    # 校验零根 .go 文件、构建标签隔离、Cgo 边界、DAG 白名单、cmd/backupstore 依赖、init() 与 C ABI 导出位置。
+    # 校验零根 .go 文件、构建标签隔离、Cgo 边界、DAG 白名单、init() 与 C ABI 导出位置。
     go run "$ROOT/scripts/ci/check-core-arch/main.go" -core "$ROOT/core" -modfile "$lint_deps/go.mod" || exit 1
 
-    # 无 NDK 时也能检查全部纯 Go 与宿主 cgo（QuickJS/cmd/backupstore）代码。
+    # 无 NDK 时也能检查全部纯 Go 与宿主 cgo（QuickJS）代码。
     CGO_ENABLED=1 go vet -modfile "$lint_deps/go.mod" -tags with_gvisor ./... || exit 1
 
     # 内核平台代码用 cgo 引用 OHOS NDK 的头文件，含 ohos 标签的 vet 仍需 NDK 编译器。
@@ -63,6 +63,16 @@ lint_go() {
       echo "跳过 OHOS NDK go vet：找不到 OHOS NDK（${clang}）"
     fi
   ) || failed=1
+}
+
+lint_rust() {
+  if ! command -v cargo >/dev/null; then
+    echo "跳过：没有安装 cargo"
+    return
+  fi
+  echo "== rustfmt & clippy (arkstore)"
+  cargo fmt --manifest-path "$ROOT/core/rust/arkstore/Cargo.toml" --check || failed=1
+  cargo clippy --manifest-path "$ROOT/core/rust/arkstore/Cargo.toml" --all-targets -- -D warnings || failed=1
 }
 
 lint_shell() {
@@ -183,6 +193,7 @@ lint_vuln() {
 for check in "${checks[@]}"; do
   case "$check" in
     go) lint_go ;;
+    rust) lint_rust ;;
     shell) lint_shell ;;
     arch) lint_arch ;;
     arkts) lint_arkts ;;

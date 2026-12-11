@@ -42,7 +42,7 @@ log: ## 跟踪内核与 VPN 进程日志
 vpn-exits: ## 查看设备留存的 ArkClash VPN 进程退出记录（可指定 HDC_TARGET）
 	@scripts/device.sh vpn-exits
 
-lint: ## 代码检查（CHECKS=all|go|shell|arch|arkts|actions|commits|vuln，可多个）
+lint: ## 代码检查（CHECKS=all|go|rust|shell|arch|arkts|actions|commits|vuln，可多个）
 	scripts/lint.sh $(CHECKS)
 
 test: ## 宿主回归（默认全部，可用 TESTS=contracts|core|go|local 或选模块），不操作设备

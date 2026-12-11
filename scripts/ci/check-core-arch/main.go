@@ -19,27 +19,26 @@ import (
 )
 
 const (
-	rootPkg           = "github.com/VOD-Studio/ArkClash/core"
-	cmdClashPkg       = rootPkg + "/cmd/clash"
-	cmdBackupStorePkg = rootPkg + "/cmd/backupstore"
-	internalPrefix    = rootPkg + "/internal/"
-	backupPkg         = internalPrefix + "backup"
-	scriptPkg         = internalPrefix + "script"
-	ctrlPkg           = internalPrefix + "ctrl"
-	proxylinkPkg      = internalPrefix + "proxylink"
-	rulesetPkg        = internalPrefix + "ruleset"
-	providersPkg      = internalPrefix + "providers"
-	ruletunnelPkg     = internalPrefix + "ruletunnel"
-	probePkg          = internalPrefix + "probe"
-	subfetchPkg       = internalPrefix + "subfetch"
-	diagnosticsPkg    = internalPrefix + "diagnostics"
-	geoPkg            = internalPrefix + "geo"
-	configPkg         = internalPrefix + "config"
-	usagePkg          = internalPrefix + "usage"
-	platformPkg       = internalPrefix + "platform"
-	enginePkg         = internalPrefix + "engine"
-	apiPkg            = internalPrefix + "api"
-	mihomoPrefix      = "github.com/metacubex/mihomo"
+	rootPkg        = "github.com/VOD-Studio/ArkClash/core"
+	cmdClashPkg    = rootPkg + "/cmd/clash"
+	internalPrefix = rootPkg + "/internal/"
+	backupPkg      = internalPrefix + "backup"
+	scriptPkg      = internalPrefix + "script"
+	ctrlPkg        = internalPrefix + "ctrl"
+	proxylinkPkg   = internalPrefix + "proxylink"
+	rulesetPkg     = internalPrefix + "ruleset"
+	providersPkg   = internalPrefix + "providers"
+	ruletunnelPkg  = internalPrefix + "ruletunnel"
+	probePkg       = internalPrefix + "probe"
+	subfetchPkg    = internalPrefix + "subfetch"
+	diagnosticsPkg = internalPrefix + "diagnostics"
+	geoPkg         = internalPrefix + "geo"
+	configPkg      = internalPrefix + "config"
+	usagePkg       = internalPrefix + "usage"
+	platformPkg    = internalPrefix + "platform"
+	enginePkg      = internalPrefix + "engine"
+	apiPkg         = internalPrefix + "api"
+	mihomoPrefix   = "github.com/metacubex/mihomo"
 )
 
 var (
@@ -47,16 +46,14 @@ var (
 	platformOhosCgoFiles = []string{"hilog.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
 	platformOhosAllFiles = []string{"hilog.go", "loopback.go", "memory.go", "socket.go", "system_dns.go", "tailscale_network.go"}
 	hostCgoPkgs          = map[string]bool{
-		cmdBackupStorePkg: true,
-		scriptPkg:         true,
+		scriptPkg: true,
 	}
 	ohosCgoPkgs = map[string]bool{
-		cmdClashPkg:       true,
-		platformPkg:       true,
-		cmdBackupStorePkg: true,
-		scriptPkg:         true,
+		cmdClashPkg: true,
+		platformPkg: true,
+		scriptPkg:   true,
 	}
-	zeroMihomoPkgs = []string{cmdBackupStorePkg, backupPkg, scriptPkg, ctrlPkg}
+	zeroMihomoPkgs = []string{backupPkg, scriptPkg, ctrlPkg}
 	// cmd/clash 入口允许装配的 core/internal/* 包白名单（未登记即失败）。
 	allowedCmdClashDeps = []string{
 		apiPkg,
@@ -249,12 +246,6 @@ func checkPackageDAG(label string, pkgs map[string]listedPackage) []string {
 					problems = append(problems, fmt.Sprintf("%s 构建下 %s 不允许依赖 %s（允许列表：%v）", label, path, imp, allowedCmdClashDeps))
 				}
 			}
-		case path == cmdBackupStorePkg:
-			for _, imp := range pkg.Imports {
-				if strings.HasPrefix(imp, internalPrefix) && imp != backupPkg {
-					problems = append(problems, fmt.Sprintf("%s 构建下 %s 只允许依赖 %s，禁止依赖 %s", label, path, backupPkg, imp))
-				}
-			}
 		case strings.HasPrefix(path, internalPrefix):
 			allowed, registered := allowedInternalDeps[path]
 			if !registered {
@@ -276,9 +267,6 @@ func checkPackageDAG(label string, pkgs map[string]listedPackage) []string {
 			problems = append(problems, fmt.Sprintf("%s 构建缺少入口包 %s", label, cmdClashPkg))
 		}
 	}
-	if _, ok := pkgs[cmdBackupStorePkg]; !ok {
-		problems = append(problems, fmt.Sprintf("%s 构建缺少入口包 %s", label, cmdBackupStorePkg))
-	}
 
 	// 正向核对已登记的 internal/* 包全部存在，避免白名单陈旧。
 	var registered []string
@@ -298,7 +286,7 @@ func checkPackages(coreDir, modfile string) []string {
 	var problems []string
 	problems = append(problems, checkDAGTopology(allowedInternalDeps)...)
 
-	// 1. 宿主标签（不带 ohos）：无根包、无 cmd/clash，internal/platform 不得有 Cgo，且只能由 cmd/backupstore 与 internal/script 使用 Cgo。
+	// 1. 宿主标签（不带 ohos）：无根包、无 cmd/clash，internal/platform 不得有 Cgo，且只能由 internal/script 使用 Cgo。
 	hostPkgs, err := goList(coreDir, modfile, "with_gvisor", "CGO_ENABLED=1")
 	if err != nil {
 		return []string{err.Error()}
@@ -552,7 +540,6 @@ func scanSources(coreDir string, checkStale bool) []string {
 								sym = strings.TrimSpace(sym)
 								switch {
 								case rel == "cmd/clash/lib.go" && strings.HasPrefix(sym, "ArkClash"):
-								case rel == "cmd/backupstore/main.go" && strings.HasPrefix(sym, "ArkStore"):
 								case rel == "internal/platform/tailscale_network.go" && sym == "arkClashTailscaleNetworkChanged":
 								default:
 									problems = append(problems, fmt.Sprintf("core/%s 声明了非预期导出符号 //export %s（公开 C ABI 必须收口在 cmd/ 入口或平台回调）", rel, sym))
