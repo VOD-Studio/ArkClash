@@ -2486,6 +2486,10 @@ test('AppUpdate 版本比较支持预发布通道与正式版晋级判断', asyn
     assert.equal(isNewerRelease('0.7.0-1', 'v0.7.0-alpha'), true);
     assert.equal(isNewerRelease('0.7.0-alpha.1', 'v0.7.0-alpha.beta'), true);
     assert.equal(isNewerRelease('0.7.0-beta.2', 'v0.7.0-beta.2'), false);
+    assert.equal(isNewerRelease('0.7.3.1', 'v0.7.2'), false);
+    assert.equal(isNewerRelease('0.7.3.1', 'v0.7.3-beta.1'), false);
+    assert.equal(isNewerRelease('0.7.3.1', 'v0.7.3-beta.2'), true);
+    assert.equal(isNewerRelease('0.7.3.2', 'v0.7.3'), true);
   } finally { await h.cleanup(); }
 });
 
@@ -2616,13 +2620,13 @@ test('AppUpdate 预发布通道按 SemVer 选最高非草稿版本，不被较�
     assert.equal(state.release?.available, 'v0.7.0-beta.10');
 
     // 同主版本的正式版发布后，预发布通道用户仍能晋级到正式版。
-    installed = '0.7.0-beta.10';
+    installed = '0.7.3.10';
     payload = [
-      { tag_name: 'v0.7.0-beta.10', draft: false, prerelease: true, assets: [] },
-      { tag_name: 'v0.7.0', draft: false, prerelease: false, assets: [] }
+      { tag_name: 'v0.7.3-beta.10', draft: false, prerelease: true, assets: [] },
+      { tag_name: 'v0.7.3', draft: false, prerelease: false, assets: [] }
     ];
     await state.check(ctx, false);
-    assert.equal(state.release?.available, 'v0.7.0');
+    assert.equal(state.release?.available, 'v0.7.3');
 
     // 全部为草稿或非 SemVer 时视为检查失败。
     payload = [

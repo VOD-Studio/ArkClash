@@ -11,6 +11,7 @@ const RELEASES = 'https://github.com/VOD-Studio/ArkClash/releases';
 const LATEST_RELEASE = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases/latest';
 const ALL_RELEASES = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases?per_page=10';
 const VERSION = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z.-]+))?$/;
+const BETA_BUNDLE_VERSION = /^((?:0|[1-9]\d?)\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d{0,2}))\.([1-9]|[1-8]\d|9[0-8])$/;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const MAX_PACKAGE_BYTES = 256 * 1024 * 1024;
 const AUTO_CHECK_DELAY_MS = 1500;
@@ -89,7 +90,9 @@ function comparePrerelease(before: string, after: string): number {
 }
 
 export function isNewerRelease(installed: string, release: string): boolean {
-  const before = VERSION.exec(installed);
+  // Hvigor 把 GitHub 的 x.y.z-beta.N 写成 HarmonyOS 包版本 x.y.z.N。
+  const beta = BETA_BUNDLE_VERSION.exec(installed);
+  const before = VERSION.exec(beta === null ? installed : `${beta[1]}-beta.${beta[2]}`);
   const after = VERSION.exec(release);
   if (before === null || after === null) { throw new Error('app_update_version'); }
   for (let index = 1; index <= 3; index++) {
