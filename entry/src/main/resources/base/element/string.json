@@ -7237,6 +7237,30 @@
       "value": "By domain"
     },
     {
+      "name": "traffic_domain_owner",
+      "value": "Service or organization"
+    },
+    {
+      "name": "traffic_domain_owner_unknown",
+      "value": "Unknown"
+    },
+    {
+      "name": "traffic_domain_cdn",
+      "value": "CDN provider"
+    },
+    {
+      "name": "traffic_domain_apps",
+      "value": "Visiting apps"
+    },
+    {
+      "name": "traffic_domain_app_unknown",
+      "value": "Unknown app"
+    },
+    {
+      "name": "traffic_domain_app_permission_denied",
+      "value": "System permission required to identify apps"
+    },
+    {
       "name": "traffic_total_note",
       "value": "Total %s"
     },
