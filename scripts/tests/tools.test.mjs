@@ -2012,7 +2012,8 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   const all = [mkView(cProxy), mkView(cDirect), mkView(cReject), mkView(cDialFail)];
   assert.deepEqual(filterConnections(all, '', { route: ['proxy'] }).map(r => r.key), ['1', '4']);
   assert.deepEqual(filterConnections(all, '', { route: ['direct'] }).map(r => r.key), ['2']);
-  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['3', '4']);
+  // 「只看失败」只认拨号失败，规则拒绝不算，和工具页「N 个失败」同一口径。
+  assert.deepEqual(filterConnections(all, '', { status: ['failed'] }).map(r => r.key), ['4']);
   assert.deepEqual(filterConnections(all, 'timeout', {}).map(r => r.key), ['4']);
 
   const store = h.track(new ConnectionRecordsStore());
@@ -2044,11 +2045,11 @@ test('记录模块支持只看代理/直连/失败筛选、域名规则建议与
   assert.equal(store.livePaused, false);
   assert.equal(store.visibleRecords, 2);
 
-  // 切到请求列表，筛选只看失败命中拒绝与拨号失败，清空记录调用内核接口并清掉历史。
+  // 切到请求列表，筛选只看失败只命中拨号失败，清空记录调用内核接口并清掉历史。
   store.setFeed('recent');
   assert.equal(store.visibleRecords, 4);
   store.setFacetSingle('status', 'failed');
-  assert.equal(store.visibleRecords, 2);
+  assert.equal(store.visibleRecords, 1);
   store.clearFacets();
   assert.equal(store.canClearRecent, true);
   await store.clearRecent();
