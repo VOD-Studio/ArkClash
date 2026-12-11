@@ -8,7 +8,7 @@ inputs:
     description: 不读写 .so、.toolchain 补丁工具链与 Go 编译缓存（发版与每周验证用）
     default: "false"
   lint:
-    description: 同时运行 make lint CHECKS=go（gofmt、Go 架构门禁与 go vet）
+    description: 同时运行 make lint CHECKS="go rust"（gofmt、Go 架构门禁、go vet 与 Rust fmt/clippy）
     default: "true"
   upload-artifact:
     description: 是否上传 libclash artifact（同机紧接 build-hap 时设为 false 避免 73 MB 倒手）
@@ -47,12 +47,25 @@ runs:
         key: go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-${{ hashFiles('core/**/*.go') }}
         restore-keys: |
           go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-
+    # Rust 独立备份库依赖与编译缓存。
+    - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          core/rust/arkstore/target
+        key: rust-arkstore-arm64-${{ runner.os }}-${{ hashFiles('core/rust/arkstore/Cargo.lock', 'core/rust/arkstore/Cargo.toml', 'core/rust/arkstore/src/**') }}
+        restore-keys: |
+          rust-arkstore-arm64-${{ runner.os }}-${{ hashFiles('core/rust/arkstore/Cargo.lock') }}-
+          rust-arkstore-arm64-${{ runner.os }}-
     - if: steps.libs.outputs.cache-hit != 'true'
       shell: bash
       run: make core
     - if: inputs.lint == 'true'
       shell: bash
-      run: make lint CHECKS=go
+      run: make lint CHECKS="go rust"
     - name: 摘要
       shell: bash
       env:

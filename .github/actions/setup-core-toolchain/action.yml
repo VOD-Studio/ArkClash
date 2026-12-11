@@ -1,5 +1,5 @@
 name: 准备内核工具链
-description: 安装 .go-version 指定的 Go，并从公开的 OpenHarmony SDK 取出 Linux 版 NDK（不需要华为账号），设置 OHOS_SDK。内核构建、漏洞扫描、CodeQL 共用
+description: 安装 .go-version 指定的 Go、Rust OHOS 交叉编译目标，并从公开的 OpenHarmony SDK 取出 Linux 版 NDK（不需要华为账号），设置 OHOS_SDK。内核构建、漏洞扫描、CodeQL 共用
 inputs:
   fresh:
     description: 不读写缓存，全部重新下载（每周的无缓存构建和发版用）
@@ -12,6 +12,9 @@ runs:
         go-version-file: .go-version
         cache: ${{ inputs.fresh != 'true' }}
         cache-dependency-path: core/go.sum
+    - name: 安装 Rust OHOS 目标
+      shell: bash
+      run: rustup target add aarch64-unknown-linux-ohos
     - id: ndk
       shell: bash
       # NDK 的文件名随 OpenHarmony 发行版变化，升级时两个一起改，见 docs/ci.md「升级工具链」。

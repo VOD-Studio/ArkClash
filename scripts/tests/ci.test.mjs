@@ -163,6 +163,13 @@ test('changes.py 改 core Go 依赖时触发 core、build 与 deps', () => {
     website: false,
     deps: true,
   });
+  assert.deepEqual(runChanges(['core/rust/arkstore/Cargo.lock']), {
+    core: true,
+    ui: false,
+    build: true,
+    website: false,
+    deps: true,
+  });
 });
 
 test('changes.py 遇到未登记根文件时保守触发完整构建', () => {

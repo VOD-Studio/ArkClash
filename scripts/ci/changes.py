@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-DEPS_FILES = {"core/go.mod", "core/go.sum", ".go-version"}
+DEPS_FILES = {"core/go.mod", "core/go.sum", ".go-version", "core/rust/arkstore/Cargo.toml", "core/rust/arkstore/Cargo.lock"}
 SHARED_BUILD_FILES = {"Makefile", "scripts/env.sh", ".github/workflows/ci.yml"}
 ZERO_SHA = "0" * 40
 
