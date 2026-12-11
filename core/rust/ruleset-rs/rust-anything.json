@@ -1,0 +1,131 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "internal/ruleset/",
+  "language": "go",
+  "kind": "ffi",
+  "crate_name": "ruleset-rs",
+  "exports": [
+    {
+      "name": "ValidID",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 38,
+      "params": [
+        {
+          "name": "id",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "string"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(bool)",
+      "prototype": "func ValidID(id string) bool"
+    },
+    {
+      "name": "ManagedName",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 40,
+      "params": [
+        {
+          "name": "id",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "string"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(string)",
+      "prototype": "func ManagedName(id string) string"
+    },
+    {
+      "name": "IsManagedName",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 42,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "string"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(bool)",
+      "prototype": "func IsManagedName(name string) bool"
+    },
+    {
+      "name": "HasNonPortableChild",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 45,
+      "params": [
+        {
+          "name": "line",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "string"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(bool)",
+      "prototype": "func HasNonPortableChild(line string) bool"
+    },
+    {
+      "name": "DetectFormat",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 47,
+      "params": [
+        {
+          "name": "data",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "[]byte"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "(string)",
+      "prototype": "func DetectFormat(data []byte) string"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "Compile",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 71,
+      "reason": "depends on unported mihomo rules/provider, trie, and classical rule parser"
+    },
+    {
+      "name": "ValidateMRS",
+      "file": "internal/ruleset/ruleset.go",
+      "line": 181,
+      "reason": "uses `P.RuleBehavior` from another package"
+    }
+  ],
+  "end_state": "replace"
+}
