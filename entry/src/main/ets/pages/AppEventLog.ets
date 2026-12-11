@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 import { AbilityConstant, common } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -5,6 +6,7 @@ import { hiAppEvent } from '@kit.PerformanceAnalysisKit';
 import { EventValue, initEventLog, logEvent } from '../shared/EventLog';
 import { removeFile } from '../shared/Files';
 import { CrashProcess, FaultFrame, FaultParams } from '../client/CrashReport';
+import { CrashReporting } from '../client/CrashReporting';
 
 // 事件日志首批写盘推到首帧之后，冷启动路径上不做文件 I/O。
 const EVENT_LOG_DELAY_MS = 1500;
@@ -141,7 +143,9 @@ function releaseFaultLogs(params: FaultParams): void {
 }
 
 // 崩溃进程的事件由系统在应用下次启动、观察者注册后补报；界面进程活着时 :vpn 崩溃也会在采集完成后回调。
-function watchFaults(): void {
+type FaultConsumer = (freeze: boolean, params: FaultParams, role: CrashProcess) => Promise<void>;
+
+function watchFaults(consume?: FaultConsumer): void {
   const uiPid = process.pid;
   try {
     hiAppEvent.addWatcher({
@@ -152,7 +156,13 @@ function watchFaults(): void {
           for (const info of group.appEventInfos) {
             const params = info.params as FaultParams;
             recordFault(group.name, params, uiPid);
-            releaseFaultLogs(params);
+            if (consume === undefined) {
+              releaseFaultLogs(params);
+            } else {
+              consume(group.name === hiAppEvent.event.APP_FREEZE, params, faultProcess(params, uiPid))
+                .catch((): void => {})
+                .finally((): void => releaseFaultLogs(params));
+            }
           }
         }
       }
@@ -162,13 +172,24 @@ function watchFaults(): void {
   }
 }
 
+export interface AppFaultLifecycle {
+  foreground(): void;
+  background(): void;
+}
+
 /** 界面进程入口调用一次。上次退出原因只对界面进程有效；VPN 进程的异常退出由崩溃事件与宿主取证体现。 */
-export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): void {
+export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): AppFaultLifecycle | undefined {
   initEventLog(context.filesDir, 'ui', EVENT_LOG_DELAY_MS);
   const exit = lastExitName(launchParam.lastExitReason);
   logEvent(exit === 'normal' || exit === 'unknown' ? 'info' : 'warning', 'app_launch',
     { msg: launchParam.lastExitMessage ?? '', kv: { 'lastExit': exit } });
-  watchFaults();
+  const reporting = BuildProfile.DEBUG ? new CrashReporting(context.filesDir) : undefined;
+  if (reporting !== undefined) {
+    watchFaults((freeze, params, role): Promise<void> => reporting.fault(freeze, params, role));
+  } else {
+    watchFaults();
+  }
   // 0.6.7 的单条启动失败记录已由事件日志取代。
   removeFile(`${context.filesDir}/last-core-error.json`).catch((): void => {});
+  return reporting;
 }

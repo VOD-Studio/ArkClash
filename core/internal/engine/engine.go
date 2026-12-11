@@ -36,6 +36,7 @@ type RuntimeView struct {
 	StoreGeneration string
 	CaptureLogs     bool
 	DelayTimeout    int
+	MuninTest       bool
 }
 
 // ConfigSpec 是 Tier 2 锁外慢路径（配置预览、QuickJS 脚本执行、规则集预检）使用的配置规格浅拷贝。
@@ -144,6 +145,7 @@ type Engine struct {
 	routes          atomic.Pointer[runtimeRouteWatch]
 	ruleSetMutation chan struct{}
 	delaySlots      chan struct{}
+	muninBusy       atomic.Bool
 	backupDAVBusy   atomic.Bool
 
 	// 仅宿主测试挂载，用于在 withState 解锁前校验 view 与核心状态一致。

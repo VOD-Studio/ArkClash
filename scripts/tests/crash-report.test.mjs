@@ -62,3 +62,153 @@ test('ArkTS and freeze reports whitelist application positions and distinguish r
   assert.equal(freeze.kind, 'app_freeze');
   assert.deepEqual(freeze.frames, []);
 });
+
+const realFs = fs.promises;
+const temporary = await realFs.mkdtemp('/tmp/arkclash-crash-outbox-');
+const sdkFs = {
+  access: async (file) => realFs.access(file).then(() => true, () => false),
+  mkdir: (dir) => realFs.mkdir(dir, { recursive: true }), stat: realFs.stat, unlink: realFs.unlink,
+  readText: async (file, options) => (await realFs.readFile(file, 'utf8')).slice(0, options?.length)
+};
+bindings.set('@kit.CoreFileKit', { fileIo: sdkFs });
+bindings.set('@kit.ArkTS', { util: { generateRandomUUID: () => globalThis.crypto.randomUUID() } });
+bindings.set('../shared/Files', {
+  listDir: (dir) => realFs.readdir(dir).catch(() => []),
+  removeFile: (file) => realFs.rm(file, { force: true }),
+  writeTextAsync: async (file, text) => {
+    await realFs.writeFile(file + '.tmp', text);
+    await realFs.rename(file + '.tmp', file);
+  }
+});
+const profile = { DEBUG: false };
+bindings.set('BuildProfile', { default: profile });
+bindings.set('@kit.BasicServicesKit', { deviceInfo: { abiList: 'arm64-v8a', sdkApiVersion: 26 } });
+const requests = [];
+const contractURL = process.env.MUNIN_CONTRACT_URL;
+bindings.set('@kit.NetworkKit', {
+  connection: { createNetConnection: () => ({ on() {}, register(done) { done(); }, unregister() {} }) },
+  http: {
+    RequestMethod: { POST: 'POST' }, HttpDataType: { STRING: 'string' },
+    createHttp() {
+      return {
+        async request(url, options) {
+          requests.push({ url, options });
+          if (contractURL === undefined) { throw new Error('offline'); }
+          const response = await fetch(contractURL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: options.extraData, redirect: 'manual' });
+          const relay = { status: response.status, body: await response.text(),
+            retry_after: response.headers.get('Retry-After') };
+          // 模拟服务已经提交、controller 回执在回程丢失。
+          if (requests.length === 1) {
+            assert.equal(relay.status, 201, relay.body);
+            throw new Error('lost ack');
+          }
+          return { responseCode: 200, result: JSON.stringify(relay) };
+        },
+        destroy() {}
+      };
+    }
+  }
+});
+bindings.set('../shared/Runtime', { CONTROLLER_ADDRESS: '127.0.0.1:1234', readRuntime: async () => ({ secret: 'local' }) });
+
+const { CrashReportOutbox } = load('client/CrashReportOutbox');
+const { CrashReporting, confirmsReport, crashRetryAt } = load('client/CrashReporting');
+const { debugCrashReportsSince } = load('shared/CrashReportAuthorization');
+
+test('outbox atomically retains identity and retry across restart, then keeps a dedup receipt', async () => {
+  const dir = path.join(temporary, 'outbox-case');
+  const box = new CrashReportOutbox(dir);
+  await box.open(at - 1, at);
+  const evidence = systemEvidence(true, { ...build, exception: { message: 'private' } }, 'ui', 26, 'x86_64');
+  await box.enqueue(evidence, at + 1, at);
+  assert.equal(await box.next(at - 1, at), undefined);
+  await Promise.all([box.enqueue(evidence, at - 1, at), box.enqueue(evidence, at - 1, at)]);
+  const entry = await box.next(at - 1, at);
+  assert.ok(entry.record.body);
+  await box.finish(entry, at + 5000);
+  const restored = new CrashReportOutbox(dir);
+  await restored.open(at - 1, at);
+  const pending = await restored.next(at - 1, at);
+  assert.equal(pending.record.id, entry.record.id);
+  assert.equal(pending.record.body, entry.record.body);
+  assert.equal(pending.record.next, at + 5000);
+  assert.equal(pending.record.attempts, 1);
+  await restored.finish(pending, undefined);
+  await restored.enqueue(evidence, at - 1, at);
+  assert.equal(await restored.next(at - 1, at), undefined);
+  await restored.next(at - 1, at + 8 * 86400000);
+  assert.deepEqual(await realFs.readdir(path.join(dir, 'munin-outbox')), []);
+});
+
+test('only matching Munin acknowledgements clear a report, and Retry-After sets a lower bound', () => {
+  const body = JSON.stringify({ schema_version: 1, event_id: 'id', status: 'duplicate' });
+  assert.ok(confirmsReport({ status: 200, body }, 'id'));
+  assert.ok(!confirmsReport({ status: 201, body }, 'id'));
+  assert.ok(!confirmsReport({ status: 200, body }, 'other'));
+  assert.ok(!confirmsReport({ status: 200, body: '{}' }, 'id'));
+  assert.equal(crashRetryAt(0, '40', at), at + 40000);
+});
+
+test('release authorization ignores even a valid debug marker', async () => {
+  const dir = path.join(temporary, 'release');
+  await realFs.mkdir(dir);
+  await realFs.writeFile(path.join(dir, 'munin-test-since'), String(Date.now() - 1000));
+  assert.equal(await debugCrashReportsSince(dir), 0);
+});
+
+async function until(predicate) {
+  const deadline = Date.now() + 12000;
+  while (!await predicate()) {
+    assert.ok(Date.now() < deadline, '等待报告状态超时');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+test('disabled startup performs no request or queue creation', async () => {
+  const dir = path.join(temporary, 'disabled');
+  profile.DEBUG = true;
+  const reporter = new CrashReporting(dir);
+  reporter.foreground();
+  await reporter.fault(true, { ...build, time: Date.now() }, 'ui');
+  reporter.background();
+  assert.equal(requests.length, 0);
+  assert.ok(!await sdkFs.access(path.join(dir, 'munin-outbox')));
+});
+
+test('real Munin accepts a safe report once when the client loses the response and restarts', {
+  skip: contractURL === undefined
+}, async () => {
+  const dir = path.join(temporary, 'contract');
+  await realFs.mkdir(dir);
+  const now = Date.now();
+  await realFs.writeFile(path.join(dir, 'munin-test-since'), String(now - 1000));
+  const reporter = new CrashReporting(dir);
+  reporter.foreground();
+  try {
+    await reporter.fault(false, { ...build, time: now, crash_type: 'NativeCrash',
+      exception: { signal: { signo: 6, code: -6 }, frames: [{ file: 'libclash.so', pc: '0x1234' }] }
+    }, 'vpn');
+    await until(async () => {
+      const queue = path.join(dir, 'munin-outbox');
+      const name = (await realFs.readdir(queue)).find((item) => item.endsWith('.json'));
+      return name !== undefined && JSON.parse(await realFs.readFile(path.join(queue, name), 'utf8')).attempts === 1;
+    });
+  } finally { reporter.background(); }
+  const restored = new CrashReporting(dir);
+  restored.foreground();
+  try {
+    await until(async () => {
+      if (requests.length < 2) { return false; }
+      const name = (await realFs.readdir(path.join(dir, 'munin-outbox'))).find((item) => item.endsWith('.json'));
+      const record = JSON.parse(await realFs.readFile(path.join(dir, 'munin-outbox', name), 'utf8'));
+      return record.body === '';
+    });
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].options.extraData, requests[1].options.extraData);
+    assert.match(requests[0].url, /^http:\/\/127\.0\.0\.1:\d+\/arkclash\/diagnostics\/crash-report$/);
+    assert.equal(requests[0].options.header.Authorization, 'Bearer local');
+  } finally { restored.background(); }
+});
+
+test.after(async () => { await realFs.rm(temporary, { recursive: true, force: true }); });

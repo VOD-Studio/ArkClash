@@ -2,7 +2,7 @@ import { AbilityConstant, Configuration, UIAbility, Want } from '@kit.AbilityKit
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppStorageV2, window } from '@kit.ArkUI';
 import { AppearanceLifecycle } from '../pages/AppearanceLifecycle';
-import { startAppEventLog } from '../pages/AppEventLog';
+import { AppFaultLifecycle, startAppEventLog } from '../pages/AppEventLog';
 import { ProfileInstallInbox } from '../pages/ProfileInstallInbox';
 import { observeWindowInsets } from '../pages/WindowInsets';
 
@@ -11,12 +11,13 @@ const TAG = 'EntryAbility';
 
 export default class EntryAbility extends UIAbility {
   private appearance: AppearanceLifecycle = new AppearanceLifecycle();
+  private crashReporting?: AppFaultLifecycle;
   private activeStage?: window.WindowStage;
   private detachInsets?: () => void;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate');
-    startAppEventLog(this.context, launchParam);
+    this.crashReporting = startAppEventLog(this.context, launchParam);
     this.appearance.load(this.context);
     this.acceptInstall(want);
   }
@@ -34,9 +35,15 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     this.appearance.configurationChanged(this.context.config, true);
+    this.crashReporting?.foreground();
+  }
+
+  onBackground(): void {
+    this.crashReporting?.background();
   }
 
   onDestroy(): void {
+    this.crashReporting?.background();
     this.appearance.destroy();
   }
 

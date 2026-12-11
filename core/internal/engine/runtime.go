@@ -134,6 +134,7 @@ func (e *Engine) publishRuntimeLocked() {
 		StoreGeneration: e.current.StoreGeneration,
 		CaptureLogs:     e.current.General.CaptureLogs,
 		DelayTimeout:    e.current.General.DelayTimeout,
+		MuninTest:       e.current.MuninTest,
 	}
 	e.view.Store(view)
 	ctrl.Emit(struct {

@@ -34,10 +34,11 @@ type StartOptions struct {
 	Controller string `json:"controller"`
 	Secret     string `json:"secret"`
 	// 以下由 VPN 进程从 runtime.json 和配置列表（entry/src/main/ets/shared/）读出后传入。
-	Profile  string `json:"profile"`  // 正在运行的配置的编号
-	Mode     string `json:"mode"`     // 'rule' | 'global' | 'direct'，空串 = 用配置里的值
-	AllowLan *bool  `json:"allowLan"` // nil = 用配置里的值
-	Trace    string `json:"trace"`    // 诊断关联号，只写入落盘事件日志（ADR-0047），空串 = 无
+	Profile   string `json:"profile"`  // 正在运行的配置的编号
+	Mode      string `json:"mode"`     // 'rule' | 'global' | 'direct'，空串 = 用配置里的值
+	AllowLan  *bool  `json:"allowLan"` // nil = 用配置里的值
+	MuninTest bool   `json:"muninTest"`
+	Trace     string `json:"trace"` // 诊断关联号，只写入落盘事件日志（ADR-0047），空串 = 无
 	// Geo 设置只由原生启动流程从磁盘读取，不扩展 C ABI 或 ArkTS 参数。
 	Geo             geo.Settings        `json:"-"`
 	General         GeneralSettings     `json:"-"`

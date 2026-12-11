@@ -117,6 +117,7 @@ func (s *Server) Mount(r chi.Router) {
 		r.Post("/local-proxies/{operation}", s.postLocalProxies)
 		r.Post("/proxy-filters/validate", s.postProxyFilterValidation)
 		s.eng.Diagnostics().RegisterRoutes(r)
+		r.Post("/diagnostics/crash-report", s.postCrashReport)
 		r.Get("/usage", s.eng.Usage().ServeHTTP)
 		r.Get("/usage/breakdown", s.eng.Usage().ServeBreakdown)
 		r.Post("/profiles/{name}", ctrl.ForwardCommand)

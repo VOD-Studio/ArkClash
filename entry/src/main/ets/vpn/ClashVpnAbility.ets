@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 // VPN 扩展持有内核与 TUN；系统销毁扩展后不承诺继续运行。
 import { refreshDueScripts } from './ScriptUpdates';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
@@ -49,6 +50,7 @@ interface CoreOptions {
   profile: string;
   mode: string;
   allowLan?: boolean;
+  muninTest: boolean;
   trace: string; // 诊断关联号，内核只写进落盘事件日志
 }
 
@@ -374,6 +376,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       profile: profile,
       mode: runtime.mode,
       allowLan: runtime.allowLan,
+      muninTest: BuildProfile.DEBUG,
       trace: this.run
     };
     const env: UpdateEnv = {
