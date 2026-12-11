@@ -90,6 +90,14 @@
 
 * **ui:** 使用系统异步接口采集界面进程内存，避免在 ArkTS 主线程同步读取 smaps。
 
+## [0.7.2](https://github.com/VOD-Studio/ArkClash/compare/v0.7.1...v0.7.2) (2026-12-11)
+
+
+### 问题修复
+
+* **tools:** 只看失败只算拨号失败，与工具页失败数一致 ([8d7a25d](https://github.com/VOD-Studio/ArkClash/commit/8d7a25db831a9c1a3ab1758ea2357ef44cd6fb0b))
+* **ui:** 记录卡按压光按卡片实测尺寸铺满 ([69cc613](https://github.com/VOD-Studio/ArkClash/commit/69cc613a04220a4e09a97155564054c851bbf32b))
+
 ## [0.7.1](https://github.com/VOD-Studio/ArkClash/compare/v0.7.0...v0.7.1) (2026-12-10)
 
 
