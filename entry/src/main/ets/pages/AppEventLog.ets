@@ -4,6 +4,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { hiAppEvent } from '@kit.PerformanceAnalysisKit';
 import { EventValue, initEventLog, logEvent } from '../shared/EventLog';
 import { removeFile } from '../shared/Files';
+import { CrashProcess, FaultFrame, FaultParams } from '../client/CrashReport';
 
 // 事件日志首批写盘推到首帧之后，冷启动路径上不做文件 I/O。
 const EVENT_LOG_DELAY_MS = 1500;
@@ -11,48 +12,6 @@ const FAULT_MESSAGE_LIMIT = 200;
 const FAULT_FRAME_LIMIT = 3;
 // 栈回溯失败时系统把回溯器的提示放进 message，它不是崩溃原因。
 const UNWIND_NOTICE = 'Failed to unwind';
-
-// 系统崩溃与卡死事件 params 中用到的字段，见 HiAppEvent「崩溃事件」「应用冻屏事件」字段说明。
-interface FaultSignal {
-  signo?: number;
-  code?: number;
-  address?: string;
-}
-
-interface FaultFrame {
-  file?: string;
-  symbol?: string;
-  pc?: string;
-  offset?: number; // 指令在函数内的字节偏移
-  buildId?: string;
-}
-
-interface FaultException {
-  name?: string; // JsError 与冻屏有，NativeCrash 没有
-  message?: string;
-  stack?: string;
-  signal?: FaultSignal;
-  thread_name?: string;
-  frames?: FaultFrame[];
-}
-
-interface FaultMemory {
-  rss?: number;
-}
-
-interface FaultParams {
-  time?: number;
-  crash_type?: string;
-  bundle_version?: string;
-  release_type?: string;
-  process_name?: string;
-  pid?: number;
-  foreground?: boolean;
-  process_life_time?: number;
-  memory?: FaultMemory;
-  exception?: FaultException;
-  external_log?: string[];
-}
 
 function signalName(signo: number): string {
   switch (signo) {
@@ -107,7 +66,7 @@ function lastExitName(reason: AbilityConstant.LastExitReason): string {
 }
 
 // 取值与 features/tools/LogEventLabels.ets 的 process 词表一致。
-export function faultProcess(params: FaultParams, uiPid: number): string {
+export function faultProcess(params: FaultParams, uiPid: number): CrashProcess {
   const name = params.process_name ?? '';
   if (name.endsWith(':vpn')) {
     return 'vpn';
