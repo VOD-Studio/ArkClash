@@ -30,7 +30,8 @@ lint_go() {
 
   echo "== gofmt"
   local unformatted
-  unformatted="$(gofmt -l core scripts/core scripts/tests scripts/ci/check-core-arch)"
+  # core/rust/ 存放 rust-anything 生成的 Rust crate 与嵌套桥接模块，不纳入 Go 模块格式化检查。
+  unformatted="$(gofmt -l core/cmd core/internal scripts/core scripts/tests scripts/ci/check-core-arch)"
   if [[ -n "$unformatted" ]]; then
     echo "需要 gofmt：$unformatted" >&2
     failed=1

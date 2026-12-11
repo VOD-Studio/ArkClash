@@ -220,3 +220,13 @@ var (
 	requireProblem(t, staleProblems, "allowedPackageVars 存在陈旧条目")
 	requireProblem(t, staleProblems, "allowedInitFiles 存在陈旧条目")
 }
+
+func TestScanSourcesSkipsTopLevelRustDirOnly(t *testing.T) {
+	dir := t.TempDir()
+	writeFixtureFile(t, dir, "rust/ruleset-rs/go/ruleset.go", "package ruleset\n\nvar generated int\n")
+	if problems := scanSources(dir, false); len(problems) > 0 {
+		t.Fatalf("core/rust/ should be skipped, got %v", problems)
+	}
+	writeFixtureFile(t, dir, "internal/rust/leak.go", "package rust\n\nvar sneaky int\n")
+	requireProblem(t, scanSources(dir, false), "声明了未登记的包级变量 sneaky")
+}

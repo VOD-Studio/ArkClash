@@ -469,6 +469,10 @@ func scanSources(coreDir string, checkStale bool) []string {
 			if entry.Name() == "testdata" {
 				return filepath.SkipDir
 			}
+			// core/rust/ 存放独立 Rust 迁移 crate 及其嵌套 Go 桥接/测试夹具，不属 core Go 模块。
+			if relDir, err := filepath.Rel(coreDir, path); err == nil && filepath.ToSlash(relDir) == "rust" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		relPath, _ := filepath.Rel(coreDir, path)
