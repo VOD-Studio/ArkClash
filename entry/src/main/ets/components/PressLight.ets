@@ -10,11 +10,17 @@ export struct PressLight {
   @Param pointY: number = 0;
   @Param cornerRadius: number = 16;
   @Param reduceMotion: boolean = true;
+  /**
+   * 宿主卡片的实测尺寸（vp），由卡片 onSizeChange 传入。
+   * overlay 里写 100% 时，列表复用或转场后浮层尺寸会和卡片对不上，光只盖住卡片一部分并漏到卡片外。
+   */
+  @Param @Require boxWidth: number;
+  @Param @Require boxHeight: number;
 
   build() {
     Column()
-      .width('100%')
-      .height('100%')
+      .width(this.boxWidth)
+      .height(this.boxHeight)
       .borderRadius(this.cornerRadius)
       .radialGradient({
         center: [this.pointX, this.pointY],
