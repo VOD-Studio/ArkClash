@@ -27,7 +27,8 @@ ALLOWED = {
         "mahoro-common", "mahoro-core", "mahoro-crypto", "mahoro-outbound",
     },
     "ark-engine": {
-        "ark-backup-core", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-geo", "ark-providers", "ark-usage",
+        "ark-backup-core", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-geo", "ark-providers",
+        "ark-ruletunnel", "ark-usage",
         "mahoro-api", "mahoro-common", "mahoro-core", "mahoro-inbound", "mahoro-outbound",
     },
     "ark-api": {"mahoro-api", "mahoro-core", "mahoro-outbound"},

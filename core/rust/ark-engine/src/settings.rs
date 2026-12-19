@@ -18,6 +18,13 @@ use tokio::task::spawn_blocking;
 
 use crate::{Change, Engine, View};
 
+mod profiles;
+mod rules;
+#[cfg(test)]
+mod tests;
+
+pub use rules::AddedRulesUpdate;
+
 const CONFLICT: &str = "profile_settings_conflict";
 const INVALID: &str = "profile_settings_invalid";
 const IO: &str = "profile_settings_io";

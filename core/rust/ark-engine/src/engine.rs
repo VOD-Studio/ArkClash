@@ -40,6 +40,7 @@ pub struct Engine {
     pub shutdown: CancellationToken,
     pub(crate) latest: Arc<ArcSwap<View>>,
     pub(crate) lifecycle: Mutex<Resources>,
+    pub(crate) rule_set_lock: Mutex<()>,
     pub(crate) log: EventLog,
 }
 
@@ -196,6 +197,7 @@ impl Engine {
             events: EventBus::default(),
             providers: ark_providers::Hub::new(),
             proxies: Proxies::default(),
+            rule_set_lock: Mutex::new(()),
             lifecycle: Mutex::new(Resources {
                 pause: Some(pause),
                 tun: None,

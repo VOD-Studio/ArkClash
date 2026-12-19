@@ -17,6 +17,7 @@ ark-ctrl.workspace = true
 ark-diagnostics.workspace = true
 ark-geo.workspace = true
 ark-providers.workspace = true
+ark-ruletunnel.workspace = true
 ark-usage.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "matched-path"] }
 futures-util = "0.3"

@@ -373,6 +373,7 @@ dependencies = [
  "ark-diagnostics",
  "ark-geo",
  "ark-providers",
+ "ark-ruletunnel",
  "ark-usage",
  "axum",
  "futures-util",
