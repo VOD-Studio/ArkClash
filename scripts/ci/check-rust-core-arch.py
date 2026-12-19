@@ -26,7 +26,7 @@ ALLOWED = {
         "ark-backup-core", "ark-geo", "ark-proxylink", "ark-ruleset", "ark-ruletunnel", "ark-script",
         "mahoro-common", "mahoro-core", "mahoro-crypto", "mahoro-outbound",
     },
-    "ark-engine": {"ark-ctrl", "mahoro-inbound"},
+    "ark-engine": {"ark-config", "ark-ctrl", "mahoro-common", "mahoro-core", "mahoro-inbound", "mahoro-outbound"},
     "ark-api": {"mahoro-api", "mahoro-core", "mahoro-outbound"},
 }
 EXPORT = re.compile(r"#\s*\[\s*(?:unsafe\s*\(\s*)?(?:no_mangle\b|export_name\s*=)")
