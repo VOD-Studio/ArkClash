@@ -15,8 +15,17 @@ MAIN_HAP="ArkClash-${VERSION}-ohos-arm64-unsigned.hap"
 TABLET_HAP="ArkClash-${VERSION}-ohos-tablet-2in1-arm64-unsigned.hap"
 repo="${GITHUB_REPOSITORY:-VOD-Studio/ArkClash}"
 
+if [[ "${CORE_IMPL:-go}" == mahoro && "$STEP" != prepare &&
+      ( "$STEP" != prerelease || ! "$TAG" =~ -beta\.([1-9]|[1-8][0-9]|9[0-8])$ ) ]]; then
+  echo '::error::Mahoro 只能上传到 beta 预发布草稿' >&2
+  exit 1
+fi
+
 upload_prerelease() {
-  local previous_tag="$1" release assets file digest remote_digest tag_status
+  local previous_tag="$1" release assets file digest remote_digest tag_status title="$TAG"
+  if [[ "${CORE_IMPL:-go}" == mahoro ]]; then
+    title="${TAG}（Mahoro 内核测试版）"
+  fi
   local -a files=("$MAIN_HAP" "$TABLET_HAP" SHA256SUMS) missing=()
 
   # 已公开后撤回草稿的版本仍保留 tag，同一编号不能重发。
@@ -28,13 +37,18 @@ upload_prerelease() {
     *) return "$tag_status" ;;
   esac
 
-  if ! release="$(gh release view "$TAG" --json databaseId,isDraft,isPrerelease,targetCommitish 2>/dev/null)"; then
+  if ! release="$(gh release view "$TAG" --json databaseId,isDraft,isPrerelease,targetCommitish,name 2>/dev/null)"; then
     gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-      --title "$TAG" --generate-notes --notes-start-tag "$previous_tag"
-    release="$(gh release view "$TAG" --json databaseId,isDraft,isPrerelease,targetCommitish)"
+      --title "$title" --generate-notes --notes-start-tag "$previous_tag"
+    release="$(gh release view "$TAG" --json databaseId,isDraft,isPrerelease,targetCommitish,name)"
   fi
   if ! jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish == $sha' <<<"$release" >/dev/null; then
     echo "::error::${TAG} 必须是指向 ${GITHUB_SHA} 的预发布草稿" >&2
+    return 1
+  fi
+
+  if [[ "$(jq -r '.name' <<<"$release")" != "$title" ]]; then
+    echo "::error::${TAG} 的预发布草稿标题与本次内核不符" >&2
     return 1
   fi
 

@@ -26,7 +26,7 @@ test('预发布草稿绑定构建提交，只续传缺失文件并拒绝重用�
   const tablet = `ArkClash-${version}-ohos-tablet-2in1-arm64-unsigned.hap`;
   const script = path.join(scripts, 'publish-release.sh');
   const state = path.join(dir, 'state.json');
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
+  const env = { ...process.env, CORE_IMPL: 'go', PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
   const run = (args, options = {}) => spawnSync('bash', [script, ...args], { cwd: dir, env: { ...env, ...options }, encoding: 'utf8' });
   const load = () => JSON.parse(readFileSync(state, 'utf8'));
   const save = value => writeFileSync(state, JSON.stringify(value));
@@ -49,7 +49,8 @@ if (args[0] === 'api') {
   print(state.assets);
 } else if (args[1] === 'create') {
   state.create = args;
-  state.release = { databaseId: 1, isDraft: true, isPrerelease: true, targetCommitish: args[args.indexOf('--target') + 1] };
+  state.release = { databaseId: 1, isDraft: true, isPrerelease: true, targetCommitish: args[args.indexOf('--target') + 1],
+    name: args[args.indexOf('--title') + 1] };
   save();
 } else if (args[1] === 'view' && args.includes('.body')) {
   process.stdout.write('<!-- arkclash-release-notes -->');
@@ -91,6 +92,16 @@ if (args[0] === 'api') {
     assert.match(run(publish, { GITHUB_SHA: 'b'.repeat(40) }).stderr, /必须是指向/);
     assert.match(run(publish, { BETA_TAG_STATUS: '0' }).stderr, /已打 tag/);
     assert.equal(load().uploads.length, 1);
+
+    const mahoro = { CORE_IMPL: 'mahoro' };
+    assert.match(run(['upload', 'v0.7.3'], mahoro).stderr, /只能上传到 beta/);
+    assert.match(run(['prerelease', 'v0.7.3', 'v0.7.2'], mahoro).stderr, /只能上传到 beta/);
+    assert.match(run(publish, mahoro).stderr, /内核不符/);
+    save({ assets: [], uploads: [] });
+    const beta = run(publish, mahoro);
+    assert.equal(beta.status, 0, beta.stderr);
+    assert.match(load().release.name, /Mahoro/);
+    assert.match(run(publish).stderr, /内核不符/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
