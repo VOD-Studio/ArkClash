@@ -3978,7 +3978,7 @@
     },
     {
       "name": "local_proxy_rejected",
-      "value": "Mihomo rejected this proxy definition. Check the protocol settings."
+      "value": "The core rejected this proxy definition. Check the protocol settings."
     },
     {
       "name": "local_proxy_input",

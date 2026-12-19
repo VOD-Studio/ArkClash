@@ -153,7 +153,7 @@ export struct DashboardLiveStatus {
       return this.conn.hostState === 'stopped' ? $r('app.string.live_status_core_stopped') :
         $r('app.string.live_status_core_unknown');
     }
-    return this.conn.coreVersion === '' ? $r('app.string.live_status_core_ready') : `mihomo ${this.conn.coreVersion}`;
+    return this.conn.coreLabel || $r('app.string.live_status_core_ready');
   }
 
   private updateLabel(): ResourceStr {

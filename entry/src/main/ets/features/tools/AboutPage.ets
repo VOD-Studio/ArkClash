@@ -1,6 +1,7 @@
 import { bundleManager, common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
+import BuildProfile from 'BuildProfile';
 import {
   appReleaseUrl, AppUpdateChannel, AppUpdateState, appUpdateState, formatDisplayVersion
 } from '../../client/AppUpdate';
@@ -209,7 +210,7 @@ export struct AboutPage {
         .fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary'))
         .margin({ top: 16 })
-      Text(`v${formatDisplayVersion(this.version)} · arm64`)
+      Text(`v${formatDisplayVersion(this.version)} · ${BuildProfile.NATIVE_ABI}`)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(14)
         .lineHeight(20)
@@ -252,7 +253,7 @@ export struct AboutPage {
           .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
-        Text(this.conn.coreVersion !== '' ? `mihomo ${this.conn.coreVersion}` : $r('app.string.about_core_idle'))
+        Text(this.conn.coreLabel || $r('app.string.about_core_idle'))
           .fontFamily('monospace')
           .fontSize(12)
           .fontColor($r('sys.color.font_secondary'))

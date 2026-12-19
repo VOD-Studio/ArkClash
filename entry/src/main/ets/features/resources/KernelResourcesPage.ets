@@ -1106,7 +1106,7 @@ export struct KernelResourcesPage {
                   .fontSize(16)
                   .fontColor($r('sys.color.font_primary'))
                   .layoutWeight(1)
-                Text(this.conn.coreVersion !== '' ? `mihomo ${this.conn.coreVersion}` : $r('app.string.about_core_idle'))
+                Text(this.conn.coreLabel || $r('app.string.about_core_idle'))
                   .fontFamily('monospace')
                   .fontSize(13)
                   .fontColor($r('sys.color.font_secondary'))

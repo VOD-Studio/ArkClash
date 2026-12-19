@@ -121,6 +121,13 @@ export class Connection {
     }
   });
 
+  get coreLabel(): string {
+    if (this.coreVersion === '') {
+      return '';
+    }
+    return this.coreVersion.startsWith('mahoro-') ? `Mahoro ${this.coreVersion.slice(7)}` : `mihomo ${this.coreVersion}`;
+  }
+
   get busy(): boolean {
     return this.state === ConnectionState.Connecting || this.state === ConnectionState.Disconnecting;
   }

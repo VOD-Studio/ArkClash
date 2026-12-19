@@ -327,6 +327,16 @@ test('只有controller可达且没有TUN时不能宣称连接成功', async () =
   await assert.rejects(core.startCore(context, 'rule', undefined, () => true), /启动超时/);
 });
 
+test('切换内核后版本标签以当前宿主为准，诊断保留原始版本', () => {
+  const connection = new Connection();
+  assert.equal(connection.coreLabel, '');
+  connection.applyStatus({ ...ready, version: 'v1.19.34' });
+  assert.equal(connection.coreLabel, 'mihomo v1.19.34');
+  connection.applyStatus({ ...ready, bootId: 'other.boot', version: 'mahoro-v1.19.35' });
+  assert.equal(connection.coreLabel, 'Mahoro v1.19.35');
+  assert.equal(connection.coreVersion, 'mahoro-v1.19.35');
+});
+
 test('TUN和内核同时就绪才返回成功', async () => {
   state.status = ready;
   const { status: result } = await core.startCore(context, 'rule', undefined, () => true);

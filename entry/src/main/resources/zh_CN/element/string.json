@@ -3958,7 +3958,7 @@
     },
     {
       "name": "local_proxy_rejected",
-      "value": "Mihomo 拒绝了该代理定义，请检查协议参数。"
+      "value": "内核拒绝了该代理定义，请检查协议参数。"
     },
     {
       "name": "local_proxy_input",
