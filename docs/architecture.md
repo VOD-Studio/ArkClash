@@ -193,7 +193,9 @@ TUN 由 `core/internal/engine/tun.go` 单独持有，不走配置文件，所以
 
 系统 TUN 原件归宿主，Mahoro 只接收副本。OHOS 用户态栈按无 PI/VNET 头的 IP 包读写，不探测 `io_uring`；挂载期间共享非阻塞标志，关闭须等待监听器释放副本。读包计数和写故障通知按挂载隔离。
 
-这条链路仅在[嵌入验证](ci.md#mahoro-嵌入验证)中启用，不替代应用 VPN 内核。`arkstore` 只链接独立的 `ark-backup-core` 和 JSON 依赖，不引入转发、脚本或异步运行时。
+[构建时](ci.md#mahoro-嵌入验证)选 `CORE_IMPL=mahoro` 会把 `arkclash-core` 作为唯一 `libclash.so` 放入 HAP。`arkstore` 只链接独立的 `ark-backup-core` 和 JSON 依赖，不引入转发、脚本或异步运行时。
+
+`arkclash-core` 拥有进程内的运行时和 C 接口，`ark-api` 持有内部控制器。`ark-engine` 统一管理配置代次、转发暂停、TUN、入站端口和外部面板。断开仅关闭转发；热切换先准备候选，能提交才发布新快照，失败恢复旧监听。外部面板不能访问 `/arkclash/`；控制器报告实际开放的端口，不把尚未启动或被跳过的端口当作可用。
 
 Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与反向命令，`ark-proxylink` 只处理内存中的分享链接。`ark-ruleset` 限制解压窗口与展开大小，`ark-ruletunnel` 持有单次请求及响应流，取消或丢弃时释放规则连接。`ark-script` 与 Go 复用 QuickJS C 桥，单并发、独立上下文，另按中断检查和 Promise 任务计步。`ark-platform` 统一接入系统库；仅在 Tailscale 设备订阅期间监听链路，按设备发布去掉 VPN 接口的地址快照。
 
@@ -204,7 +206,8 @@ Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与�
 ## 构建产物
 
 ```
-core/ ── scripts/core/build.sh（补丁版 Go + OHOS NDK）──► entry/libs/<ABI>/libclash.so
+core/ ── scripts/core/build.sh（Go 或 Mahoro + OHOS NDK）──► entry/libs/<ABI>/libclash.so
+core/rust/arkstore ── scripts/core/rust.sh ──► entry/libs/<ABI>/libarkstore_impl.so
 Geo 数据 ── scripts/geodata/fetch.sh ──► entry/src/main/resources/rawfile/geo/
 entry/ ── hvigor（CMake 编 NAPI 桥 + ArkTS）──► HAP
 ```

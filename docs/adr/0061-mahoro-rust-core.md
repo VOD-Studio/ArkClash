@@ -2,7 +2,7 @@
 
 ## 状态
 
-提议（尚未切换构建或完成真机验收；拟经 Stage 0 最小验证与分阶段迁移达标后，取代 [ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md) 的 Go 实现约束，并更新 [ADR-0008](0008-bind-core-sockets-to-physical-network.md)、[ADR-0034](0034-harmonyos-system-dns.md)、[ADR-0035](0035-tailscale-network-monitor.md)、[ADR-0053](0053-memory-footprint-and-isolated-source-editor.md) 的内核侧实现方式）。
+双内核并行验证中。Mahoro 可用于本地构建和预发布，正式版仍使用 Go。完成真机与 beta 验收后才取代 [ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md) 的 Go 实现约束，并更新 [ADR-0008](0008-bind-core-sockets-to-physical-network.md)、[ADR-0034](0034-harmonyos-system-dns.md)、[ADR-0035](0035-tailscale-network-monitor.md)、[ADR-0053](0053-memory-footprint-and-isolated-source-editor.md) 的内核侧实现方式。
 
 详细实施蓝图见 `docs/plans/mahoro-rust-core.md`。
 
@@ -15,7 +15,7 @@ ArkClash 当前使用交叉编译的 Go 版 `metacubex/mihomo v1.19.34` 作为 V
 3. **补丁漂移维护成本**：ArkClash 需要的运行态观测、转发代次回收、规则集复用、异步加载、节点健康提醒与 TUN 停滞监测，只能通过 22 个侵入式补丁挂在 mihomo 内部私有路径上，每次同步上游都需要逐一复核与回归。
 4. **同组织 Rust 替代内核已成型**：同属 VOD-Studio 的 `mahoro` 已对齐同一 `mihomo v1.19.34` 基线（同为 GPL-3.0），具备纯 Rust 用户态 TUN（`tcpip 0.2` + `xtun 0.2.1`，且 `xtun` 已原生处理 `target_env = "ohos"` 的 `TUNGETIFF` `EACCES`）、纯 Rust uTLS（`shaped-rustls` + `ring`，零 BoringSSL C 依赖）、逐 socket 保护回调与可合并扩展的 `axum::Router`。其在 Linux x86_64 同基线基准中相比 Go mihomo 展现更低的空闲 RSS（-60.5%）、更小的二进制体积（-32.7%）与更低的规则穿透延迟和 CPU 耗时（鸿蒙真机表现仍待实测）。
 
-当前 `exp/rust-core` 分支内的 9 个 `core/rust/*-rs` crate 仅以 `rust-anything` 迁移了少量纯函数且未接入构建，不构成替代内核。
+早期 `core/rust/*-rs` 下的 `rust-anything` 迁移不参与应用构建。
 
 ## 考虑过的方案
 

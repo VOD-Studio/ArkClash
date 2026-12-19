@@ -2,7 +2,7 @@
 
 关联决策：[ADR-0061](../adr/0061-mahoro-rust-core.md) · 现行架构：[架构文档](../architecture.md) · 平台约束：[平台陷阱](../agents/platform-pitfalls.md)
 
-> **状态**：Stage 1 的嵌入接口、M2.1 基础库及 M2.2 配置域和六个子系统已接入 Rust 工作区。M2.3 起由 `ark-engine` 组装运行生命周期。生产内核仍为 Go。ARM64 真机 TUN 转发、物理网络绑定与四项产品底线仍待真机验收。本规划基于 ArkClash（`exp/rust-core` @ `e11195f`，mihomo `v1.19.34`）与 `/run/media/xfy/Plextor512/Developer/mahoro`（`v1.19.34`–`v1.19.35`）编写。
+> **状态**：Stage 3 双内核并行。`ark-engine`、`ark-api` 与 `arkclash-core` 已接入应用构建；Mahoro 锁定 `embed/v1.19.35-10`。本地构建与预发布选择见[构建说明](../ci.md#mahoro-嵌入验证)。正式版仍为 Go。ARM64 真机 TUN 转发、物理网络绑定、四项产品底线和 beta 稳定性仍是切流前提。
 
 ---
 

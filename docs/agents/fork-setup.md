@@ -17,7 +17,7 @@ rustup target add aarch64-unknown-linux-ohos
 rustup target add x86_64-unknown-linux-ohos
 ```
 
-Rust 工作区按 gitlink 和 `core/rust/Cargo.lock` 构建，不用 `git submodule update --remote`。`make core` 只将其中的独立备份库打进应用，转发仍使用 Go。
+Rust 工作区按 gitlink 和 `core/rust/Cargo.lock` 构建，不用 `git submodule update --remote`。`make core` 默认构建 Go 转发内核和 Rust 备份库。试用 Mahoro 时，给 `make core`、`make hap`、`make run` 都加 `CORE_IMPL=mahoro`，详见 [双内核构建与验证](../ci.md#mahoro-嵌入验证)。
 
 - 检查：`go env GOVERSION`、`ls /Applications/DevEco-Studio.app`（macOS）、`gh auth status`。
 - 构建脚本优先使用 `HARMONYOS_TOOLS_HOME`（CLT），其次 `DEVECO_HOME`（Studio），再复用 `DEVECO_CLI_CLT_PATH`。Linux 未指定路径时，自动使用 `~/.local/opt/harmonyos-clt-*/command-line-tools` 下唯一的安装；有多个版本时必须显式选择，不自动切换 SDK。`DEVECO_SDK_HOME` 和 `OHOS_SDK` 的显式设置保持不变。

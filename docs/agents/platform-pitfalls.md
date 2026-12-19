@@ -2,6 +2,8 @@
 
 ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 的动态加载补丁另在 API 26 模拟器做原生冒烟，不代表完成应用/VPN 验收。每一条都写了现象、原因、补丁位置和升级复查方法。
 
+使用 `CORE_IMPL=mahoro` 时不编译 Go。两个 ABI 都要检查 `libclash.so` 的 TLS 重定位和 C 入口；HiDebug 必须按需加载，否则裸 `hdc shell` 会因缺少传递依赖 `libark_jsruntime.so` 在 `dlopen` 时失败。模拟器 shell 下 Network Kit 权限拒绝只能验证错误返回，不能证明应用的出站绑定成功。TUN 用用户态 `tcpip`，旧配置的 `gvisor`、`mips` 不改写；系统 fd 仍归 VPN 服务，只关闭内核副本。见[构建与验证](../ci.md#mahoro-嵌入验证)。
+
 ## 1. 内核加载失败：initial-exec TLS
 
 - **现象**：`Error relocating .../libclash.so: initial-exec TLS resolves to dynamic definition`，ArkTS 里 `core` 是 `undefined`。

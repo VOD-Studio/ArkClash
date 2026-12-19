@@ -28,7 +28,18 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 - `make mahoro-check`：交叉编译并链接 ARM64 嵌入测试；`ABI=x86_64` 选择模拟器。CI 在内核检查时构建 ARM64 版本。
 - `make mahoro-smoke ABI=x86_64`：编译后通过 hdc 在匹配架构的设备运行测试，可传 `HDC_TARGET`。测试用本地 `SOCK_SEQPACKET` 队列驱动真实用户态栈，检查 ICMP 收发与 fd 释放；用内建 REJECT、REJECT-DROP 和 FakeIP 验证连接生命周期、DNS 观察、FakeIPv6 开关、规则试匹配、暂停回收已退出统计的 TCP 任务与内部规则拨号取消。Provider 用临时目录离线检查节点定义、文件替换、主动取消测速和热重载复用；不请求订阅站点。无网络权限的 shell 可验证 Network Kit 拒绝出站与 DNS 查询，不能证明物理网络绑定或系统 VPN 转发成功。
 
-这两个 Mahoro 目标均不写 `entry/libs/`。`make core-smoke` 仍验证应用所用的 Go 动态库。
+这两个嵌入测试目标均不写 `entry/libs/`。要验证实际应用库，用同一组参数依次运行：
+
+```sh
+make core CORE_IMPL=mahoro ABI=x86_64
+make core-smoke CORE_IMPL=mahoro ABI=x86_64
+make hap CORE_IMPL=mahoro ABI=x86_64
+make run CORE_IMPL=mahoro ABI=x86_64
+```
+
+真机省略 `ABI`。`CORE_IMPL` 默认 `go`，切换时从 `make core` 重新开始；同一 ABI 只有一对活动库。构建检查 ELF 架构、SONAME、静态 TLS 和 16 个 C 入口；打包和安装还核对内核标记与 HAP 内两个动态库的 Build ID，防止串包。`make core-smoke` 在设备上验证的是动态加载、多线程调用和失败清理，不代表 VPN 验收。
+
+`make test TESTS=core CORE_IMPL=mahoro` 只跑 Rust 工作区。`make test TESTS=rust RUST_PACKAGE=ark-engine` 可单独回归引擎。升级锁定版本用 `make rust-lock`；直接依赖变更后用 `make about-data CORE_IMPL=mahoro` 刷新关于页清单。
 
 ## 流水线（4 个 Workflow + 4 个 Composite Actions）
 
@@ -56,11 +67,12 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 |---|---|---|
 | 变更范围 | `scripts/ci/changes.py` 输出 `core` / `ui` / `build` / `website` / `deps` | — |
 | 快速检查 | `shellcheck`、`actionlint`、`zizmor`、ArkTS 分层规则、`ci.test.mjs`；PR 另查提交信息格式，并对不符合规范的 PR 标题发出非阻断 warning | — |
-| 内核宿主测试 | `make test TESTS=core`（全量宿主回归、mihomo 白盒回归与 Linux TUN fd 回归）与 `CORE_RACE=1` 竞态回归 | `core=false`（纯 UI、文档或发版提交） |
+| 内核宿主测试 | Go 和 Mahoro 分任务执行 `make test TESTS=core`，Go 另跑 `CORE_RACE=1` 竞态回归 | `core=false`（纯 UI、文档或发版提交） |
+| Mahoro 模拟器原生库 | 公开 NDK 构建 x86_64，验证库的导出、TLS 和体积 | `core=false` |
 | 构建与检查 HAP | 单机连续执行 `build-core`（缓存 `.so`、`.toolchain` 补丁 Go/QuickJS 与 `~/.cache/go-build`）+ `build-hap`（缓存 Geo、`ohpm` 精确命中跳过联网、`script-editor` 产物、`hvigor`/`entry/.cxx`；`codelinter`；`ui=true` 跑 14 个宿主单测；打包 `default` 与 `tablet-pc` **未签名** HAP 并校验体积），省去 73 MB artifact 倒手 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
 | 内核（无 CLT） | 仅使用公开 OpenHarmony NDK 执行 `build-core` 并上传 `libclash` artifact，不接触私有 secret | `build=false`，或已由「构建与检查 HAP」覆盖 |
 | 官网校验 | 缓存 `~/.bun/install/cache`，执行 `bun install --frozen-lockfile`、`bun run check`、`bun run build` | `main` 上的 `push` 事件（由 `pages.yml` 部署）或 `website=false` |
-| 依赖漏洞 | `govulncheck`（`continue-on-error: true`），只报告代码真正调用到的漏洞 | 非 PR 或 `deps=false` |
+| 依赖漏洞 | `make lint CHECKS=vuln`：Go 用 `govulncheck` 检查调用，`CORE_IMPL=mahoro` 用 `cargo audit` 扫描 ArkClash 自己的锁文件 | 非 PR 或 `deps=false` |
 | CI 通过 | 汇总以上（依赖漏洞除外）：有失败或取消就失败，跳过不算失败 | — |
 
 - **合并规则只要求「CI 通过」**。以后增减任务只改 `ci.yml` 里它的 `needs`，不用改仓库设置。
@@ -153,6 +165,8 @@ gh run list -R VOD-Studio/ArkClash -w CI -b main -s success
 gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 ```
 
+Go 和 Mahoro 的 ARM64 原生库、HAP 与体积基线按内核分开。Mahoro 包的 artifact 名为 `hap-debug-mahoro`，原生库为 `libclash-mahoro` 和 `libclash-mahoro-x86_64`。HAP 文件名相同，下载到不同目录。
+
 ## 升级工具链
 
 - **Command Line Tools**：按「一次性准备」第 1、2 步上传新版本，然后更新 `HARMONYOS_TOOLS_TAG`。缓存按 tag 区分，会自动重建。
@@ -161,9 +175,11 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
   curl -s https://repo.huaweicloud.com/openharmony/os/<发行版>/ohos-sdk-windows_linux-public.tar.gz | tar -tzf - | grep linux/native
   ```
 - **Go**：改 `.go-version`，本机 `make core` 确认 `scripts/core/patches/go/` 下的补丁能打上，再按 `docs/agents/platform-pitfalls.md` 第 1 条在真机上复查。
-- **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、govulncheck 的版本在 `scripts/lint.sh`。GitHub Actions 的版本由 dependabot 更新。
+- **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、govulncheck、cargo-audit 的版本在 `scripts/lint.sh`。GitHub Actions 的版本由 dependabot 更新。
 
 ## 发版与更新说明（默认手动触发 + Draft Release）
+
+正式版和正式版补传固定用 Go。测试 Mahoro 时，在候选分支选择 `core_impl=mahoro`，仅允许 `dry-run` 演练或 `prerelease` 创建 `vX.Y.Z-beta.N` 草稿。草稿标题标明内核，重试必须沿用同一提交与同一内核。公开前仍需人工确认。
 
 1. 平时按 Conventional Commits 将功能与修复合并到 `main`。**普通 PR 合并不会触发 `Release`**，也不会产生常驻机器人 PR 或额外 CI。
 2. 准备发版时，先确认上一版 Draft Release 已点击 **Publish release**（`v<版本>` tag 已生成；公开后又撤回成草稿的版本 tag 仍在，可以直接发下一版），再在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`（如需覆盖自动推导的版本号，可在可选字段 `version` 中填写如 `0.7.1`，留空则按提交自动推导）。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并在填写了 `version` 时将其同步改写为指定版本号，随后自动触发发版 PR 的 `CI`。默认规则下（`0.x` 阶段开启 `bump-patch-for-minor-pre-major`），`feat`、`fix` 和 `perf` 默认升修订号，仅破坏性变更或手动指定 `version` 才升次版本号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
