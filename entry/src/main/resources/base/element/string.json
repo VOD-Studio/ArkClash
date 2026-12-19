@@ -6778,7 +6778,7 @@
     },
     {
       "name": "event_value_mode_panic",
-      "value": "Go panic"
+      "value": "Core panic"
     },
     {
       "name": "event_value_mode_abort",

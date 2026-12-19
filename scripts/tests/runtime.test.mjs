@@ -1788,6 +1788,9 @@ test('内核崩溃原文在读取运行事件时现场转成事件：取 panic �
     } },
     './Files': { async readText(path) { return files.get(path); }, async writeTextAsync() {} }
   });
+  const rust = log.parseCoreCrash('panic: Rust thread native ThreadId(1) at /build/private/src/host.rs:8:5\n   0: <unknown>');
+  assert.equal(rust.message, 'panic: Rust thread native ThreadId(1)');
+  assert.equal(rust.frame, 'host.rs:8:5');
   const summary = log.parseCoreCrash(crashText);
   assert.equal(summary.message, 'panic: arkclash crash test');
   assert.equal(summary.frame, 'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest');

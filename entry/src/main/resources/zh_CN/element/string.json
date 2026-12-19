@@ -6758,7 +6758,7 @@
     },
     {
       "name": "event_value_mode_panic",
-      "value": "Go panic"
+      "value": "内核 panic"
     },
     {
       "name": "event_value_mode_abort",

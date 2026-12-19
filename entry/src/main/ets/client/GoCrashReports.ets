@@ -37,6 +37,8 @@ function goFunction(line: string): string {
 }
 
 export function goCrashFrames(text: string): CrashFrame[] | undefined {
+  // 两个内核共用归档目录。Munin v1 的 go_runtime 不接收 Rust 栈；原生崩溃由系统事件上报。
+  if (text.startsWith('panic: Rust thread ')) { return undefined; }
   const lines = text.slice(0, FILE_READ_LIMIT).split('\n');
   if (!lines.slice(0, 12).some((line: string): boolean => /^(?:panic: |fatal error: )/.test(line.trim()))) {
     return undefined;

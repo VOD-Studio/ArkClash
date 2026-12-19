@@ -287,6 +287,7 @@ const goFixture =
   'goroutine 23 [sleep]:\nother.secret(0x44)\n';
 
 test('Go reports preserve only function names from the faulting goroutine', () => {
+  assert.equal(goCrashFrames('panic: Rust thread native ThreadId(1) at src/host.rs:8:5\n   0: <unknown>'), undefined);
   assert.deepEqual(goCrashFrames(goFixture), [
     { type: 'go', function: 'github.com/metacubex/mihomo/tunnel.(*Tunnel).start' },
     { type: 'go', function: 'github.com/VOD-Studio/ArkClash/core/internal/diagnostics.crashForTest' }

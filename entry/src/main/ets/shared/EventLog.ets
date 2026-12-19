@@ -334,12 +334,12 @@ function parseEvents(text: string, after: number, into: AppEvent[]): void {
   }
 }
 
-/** Go 运行时写下的一次崩溃原文（core/internal/diagnostics/events.go 的崩溃输出与归档）。 */
+/** 运行中或已归档的内核崩溃原文。 */
 export interface CoreCrashReport {
   t: number;
   name: string;
   message: string; // panic 或 fatal error 那一行
-  frame: string; // 出错协程里第一个不属于运行时的函数
+  frame: string; // Go 业务栈顶或 Rust panic 位置
   text: string; // 原文开头，导出用
 }
 
@@ -348,8 +348,16 @@ interface CrashSummary {
   frame: string;
 }
 
-/** 取 panic / fatal error 行和出错协程栈顶的业务函数；格式见 Go runtime 的 printpanics 与 traceback。 */
 export function parseCoreCrash(text: string): CrashSummary {
+  if (text.startsWith('panic: Rust thread ')) {
+    // 发布库剥离了符号，直接取钩子记录的源码位置，摘要不带构建机路径。
+    const header = text.split('\n', 1)[0].trim();
+    const at = header.indexOf(' at ');
+    return {
+      message: at < 0 ? header : header.slice(0, at),
+      frame: at < 0 ? '' : header.slice(at + 4).split('/').pop() ?? ''
+    };
+  }
   const lines = text.split('\n').map((line: string): string => line.replace(new RegExp('\\r$'), ''));
   let message = '';
   let frame = '';
