@@ -591,6 +591,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkclash-core"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "ark-api",
+ "ark-config",
+ "ark-ctrl",
+ "ark-diagnostics",
+ "ark-engine",
+ "ark-platform",
+ "ark-subfetch",
+ "bytes",
+ "libc",
+ "mahoro-common",
+ "parking_lot 0.12.5",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+]
+
+[[package]]
 name = "arkstore_impl"
 version = "0.1.0"
 dependencies = [

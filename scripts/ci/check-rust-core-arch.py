@@ -8,6 +8,10 @@ import sys
 
 # 只列生产依赖；跨层集成测试在 ark-api 的 dev-dependencies 中组装。
 ALLOWED = {
+    "arkclash-core": {
+        "ark-api", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-engine", "ark-platform",
+        "ark-subfetch", "mahoro-common",
+    },
     "arkstore_impl": {"ark-backup-core"},
     "ark-backup-core": set(),
     "ark-ctrl": set(),

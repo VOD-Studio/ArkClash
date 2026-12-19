@@ -1,0 +1,40 @@
+[package]
+name = "arkclash-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "clash"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+arc-swap = "1"
+ark-api.workspace = true
+ark-config.workspace = true
+ark-ctrl.workspace = true
+ark-diagnostics.workspace = true
+ark-engine.workspace = true
+ark-subfetch.workspace = true
+bytes = "1"
+mahoro-common.workspace = true
+parking_lot = "0.12"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+ark-platform.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["net"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }

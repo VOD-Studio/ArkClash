@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["arkstore", "ark-*"]
+members = ["arkstore", "ark-*", "arkclash-core"]
 # rust-anything 的差分桥各自有锁文件和构建配置，不参与应用构建。
 exclude = [
     "backup-dav-rs", "backup-store-rs", "config-rs", "diagnostics-rs", "engine-rs",
