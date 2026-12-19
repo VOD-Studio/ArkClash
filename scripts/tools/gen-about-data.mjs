@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO = process.env.GITHUB_REPOSITORY || 'VOD-Studio/ArkClash';
+const MAHORO = process.env.CORE_IMPL === 'mahoro';
+const OSS_FILE = MAHORO ? 'oss-licenses-mahoro.json' : 'oss-licenses.json';
 
 function parseArgs(argv) {
   let strict = false;
@@ -207,16 +209,47 @@ function ohPackageLicense(pkg) {
   }
 }
 
+// 与 go.mod 一样列出运行时直接依赖；工作区内部 crate 不重复列，Mahoro 各库合并为一项。
+function mahoroComponents() {
+  const metadata = JSON.parse(execFileSync('cargo', [
+    'metadata', '--format-version', '1', '--locked', '--filter-platform', 'aarch64-unknown-linux-ohos',
+    '--manifest-path', 'core/rust/Cargo.toml'
+  ], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
+  const workspace = new Set(metadata.workspace_members);
+  const direct = new Set();
+  for (const node of metadata.resolve.nodes) {
+    if (!workspace.has(node.id)) continue;
+    for (const dep of node.deps) {
+      if (!workspace.has(dep.pkg) && dep.dep_kinds.some(k => k.kind === null)) direct.add(dep.pkg);
+    }
+  }
+  const items = [];
+  const seen = new Set();
+  for (const pkg of metadata.packages) {
+    if (pkg.name === 'mahoro-core') {
+      items.unshift({ name: 'Mahoro', license: pkg.license, url: pkg.repository });
+    } else if (pkg.name === 'tcpip' || (direct.has(pkg.id) && !pkg.name.startsWith('mahoro-'))) {
+      const key = `${pkg.name}\0${pkg.license}\0${pkg.repository}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ name: pkg.name, license: pkg.license ?? '', url: pkg.repository ?? '' });
+    }
+  }
+  return items;
+}
+
 function collectOssComponents() {
   const items = [
-    { name: 'mihomo (Clash Meta)', license: 'GPL-3.0', url: 'https://github.com/MetaCubeX/mihomo' },
-    { name: 'gVisor', license: 'Apache-2.0', url: 'https://github.com/google/gvisor' },
+    ...(MAHORO ? mahoroComponents() : [
+      { name: 'mihomo (Clash Meta)', license: 'GPL-3.0', url: 'https://github.com/MetaCubeX/mihomo' },
+      { name: 'gVisor', license: 'Apache-2.0', url: 'https://github.com/google/gvisor' }
+    ]),
     { name: 'quickjs-ng', license: 'MIT', url: 'https://github.com/quickjs-ng/quickjs' },
     { name: 'CodeMirror 6', license: 'MIT', url: 'https://codemirror.net' }
   ];
   const seen = new Set(items.map(i => i.name.toLowerCase()));
   const goModPath = path.join(ROOT, 'core', 'go.mod');
-  if (fs.existsSync(goModPath)) {
+  if (!MAHORO && fs.existsSync(goModPath)) {
     const text = fs.readFileSync(goModPath, 'utf8');
     let inRequire = false;
     for (const rawLine of text.split('\n')) {
@@ -245,7 +278,7 @@ function collectOssComponents() {
   const unknown = items.filter(item => item.license === '').map(item => item.name);
   if (unknown.length > 0) {
     if (STRICT) {
-      throw new Error(`以下依赖缺少许可证信息，请在 GO_MODULE_LICENSES 中登记：${unknown.join(', ')}`);
+      throw new Error(`以下依赖缺少许可证信息：${unknown.join(', ')}`);
     }
     console.warn(`警告：以下依赖缺少许可证信息，关于页将显示为未知：${unknown.join(', ')}`);
   }
@@ -279,9 +312,9 @@ fs.writeFileSync(
 
 const ossPayload = collectOssComponents();
 fs.writeFileSync(
-  path.join(RAWFILE_DIR, 'oss-licenses.json'),
+  path.join(RAWFILE_DIR, OSS_FILE),
   JSON.stringify(ossPayload, null, 2) + '\n',
   'utf8'
 );
 
-console.log(`Generated contributors.json (code=${code.length}, issues=${issues.length}, commits=${totalCommits}, issuesTotal=${totalIssues}) and oss-licenses.json (${ossPayload.length} items)`);
+console.log(`Generated contributors.json (code=${code.length}, issues=${issues.length}, commits=${totalCommits}, issuesTotal=${totalIssues}) and ${OSS_FILE} (${ossPayload.length} items)`);

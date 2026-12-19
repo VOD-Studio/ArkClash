@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 
@@ -172,7 +173,8 @@ export async function loadOssComponents(context: common.UIAbilityContext): Promi
     return cachedOss;
   }
   try {
-    const bytes = await context.resourceManager.getRawFileContent('oss-licenses.json');
+    const file = BuildProfile.MAHORO ? 'oss-licenses-mahoro.json' : 'oss-licenses.json';
+    const bytes = await context.resourceManager.getRawFileContent(file);
     const decoder = util.TextDecoder.create('utf-8');
     const parsed = JSON.parse(decoder.decodeToString(bytes)) as OssComponentEntry[];
     if (Array.isArray(parsed)) {

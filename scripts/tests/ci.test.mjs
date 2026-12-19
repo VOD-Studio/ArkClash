@@ -420,7 +420,7 @@ test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--
     writeFileSync(path.join(dir, 'contributors.json'), JSON.stringify(seed, null, 2) + '\n', 'utf8');
 
     // 使用不存在的仓库触发 gh 失败，验证本地非严格模式不会清空已有 issues 与 login。
-    const offlineEnv = { ...process.env, GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test', GH_HOST: '127.0.0.1:1' };
+    const offlineEnv = { ...process.env, CORE_IMPL: 'go', GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test', GH_HOST: '127.0.0.1:1' };
     execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--out-dir', dir], {
       cwd: ROOT,
       encoding: 'utf8',
