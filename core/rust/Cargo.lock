@@ -366,11 +366,21 @@ dependencies = [
 name = "ark-engine"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
+ "ark-backup-core",
  "ark-config",
  "ark-ctrl",
+ "ark-diagnostics",
+ "ark-geo",
+ "ark-providers",
+ "ark-usage",
+ "axum",
  "futures-util",
  "http",
+ "hyper",
+ "hyper-util",
  "libc",
+ "mahoro-api",
  "mahoro-common",
  "mahoro-core",
  "mahoro-inbound",
@@ -379,10 +389,12 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-util",
  "url",
+ "uuid",
 ]
 
 [[package]]

@@ -42,6 +42,7 @@ fn build(home: &Path, text: &str) -> View {
         raw: Arc::new(config.raw),
         tunnel,
         cancel: CancellationToken::new(),
+        forward_cancel: CancellationToken::new(),
         revision_cancel: CancellationToken::new(),
     }
 }

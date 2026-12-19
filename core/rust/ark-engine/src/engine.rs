@@ -1,0 +1,311 @@
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Instant;
+
+use arc_swap::ArcSwap;
+use ark_backup_core::store;
+use ark_config::{compose, options::StartOptions};
+use ark_ctrl::{ApiError, Commands, EventBus};
+use ark_diagnostics::{
+    crash::CrashHostBuild,
+    events::{EventFields, EventLog},
+};
+use ark_geo::{Manager, Outcome};
+use http::StatusCode;
+use mahoro_common::constant::LogLevel;
+use mahoro_core::{
+    cache::CacheStore,
+    logging::emit_log,
+    stats::ConnectionManager,
+    tunnel::{ForwardingPause, Tunnel},
+};
+use mahoro_inbound::{CurrentTunnel, embed::Listeners};
+use tokio::{
+    sync::Mutex,
+    task::{JoinHandle, spawn_blocking},
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::{Status, View, controller::Panel, proxies::Proxies, tun::Tun};
+
+pub struct Engine {
+    pub commands: Arc<Commands>,
+    pub events: EventBus,
+    pub diagnostics: ark_diagnostics::Hub,
+    pub providers: ark_providers::Hub,
+    pub geo: Arc<Manager>,
+    pub usage: ark_usage::Recorder,
+    pub proxies: Proxies,
+    pub shutdown: CancellationToken,
+    pub(crate) latest: Arc<ArcSwap<View>>,
+    pub(crate) lifecycle: Mutex<Resources>,
+    pub(crate) log: EventLog,
+}
+
+pub(crate) struct Resources {
+    pub(crate) pause: Option<ForwardingPause>,
+    pub(crate) tun: Option<Tun>,
+    pub(crate) listeners: Option<Listeners>,
+    pub(crate) panel: Option<Panel>,
+    pub(crate) routes: Option<JoinHandle<()>>,
+    pub(crate) failure: Option<String>,
+}
+
+impl Engine {
+    pub fn view(&self) -> Arc<View> {
+        self.latest.load_full()
+    }
+
+    pub fn snapshot_reader(&self) -> Arc<ArcSwap<View>> {
+        self.latest.clone()
+    }
+
+    pub(crate) fn current(&self) -> CurrentTunnel {
+        let latest = self.snapshot_reader();
+        Arc::new(move || latest.load().tunnel.clone())
+    }
+
+    pub async fn start(opts: StartOptions, commands: Arc<Commands>) -> Result<Arc<Self>, String> {
+        Self::start_with_log(opts, commands, EventLog::new()).await
+    }
+
+    pub async fn start_with_log(
+        opts: StartOptions,
+        commands: Arc<Commands>,
+        log: EventLog,
+    ) -> Result<Arc<Self>, String> {
+        let build = u16::try_from(opts.munin_os_api)
+            .ok()
+            .filter(|&api| api != 0 && !opts.munin_app_version.is_empty())
+            .map(|os_api| CrashHostBuild {
+                app_version: opts.munin_app_version.clone(),
+                os_api,
+            });
+        log.bind(&opts.home_dir, &opts.trace, build).await;
+        let start = Instant::now();
+        log.record(
+            LogLevel::Info,
+            "core_start_begin",
+            EventFields {
+                values: [("profile", (!opts.profile.is_empty()).into())].into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        let warnings = log.capture_warnings("core_start_log");
+        let result = Box::pin(Self::boot(opts, commands, log.clone())).await;
+        warnings.finish().await;
+        record(
+            &log,
+            start,
+            "core_started",
+            "core_start_failed",
+            result.as_ref().err(),
+        )
+        .await;
+        result
+    }
+
+    async fn boot(
+        opts: StartOptions,
+        commands: Arc<Commands>,
+        log: EventLog,
+    ) -> Result<Arc<Self>, String> {
+        if !opts.home_dir.is_absolute() {
+            return Err("invalid home directory".into());
+        }
+        let shutdown = CancellationToken::new();
+        let candidate = compose::load(opts, &shutdown)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut view = spawn_blocking(move || {
+            let compose::Candidate {
+                options,
+                config,
+                baseline,
+            } = candidate;
+            // Go 的 cache.db 不是 redb，升级和回退都必须留给原实现读取。
+            let cache = CacheStore::open_without_selections(options.home_dir.join("mahoro.redb"))
+                .map_err(|_| "cache_open_failed")?;
+            let tunnel = Tunnel::from_validated_config_at(
+                &config,
+                Some(Arc::new(cache)),
+                ConnectionManager::new(),
+                &options.home_dir,
+            )
+            .map_err(|_| "invalid_yaml")?;
+            Proxies::restore(&tunnel, &options)?;
+            Ok::<_, &str>(View {
+                status: Status::started(),
+                options: Arc::new(options),
+                baseline: Arc::new(baseline),
+                tunnel,
+                raw: Arc::new(config.raw),
+                cancel: CancellationToken::new(),
+                forward_cancel: CancellationToken::new(),
+                revision_cancel: CancellationToken::new(),
+            })
+        })
+        .await
+        .map_err(|_| "core_start_failed")??;
+        view.status.profile.clone_from(&view.options.profile);
+        let pause = view.tunnel.suspend_forwarding();
+        pause.allow_internal();
+        let owner: Arc<OnceLock<Weak<Self>>> = Arc::default();
+        let commit = owner.clone();
+        let geo = Manager::with_committer(
+            &view.options.home_dir,
+            &view.status.boot_id,
+            view.options.geo.clone(),
+            view.tunnel.clone(),
+            view.raw.clone(),
+            move |swap| {
+                let Some(engine) = commit.get().and_then(Weak::upgrade) else {
+                    return Err(ark_geo::Error::Canceled);
+                };
+                // Geo 在阻塞线程回调；交换和解析配置必须串行，等待下载不能占用引擎锁。
+                let mut state = engine.lifecycle.blocking_lock();
+                let result = swap()?;
+                if result == Outcome::Updated {
+                    engine.publish(&mut state, (*engine.view()).clone());
+                }
+                Ok(result)
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let usage = ark_usage::Recorder::start(
+            &view.options.home_dir,
+            view.tunnel.stats().clone(),
+            view.options.traffic_app_attribution,
+            commands.clone(),
+        )
+        .await
+        .map_err(|_| "usage_io")?;
+        let diagnostics = ark_diagnostics::Hub::with_observer(usage.observer());
+        let latest = Arc::new(ArcSwap::from_pointee(view));
+        let this = Arc::new(Self {
+            commands,
+            shutdown,
+            log,
+            usage,
+            latest,
+            diagnostics,
+            geo: Arc::new(geo),
+            events: EventBus::default(),
+            providers: ark_providers::Hub::new(),
+            proxies: Proxies::default(),
+            lifecycle: Mutex::new(Resources {
+                pause: Some(pause),
+                tun: None,
+                listeners: None,
+                panel: None,
+                routes: None,
+                failure: None,
+            }),
+        });
+        let mut state = this.lifecycle.lock().await;
+        let _ = owner.set(Arc::downgrade(&this));
+        let view = this.view();
+        this.activate_dns(&view);
+        this.diagnostics
+            .start(view.diagnostics(), &view.tunnel)
+            .wait()
+            .await;
+        view.tunnel.initialize_providers().await;
+        this.refresh_panel(&mut state, &view).await;
+        let view = this.publish(&mut state, (*view).clone());
+        this.observe(&mut state, &view).await;
+        drop(state);
+        emit_log(
+            LogLevel::Info,
+            "[ArkClash] core started",
+            "[ArkClash] core started",
+        );
+        Ok(this)
+    }
+
+    pub(crate) fn activate_dns(&self, view: &View) {
+        let latest = Arc::downgrade(&self.latest);
+        view.tunnel
+            .set_dns_service(move || Some(latest.upgrade()?.load().tunnel.resolver().clone()));
+        if let Some(cache) = view.tunnel.cache() {
+            cache.set_fakeip_ranges(view.tunnel.resolver().persistent_fakeip_ranges());
+        }
+    }
+
+    pub async fn portable_lock(&self, restore: bool) -> Result<File, ApiError> {
+        let latest = self.snapshot_reader();
+        spawn_blocking(move || {
+            let home = latest.load().options.home_dir.clone();
+            let changed = || ApiError::new(StatusCode::CONFLICT, "backup_changed");
+            let file = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .read(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(home.join(".profile-storage.lock"))
+                .map_err(|_| changed())?;
+            file.try_lock().map_err(|_| changed())?;
+            let view = latest.load();
+            if !view.status.running
+                || view.options.home_dir != home
+                || (!restore && view.options.store_generation != store::generation(&home))
+            {
+                return Err(changed());
+            }
+            Ok(file)
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "backup_io"))?
+    }
+
+    pub async fn apply_geo_settings(
+        self: &Arc<Self>,
+        boot_id: &str,
+        revision: &str,
+    ) -> Result<Arc<ark_geo::Snapshot>, ApiError> {
+        let this = self.clone();
+        let request = ark_geo::SettingsRequest {
+            expected_boot_id: boot_id.into(),
+            revision: revision.into(),
+        };
+        spawn_blocking(move || {
+            let mut state = this.lifecycle.blocking_lock();
+            let (settings, snapshot) = this.geo.apply_saved_settings(&request)?;
+            let mut view = (*this.view()).clone();
+            Arc::make_mut(&mut view.options).geo = settings;
+            this.publish(&mut state, view);
+            Ok(snapshot)
+        })
+        .await
+        .map_err(|_| ark_geo::Error::Io)?
+    }
+}
+
+pub(crate) async fn record(
+    log: &EventLog,
+    start: Instant,
+    success: &'static str,
+    failure: &'static str,
+    error: Option<&String>,
+) {
+    let (level, name) = if error.is_some() {
+        (LogLevel::Error, failure)
+    } else {
+        (LogLevel::Info, success)
+    };
+    log.record(
+        level,
+        name,
+        EventFields {
+            duration: start.elapsed(),
+            message: error.cloned().unwrap_or_default(),
+            ..Default::default()
+        },
+    )
+    .await;
+}

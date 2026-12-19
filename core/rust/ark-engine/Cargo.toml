@@ -10,11 +10,21 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap = "1"
+ark-backup-core.workspace = true
 ark-config.workspace = true
 ark-ctrl.workspace = true
+ark-diagnostics.workspace = true
+ark-geo.workspace = true
+ark-providers.workspace = true
+ark-usage.workspace = true
+axum = { version = "0.8", default-features = false, features = ["json", "matched-path"] }
 futures-util = "0.3"
 http = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 libc = "0.2"
+mahoro-api.workspace = true
 mahoro-common.workspace = true
 mahoro-core.workspace = true
 mahoro-inbound.workspace = true
@@ -22,10 +32,12 @@ mahoro-outbound.workspace = true
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
-tokio-util = "0.7"
+subtle = "2"
 tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 url = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

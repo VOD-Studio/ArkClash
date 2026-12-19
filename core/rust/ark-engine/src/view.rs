@@ -50,6 +50,7 @@ pub struct View {
     pub raw: Arc<RawConfig>,
     pub tunnel: Arc<Tunnel>,
     pub cancel: CancellationToken,
+    pub forward_cancel: CancellationToken,
     pub revision_cancel: CancellationToken,
 }
 
