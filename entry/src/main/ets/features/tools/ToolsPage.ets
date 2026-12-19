@@ -143,7 +143,8 @@ export struct ToolsPage {
     return toolGroupEntries(group, this.general.saved.captureLogs);
   }
 
-  private filteredSearchItems(): ToolSearchItem[] {
+  @Computed
+  get searchHits(): ToolSearchItem[] {
     const ui = this.getUIContext();
     return filterToolSearchItems(
       this.searchIndex,
@@ -176,7 +177,7 @@ export struct ToolsPage {
         searchLabel: $r('app.string.tools_search_placeholder'),
         clearLabel: $r('app.string.header_search_clear'),
         closeLabel: $r('app.string.header_search_close'),
-        matchCount: this.searchQuery.trim() !== '' ? this.filteredSearchItems().length : -1,
+        matchCount: this.searchQuery.trim() !== '' ? this.searchHits.length : -1,
         motionEnabled: !this.reduceMotion,
         onOpen: (): void => this.setSearchOpen(true),
         onClose: (): void => this.setSearchOpen(false),
@@ -245,8 +246,8 @@ export struct ToolsPage {
   }
 
   @Builder
-  SearchResults(hits: ToolSearchItem[]) {
-    if (hits.length === 0) {
+  SearchResults() {
+    if (this.searchHits.length === 0) {
       Column() {
         IllustratedEmpty({
           kind: 'noMatch',
@@ -259,7 +260,7 @@ export struct ToolsPage {
       .height(420)
     } else {
       Column() {
-        ForEach(hits, (item: ToolSearchItem, index: number): void => {
+        ForEach(this.searchHits, (item: ToolSearchItem, index: number): void => {
           if (index > 0) {
             Divider()
               .color(this.appStyle.palette.divider)
@@ -278,7 +279,7 @@ export struct ToolsPage {
   @Builder
   Content() {
     if (this.searchQuery.trim() !== '') {
-      this.SearchResults(this.filteredSearchItems())
+      this.SearchResults()
     } else {
       Column({ space: 20 }) {
         SettingsSection({

@@ -1,3 +1,4 @@
+import BuildProfile from 'BuildProfile';
 import { common } from '@kit.AbilityKit';
 import { Connection, connection } from '../../client/Connection';
 import { peekVpnNetworkSettings, readVpnNetworkSettings, saveVpnNetworkSettings } from '../../client/VpnNetworkSettings';
@@ -250,23 +251,28 @@ export struct NetworkPage {
 
   @Builder
   TunRows() {
-    Column({ space: 10 }) {
-      Text($r('app.string.network_stack'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('sys.color.font_primary'))
-        .width('100%')
-      CapsuleSeg({
-        options: STACK_OPTIONS,
-        selectedIndex: this.stackIndex(),
-        reduceMotion: this.reduceMotion,
-        onSelect: (index: number): void => this.selectStack(index)
-      })
+    if (BuildProfile.MAHORO) {
+      // 不改写旧栈偏好，切回 Go 包后仍能恢复原选择。
+      ListRow({ title: $r('app.string.network_stack'), value: 'tcpip', chevron: false })
+    } else {
+      Column({ space: 10 }) {
+        Text($r('app.string.network_stack'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+          .width('100%')
+        CapsuleSeg({
+          options: STACK_OPTIONS,
+          selectedIndex: this.stackIndex(),
+          reduceMotion: this.reduceMotion,
+          onSelect: (index: number): void => this.selectStack(index)
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+      .enabled(this.editable())
     }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .enabled(this.editable())
 
     this.Rule()
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
