@@ -1,39 +1,126 @@
 #![forbid(unsafe_code)]
 
-use std::sync::Arc;
+mod downloads;
+mod routes;
+mod subsystems;
 
-use axum::Router;
-use mahoro_api::{ConfigChange, ConfigRuntime, Controller, RunningConfig};
-use mahoro_core::config::RawConfig;
-use mahoro_outbound::adapter::BoxFuture;
+use std::{net::SocketAddr, sync::Arc};
 
-struct Embedded<F>(F);
+use ark_config::options::StartOptions;
+use ark_ctrl::{ApiError, Commands, SocketSessions};
+use ark_diagnostics::events::EventLog;
+use ark_engine::{
+    Engine,
+    controller::{HttpServer, standard_router},
+};
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use mahoro_api::RunningConfig;
+use subtle::ConstantTimeEq;
 
-impl<F: Fn() -> RunningConfig + Send + Sync> ConfigRuntime for Embedded<F> {
-    fn current(&self) -> RunningConfig {
-        (self.0)()
+pub use downloads::{fetch, prefetch};
+
+pub struct Server {
+    pub engine: Arc<Engine>,
+    sockets: Arc<SocketSessions>,
+    http: tokio::sync::Mutex<Option<HttpServer>>,
+    address: SocketAddr,
+}
+
+impl Server {
+    pub async fn start(options: StartOptions, commands: Arc<Commands>) -> Result<Self, String> {
+        Self::start_with_log(options, commands, EventLog::new()).await
     }
 
-    fn apply(&self, _: ConfigChange) -> BoxFuture<'_, Result<(), String>> {
-        // 即使上游增加写路由，也不能绕过 ArkClash 的覆写和热切换事务。
-        Box::pin(async { Err("embedded configuration is read-only".into()) })
+    pub async fn start_with_log(
+        options: StartOptions,
+        commands: Arc<Commands>,
+        log: EventLog,
+    ) -> Result<Self, String> {
+        if options.secret.trim().is_empty()
+            || !options
+                .controller
+                .parse::<SocketAddr>()
+                .is_ok_and(|addr| addr.ip().is_loopback())
+        {
+            return Err("invalid internal controller".into());
+        }
+        let engine = Engine::start_with_log(options, commands, log).await?;
+        let sockets = Arc::new(SocketSessions::default());
+        let router = router(engine.clone(), sockets.clone());
+        let bind = match router {
+            Ok(router) => HttpServer::bind(&engine.view().options.controller, router)
+                .await
+                .map_err(|_| "controller unavailable"),
+            Err(error) => Err(error),
+        };
+        let http = match bind {
+            Ok(server) => server,
+            Err(error) => {
+                engine.stop().await?;
+                return Err(error.into());
+            }
+        };
+        Ok(Self {
+            address: http.local_addr(),
+            engine,
+            sockets,
+            http: tokio::sync::Mutex::new(Some(http)),
+        })
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.address
+    }
+
+    pub async fn stop(&self) -> Result<(), String> {
+        let mut server = self.http.lock().await;
+        let Some(http) = server.take() else {
+            return self.engine.stop().await;
+        };
+        // HTTP 关闭会取消半开请求，已升级的诊断连接由独立会话表等待退出。
+        self.engine.shutdown.cancel();
+        let (closed, (), stopped) =
+            tokio::join!(http.close(), self.sockets.shutdown(), self.engine.stop());
+        stopped?;
+        closed.map_err(|_| "controller cleanup failed".into())
     }
 }
 
-/// 内部 controller 的标准路由。鉴权和公开挂载点只取自宿主，不继承订阅的面板配置。
-/// Mahoro 的鉴权只覆盖它自己的路由，另行合并的路由必须独立鉴权。
-pub fn internal_router(
-    secret: &str,
-    current: impl Fn() -> RunningConfig + Send + Sync + 'static,
-) -> Result<Router, &'static str> {
-    if secret.trim().is_empty() {
-        return Err("missing controller secret");
+fn router(engine: Arc<Engine>, sockets: Arc<SocketSessions>) -> Result<Router, &'static str> {
+    let view = engine.view();
+    let secret = view.options.secret.as_str();
+    let latest = engine.snapshot_reader();
+    let standard = standard_router(secret, move || {
+        let current = latest.load();
+        RunningConfig {
+            raw: current.raw.clone(),
+            tunnel: current.tunnel.clone(),
+        }
+    })?;
+    // 标准路由自带鉴权；在嵌套前独立保护应用路由，订阅与外置面板密钥不能访问它们。
+    let app = routes::router(engine.clone())
+        .merge(subsystems::router(engine, sockets))
+        .layer(middleware::from_fn_with_state(
+            Arc::<str>::from(secret),
+            authenticate,
+        ));
+    Ok(standard.nest("/arkclash", app))
+}
+
+async fn authenticate(State(secret): State<Arc<str>>, request: Request, next: Next) -> Response {
+    let authorized = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.as_bytes().strip_prefix(b"Bearer "))
+        .is_some_and(|token| bool::from(token.ct_eq(secret.as_bytes())));
+    if !authorized {
+        return ApiError::new(StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
-    let policy = RawConfig {
-        secret: secret.to_owned(),
-        ..Default::default()
-    };
-    Ok(Controller::new(Arc::new(Embedded(current)))
-        .with_embed_mode(true)
-        .router_with_config(&policy))
+    next.run(request).await
 }

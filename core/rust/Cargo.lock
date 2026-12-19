@@ -238,9 +238,11 @@ dependencies = [
 name = "ark-api"
 version = "0.1.0"
 dependencies = [
+ "ark-backup-core",
  "ark-config",
  "ark-ctrl",
  "ark-diagnostics",
+ "ark-engine",
  "ark-geo",
  "ark-platform",
  "ark-probe",
@@ -253,6 +255,7 @@ dependencies = [
  "axum",
  "futures-util",
  "hickory-proto 0.26.4",
+ "http-body-util",
  "mahoro-api",
  "mahoro-common",
  "mahoro-core",
@@ -262,8 +265,12 @@ dependencies = [
  "mahoro-net",
  "mahoro-outbound",
  "mahoro-transport",
+ "mime",
+ "rustix",
+ "serde",
  "serde_json",
  "socket2",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-util",

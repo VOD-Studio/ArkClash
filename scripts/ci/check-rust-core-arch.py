@@ -31,7 +31,10 @@ ALLOWED = {
         "ark-ruletunnel", "ark-usage",
         "mahoro-api", "mahoro-common", "mahoro-core", "mahoro-inbound", "mahoro-outbound",
     },
-    "ark-api": {"mahoro-api", "mahoro-core", "mahoro-outbound"},
+    "ark-api": {
+        "ark-backup-core", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-engine", "ark-geo", "ark-platform",
+        "ark-probe", "ark-providers", "ark-ruletunnel", "ark-subfetch", "ark-usage", "mahoro-api",
+    },
 }
 EXPORT = re.compile(r"#\s*\[\s*(?:unsafe\s*\(\s*)?(?:no_mangle\b|export_name\s*=)")
 OHOS = re.compile(r'(?:link\s*\(\s*name\s*=\s*"|rustc-link-lib=(?:dylib=)?|dlopen\(c"lib)(?:oh|net_|hilog|hidebug|ace_)')

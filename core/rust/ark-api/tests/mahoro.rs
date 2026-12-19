@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ark_api::internal_router;
+use ark_engine::controller::standard_router;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
@@ -463,8 +463,8 @@ async fn profile_cannot_override_authentication_or_mount_public_endpoints() {
     raw.secret = "panel".into();
     raw.external_ui = ".".into();
     raw.external_doh_server = "/public-dns".into();
-    assert!(internal_router("", || panic!("empty secret accepted")).is_err());
-    let router = internal_router("internal", move || state.clone()).unwrap();
+    assert!(standard_router("", || panic!("empty secret accepted")).is_err());
+    let router = standard_router("internal", move || state.clone()).unwrap();
     for token in ["", "panel"] {
         let response = request(&router, Method::GET, "/configs", token).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -492,7 +492,7 @@ async fn embedded_controller_rejects_daemon_mutations_while_detached() {
     pause.allow_internal();
     assert!(!tunnel.allows_inbound(InboundType::Tun));
     assert!(tunnel.allows_inbound(InboundType::Inner));
-    let router = internal_router("internal", move || state.clone()).unwrap();
+    let router = standard_router("internal", move || state.clone()).unwrap();
     for method in [Method::PATCH, Method::PUT] {
         let response = request(&router, method, "/configs", "internal").await;
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);

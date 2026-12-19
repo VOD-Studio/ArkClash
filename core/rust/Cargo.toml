@@ -14,10 +14,12 @@ license = "GPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+ark-api = { path = "ark-api" }
 ark-backup-core = { path = "ark-backup-core" }
 ark-config = { path = "ark-config" }
 ark-ctrl = { path = "ark-ctrl" }
 ark-diagnostics = { path = "ark-diagnostics" }
+ark-engine = { path = "ark-engine" }
 ark-geo = { path = "ark-geo" }
 ark-platform = { path = "ark-platform" }
 ark-probe = { path = "ark-probe" }
