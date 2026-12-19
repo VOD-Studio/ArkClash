@@ -363,6 +363,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-engine"
+version = "0.1.0"
+dependencies = [
+ "ark-ctrl",
+ "libc",
+ "mahoro-core",
+ "mahoro-inbound",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "ark-geo"
 version = "0.1.0"
 dependencies = [
@@ -769,6 +784,29 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "axum-server"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3766086d344b8f8d2a9cf6fb211b581de5b160e052d7bc75a92e58cc41909054"
+dependencies = [
+ "arc-swap",
+ "bytes",
+ "either",
+ "fs-err",
+ "http",
+ "http-body",
+ "hyper",
+ "hyper-util",
+ "pin-project-lite",
+ "rustls",
+ "rustls-pki-types",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+ "tower-service",
 ]
 
 [[package]]
@@ -2348,6 +2386,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fs-err"
+version = "3.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5c95b673b8f6f7235229ae11c5642d81b04c2e64c1e2fb417bc0cf73ca45f29"
+dependencies = [
+ "autocfg",
+ "tokio",
 ]
 
 [[package]]
@@ -4536,6 +4584,7 @@ dependencies = [
 name = "mahoro-inbound"
 version = "1.19.35"
 dependencies = [
+ "axum-server",
  "base64 0.22.1",
  "bytes",
  "dashmap",
@@ -4552,17 +4601,23 @@ dependencies = [
  "mahoro-common",
  "mahoro-core",
  "mahoro-dns",
+ "mahoro-kcptun",
+ "mahoro-kcptun-snappy",
  "mahoro-mieru",
  "mahoro-net",
+ "mahoro-rules",
  "mahoro-tls",
  "mahoro-transport",
  "mahoro-tun",
+ "notify",
  "percent-encoding",
+ "quinn-jls",
  "regex",
  "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "socket2",
  "tokio",
  "tokio-rustls",
  "tokio-util",

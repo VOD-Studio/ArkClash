@@ -746,6 +746,7 @@ async fn embedded_tun_echoes_ip_packets_and_releases_only_its_duplicate() {
                 },
                 UdpSessions::default(),
             )
+            .await
             .unwrap();
             assert_eq!(host.get_ref().send(&echo).unwrap(), echo.len());
             let mut reply = [0; 1500];
@@ -758,7 +759,7 @@ async fn embedded_tun_echoes_ip_packets_and_releases_only_its_duplicate() {
             assert_eq!(reply[20], 0);
             assert_eq!(&reply[24..n], &echo[24..]);
             assert_eq!(health.read_packets(), 1);
-            listener.close().await;
+            listener.close_checked().await.unwrap();
             assert_eq!(host.get_ref().send(b"owner").unwrap(), 5);
             let n = original.read(&mut reply).unwrap();
             assert_eq!(&reply[..n], b"owner");
