@@ -1,4 +1,5 @@
 use std::backtrace::Backtrace;
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -121,7 +122,7 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 
 /// 交给动态库入口安装的 panic 钩子，切换沙箱时不需要重装进程级钩子。
 #[derive(Clone, Default)]
-pub struct CrashOutput(Arc<Mutex<Option<File>>>);
+pub struct CrashOutput(Arc<Mutex<Option<PathBuf>>>);
 
 impl CrashOutput {
     pub(crate) fn disarm(&self) {
@@ -133,13 +134,8 @@ impl CrashOutput {
         archive(directory, &path)?;
         let sidecar = path.with_added_extension("host.json");
         remove_if_present(&sidecar)?;
-        let file = File::options()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(path)?;
-        *self.0.lock() = Some(file);
+        write_atomic(&path, &[])?;
+        *self.0.lock() = Some(path);
         if let Some(build) =
             build.filter(|b| !b.app_version.is_empty() && (1..=255).contains(&b.os_api))
         {
@@ -159,19 +155,31 @@ impl CrashOutput {
         Ok(())
     }
 
-    /// 不等待其他崩溃线程、事件记录锁或异步运行时。原始 panic 载荷可能包含密钥，不直接格式化。
+    /// 同一个 incidentId 只保留首份完整栈。载荷和第三方线程名都可能包含凭据，不能写入。
     pub fn record_panic(&self, info: &PanicHookInfo<'_>) {
-        if let Some(mut output) = self.0.try_lock()
-            && let Some(file) = output.as_mut()
-        {
-            let _ = write!(file, "panic: ");
-            if let Some(message) = info.payload_as_str() {
-                let _ = write!(file, "{}", crate::logs::sanitize_log_text(message));
-            }
-            if let Some(location) = info.location() {
-                let _ = write!(file, " at {location}");
-            }
-            let _ = writeln!(file, "\n{}", Backtrace::force_capture());
+        let Some(mut output) = self.0.try_lock() else {
+            return;
+        };
+        let Some(path) = output.as_deref() else {
+            return;
+        };
+        let thread = std::thread::current();
+        let name = match thread.name() {
+            Some("arkclash-worker") => "arkclash-worker",
+            Some("main") => "main",
+            _ => "native",
+        };
+        let mut report = format!("panic: Rust thread {name} {:?}", thread.id());
+        if let Some(location) = info.location() {
+            let _ = write!(report, " at {location}");
+        }
+        report.push('\n');
+        for line in Backtrace::force_capture().to_string().lines().take(64) {
+            let _ = writeln!(report, "{}", crate::logs::truncate_log_utf8(line, 384));
+        }
+        // UI 会并发读取正文和宿主侧车，不可先发布半截正文再补栈。
+        if write_atomic(path, report.as_bytes()).is_ok() {
+            *output = None;
         }
     }
 }

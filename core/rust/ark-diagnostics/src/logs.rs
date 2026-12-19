@@ -872,10 +872,13 @@ struct Sink {
 
 static SINKS: Mutex<Vec<Sink>> = Mutex::new(Vec::new());
 
-pub(crate) struct Registration(Arc<LogObserver>);
+/// 宿主系统日志与诊断采集共享唯一观察槽。释放时同步撤钩，不能从回调中释放。
+#[must_use]
+pub struct Registration(Arc<LogObserver>);
 
 impl Registration {
-    pub(crate) fn new(level: LogLevel, callback: Arc<LogObserver>) -> Self {
+    /// 回调在产生日志的线程上执行，只允许有界的非阻塞投递。
+    pub fn new(level: LogLevel, callback: Arc<LogObserver>) -> Self {
         let mut sinks = SINKS.lock();
         sinks.push(Sink {
             level,
