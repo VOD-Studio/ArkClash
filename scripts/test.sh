@@ -10,10 +10,13 @@ if [[ $# -eq 1 && $1 == go ]]; then
 fi
 
 if [[ $# -eq 1 && $1 == rust ]]; then
-  exec "$ROOT/scripts/core/rust.sh" test
+  exec "$ROOT/scripts/core/rust.sh" test "${RUST_PACKAGE:-}"
 fi
 
 if [[ $# -eq 1 && $1 == core ]]; then
+  if [[ "${CORE_IMPL:-go}" == mahoro ]]; then
+    exec "$ROOT/scripts/core/rust.sh" test
+  fi
   exec node --test "$ROOT/scripts/tests/core.test.mjs"
 fi
 

@@ -14,9 +14,11 @@ case "${1:-}" in
     # 装当前版本、指定模式的签名包，文件名与 build-hap.sh 共用 hap_prefix；未签名的包装不上真机。
     hap="$ROOT/$(hap_prefix "${2:-debug}")-signed.hap"
     if [[ ! -f "$hap" ]]; then
-      echo "没有 ${hap#"$ROOT"/}：先在 DevEco Studio 配置签名，再 make hap VARIANT=$VARIANT ABI=$ABI" >&2
+      echo "没有 ${hap#"$ROOT"/}：先在 DevEco Studio 配置签名，再 make hap CORE_IMPL=${CORE_IMPL:-go} VARIANT=$VARIANT ABI=$ABI" >&2
       exit 1
     fi
+    # 两种内核共用发行包名；切换后不能误装上次的签名包。
+    python3 "$ROOT/scripts/core/check-native.py" "$ROOT/entry/libs/$ABI" "$hap"
     "$HDC" install -r "$hap"
     ;;
   start)

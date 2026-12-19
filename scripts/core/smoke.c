@@ -102,6 +102,53 @@ static void *resolve(void *library, const char *name)
     return symbol;
 }
 
+#define LOAD(name) ((__typeof__(&name))resolve(library, #name))
+
+static void check_failure(char *result, const char *operation)
+{
+    if (result == NULL || result[0] == '\0' || strstr(result, "core_panic") != NULL) {
+        fail(operation);
+    }
+    api.release(result);
+}
+
+static void check_error_json(char *result, const char *operation)
+{
+    if (result == NULL || strstr(result, "\"error\":\"") == NULL) {
+        fail(operation);
+    }
+    check_failure(result, operation);
+}
+
+// 裸 hdc shell 没有 VPN 和网络权限，仍可走完失败启动后的资源回收并核对全部 C 入口。
+static void check_stopped(void *library)
+{
+    LOAD(ArkClashSetCommandHandler)(NULL);
+    LOAD(ArkClashReply)(1, 200, "{}");
+    LOAD(ArkClashEmit)("{}");
+    check_failure(LOAD(ArkClashAttachTun)(-1, "{}", "", "", 0), "attach while stopped");
+    check_failure(LOAD(ArkClashReload)("", "", NULL), "reload while stopped");
+    check_error_json(LOAD(ArkClashPrefetch)(""), "prefetch while stopped");
+    check_error_json(LOAD(ArkClashFetch)("{"), "malformed fetch");
+    if (LOAD(ArkClashDetachTun)() != NULL ||
+        LOAD(ArkClashUpdateVpnState)("stopped", "stopped", 0) != NULL ||
+        LOAD(ArkClashStop)() != NULL) {
+        fail("cleanup after rejected start");
+    }
+    char *status = LOAD(ArkClashRuntimeStatus)();
+    if (status == NULL || strstr(status, "\"running\":false") == NULL ||
+        strstr(status, "\"tunAttached\":false") == NULL ||
+        strstr(status, "\"listenersOpen\":false") == NULL ||
+        strstr(status, "\"vpnCreated\":false") == NULL) {
+        fail("resources still live after cleanup");
+    }
+    api.release(status);
+    int reclaimed = LOAD(ArkClashReclaimMemory)();
+    if (reclaimed != 0 && reclaimed != 1) {
+        fail("invalid memory reclaim result");
+    }
+}
+
 static double monotonic_seconds(void)
 {
     struct timespec now;
@@ -142,16 +189,20 @@ int main(int argc, char **argv)
         fprintf(stderr, "core-smoke: FAIL dlopen: %s\n", dlerror());
         return EXIT_FAILURE;
     }
-    api.version = (__typeof__(api.version))resolve(library, "ArkClashVersion");
-    api.profile = (__typeof__(api.profile))resolve(library, "ArkClashRunningProfile");
-    api.start = (__typeof__(api.start))resolve(library, "ArkClashStart");
-    api.release = (__typeof__(api.release))resolve(library, "ArkClashFree");
+    api.version = LOAD(ArkClashVersion);
+    api.profile = LOAD(ArkClashRunningProfile);
+    api.start = LOAD(ArkClashStart);
+    api.release = LOAD(ArkClashFree);
     char *version = api.version();
     if (version == NULL || version[0] == '\0') {
         if (version != NULL) {
             api.release(version);
         }
         fail("empty version");
+    }
+    const char *implementation = strncmp(version, "mahoro-", 7) == 0 ? "mahoro" : "go";
+    if (strcmp(implementation, EXPECTED_IMPL) != 0) {
+        fail("loaded core does not match CORE_IMPL");
     }
     expected_version = version;
     unsigned completed = 0;
@@ -190,10 +241,12 @@ int main(int argc, char **argv)
         fail("incomplete iteration count");
     }
     api.release(version);
+    check_stopped(library);
     const double elapsed = monotonic_seconds() - started;
     // Go runtime 不支持 dlclose；让进程退出统一回收共享库和运行时线程。
-    printf("core-smoke: PASS pre_threads=%u post_threads=%u iterations=%u "
-           "api_calls=%u elapsed_ms=%.3f\n", OLD_THREADS, NEW_THREADS * NEW_WAVES,
-           completed, completed * 8 + 2, elapsed * 1000.0);
+    // 多线程外还有版本查询与释放、其余 12 个入口及 5 个返回串的释放。
+    printf("core-smoke: PASS impl=%s pre_threads=%u post_threads=%u iterations=%u "
+           "api_calls=%u elapsed_ms=%.3f\n", implementation, OLD_THREADS, NEW_THREADS * NEW_WAVES,
+           completed, completed * 8 + 2 + 12 + 5, elapsed * 1000.0);
     return EXIT_SUCCESS;
 }

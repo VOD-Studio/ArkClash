@@ -8,19 +8,16 @@ import test, { before, after } from 'node:test';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const coreDir = join(root, 'core');
-const goVersion = (await readFile(join(root, '.go-version'), 'utf8')).trim();
+const goEnabled = (process.env.CORE_IMPL ?? 'go') === 'go';
+const goTest = goEnabled ? test : test.skip;
 const race = process.env.CORE_RACE === '1';
 const raceFlag = race ? ['-race'] : [];
-const goEnv = { ...process.env, CGO_ENABLED: '1', GOTOOLCHAIN: process.env.GOTOOLCHAIN ?? `go${goVersion}` };
-const depsDir = await mkdtemp(join(tmpdir(), 'arkclash-core-host-'));
-const modfile = join(depsDir, 'go.mod');
+let goEnv, depsDir, modfile, linuxFdExecutable;
 const linuxFdEnabled = process.env.CORE_LINUX_FD === '0'
   ? false
   : (process.platform === 'linux' || process.env.CORE_LINUX_FD === '1');
-const linuxFdExecutable = join(depsDir, 'tun-fd.test');
 const mihomoPackages = ['dns', 'tunnel/statistic', 'adapter/inbound', 'listener/auth', 'log', 'adapter/outbound'];
 const maxBuffer = 16 * 1024 * 1024;
-after(() => rm(depsDir, { recursive: true, force: true }));
 
 function runGo(args, options = {}) {
   return spawnSync('go', args, {
@@ -34,6 +31,14 @@ function runGo(args, options = {}) {
 
 // 冷缓存的工具链、依赖下载和编译不占用用例执行时限；测试在 core/ 原地执行，不再拷贝业务源码。
 before(async () => {
+  if (!goEnabled) {
+    return;
+  }
+  const goVersion = (await readFile(join(root, '.go-version'), 'utf8')).trim();
+  goEnv = { ...process.env, CGO_ENABLED: '1', GOTOOLCHAIN: process.env.GOTOOLCHAIN ?? `go${goVersion}` };
+  depsDir = await mkdtemp(join(tmpdir(), 'arkclash-core-host-'));
+  modfile = join(depsDir, 'go.mod');
+  linuxFdExecutable = join(depsDir, 'tun-fd.test');
   const prepare = spawnSync('bash', [join(root, 'scripts/core/prepare-deps.sh'), depsDir], {
     encoding: 'utf8', timeout: 300000, maxBuffer, env: goEnv
   });
@@ -70,7 +75,13 @@ before(async () => {
   }
 }, { timeout: 900000 });
 
-test('ZIP 备份、原子恢复和 WebDAV', { timeout: 90000 }, () => {
+after(async () => {
+  if (depsDir) {
+    await rm(depsDir, { recursive: true, force: true });
+  }
+});
+
+goTest('ZIP 备份、原子恢复和 WebDAV', { timeout: 90000 }, () => {
   const result = runGo(['test', '-mod=readonly', '-modfile', modfile, ...raceFlag, '-count=1', '-v', './internal/backup'], {
     timeout: 85000
   });
@@ -78,7 +89,9 @@ test('ZIP 备份、原子恢复和 WebDAV', { timeout: 90000 }, () => {
   console.log(result.stdout.trim());
 });
 
-test('Rust 备份库与 Mahoro 嵌入契约', { timeout: 900000 }, () => {
+// CI 单独调度 Mahoro 任务时才在 Go 作业里跳过工作区，本地回归默认覆盖两种实现。
+const goOnly = goEnabled && process.env.CORE_GO_ONLY === '1';
+test('Rust 备份库、Mahoro 内核与跨语言契约', { skip: goOnly, timeout: 900000 }, () => {
   const result = spawnSync(join(root, 'scripts/core/rust.sh'), ['test'], {
     cwd: root,
     encoding: 'utf8',
@@ -89,7 +102,7 @@ test('Rust 备份库与 Mahoro 嵌入契约', { timeout: 900000 }, () => {
   console.log(result.stdout.trim());
 });
 
-test('QuickJS 配置脚本与执行限额', { timeout: 90000 }, () => {
+goTest('QuickJS 配置脚本与执行限额', { timeout: 90000 }, () => {
   const result = runGo(['test', '-mod=readonly', '-modfile', modfile, ...raceFlag, '-count=1', '-v', './internal/script'], {
     timeout: 85000
   });
@@ -97,7 +110,7 @@ test('QuickJS 配置脚本与执行限额', { timeout: 90000 }, () => {
   console.log(result.stdout.trim());
 });
 
-test('内部纯引擎与独立子系统', { timeout: 90000 }, () => {
+goTest('内部纯引擎与独立子系统', { timeout: 90000 }, () => {
   const listed = runGo(['list', '-mod=readonly', '-modfile', modfile, './internal/...'], { timeout: 30000 });
   assert.equal(listed.status, 0, `${listed.error ?? ''}\n${listed.stdout}\n${listed.stderr}`);
   const pkgs = listed.stdout.split(/\r?\n/).map(line => line.trim())
@@ -117,7 +130,7 @@ test('内部纯引擎与独立子系统', { timeout: 90000 }, () => {
 });
 
 // 宿主只替换 TUN 构造器；核心引擎与控制面路由在 core/internal/{engine,api} 原地编译执行。
-test('核心引擎与控制面选择持久化、回滚、规则探测与取消', { timeout: 240000 }, () => {
+goTest('核心引擎与控制面选择持久化、回滚、规则探测与取消', { timeout: 240000 }, () => {
   const result = runGo(['test', '-mod=readonly', '-modfile', modfile, ...raceFlag, '-count=1', '-timeout=90s', '-v',
     ...(process.env.CORE_TEST_RUN ? [`-run=${process.env.CORE_TEST_RUN}`] : []),
     ...(process.env.CORE_TEST_SKIP ? [`-skip=${process.env.CORE_TEST_SKIP}`] : []),
@@ -128,7 +141,7 @@ test('核心引擎与控制面选择持久化、回滚、规则探测与取消',
   console.log(result.stdout.trim());
 });
 
-test('mihomo 诊断、DNS 缓存、监听所有权与 Tailscale 拨号回归', { timeout: 300000 }, () => {
+goTest('mihomo 诊断、DNS 缓存、监听所有权与 Tailscale 拨号回归', { timeout: 300000 }, () => {
   for (const pkg of mihomoPackages) {
     const result = runGo(['test', '-mod=readonly', '-modfile', modfile, ...raceFlag,
       ...(pkg === 'adapter/outbound' ? ['-tags', 'with_gvisor'] : []),
@@ -140,7 +153,7 @@ test('mihomo 诊断、DNS 缓存、监听所有权与 Tailscale 拨号回归', {
   }
 });
 
-test('Linux TUN 原始 fd 与副本所有权', { skip: !linuxFdEnabled, timeout: 120000 }, () => {
+goTest('Linux TUN 原始 fd 与副本所有权', { skip: !linuxFdEnabled, timeout: 120000 }, () => {
   const result = process.platform === 'linux'
     ? runGo(['test', '-mod=readonly', '-modfile', modfile, '-run=^TestArkClash', '-count=1', '-timeout=45s', '-v',
       'github.com/metacubex/mihomo/listener/sing_tun'], {

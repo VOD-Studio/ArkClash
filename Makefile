@@ -3,17 +3,26 @@
 MODE ?= debug
 ABI ?= arm64-v8a
 VARIANT ?= default
-export ABI VARIANT
+CORE_IMPL ?= go
+ifneq ($(CORE_IMPL),go)
+ifneq ($(CORE_IMPL),mahoro)
+$(error 不支持的 CORE_IMPL：$(CORE_IMPL)（仅支持 go、mahoro）)
+endif
+endif
+export ABI VARIANT CORE_IMPL
 CHECKS ?= all
 
 help: ## 列出所有目标
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
-core: ## 交叉编译 mihomo 内核到 entry/libs/（ABI=arm64-v8a|x86_64，默认 ARM64）
+core: ## 交叉编译内核到 entry/libs/（CORE_IMPL=go|mahoro，默认 go；ABI=arm64-v8a|x86_64）
 	scripts/core/build.sh
 
 core-smoke: ## 在设备上验证已构建内核（ABI=arm64-v8a|x86_64，可指定 HDC_TARGET）
 	scripts/core/smoke.sh
+
+rust-lock: ## 更新 Rust 工作区锁文件，不主动升级外部依赖
+	scripts/core/rust.sh lock
 
 mahoro-check: ## 交叉编译并链接 Mahoro 嵌入测试（ABI=arm64-v8a|x86_64，不替换应用内核）
 	scripts/core/rust.sh mahoro-check
@@ -33,7 +42,7 @@ geodata-update: ## 把上游最新 Geo 数据镜像到 Release 并更新 geodata
 about-data: ## 刷新关于页与贡献回顾内置的贡献者及开源组件清单
 	node scripts/tools/gen-about-data.mjs
 
-hap: ## 打包 HAP 到 dist/（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
+hap: ## 打包 HAP 到 dist/（CORE_IMPL 和 ABI 须与 core 一致，MODE=debug|release，VARIANT=default|tablet-pc）
 	scripts/build-hap.sh $(MODE)
 
 install: ## 安装当前版本签名包（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
@@ -51,7 +60,7 @@ vpn-exits: ## 查看设备留存的 ArkClash VPN 进程退出记录（可指定 
 lint: ## 代码检查（CHECKS=all|go|rust|shell|arch|arkts|actions|commits|vuln，可多个）
 	scripts/lint.sh $(CHECKS)
 
-test: ## 宿主回归（默认全部，可用 TESTS=contracts|core|rust|go|local 或选模块），不操作设备
+test: ## 宿主回归（默认全部，TESTS=contracts|core|rust|go|local 或选模块；TESTS=rust 可指定 RUST_PACKAGE）
 	scripts/test.sh $(TESTS)
 
 bench: ## 真机启动、VPN 接入与新连接基准（BENCH_ARGS=--help 查看用法）
@@ -69,4 +78,4 @@ site-check: ## 检查官网与文档站点类型及内容契约
 clean: ## 清理构建产物（保留 .toolchain/ 里的补丁工具链）
 	rm -rf entry/build entry/.cxx .hvigor dist entry/libs website/dist website/.astro
 
-.PHONY: help core core-smoke mahoro-check mahoro-smoke core-codeql geodata geodata-update about-data hap install run log vpn-exits lint test bench site-dev site-build site-check clean
+.PHONY: help core core-smoke rust-lock mahoro-check mahoro-smoke core-codeql geodata geodata-update about-data hap install run log vpn-exits lint test bench site-dev site-build site-check clean

@@ -2,6 +2,7 @@
 """检查 HAP 的内容、清单与体积，输出 Markdown 表格（CI 里追加到运行摘要）。
 
 用法：check-hap.py <hap> [--variant default|tablet-pc] [--baseline <sizes.json>] [--write <sizes.json>]
+      check-hap.py --native-dir entry/libs/<ABI>（没有 CLT 时也检查原生库）
   --variant   校验 module.json 的 deviceTypes 与权限声明（默认 default）
   --baseline  上一次 main 构建的体积，用来显示增减
   --write     把这次的体积写出去，main 上保存为下一次的基线
@@ -30,6 +31,7 @@ REQUIRED = [
     "resources/rawfile/geo/VERSION",
     "resources/rawfile/contributors.json",
     "resources/rawfile/oss-licenses.json",
+    "resources/rawfile/oss-licenses-mahoro.json",
     "resources/rawfile/licenses/quickjs.txt",
     "resources/rawfile/script-editor/index.html",
     "resources/rawfile/script-editor/style.css",
@@ -96,34 +98,50 @@ def check_manifest(z: zipfile.ZipFile, variant: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("hap")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("hap", nargs="?")
+    source.add_argument("--native-dir", type=pathlib.Path)
     ap.add_argument("--variant", choices=["default", "tablet-pc"], default="default")
     ap.add_argument("--baseline")
     ap.add_argument("--write")
     args = ap.parse_args()
 
-    hap = pathlib.Path(args.hap)
-    with zipfile.ZipFile(hap) as z:
-        entries = {i.filename: i.file_size for i in z.infolist()}
-        manifest_errors = check_manifest(z, args.variant)
-    sizes = {"HAP": hap.stat().st_size, **{k: v for k, v in entries.items() if k in TRACKED}}
+    if args.native_dir:
+        sizes = {}
+        errors = []
+        for key in BUDGET:
+            if key == "HAP":
+                continue
+            library = args.native_dir / pathlib.Path(key).name
+            if library.is_file():
+                sizes[key] = library.stat().st_size
+            else:
+                errors.append(f"缺少 `{library}`")
+        title = str(args.native_dir)
+    else:
+        hap = pathlib.Path(args.hap)
+        with zipfile.ZipFile(hap) as z:
+            entries = {i.filename: i.file_size for i in z.infolist()}
+            errors = [f"缺少 `{name}`" for name in REQUIRED if name not in entries]
+            errors.extend(check_manifest(z, args.variant))
+        sizes = {"HAP": hap.stat().st_size, **{k: v for k, v in entries.items() if k in TRACKED}}
+        title = hap.name
 
     baseline = {}
     if args.baseline and pathlib.Path(args.baseline).is_file():
         baseline = json.loads(pathlib.Path(args.baseline).read_text())
 
-    errors = [f"缺少 `{name}`" for name in REQUIRED if name not in entries]
-    errors.extend(manifest_errors)
-    print(f"### {hap.name}\n")
+    print(f"### {title}\n")
     print("| 内容 | 大小 | 相比 main | 上限 |")
     print("|---|---|---|---|")
     for name in TRACKED:
         if name not in sizes:
             continue
+        label = pathlib.Path(name).name if args.native_dir else name
         limit = BUDGET.get(name)
         if limit is not None and sizes[name] > limit:
-            errors.append(f"`{name}` 是 {mb(sizes[name])}，超过上限 {mb(limit)}")
-        print(f"| `{name}` | {mb(sizes[name])} | {delta(sizes[name], baseline.get(name))} | {mb(limit) if limit else '—'} |")
+            errors.append(f"`{label}` 是 {mb(sizes[name])}，超过上限 {mb(limit)}")
+        print(f"| `{label}` | {mb(sizes[name])} | {delta(sizes[name], baseline.get(name))} | {mb(limit) if limit else '—'} |")
     print()
 
     if args.write:

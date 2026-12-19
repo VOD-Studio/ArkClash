@@ -11,12 +11,7 @@ use_abi
 use_variant
 cd "$ROOT"
 
-for native_lib in libclash.so libarkstore_impl.so; do
-  if [[ ! -f "entry/libs/$ABI/$native_lib" ]]; then
-    echo "缺少 entry/libs/$ABI/${native_lib}，先运行 make core ABI=$ABI" >&2
-    exit 1
-  fi
-done
+python3 scripts/core/check-native.py "entry/libs/$ABI"
 if [[ ! -f entry/src/main/resources/rawfile/geo/VERSION ]]; then
   echo "警告：没有 Geo 数据或版本标记，内核首次启动会去 GitHub 下载（make geodata 可内置）" >&2
 fi
@@ -29,6 +24,7 @@ if [[ "${SKIP_PREP:-0}" != "1" ]]; then
   "$OHPM" install --all
 fi
 "$HVIGORW" assembleHap --mode module -p product=default -p buildMode="$MODE" --no-daemon
+python3 scripts/core/check-native.py "entry/libs/$ABI" "$OUTPUTS"/entry-default-*.hap
 
 mkdir -p dist
 # 只清理当前 ABI：保留另一架构的包，但不让旧签名包冒充本次产物。
