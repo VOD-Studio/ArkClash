@@ -48,10 +48,10 @@ hap: ## 打包 HAP 到 dist/（CORE_IMPL 和 ABI 须与 core 一致，MODE=debug
 install: ## 安装当前版本签名包（MODE=debug|release，VARIANT=default|tablet-pc，ABI=arm64-v8a|x86_64）
 	scripts/device.sh install $(MODE)
 
-run: install ## 安装并启动
+run: install ## 安装并启动（多设备时用 HDC_TARGET 选择设备）
 	scripts/device.sh start
 
-log: ## 跟踪内核与 VPN 进程日志
+log: ## 跟踪内核与 VPN 进程日志（可指定 HDC_TARGET）
 	scripts/device.sh log
 
 vpn-exits: ## 查看设备留存的 ArkClash VPN 进程退出记录（可指定 HDC_TARGET）

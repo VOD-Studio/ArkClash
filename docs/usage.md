@@ -15,6 +15,8 @@ Release 仅提供未签名包，按下一节完成签名后即可通过 `hdc` �
 
 如果已解压同版本源码，也可将签名包保存为 `dist/ArkClash-<版本>-release-signed.hap`（平板/PC 专用包为 `dist/ArkClash-<版本>-release-tablet-pc-signed.hap`），在项目根目录运行 `make install MODE=release`（或附加 `VARIANT=tablet-pc`）。
 
+安装 Mahoro 预发布包时另加 `CORE_IMPL=mahoro`。无需先编译内核；若已在同一架构下构建过内核，安装脚本还会核对包内原生库与本地构建是否一致。
+
 ### 给未签名 HAP 签名
 
 校验 `ArkClash-<版本>-ohos-arm64-unsigned.hap`（平板或 `2in1` 推荐下载不含 `phone` 声明与受限 ACL 的 `ArkClash-<版本>-ohos-tablet-2in1-arm64-unsigned.hap`）后，准备调试密钥库（`.p12`）、签名证书（`.cer`）和调试 Profile（`.p7b`）。Profile 需匹配包名 `com.vodstudio.arkclash` 与签名证书，并包含目标设备的 UDID。仅通用包需要在受限权限中勾选 `ohos.permission.USE_FRAUD_APP_PICKER`（「从已安装应用选择」用到）与 `ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM`（手机计算任务保活用到，缺少任一项安装会报 `9568289`）；平板/`2in1` 专用包无需勾选受限权限，可在 `2in1` 与平板上直接自签。[华为调试 Profile 指南](https://developer.huawei.com/consumer/cn/doc/App/agc-help-debug-profile-0000002248181278/)

@@ -6,6 +6,22 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/env.sh
 source "$ROOT/scripts/env.sh"
 BUNDLE="$(sed -nE 's/.*"bundleName": *"([^"]+)".*/\1/p' "$ROOT/AppScope/app.json5")"
+hdc_command=("$HDC")
+if [[ -n "${HDC_TARGET:-}" ]]; then
+  hdc_command+=(-t "$HDC_TARGET")
+fi
+
+# HDC 在设备失联或签名不匹配时也可能返回 0，不能接着启动上次安装的内核。
+expect_hdc() {
+  local success=$1 reply status=0
+  shift
+  reply="$("${hdc_command[@]}" "$@")" || status=$?
+  printf '%s\n' "$reply"
+  if [[ "$status" != 0 || "$reply" != *"$success"* ]]; then
+    echo "未确认设备操作成功：$*" >&2
+    return 1
+  fi
+}
 
 case "${1:-}" in
   install)
@@ -18,20 +34,16 @@ case "${1:-}" in
       exit 1
     fi
     # 两种内核共用发行包名；切换后不能误装上次的签名包。
-    python3 "$ROOT/scripts/core/check-native.py" "$ROOT/entry/libs/$ABI" "$hap"
-    "$HDC" install -r "$hap"
+    python3 "$ROOT/scripts/core/check-native.py" --install "$ROOT/entry/libs/$ABI" "$hap"
+    expect_hdc 'install bundle successfully' install -r "$hap"
     ;;
   start)
-    "$HDC" shell aa start -a EntryAbility -b "$BUNDLE"
+    expect_hdc 'start ability successfully' shell aa start -a EntryAbility -b "$BUNDLE"
     ;;
   log)
-    "$HDC" hilog | grep --line-buffered -E "ArkClashCore|ClashVpnAbility"
+    "${hdc_command[@]}" hilog | grep --line-buffered -E "ArkClashCore|ClashVpnAbility"
     ;;
   vpn-exits)
-    hdc_command=("$HDC")
-    if [[ -n "${HDC_TARGET:-}" ]]; then
-      hdc_command+=(-t "$HDC_TARGET")
-    fi
     # 部分 HDC 版本在设备断开时也返回 0，只有设备端执行完查询才输出记录。
     report="$("${hdc_command[@]}" shell "hidumper -e --list '${BUNDLE}:vpn' -n 50 && echo ARKCLASH_QUERY_DONE")"
     report="${report//$'\r'/}"

@@ -39,6 +39,8 @@ make run CORE_IMPL=mahoro ABI=x86_64
 
 真机省略 `ABI`。`CORE_IMPL` 默认 `go`，切换时从 `make core` 重新开始；同一 ABI 只有一对活动库。构建检查 ELF 架构、SONAME、静态 TLS 和 16 个 C 入口；打包和安装还核对内核标记与 HAP 内两个动态库的 Build ID，防止串包。`make core-smoke` 在设备上验证的是动态加载、多线程调用和失败清理，不代表 VPN 验收。
 
+多台设备在线时，给 `make core-smoke`、`make install`、`make run`、`make log` 和 `make vpn-exits` 传同一个 `HDC_TARGET`（取自 `hdc list targets`）。`make run` 只有在设备确认安装成功后才会启动应用。
+
 `make test TESTS=core CORE_IMPL=mahoro` 只跑 Rust 工作区。`make test TESTS=rust RUST_PACKAGE=ark-engine` 可单独回归引擎。升级锁定版本用 `make rust-lock`；直接依赖变更后用 `make about-data CORE_IMPL=mahoro` 刷新关于页清单。
 
 ## 流水线（4 个 Workflow + 4 个 Composite Actions）
