@@ -116,7 +116,7 @@ async fn close_reclaims_partial_headers_http_streams_and_both_websocket_owners()
     let released = Arc::downgrade(&state.raw);
     let events = Arc::new(EventBus::default());
     let bus = events.clone();
-    let router = standard_router("internal", move || state.clone())
+    let router = standard_router("internal", move || (state.clone(), Default::default()))
         .unwrap()
         .route(
             "/arkclash/events",

@@ -33,6 +33,69 @@ async fn request(addr: SocketAddr, line: &str, secret: &str, body: Value, expect
     }
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn occupied_mixed_port_does_not_mask_the_bound_http_port() {
+    use ark_engine::TunNetworkOptions;
+    use std::{os::fd::AsRawFd, os::unix::net::UnixDatagram};
+
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir(home.path().join("profiles")).unwrap();
+    let path = home.path().join("profiles/p.yaml");
+    let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mixed = occupied.local_addr().unwrap().port();
+    let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http = reserved.local_addr().unwrap().port();
+    fs::write(
+        &path,
+        format!("mixed-port: {mixed}\nport: {http}\nrules: ['MATCH,REJECT']\n"),
+    )
+    .unwrap();
+    let options = StartOptions {
+        home_dir: home.path().into(),
+        controller: "127.0.0.1:0".into(),
+        secret: "inside".into(),
+        profile: "p".into(),
+        config_path: path,
+        ..Default::default()
+    };
+    let server = Server::start(options, Arc::new(Commands::default()))
+        .await
+        .unwrap();
+    let addr = server.local_addr();
+    let boot = server.engine.view();
+    let (tun, _peer) = UnixDatagram::pair().unwrap();
+    drop(reserved);
+    server
+        .engine
+        .update_vpn_state("started", "preparing", true)
+        .await
+        .unwrap();
+    server
+        .engine
+        .attach_tun(
+            tun.as_raw_fd(),
+            TunNetworkOptions::default(),
+            &boot.status.boot_id,
+            "p",
+            boot.status.config_revision,
+        )
+        .await
+        .unwrap();
+    let live = request(addr, "GET /configs", "inside", Value::Null, 200).await;
+    assert_eq!(live["mixed-port"], 0);
+    assert_eq!(live["port"], http);
+    assert_eq!(server.engine.view().status.skipped_mixed_port, mixed);
+    server.engine.detach_tun().await.unwrap();
+    let detached = request(addr, "GET /configs", "inside", Value::Null, 200).await;
+    assert_eq!(detached["port"], 0);
+    assert_eq!(
+        server.engine.view().raw.port,
+        isize::try_from(http).unwrap()
+    );
+    server.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
     timeout(Duration::from_secs(10), async {
@@ -40,7 +103,7 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         let profiles = home.path().join("profiles");
         fs::create_dir(&profiles).unwrap();
         let path = profiles.join("p.yaml");
-        fs::write(&path, "secret: incoming\nexternal-controller: 0.0.0.0:9090\nrules: ['MATCH,DIRECT']\n").unwrap();
+        fs::write(&path, "secret: incoming\nexternal-controller: 0.0.0.0:9090\nmixed-port: 7890\nrules: ['MATCH,DIRECT']\n").unwrap();
         let mut options = StartOptions { home_dir: home.path().into(), controller: "0.0.0.0:0".into(), secret: "inside".into(), ..Default::default() };
         let boot = |opts| Server::start(opts, Arc::new(Commands::default()));
         assert!(boot(options.clone()).await.is_err());
@@ -57,6 +120,9 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         request(addr, "POST /arkclash/reload", "inside", body.clone(), 204).await;
         let conflict = request(addr, "POST /arkclash/reload", "inside", body, 400).await;
         assert_eq!(conflict["message"], "profile_changed");
+        let detached = request(addr, "GET /configs", "inside", Value::Null, 200).await;
+        assert_eq!(detached["mixed-port"], 0);
+        assert_eq!(server.engine.view().raw.mixed_port, 7890);
         for line in ["GET /version", "GET /arkclash/status", "GET /arkclash/events", "GET /arkclash/usage", "POST /arkclash/diagnostics/logs/clear", "POST /arkclash/vpn/connect", "POST /arkclash/profiles/change"] {
             request(addr, line, "incoming", Value::Null, 401).await;
         }

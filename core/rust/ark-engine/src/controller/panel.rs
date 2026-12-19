@@ -11,7 +11,6 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use mahoro_api::RunningConfig;
 use serde::Deserialize;
 use serde_json::json;
 use subtle::ConstantTimeEq;
@@ -37,11 +36,7 @@ impl Panel {
             .ok_or("controller stopped")?
             .snapshot_reader();
         let router = standard_router(&endpoint.secret, move || {
-            let view = reader.load();
-            RunningConfig {
-                raw: view.raw.clone(),
-                tunnel: view.tunnel.clone(),
-            }
+            reader.load().controller_snapshot()
         })?;
         let policy = Arc::new(Policy {
             engine,
@@ -206,17 +201,16 @@ impl Policy {
 fn configs(view: &View) -> Response {
     let status = &view.status;
     let raw = &view.raw;
-    let listening = status.tun_attached && status.listeners_open;
-    let port = |value| if listening { value } else { 0 };
+    let ports = view.listener_ports();
     Json(json!({
         "mode": status.mode,
         "allow-lan": raw.allow_lan,
         "log-level": raw.log_level,
-        "port": port(raw.port),
-        "socks-port": port(raw.socks_port),
-        "mixed-port": if status.skipped_mixed_port == 0 { port(raw.mixed_port) } else { 0 },
-        "redir-port": port(raw.redir_port),
-        "tproxy-port": port(raw.tproxy_port),
+        "port": ports.http,
+        "socks-port": ports.socks,
+        "mixed-port": ports.mixed,
+        "redir-port": ports.redir,
+        "tproxy-port": ports.tproxy,
     }))
     .into_response()
 }

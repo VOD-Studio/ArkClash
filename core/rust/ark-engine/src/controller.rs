@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::Router;
-use mahoro_api::{ConfigChange, ConfigRuntime, Controller, RunningConfig};
+use mahoro_api::{ConfigChange, ConfigRuntime, Controller, ListenerPorts, RunningConfig};
 use mahoro_core::config::RawConfig;
 use mahoro_outbound::adapter::BoxFuture;
 
@@ -13,11 +13,37 @@ mod tests;
 pub use panel::Panel;
 pub use server::HttpServer;
 
+impl crate::View {
+    pub fn listener_ports(&self) -> ListenerPorts {
+        if !self.status.tun_attached || !self.status.listeners_open {
+            return ListenerPorts::default();
+        }
+        let mut ports = ListenerPorts::from(self.raw.as_ref());
+        if self.status.skipped_mixed_port != 0 {
+            ports.mixed = 0;
+        }
+        ports
+    }
+
+    pub fn controller_snapshot(&self) -> (RunningConfig, ListenerPorts) {
+        let config = RunningConfig {
+            raw: self.raw.clone(),
+            tunnel: self.tunnel.clone(),
+        };
+        (config, self.listener_ports())
+    }
+}
+
 struct Embedded<F>(F);
 
-impl<F: Fn() -> RunningConfig + Send + Sync> ConfigRuntime for Embedded<F> {
+impl<F: Fn() -> (RunningConfig, ListenerPorts) + Send + Sync> ConfigRuntime for Embedded<F> {
     fn current(&self) -> RunningConfig {
-        (self.0)()
+        (self.0)().0
+    }
+
+    fn listener_snapshot(&self) -> (Arc<RawConfig>, ListenerPorts) {
+        let (config, ports) = (self.0)();
+        (config.raw, ports)
     }
 
     fn apply(&self, _: ConfigChange) -> BoxFuture<'_, Result<(), String>> {
@@ -30,7 +56,7 @@ impl<F: Fn() -> RunningConfig + Send + Sync> ConfigRuntime for Embedded<F> {
 /// Mahoro 的鉴权只覆盖它自己的路由，另行合并的路由必须独立鉴权。
 pub fn standard_router(
     secret: &str,
-    current: impl Fn() -> RunningConfig + Send + Sync + 'static,
+    current: impl Fn() -> (RunningConfig, ListenerPorts) + Send + Sync + 'static,
 ) -> Result<Router, &'static str> {
     if secret.trim().is_empty() {
         return Err("missing controller secret");

@@ -20,7 +20,6 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
-use mahoro_api::RunningConfig;
 use subtle::ConstantTimeEq;
 
 pub use downloads::{fetch, prefetch};
@@ -96,13 +95,7 @@ fn router(engine: Arc<Engine>, sockets: Arc<SocketSessions>) -> Result<Router, &
     let view = engine.view();
     let secret = view.options.secret.as_str();
     let latest = engine.snapshot_reader();
-    let standard = standard_router(secret, move || {
-        let current = latest.load();
-        RunningConfig {
-            raw: current.raw.clone(),
-            tunnel: current.tunnel.clone(),
-        }
-    })?;
+    let standard = standard_router(secret, move || latest.load().controller_snapshot())?;
     // 标准路由自带鉴权；在嵌套前独立保护应用路由，订阅与外置面板密钥不能访问它们。
     let app = routes::router(engine.clone())
         .merge(subsystems::router(engine, sockets))
