@@ -12,6 +12,7 @@ use rustls::crypto::CryptoProvider;
 use serde::Deserialize;
 use ureq::Agent;
 use ureq::config::Config;
+use ureq::http::{HeaderValue, Response, header, request::Builder};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
@@ -133,72 +134,29 @@ fn build_agent() -> StoreResult<Agent> {
 }
 
 pub fn dav(settings: &DavSettings, action: &str, file: &Path) -> StoreResult<()> {
-    let base = dav_url(settings)?;
+    let mut operation = DavOperation::new(settings, action)?;
     let agent = build_agent()?;
-
-    let mut folder = base.clone();
-    let trimmed_base_path = base.path().trim_end_matches('/');
-    folder.set_path(&format!("{trimmed_base_path}/ArkClash"));
-
-    let mut target = folder.clone();
-    let escaped_file = path_escape(&settings.file_name);
-    target.set_path(&format!("{}/{escaped_file}", folder.path()));
-
-    match action {
-        "probe" => {
-            let resp = dav_request(&agent, settings, "OPTIONS", &base, None)?;
-            finish_dav(resp, &[200, 204])
+    loop {
+        let mut builder = operation.request().header(header::CONNECTION, "close");
+        let body = if operation.uploading() {
+            let source = File::open(file).map_err(|_| StoreError::Io)?;
+            let size = source.metadata().map_err(|_| StoreError::Io)?.len();
+            builder = builder.header(header::CONTENT_LENGTH, size);
+            ureq::SendBody::from_owned_reader(source)
+        } else {
+            ureq::SendBody::none()
+        };
+        let request = builder.body(body).map_err(|_| StoreError::DavSettings)?;
+        let response = agent.run(request).map_err(|_| StoreError::DavNetwork)?;
+        match operation.receive(&response)? {
+            DavProgress::Continue => (),
+            DavProgress::Done => return Ok(()),
+            DavProgress::Download(expected) => return save_dav(response, file, expected),
         }
-        "upload" => {
-            let resp = dav_request(&agent, settings, "MKCOL", &folder, None)?;
-            finish_dav(resp, &[200, 201, 204, 405])?;
-            let resp = dav_request(&agent, settings, "PUT", &target, Some(file))?;
-            finish_dav(resp, &[200, 201, 204])
-        }
-        "download" => {
-            let resp = dav_request(&agent, settings, "GET", &target, None)?;
-            let code = resp.status().as_u16();
-            if code != 200 && code != 206 {
-                return Err(StoreError::DavHttp(code));
-            }
-            save_dav(resp, file)
-        }
-        _ => Err(StoreError::DavSettings),
     }
 }
 
-fn finish_dav(resp: ureq::http::Response<ureq::Body>, accepted: &[u16]) -> StoreResult<()> {
-    let code = resp.status().as_u16();
-    if accepted.contains(&code) {
-        Ok(())
-    } else {
-        Err(StoreError::DavHttp(code))
-    }
-}
-
-fn save_dav(mut resp: ureq::http::Response<ureq::Body>, dest: &Path) -> StoreResult<()> {
-    let code = resp.status().as_u16();
-    if let Some(cl) = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok())
-        && cl >= MAX_ARCHIVE
-    {
-        return Err(StoreError::Limit);
-    }
-
-    let mut expected: Option<u64> = None;
-    if code == 206 {
-        let range = resp
-            .headers()
-            .get("content-range")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        let parsed = parse_full_range(range).ok_or(StoreError::DavResponse)?;
-        expected = Some(parsed);
-    }
-
+fn save_dav(mut resp: Response<ureq::Body>, dest: &Path, expected: Option<u64>) -> StoreResult<()> {
     let mut out = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -262,84 +220,110 @@ fn request_uri(u: &Url) -> String {
     }
 }
 
-fn start_dav_request(
-    agent: &Agent,
-    method: &str,
-    target: &Url,
-    auth: &str,
-    source: Option<&Path>,
-) -> StoreResult<ureq::http::Response<ureq::Body>> {
-    let parsed_method =
-        ureq::http::Method::from_bytes(method.as_bytes()).map_err(|_| StoreError::DavSettings)?;
-    let mut builder = ureq::http::Request::builder()
-        .method(parsed_method)
-        .uri(target.as_str())
-        .header("Connection", "close");
-    if !auth.is_empty() {
-        builder = builder.header("Authorization", auth);
-    }
-    if let Some(src) = source {
-        let file = File::open(src).map_err(|_| StoreError::Io)?;
-        let size = file.metadata().map_err(|_| StoreError::Io)?.len();
-        builder = builder
-            .header("Content-Type", "application/octet-stream")
-            .header("Content-Length", size.to_string());
-        let req = builder
-            .body(ureq::SendBody::from_owned_reader(file))
-            .map_err(|_| StoreError::DavSettings)?;
-        agent.run(req).map_err(|_| StoreError::DavNetwork)
-    } else {
-        let req = builder
-            .body(ureq::SendBody::none())
-            .map_err(|_| StoreError::DavSettings)?;
-        agent.run(req).map_err(|_| StoreError::DavNetwork)
-    }
+/// 同步离线库和异步内核共用请求状态机；每次 Continue 后重新打开上传文件。
+pub enum DavProgress {
+    Continue,
+    Done,
+    /// 只有从零开始的完整 206 才能落盘，写入后还须核对这里返回的字节数。
+    Download(Option<u64>),
 }
 
-fn dav_request(
-    agent: &Agent,
-    settings: &DavSettings,
-    method: &str,
-    initial_target: &Url,
-    source: Option<&Path>,
-) -> StoreResult<ureq::http::Response<ureq::Body>> {
-    let basic = format!(
-        "Basic {}",
-        BASE64_STD.encode(format!("{}:{}", settings.username, settings.password))
-    );
-    let mut target = initial_target.clone();
-    let mut auth = basic.clone();
-    let mut allow_auth = true;
-    let mut retried = false;
+pub struct DavOperation<'a> {
+    settings: &'a DavSettings,
+    method: &'static str,
+    target: Url,
+    upload: Option<Url>,
+    basic: HeaderValue,
+    auth: Option<HeaderValue>,
+    retried: bool,
+    attempts: u8,
+}
 
-    for _ in 0..5 {
-        let resp = start_dav_request(agent, method, &target, &auth, source)?;
-        match resp.status().as_u16() {
-            401 => {
-                if allow_auth && !retried {
-                    let challenges: Vec<&str> = resp
-                        .headers()
-                        .get_all("www-authenticate")
-                        .iter()
-                        .filter_map(|v| v.to_str().ok())
-                        .collect();
-                    if let Some(digest) =
-                        digest_header(&challenges, settings, method, &request_uri(&target))?
-                    {
-                        auth = digest;
-                        retried = true;
-                        continue;
-                    }
+fn authorization(value: String) -> StoreResult<HeaderValue> {
+    let mut header = HeaderValue::try_from(value).map_err(|_| StoreError::DavSettings)?;
+    header.set_sensitive(true);
+    Ok(header)
+}
+
+impl<'a> DavOperation<'a> {
+    pub fn new(settings: &'a DavSettings, action: &str) -> StoreResult<Self> {
+        let mut target = dav_url(settings)?;
+        let mut upload = None;
+        let method = match action {
+            "probe" => "OPTIONS",
+            "upload" | "download" => {
+                let folder = format!("{}/ArkClash", target.path().trim_end_matches('/'));
+                target.set_path(&folder);
+                let archive = format!("{folder}/{}", path_escape(&settings.file_name));
+                if action == "upload" {
+                    let mut put = target.clone();
+                    put.set_path(&archive);
+                    upload = Some(put);
+                    "MKCOL"
+                } else {
+                    target.set_path(&archive);
+                    "GET"
                 }
-                return Ok(resp);
+            }
+            _ => return Err(StoreError::DavSettings),
+        };
+        let basic = authorization(format!(
+            "Basic {}",
+            BASE64_STD.encode(format!("{}:{}", settings.username, settings.password))
+        ))?;
+        Ok(Self {
+            settings,
+            method,
+            target,
+            upload,
+            auth: Some(basic.clone()),
+            basic,
+            retried: false,
+            attempts: 0,
+        })
+    }
+
+    pub fn uploading(&self) -> bool {
+        self.method == "PUT"
+    }
+
+    pub fn request(&self) -> Builder {
+        let mut builder = Builder::new().method(self.method).uri(self.target.as_str());
+        if let Some(auth) = &self.auth {
+            builder = builder.header(header::AUTHORIZATION, auth.clone());
+        }
+        if self.uploading() {
+            builder = builder.header(header::CONTENT_TYPE, "application/octet-stream");
+        }
+        builder
+    }
+
+    pub fn receive<B>(&mut self, response: &Response<B>) -> StoreResult<DavProgress> {
+        let code = response.status().as_u16();
+        let headers = response.headers();
+        match code {
+            401 if self.auth.is_some() && !self.retried => {
+                let challenges: Vec<_> = headers
+                    .get_all(header::WWW_AUTHENTICATE)
+                    .iter()
+                    .filter_map(|v| v.to_str().ok())
+                    .collect();
+                let digest = digest_header(
+                    &challenges,
+                    self.settings,
+                    self.method,
+                    &request_uri(&self.target),
+                )?
+                .ok_or(StoreError::DavHttp(code))?;
+                self.auth = Some(authorization(digest)?);
+                self.retried = true;
             }
             301 | 302 | 303 | 307 | 308 => {
-                let loc = resp
-                    .headers()
-                    .get("location")
+                let loc = headers
+                    .get(header::LOCATION)
                     .and_then(|v| v.to_str().ok())
                     .ok_or(StoreError::DavResponse)?;
-                let next = target.join(loc).map_err(|_| StoreError::DavResponse)?;
+                let mut next = self.target.join(loc).map_err(|_| StoreError::DavResponse)?;
                 if !valid_dav_url(&next)
                     || !next.username().is_empty()
                     || next.password().is_some()
@@ -347,18 +331,53 @@ fn dav_request(
                 {
                     return Err(StoreError::DavResponse);
                 }
-                allow_auth = allow_auth && origin(&target) == origin(&next);
-                target = next;
-                auth = if allow_auth {
-                    basic.clone()
-                } else {
-                    String::new()
-                };
+                next.set_fragment(None);
+                // 一旦离开原站点，跳回和后续 401 都不得恢复凭据。
+                if self.auth.is_some() {
+                    self.auth = (origin(&self.target) == origin(&next)).then(|| self.basic.clone());
+                }
+                self.target = next;
             }
-            _ => return Ok(resp),
+            _ => match (self.method, code) {
+                ("OPTIONS", 200 | 204) | ("PUT", 200 | 201 | 204) => return Ok(DavProgress::Done),
+                ("MKCOL", 200 | 201 | 204 | 405) => {
+                    self.method = "PUT";
+                    self.target = self.upload.take().ok_or(StoreError::DavSettings)?;
+                    self.auth = Some(self.basic.clone());
+                    self.retried = false;
+                    self.attempts = 0;
+                    return Ok(DavProgress::Continue);
+                }
+                ("GET", 200 | 206) => {
+                    if headers
+                        .get(header::CONTENT_LENGTH)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .is_some_and(|size| size >= MAX_ARCHIVE)
+                    {
+                        return Err(StoreError::Limit);
+                    }
+                    let expected = if code == 206 {
+                        let size = headers
+                            .get(header::CONTENT_RANGE)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(parse_full_range)
+                            .ok_or(StoreError::DavResponse)?;
+                        Some(size)
+                    } else {
+                        None
+                    };
+                    return Ok(DavProgress::Download(expected));
+                }
+                _ => return Err(StoreError::DavHttp(code)),
+            },
         }
+        self.attempts += 1;
+        if self.attempts >= 5 {
+            return Err(StoreError::DavResponse);
+        }
+        Ok(DavProgress::Continue)
     }
-    Err(StoreError::DavResponse)
 }
 
 fn is_ascii_ws(b: u8) -> bool {
@@ -596,4 +615,39 @@ fn build_digest(
     let response = digest_md5(&format!("{data}{ha2}"));
     parts.push(format!("response={}", quote_digest(&response)));
     Ok(Some(format!("Digest {}", parts.join(", "))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirected_download_never_restores_credentials_even_after_returning_to_origin() {
+        let settings = DavSettings {
+            address: "https://dav.example/root".into(),
+            file_name: "backup.zip".into(),
+            username: "test".into(),
+            password: "test".into(),
+        };
+        let mut op = DavOperation::new(&settings, "download").unwrap();
+        for next in ["https://cdn.example/file", "https://dav.example/file"] {
+            let redirect = Response::builder()
+                .status(307)
+                .header(header::LOCATION, next)
+                .body(())
+                .unwrap();
+            assert!(matches!(op.receive(&redirect), Ok(DavProgress::Continue)));
+            let request = op.request().body(()).unwrap();
+            assert!(!request.headers().contains_key(header::AUTHORIZATION));
+        }
+        let challenge = Response::builder()
+            .status(401)
+            .header(header::WWW_AUTHENTICATE, r#"Digest realm="x", nonce="y""#)
+            .body(())
+            .unwrap();
+        assert!(matches!(
+            op.receive(&challenge),
+            Err(StoreError::DavHttp(401))
+        ));
+    }
 }
