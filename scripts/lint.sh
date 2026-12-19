@@ -167,6 +167,13 @@ lint_commits() {
 
 GOVULNCHECK_VERSION="v1.9.0"
 lint_vuln() {
+  if [[ "${CORE_IMPL:-go}" == mahoro ]]; then
+    echo "== cargo audit"
+    local tools="$ROOT/.toolchain"
+    cargo install --root "$tools" --locked --version '=0.23.0' cargo-audit || { failed=1; return; }
+    "$tools/bin/cargo-audit" audit --file core/rust/Cargo.lock || failed=1
+    return
+  fi
   echo "== govulncheck"
   # 只报告代码真正调用到的漏洞；和 go vet 一样要用 NDK 的编译器与打过补丁的 mihomo。
   local clang="$OHOS_SDK/native/llvm/bin/aarch64-unknown-linux-ohos-clang"

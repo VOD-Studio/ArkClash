@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """判断这次 CI 要跑哪些任务，按 GITHUB_OUTPUT 格式输出到 stdout。
 
-  core=true|false     内核代码、补丁、NDK 工具链或 Go 架构/宿主测试有变更
+  core=true|false     内核代码、补丁、NDK 工具链或 Go / Rust 架构与宿主测试有变更
   ui=true|false       ArkTS/ArkUI、HAP 打包、Geo 锁文件或客户端宿主单测有变更
   build=true|false    core 或 ui 任一为 true（需要内核产物与 HAP 检查）
   website=true|false  官网或同步到官网的文档/资源有变更
@@ -18,8 +18,11 @@ import sys
 DEPS_FILES = {
     "core/go.mod", "core/go.sum", ".go-version", ".gitmodules", "third_party/mahoro",
     "core/rust/Cargo.toml", "core/rust/Cargo.lock", "core/rust/arkstore/Cargo.toml",
+    "core/rust/arkclash-core/Cargo.toml",
 }
-SHARED_BUILD_FILES = {"Makefile", "scripts/env.sh", ".github/workflows/ci.yml"}
+SHARED_BUILD_FILES = {
+    "Makefile", "scripts/env.sh", "scripts/test.sh", "scripts/ci/check-hap.py", ".github/workflows/ci.yml",
+}
 ZERO_SHA = "0" * 40
 
 # 合并发版 PR 产生的提交（兼容 merge commit 与 squash 合并）：release.yml 会从 tag 干净构建，
@@ -74,8 +77,6 @@ UI_FILES = {
     "geodata.lock",
     "scripts/build-hap.sh",
     "scripts/check-arch.py",
-    "scripts/test.sh",
-    "scripts/ci/check-hap.py",
     "scripts/ci/fetch-harmonyos-tools.sh",
     "scripts/ci/ohpm-install.sh",
 }

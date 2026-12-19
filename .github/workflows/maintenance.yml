@@ -38,7 +38,13 @@ jobs:
 
   # 存量上游漏洞在 #8 跟踪，修完前仅记录报告、不把整条定时运行标红。
   vuln:
-    name: 依赖漏洞
+    name: 依赖漏洞（${{ matrix.impl }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        impl: [go, mahoro]
+    env:
+      CORE_IMPL: ${{ matrix.impl }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,7 +54,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: ${{ matrix.impl == 'mahoro' }}
       - uses: ./.github/actions/setup-core-toolchain
+        with:
+          host-only: ${{ matrix.impl == 'mahoro' }}
       - run: make lint CHECKS=vuln
 
   codeql:
@@ -75,9 +84,16 @@ jobs:
           category: /language:go
 
   fresh-build:
-    name: 无缓存全量构建
+    name: 无缓存全量构建（${{ matrix.impl }}）
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        impl: [go, mahoro]
+    env:
+      CORE_IMPL: ${{ matrix.impl }}
+      CARGO_INCREMENTAL: "0"
     permissions:
       contents: read
     steps:
@@ -89,7 +105,7 @@ jobs:
         with:
           fresh-tools: "true"
           fresh-build: "true"
-          lint: "true"
+          lint: ${{ matrix.impl == 'go' }}
           upload-artifact: ${{ vars.HARMONYOS_TOOLS_REPO == '' && 'true' || 'false' }}
           retention-days: "7"
       - if: vars.HARMONYOS_TOOLS_REPO != ''
@@ -99,7 +115,7 @@ jobs:
           tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
           token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
           mode: debug
-          lint: "true"
+          lint: ${{ matrix.impl == 'go' }}
           download-artifact: "false"
           fresh-tools: "true"
           fresh-build: "true"

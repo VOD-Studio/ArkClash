@@ -1,14 +1,17 @@
 name: 构建内核
-description: 使用公开 OpenHarmony NDK 交叉编译转发内核与独立备份库；支持产物缓存、补丁工具链与 Go 增量编译缓存，以及同机免 artifact 倒手
+description: 使用公开 OpenHarmony NDK 交叉编译 CORE_IMPL 指定的转发内核与独立备份库，按实现和 ABI 隔离产物
 inputs:
+  abi:
+    description: 目标架构（arm64-v8a 或 x86_64）
+    default: arm64-v8a
   fresh-tools:
     description: 不读写 Go 模块与 OpenHarmony NDK 下载缓存（每周无缓存验证用）
     default: "false"
   fresh-build:
-    description: 不读写 .so、.toolchain 补丁工具链与 Go 编译缓存（发版与每周验证用）
+    description: 不读写 .so、补丁工具链与编译缓存（发版与每周验证用）
     default: "false"
   lint:
-    description: 同时运行 make lint CHECKS="go rust"（gofmt、Go 架构门禁、go vet 与 Rust fmt/clippy）
+    description: 检查 Rust 工作区与嵌入测试链接，Go 内核另检查 gofmt、架构与 go vet
     default: "true"
   upload-artifact:
     description: 是否上传 libclash artifact（同机紧接 build-hap 时设为 false 避免 73 MB 倒手）
@@ -19,85 +22,102 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: source
+      shell: bash
+      env:
+        ABI: ${{ inputs.abi }}
+      run: |
+        source scripts/env.sh
+        use_abi
+        echo "target=$ABI_TRIPLE" >> "$GITHUB_OUTPUT"
+        # Cargo.lock 不包含 path 依赖的提交，单独纳入检出的 gitlink。
+        echo "mahoro=$(git rev-parse HEAD:third_party/mahoro)" >> "$GITHUB_OUTPUT"
     - id: libs
       if: inputs.fresh-build != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          entry/libs/arm64-v8a/libclash.so
-          entry/libs/arm64-v8a/libarkstore_impl.so
-        key: core-libs-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile') }}
+          entry/libs/${{ inputs.abi }}/libclash.so
+          entry/libs/${{ inputs.abi }}/libarkstore_impl.so
+        key: core-libs-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ runner.os }}-${{ steps.source.outputs.mahoro }}-${{ hashFiles('.go-version', 'core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile', '.github/actions/setup-core-toolchain/action.yml') }}
     - if: steps.libs.outputs.cache-hit != 'true' || inputs.lint == 'true'
       uses: ./.github/actions/setup-core-toolchain
       with:
+        rust-target: ${{ steps.source.outputs.target }}
         fresh: ${{ inputs.fresh-tools }}
-    # 缓存打过补丁的 Go 工具链与 QuickJS 源码（patched-arm64 由 prepare-deps.sh 现场生成，不占缓存体积）。
-    - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
+        fresh-build: ${{ inputs.fresh-build }}
+    # 缓存打过补丁的 Go 工具链与 QuickJS 源码，依赖补丁副本由 prepare-deps.sh 现场生成。
+    - if: env.CORE_IMPL == 'go' && inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          .toolchain/go*-ohos-arm64
+          .toolchain/go*-ohos-${{ inputs.abi }}
           .toolchain/quickjs*
-        key: core-patched-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'scripts/core/patches/go/**', 'scripts/core/prepare-quickjs.sh') }}
+        key: core-patched-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'scripts/core/patches/go/**', 'scripts/core/prepare-quickjs.sh') }}
     # Go 增量编译缓存：按 core 源码哈希更新，通过 prefix restore-key 复用上游已编好的 mihomo/gVisor 对象。
-    - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
+    - if: env.CORE_IMPL == 'go' && inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/go-build
-        key: go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-${{ hashFiles('core/**/*.go') }}
+        key: go-build-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-${{ hashFiles('core/**/*.go') }}
         restore-keys: |
-          go-build-arm64-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-
-    # Rust 独立备份库依赖与编译缓存。
+          go-build-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-
+    # 只复用交叉编译的两个发布 profile，不把宿主测试和嵌入测试的 debug 目录塞进缓存。
     - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          ~/.cargo/git/db
           core/rust/target/arkstore
-          core/rust/target/aarch64-unknown-linux-ohos/arkstore
-        key: rust-arkstore-arm64-${{ runner.os }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'core/rust/arkstore/Cargo.toml', 'core/rust/arkstore/src/**', 'core/rust/ark-backup-core/**') }}
+          core/rust/target/${{ steps.source.outputs.target }}/arkstore
+          core/rust/target/release
+          core/rust/target/${{ steps.source.outputs.target }}/release
+        key: cargo-build-${{ runner.os }}-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', '.github/actions/setup-core-toolchain/action.yml') }}-${{ steps.source.outputs.mahoro }}
         restore-keys: |
-          rust-arkstore-arm64-${{ runner.os }}-${{ hashFiles('core/rust/Cargo.lock') }}-
-          rust-arkstore-arm64-${{ runner.os }}-
+          cargo-build-${{ runner.os }}-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', '.github/actions/setup-core-toolchain/action.yml') }}-
     - if: steps.libs.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        ABI: ${{ inputs.abi }}
       run: make core
     - if: inputs.lint == 'true'
       shell: bash
+      env:
+        ABI: ${{ inputs.abi }}
       run: |
-        sudo apt-get update -qq && sudo apt-get install -y protobuf-compiler
-        make lint CHECKS="go rust"
+        if [[ "$CORE_IMPL" == go ]]; then
+          make lint CHECKS="go rust"
+        else
+          make lint CHECKS=rust
+        fi
         make mahoro-check
-    - name: 摘要
+    - name: 检查原生库体积
       shell: bash
       env:
+        ABI: ${{ inputs.abi }}
+        MAHORO: ${{ steps.source.outputs.mahoro }}
         CACHE_HIT: ${{ steps.libs.outputs.cache-hit }}
       run: |
-        go_ver="$(tr -d '[:space:]' < .go-version)"
-        mihomo_ver="$(awk '$1 == "github.com/metacubex/mihomo" { print $2; exit }' core/go.mod)"
-        source_label="重新编译"
-        if [[ "$CACHE_HIT" == "true" ]]; then
-          source_label="命中缓存"
-        fi
         {
-          echo "### 内核"
+          echo "### 内核：${CORE_IMPL} / ${ABI}"
+          if [[ "$CORE_IMPL" == go ]]; then
+            echo "Go $(cat .go-version) / mihomo $(awk '$1 == "github.com/metacubex/mihomo" { print $2; exit }' core/go.mod)"
+          else
+            echo "Mahoro ${MAHORO}"
+          fi
+          if [[ "$CACHE_HIT" == true ]]; then
+            echo "命中缓存"
+          else
+            echo "重新编译"
+          fi
           echo
-          echo "| 项 | 值 |"
-          echo "|---|---|"
-          echo "| 来源 | ${source_label} |"
-          echo "| Go | go${go_ver} |"
-          echo "| mihomo | ${mihomo_ver} |"
-          echo "| libclash.so | $(du -h entry/libs/arm64-v8a/libclash.so | cut -f1) |"
-          echo "| libarkstore_impl.so | $(du -h entry/libs/arm64-v8a/libarkstore_impl.so | cut -f1) |"
+          python3 scripts/ci/check-hap.py --native-dir "entry/libs/$ABI"
         } >> "$GITHUB_STEP_SUMMARY"
     - if: inputs.upload-artifact == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: libclash
+        name: libclash${{ env.CORE_IMPL == 'mahoro' && '-mahoro' || '' }}${{ inputs.abi == 'x86_64' && '-x86_64' || '' }}
         path: |
-          entry/libs/arm64-v8a/libclash.so
-          entry/libs/arm64-v8a/libarkstore_impl.so
+          entry/libs/${{ inputs.abi }}/libclash.so
+          entry/libs/${{ inputs.abi }}/libarkstore_impl.so
         retention-days: ${{ fromJSON(inputs.retention-days) }}
         if-no-files-found: error
