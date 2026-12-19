@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     compose::Error,
-    options::{StartOptions, check_profile_path},
+    options::{StartOptions, check_profile_path, valid_profile_id},
     scripts::script_input,
 };
 
@@ -129,7 +129,7 @@ enum Raw {
     Input(Vec<u8>),
 }
 
-fn read(opts: &mut StartOptions) -> Result<Raw, Error> {
+fn read(opts: &mut StartOptions, reopen: bool) -> Result<Raw, Error> {
     let invalid = if opts.script.enabled() {
         "script_config"
     } else {
@@ -143,7 +143,25 @@ fn read(opts: &mut StartOptions) -> Result<Raw, Error> {
         return Ok(Raw::Plain(Document::new()));
     }
     check_profile_path(&opts.home_dir, &opts.config_path)?;
-    let data = std::fs::read(&opts.config_path).map_err(|e| {
+    let mut data = std::fs::read(&opts.config_path);
+    // 订阅更新先加载候选再改名；仅重开运行配置时允许回到正式路径，首次加载不能掩盖候选缺失。
+    if reopen
+        && data
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && valid_profile_id(&opts.profile)
+    {
+        let path = opts
+            .home_dir
+            .join("profiles")
+            .join(format!("{}.yaml", opts.profile));
+        if path != opts.config_path {
+            check_profile_path(&opts.home_dir, &path)?;
+            opts.config_path = path;
+            data = std::fs::read(&opts.config_path);
+        }
+    }
+    let data = data.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             "not_found"
         } else {
@@ -166,13 +184,15 @@ fn read(opts: &mut StartOptions) -> Result<Raw, Error> {
 pub(crate) async fn raw_profile(
     mut opts: StartOptions,
     cancel: &CancellationToken,
+    reopen: bool,
 ) -> Result<(StartOptions, Document), Error> {
     if cancel.is_cancelled() {
         return Err("script_canceled".into());
     }
-    let (opts, raw) = tokio::task::spawn_blocking(move || read(&mut opts).map(|raw| (opts, raw)))
-        .await
-        .map_err(|_| "invalid_yaml")??;
+    let (opts, raw) =
+        tokio::task::spawn_blocking(move || read(&mut opts, reopen).map(|raw| (opts, raw)))
+            .await
+            .map_err(|_| "invalid_yaml")??;
     let doc = match raw {
         Raw::Plain(doc) => doc,
         Raw::Input(input) => {

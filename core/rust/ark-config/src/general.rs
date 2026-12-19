@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::LazyLock;
 
+use mahoro_common::constant::LogLevel;
 use mahoro_core::config::{RawConfig, RawDns};
 use mahoro_core::tunnel::Tunnel;
 use serde::Deserialize;
@@ -235,6 +236,8 @@ pub struct GeneralBaseline {
     controller_secret: String,
     pub store_fake_ip: bool,
     pub dns_already_has_system: bool,
+    // Mahoro 校验时会按 IPv6 可用性裁剪地址池，重新启用 IPv6 时须区分裁剪与从未配置。
+    pub dns_has_fake_ip_range6: bool,
     selected: bool,
     dns: Option<RawDns>,
 }
@@ -283,6 +286,7 @@ impl GeneralBaseline {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             dns_already_has_system,
+            dns_has_fake_ip_range6: false,
             selected,
             dns: None,
         })
@@ -394,6 +398,22 @@ impl GeneralBaseline {
             return Err(APPLY_FAILED);
         }
         raw.dns = dns;
+        raw.log_level = LogLevel::parse(settings.level()).map_err(|_| INVALID)?;
+        if let Some(ports) = &settings.ports {
+            raw.mixed_port = ports.mixed as isize;
+            raw.port = ports.http as isize;
+            raw.socks_port = ports.socks as isize;
+            raw.redir_port = ports.redir as isize;
+            raw.tproxy_port = ports.tproxy as isize;
+        }
+        if let Some(auth) = &settings.authentication {
+            raw.skip_auth_prefixes.clear();
+            raw.authentication.clear();
+            if auth.enabled {
+                raw.authentication
+                    .push(format!("{}:{}", auth.username, auth.password));
+            }
+        }
         raw.ipv6 = self.effective_ipv6(settings);
         raw.tcp_concurrent = self.effective_tcp_concurrent(settings);
         raw.unified_delay = settings.effective_unified_delay();

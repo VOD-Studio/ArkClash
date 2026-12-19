@@ -93,6 +93,7 @@ impl ProfileScript {
 pub struct ScriptApplyRequest {
     pub boot_id: String,
     pub profile: String,
+    #[serde(default)]
     pub identity: String,
     pub standard_revision: Option<String>,
 }
@@ -188,7 +189,7 @@ pub async fn outbounds(
     })
     .await
     .map_err(|_| STORE)??;
-    let (_, doc) = raw_profile(opts, cancel)
+    let (_, doc) = raw_profile(opts, cancel, false)
         .await
         .map_err(|_| "script_config")?;
     Ok(ScriptOutbounds {

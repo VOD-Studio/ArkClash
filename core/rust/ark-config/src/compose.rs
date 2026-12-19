@@ -291,12 +291,40 @@ pub struct Candidate {
     pub config: ValidatedConfig,
 }
 
+/// 脚本执行与最终合成之间允许引擎重新取得同代设置，不必因模式、LAN 等变化重跑脚本。
+pub struct ProfileDraft {
+    pub options: StartOptions,
+    doc: Document,
+}
+
+impl ProfileDraft {
+    pub async fn reopen(opts: StartOptions, cancel: &CancellationToken) -> Result<Self, Error> {
+        let (options, doc) = raw_profile(opts, cancel, true).await?;
+        Ok(Self { options, doc })
+    }
+
+    pub async fn build(self, cancel: &CancellationToken) -> Result<Candidate, Error> {
+        build_document(self.options, self.doc, cancel).await
+    }
+}
+
 /// 构建运行候选，不启动监听、转发或定时任务。热更新可传入尚未持久化的设置。
 pub async fn build(opts: StartOptions, cancel: &CancellationToken) -> Result<Candidate, Error> {
-    let (opts, mut doc) = raw_profile(opts, cancel).await?;
+    let (opts, doc) = raw_profile(opts, cancel, false).await?;
+    build_document(opts, doc, cancel).await
+}
+
+async fn build_document(
+    opts: StartOptions,
+    mut doc: Document,
+    cancel: &CancellationToken,
+) -> Result<Candidate, Error> {
     let result = tokio::task::spawn_blocking(move || {
         let mut baseline = GeneralBaseline::capture(&doc, &opts.dns, !opts.profile.is_empty())?;
         compose(&mut doc, &opts, false)?;
+        baseline.dns_has_fake_ip_range6 = doc["dns"]["fake-ip-range6"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty());
         let bytes = serde_json::to_vec(&doc).map_err(|_| "invalid_yaml")?;
         drop(doc);
         let config = parse_and_validate_at(&bytes, &opts.home_dir).map_err(|_| {
@@ -430,7 +458,9 @@ pub async fn preview(
         .await
         .map_err(|_| BUILD_FAILED)?
         .map_err(Error::preview)?;
-    let (opts, mut doc) = raw_profile(opts, cancel).await.map_err(Error::preview)?;
+    let (opts, mut doc) = raw_profile(opts, cancel, false)
+        .await
+        .map_err(Error::preview)?;
     let result = tokio::task::spawn_blocking(move || {
         compose(&mut doc, &opts, true).map_err(Error::preview)?;
         let mut out = LimitedYaml {

@@ -143,24 +143,36 @@ pub fn stage_settings(path: &Path, value: &impl Serialize) -> Result<TempPath, &
     Ok(tmp.into_temp_path())
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct ProfileList {
+    current: String,
+    revision: String,
+    pub profiles: Vec<ProfileMeta>,
+}
+
+impl ProfileList {
+    pub fn read(home: &Path) -> Result<Option<Self>, &'static str> {
+        read_json(&home.join("profiles/list.json"), 8 << 20, INVALID, IO)
+    }
+
+    fn find(self, profile: &str) -> Option<ProfileMeta> {
+        self.profiles.into_iter().find(|entry| entry.id == profile)
+    }
+}
+
 pub fn profile_meta(
     home: &Path,
     profile: &str,
     require_listed: bool,
 ) -> Result<Option<ProfileMeta>, &'static str> {
-    #[derive(Deserialize)]
-    struct List {
-        #[serde(default)]
-        profiles: Vec<ProfileMeta>,
-    }
     if profile.is_empty() {
         return Ok(None);
     }
-    let Some(list) = read_json::<List>(&home.join("profiles/list.json"), 8 << 20, INVALID, IO)?
-    else {
+    let Some(list) = ProfileList::read(home)? else {
         return Ok(None);
     };
-    let item = list.profiles.into_iter().find(|entry| entry.id == profile);
+    let item = list.find(profile);
     if require_listed && item.is_none() {
         return Err("not_found");
     }
@@ -168,9 +180,20 @@ pub fn profile_meta(
 }
 
 impl StartOptions {
-    pub fn load(
+    pub fn load(self, preview: bool) -> Result<(Self, Option<ProfileMeta>), crate::compose::Error> {
+        self.load_settings(preview, None)
+    }
+
+    /// 恢复时即使没有选中配置，也要从同一份列表核对当前配置与恢复修订。
+    pub fn restore(self, revision: &str) -> Result<Self, crate::compose::Error> {
+        self.load_settings(false, Some(revision))
+            .map(|(opts, _)| opts)
+    }
+
+    fn load_settings(
         mut self,
         preview: bool,
+        restore: Option<&str>,
     ) -> Result<(Self, Option<ProfileMeta>), crate::compose::Error> {
         let home = &self.home_dir;
         if !self.profile.is_empty() && !valid_profile_id(&self.profile) {
@@ -180,7 +203,14 @@ impl StartOptions {
             check_profile_path(home, &self.config_path)?;
         }
         self.store_generation = store::generation(home);
-        let meta = profile_meta(home, &self.profile, preview)?;
+        let meta = if let Some(revision) = restore {
+            let list = ProfileList::read(home)?
+                .filter(|list| list.current == self.profile && list.revision == revision)
+                .ok_or("backup_apply")?;
+            list.find(&self.profile)
+        } else {
+            profile_meta(home, &self.profile, preview)?
+        };
         self.geo = ark_geo::read_settings(home).map_err(crate::compose::Error::Geo)?;
         self.general = read_settings(
             &store::data_path(home, general::FILE_NAME),
