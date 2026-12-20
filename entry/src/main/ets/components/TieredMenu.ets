@@ -35,9 +35,11 @@ export interface TieredRow {
   options?: TieredOption[];
   // 有值 = 单选二级（选完回一级、菜单不关）；undefined = 动作二级（选完关菜单）
   selected?: string;
+  // 为 true 时保留二级选中勾，但点选后立即关闭整个菜单（如规则类型选择器）。
+  closeOnSelect?: boolean;
 }
 
-// 宿主含二级展开的预留空间，菜单默认的磨砂只画在两个实际面板上。
+// 宿主含二级展开的预留空间，菜单面板叠加系统磨砂（非不透明 ULTRA_THICK 白底）与 API 26 沉浸材质，对齐原生 Menu 的通透玻璃效果。
 class MenuSurface implements AttributeModifier<ColumnAttribute> {
   applyNormalAttribute(panel: ColumnAttribute): void {
     panel.borderRadius(HEADER_MENU_RADIUS).shadow(ShadowStyle.OUTER_DEFAULT_MD);
@@ -45,7 +47,8 @@ class MenuSurface implements AttributeModifier<ColumnAttribute> {
       panel.backgroundColor($r('sys.color.comp_background_list_card'));
     } else {
       panel.backgroundBlurStyle(appAppearance.glass === 'ultra' ? BlurStyle.COMPONENT_THIN :
-        BlurStyle.COMPONENT_ULTRA_THICK);
+        BlurStyle.COMPONENT_THICK);
+      panel.systemMaterial(appAppearance.sheetMaterial());
     }
   }
 }
@@ -383,7 +386,7 @@ export struct TieredMenu {
   private tapOption(row: TieredRow, option: TieredOption): void {
     if (!this.lifted || row.disabled || row.key !== this.subKey) { return; }
     this.clearTimer();
-    if (row.selected === undefined) {
+    if (row.selected === undefined || row.closeOnSelect === true) {
       this.onClose();
       this.onOption(row.key, option.key);
       return;
@@ -435,12 +438,12 @@ export struct TieredMenu {
           .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
             this.rowHeights.set(key, Number(size.height));
           })
-          .opacity(!this.insets.wide && this.lifted ? 0.45 : 1)
       }, (key: string): string => key)
     }
     .width(this.menuWidth)
     .padding(PAD)
     .attributeModifier(MENU_SURFACE)
+    .opacity(!this.insets.wide && this.lifted ? 0 : 1)
     .onClick((): void => {})
   }
 

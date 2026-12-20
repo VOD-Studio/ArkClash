@@ -12,8 +12,8 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { PageLoad } from '../../components/PageLoad';
 import { ListSource } from '../../components/ListSource';
-import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
-import { CARD_RADIUS, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton, SheetTitleBar } from '../../components/SheetParts';
+import { CARD_RADIUS, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { emptyLocalProxies, LOCAL_PROXY_COUNT, LOCAL_PROXY_LIMIT, LocalProxy,
   LocalProxySnapshot, localProxyMatches, localProxyName, localProxyProblem, localProxyType,
@@ -79,17 +79,20 @@ struct LocalProxyRow {
 
 @ComponentV2
 struct LocalProxyHeaderButton {
-  @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require icon: Resource;
   @Param @Require label: Resource;
   @Param available: boolean = true;
   @Event onPress: () => void = (): void => {};
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-    }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
+    SheetIconButton({
+      icon: this.icon,
+      iconSize: HEADER_ICON_SIZE,
+      iconColor: $r('sys.color.font_primary'),
+      label: this.label,
+      available: this.available,
+      onPress: (): void => this.onPress()
+    })
   }
 }
 
@@ -161,7 +164,7 @@ export struct LocalProxiesPage {
   }
 
   private async refresh(): Promise<void> {
-    const generation = ++this.generation;
+    let generation = ++this.generation;
     const silent = cachedLocalProxies !== undefined;
     this.failed = false;
     if (!silent) {
@@ -169,7 +172,11 @@ export struct LocalProxiesPage {
     }
     try {
       const snapshot = await readLocalProxies(this.context.filesDir);
-      if (this.shown && this.generation === generation) { this.accept(snapshot); }
+      if (this.shown && this.generation === generation) {
+        // accept 内部会递增 generation 触发异步校验，需同步接过新代次，避免 finally 误判被抢占而永久卡在加载态。
+        this.accept(snapshot);
+        generation = this.generation;
+      }
     } catch (error) {
       if (this.shown && this.generation === generation && !silent) { this.failed = true; }
     } finally {

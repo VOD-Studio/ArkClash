@@ -1,3 +1,4 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { accessibility } from '@kit.AccessibilityKit';
@@ -436,17 +437,15 @@ export struct HomePage {
     this.recoveryShown = true;
     const nextEditing = !this.editing;
     let choice: 'retry' | 'discard' | undefined = undefined;
-    this.getUIContext().showActionSheet({
+    showConfirmSheet(this.getUIContext(), {
       title: $r('app.string.profile_unsaved_title'),
       message: this.settings.failure === 'conflict' ? $r('app.string.dash_save_conflict') :
         $r('app.string.profile_unsaved_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [
-        { title: $r('app.string.dash_retry_save'), action: (): void => { choice = 'retry'; } },
-        { title: $r('app.string.profile_discard'), action: (): void => { choice = 'discard'; } }
+      actions: [
+        { label: $r('app.string.dash_retry_save'), role: 'primary', action: (): void => { choice = 'retry'; } },
+        { label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { choice = 'discard'; } }
       ],
-      confirm: { value: $r('app.string.action_cancel'), defaultFocus: true, action: (): void => {} },
-      onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+      cancelLabel: $r('app.string.action_cancel'),
       onDidDisappear: (): void => {
         this.recoveryShown = false;
         if (!this.appeared || !this.visible || this.settings.saving) { return; }

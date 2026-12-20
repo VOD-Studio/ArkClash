@@ -1,3 +1,4 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
@@ -70,7 +71,6 @@ export struct ScriptsPage {
   @Local private urlDraft?: ScriptUrlDraft;
   @Local private urlScript?: ConfigScript;
   @Local private urlIssue: ResourceStr = '';
-  @Local private discardRequested: boolean = false;
   @Local private deleteShown: boolean = false;
   @Local private toDelete?: ConfigScript;
   @Local private affected: string = '';
@@ -156,7 +156,7 @@ export struct ScriptsPage {
   }
 
   private async refresh(): Promise<void> {
-    const read = ++this.readId;
+    let read = ++this.readId;
     const silent = cachedConfigScripts !== undefined;
     this.loadFailed = false;
     if (!silent) {
@@ -164,7 +164,11 @@ export struct ScriptsPage {
     }
     try {
       const store = await readConfigScripts(this.context.filesDir);
-      if (read === this.readId) { this.accept(store, true); }
+      if (read === this.readId) {
+        // accept 会递增 readId 以淘汰旧并发读，需同步接过当前 readId，避免 finally 跳过结束加载态。
+        this.accept(store, true);
+        read = this.readId;
+      }
     } catch (error) {
       if (read === this.readId && !silent) { this.loadFailed = true; }
     } finally {
@@ -207,14 +211,20 @@ export struct ScriptsPage {
     this.urlScript = item;
     this.urlDraft = new ScriptUrlDraft(item?.url ?? '');
     this.urlIssue = '';
-    this.discardRequested = false;
     this.urlShown = true;
   }
 
   private requestCloseUrl(dismiss: () => void): void {
     if (this.busy) { return; }
     if (this.urlDraft?.dirty() === true) {
-      this.settle((): void => { this.discardRequested = true; });
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.added_rules_unsaved'),
+        actions: [{ label: $r('app.string.added_rules_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.added_rules_resume'),
+        onDidDisappear: (): void => { if (discard) { dismiss(); } }
+      });
     } else {
       dismiss();
     }
@@ -459,11 +469,9 @@ export struct ScriptsPage {
     if (this.urlDraft !== undefined) {
       ScriptUrlSheet({
         draft: this.urlDraft, scriptName: this.urlScript?.name ?? '', busy: this.busy, issue: this.urlIssue,
-        discardRequested: this.discardRequested, motion: !this.reduceMotion,
+        motion: !this.reduceMotion,
         onSubmit: (): void => { this.sync(this.urlDraft?.text ?? '', this.urlScript); },
         onClose: (): void => this.requestCloseUrl((): void => { this.urlShown = false; }),
-        onResume: (): void => this.settle((): void => { this.discardRequested = false; }),
-        onDiscard: (): void => { this.urlShown = false; },
         onChange: (): void => { this.urlIssue = ''; }
       })
     }

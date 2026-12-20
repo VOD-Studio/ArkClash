@@ -16,7 +16,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { PageLoad } from '../../components/PageLoad';
 import { IconSetGrid, IconSetThumbnail } from '../../components/IconSetGrid';
 import { KeyedListSource } from '../../components/KeyedListSource';
-import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton, SheetTitleBar } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { IconSetSnapshot, ProfileIconSet } from '../../shared/profiles/IconSetModel';
 import { commitIconSets, emptyIconSets, importIconSetFile, readIconSets } from '../../shared/profiles/IconSets';
@@ -340,12 +340,14 @@ export struct IconSetsPage {
   HeaderMenus() {
     Row({ space: HEADER_GAP }) {
       if (this.sorting) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-        }
-        .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .enabled(!this.busy && !this.loading && !this.loadFailed)
-        .accessibilityText($r('app.string.action_done')).onClick((): void => { this.sorting = false; })
+        SheetIconButton({
+          icon: $r('sys.symbol.checkmark'),
+          iconSize: HEADER_ICON_SIZE,
+          iconColor: $r('sys.color.font_primary'),
+          label: $r('app.string.action_done'),
+          available: !this.busy && !this.loading && !this.loadFailed,
+          onPress: (): void => { this.sorting = false; }
+        })
       } else {
         HeaderMenuActionButton({
           menu: (): void => this.AddMenu(),

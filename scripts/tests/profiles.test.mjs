@@ -1523,21 +1523,20 @@ test('real acknowledged reload compensates a conflicting disk commit through HTT
 const testAppearance = { sheetMaterial: () => undefined, fontFamily: '', palette: {} };
 const windowInsets = () => ({ wide: false, large: false });
 const confirmEditorDismiss = exportedFunction(path.join(featureDir, 'ProfileEditor.ets'), 'confirmProfileEditorDismiss',
-  'const $r = (key: string): string => key; const DialogAlignment = { Bottom: 0 }; const appAppearance = { sheetMaterial: (): undefined => undefined };');
+  'const $r = (key: string): string => key; const showConfirmSheet = (ctx: { showConfirm?: (options: unknown) => void }, options: unknown): void => { ctx.showConfirm?.(options); };');
 
 test('dirty editor dismissal keeps the draft on cancellation and discards only after the chosen sheet closes', () => {
   let panel;
   let dismissed = 0;
   let saved = 0;
-  const context = { showActionSheet: (options) => { panel = options; } };
+  const context = { showConfirm: (options) => { panel = options; } };
   const draft = { saving: false, dirty: () => true, save: async () => { saved++; return true; } };
   confirmEditorDismiss(context, draft, () => { dismissed++; });
-  panel.onWillDismiss({ dismiss() {} });
   panel.onDidDisappear();
   assert.equal(dismissed, 0);
   assert.equal(saved, 0);
   confirmEditorDismiss(context, draft, () => { dismissed++; });
-  panel.sheets.find((item) => item.title === 'app.string.profile_discard').action();
+  panel.actions.find((item) => item.label === 'app.string.profile_discard').action();
   assert.equal(dismissed, 0);
   panel.onDidDisappear();
   assert.equal(dismissed, 1);
@@ -1549,11 +1548,11 @@ test('saving from dirty editor dismissal keeps failed changes open and closes on
   let dismissed = 0;
   let saved = 0;
   let success = false;
-  const context = { showActionSheet: (options) => { panel = options; } };
+  const context = { showConfirm: (options) => { panel = options; } };
   const draft = { saving: false, dirty: () => true, save: async () => { saved++; return success; } };
   const chooseSave = async () => {
     confirmEditorDismiss(context, draft, () => { dismissed++; });
-    panel.sheets.find((item) => item.title === 'app.string.action_save').action();
+    panel.actions.find((item) => item.label === 'app.string.action_save').action();
     panel.onDidDisappear();
     await flushProfileCallbacks();
   };
@@ -2278,7 +2277,6 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   };
   sheet.onDirtyChange = (dirty) => dirtyEvents.push(dirty);
   sheet.onSavingChange = (saving) => savingEvents.push(saving);
-  sheet.onResume = () => { resumed++; sheet.discardRequested = false; };
   sheet.onSaved = () => { saved++; };
 
   let listenerEvents = 0;
@@ -2291,10 +2289,8 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.equal(sheet.dirty, false);
 
   // 拖拽后通过 moveQuietly 同步，不触达数据源监听器，顺序与脏态正确更新。
-  sheet.discardRequested = true;
   sheet.move(0, 2);
   assert.equal(listenerEvents, 0);
-  assert.equal(resumed, 1);
   assert.equal(sheet.dirty, true);
   assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p2', 'p3', 'p1']);
 
@@ -2319,10 +2315,11 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.deepEqual(savingEvents, [true, false, true, false]);
   assert.deepEqual(dirtyEvents, [true, false, true, false]);
 
-  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出内联放弃确认，保存中拒绝关闭。
+  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出居中放弃确认弹窗，保存中拒绝关闭。
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
   const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
   const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  let confirmDialog;
   const Page = componentControl('ProfilesPage', {
     ListSource,
     PageLoad,
@@ -2331,12 +2328,14 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
     SETTLE_SPRING: {},
     windowInsets,
     qrScanSupported: () => true,
+    showConfirmSheet: (_ctx, options) => { confirmDialog = options; },
     $r: resources,
     appAppearance: testAppearance,
     setInterval: () => 1,
     clearInterval: () => {},
   });
   const page = new Page();
+  page.getUIContext = () => ({});
   page.reduceMotion = true;
   let dismissed = 0;
   page.sortDirty = false;
@@ -2345,12 +2344,17 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   page.sortDirty = true;
   page.requestSortDismiss(() => { dismissed++; });
   assert.equal(dismissed, 1);
-  assert.equal(page.sortDiscardRequested, true);
+  assert.ok(confirmDialog !== undefined);
+  confirmDialog.actions.find((item) => item.label === 'app.string.profile_discard').action();
+  confirmDialog.onDidDisappear();
+  assert.equal(dismissed, 2);
+  assert.equal(page.sortDirty, false);
+  confirmDialog = undefined;
+  page.sortDirty = true;
   page.sortSaving = true;
-  page.sortDiscardRequested = false;
   page.requestSortDismiss(() => { dismissed++; });
-  assert.equal(dismissed, 1);
-  assert.equal(page.sortDiscardRequested, false);
+  assert.equal(dismissed, 2);
+  assert.equal(confirmDialog, undefined);
 });
 
 test('analyzeText 统计顶层规则数与 proxy/rule providers 数量', () => {
