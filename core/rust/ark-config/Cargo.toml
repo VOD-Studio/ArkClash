@@ -36,6 +36,11 @@ tokio = { version = "1", features = ["rt", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 url = "2"
 
+# 鸿蒙 vpn_isolate_hap 沙箱禁止读取 /proc/self/auxv 且内核无 PR_GET_AUXV，
+# rustix 默认 linux_raw 在 init_auxv() 会直接 panic；改用 musl getauxval/sysconf。
+[target.'cfg(target_env = "ohos")'.dependencies]
+rustix = { version = "1", features = ["use-libc-auxv"] }
+
 [dev-dependencies]
 mahoro-rules.workspace = true
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "test-util"] }

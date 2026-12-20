@@ -192,7 +192,15 @@ pub(crate) async fn raw_profile(
     let (opts, raw) =
         tokio::task::spawn_blocking(move || read(&mut opts, reopen).map(|raw| (opts, raw)))
             .await
-            .map_err(|_| "invalid_yaml")??;
+            .map_err(|e| {
+                if e.is_panic() {
+                    "core_panic"
+                } else if cancel.is_cancelled() {
+                    "script_canceled"
+                } else {
+                    "invalid_yaml"
+                }
+            })??;
     let doc = match raw {
         Raw::Plain(doc) => doc,
         Raw::Input(input) => {

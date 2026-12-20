@@ -342,7 +342,15 @@ async fn build_document(
         })
     })
     .await
-    .map_err(|_| "invalid_yaml")?;
+    .map_err(|e| {
+        if e.is_panic() {
+            "core_panic"
+        } else if cancel.is_cancelled() {
+            "script_canceled"
+        } else {
+            "invalid_yaml"
+        }
+    })?;
     if cancel.is_cancelled() {
         return Err("script_canceled".into());
     }
@@ -352,7 +360,13 @@ async fn build_document(
 pub async fn load(options: StartOptions, cancel: &CancellationToken) -> Result<Candidate, Error> {
     let (options, _) = tokio::task::spawn_blocking(move || options.load(false))
         .await
-        .map_err(|_| "profile_settings_io")??;
+        .map_err(|e| {
+            if e.is_panic() {
+                "core_panic"
+            } else {
+                "profile_settings_io"
+            }
+        })??;
     build(options, cancel).await
 }
 
