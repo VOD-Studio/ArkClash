@@ -438,12 +438,12 @@ export struct TieredMenu {
           .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
             this.rowHeights.set(key, Number(size.height));
           })
+          .opacity(!this.insets.wide && this.lifted ? 0.45 : 1)
       }, (key: string): string => key)
     }
     .width(this.menuWidth)
     .padding(PAD)
     .attributeModifier(MENU_SURFACE)
-    .opacity(!this.insets.wide && this.lifted ? 0 : 1)
     .onClick((): void => {})
   }
 
