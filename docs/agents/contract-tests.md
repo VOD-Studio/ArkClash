@@ -11,7 +11,7 @@ Local Test 通过 `entry` 模块运行。DevEco 会执行该模块的构建前�
 
 ## 夹具和覆盖
 
-夹具在 [core/internal/testdata/contracts.json](../../core/internal/testdata/contracts.json)，使用合成名称与保留域名。
+夹具在 [core/testdata/contracts.json](../../core/testdata/contracts.json)，使用合成名称与保留域名。
 
 - 设置用例执行 ArkTS 请求序列化和校验、Rust 逐字节解码、HTTP 处理及设置回读。它检查默认值、跨 UTF-8 字符边界读取、长整数字符串修订、显式 `false` 和错误字段类型。
 - 配置用例执行 ArkTS 配置摘要和 Mahoro 的实际配置解析。标准配置合并配置级和全局规则，脚本先生成出站供附加规则引用，自定义配置直接使用原规则。Rust 用例检查最终规则顺序与目标。

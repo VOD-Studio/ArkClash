@@ -13,10 +13,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 fn contracts() -> Value {
-    serde_json::from_slice(include_bytes!(
-        "../../../../internal/testdata/contracts.json"
-    ))
-    .unwrap()
+    serde_json::from_slice(include_bytes!("../../../../testdata/contracts.json")).unwrap()
 }
 
 async fn settings(value: &Value) -> Result<SettingsRequest<GeneralSettings>, ApiError> {

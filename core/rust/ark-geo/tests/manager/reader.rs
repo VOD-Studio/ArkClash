@@ -4,9 +4,8 @@ use mahoro_common::metadata::{InboundType, Metadata};
 
 use super::*;
 
-const COUNTRY: &[u8] =
-    include_bytes!("../../../../internal/geo/testdata/geo/GeoIP2-Country-Test.mmdb");
-const ASN: &[u8] = include_bytes!("../../../../internal/geo/testdata/geo/GeoLite2-ASN-Test.mmdb");
+const COUNTRY: &[u8] = include_bytes!("../testdata/GeoIP2-Country-Test.mmdb");
+const ASN: &[u8] = include_bytes!("../testdata/GeoLite2-ASN-Test.mmdb");
 
 async fn rule(tunnel: &Tunnel, host: &str, address: &str) -> usize {
     let metadata = Metadata {

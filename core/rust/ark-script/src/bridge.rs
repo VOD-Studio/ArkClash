@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::ScriptError;
 
-// 对应 internal/script/bridge.h 的 ScriptResult。错误或超时也可能已分配 data。
+// 对应 csrc/bridge.h 的 ScriptResult。错误或超时也可能已分配 data。
 #[repr(C)]
 struct ScriptResult {
     data: *mut c_char,

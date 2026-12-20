@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    let source = Path::new("../../internal/script");
+    let source = Path::new("csrc");
     println!("cargo::rerun-if-env-changed=ARKCLASH_QUICKJS");
     let quickjs = PathBuf::from(env::var_os("ARKCLASH_QUICKJS").expect("use the root Makefile"));
     println!("cargo::rerun-if-changed={}", quickjs.display());

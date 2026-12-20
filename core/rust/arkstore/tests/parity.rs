@@ -77,7 +77,7 @@ fn archive_manifest_contract_matches_shared_contracts_json() {
         backup_manifest: Box<serde_json::value::RawValue>,
     }
     let contracts_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../internal/testdata/contracts.json");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/contracts.json");
     let raw = fs::read_to_string(contracts_path).unwrap();
     let contracts: Contracts = serde_json::from_str(&raw).unwrap();
     let want: String = contracts
