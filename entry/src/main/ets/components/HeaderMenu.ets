@@ -25,12 +25,47 @@ export interface MenuAnchorOptions {
   bare?: boolean;
 }
 
-/** 由宿主按钮持有、菜单内容也能关掉的 bindMenu 开关（自定义内容里的点击不会自动关菜单）。 */
+const MENU_REOPEN_GUARD_MS = 320;
+
+/** 由宿主按钮持有、菜单内容也能关掉的 bindMenu 开关（自定义内容里的点击不会自动关菜单，且防锚点收起点击立刻重弹）。 */
 @ObservedV2
 export class MenuSwitch {
   @Trace shown: boolean = false;
+  private closing: boolean = false;
+  private closedAt: number = 0;
+
+  open(): void {
+    if (this.shown || this.closing || Date.now() - this.closedAt < MENU_REOPEN_GUARD_MS) {
+      return;
+    }
+    this.shown = true;
+  }
+
+  toggle(): void {
+    if (this.shown) {
+      this.close();
+    } else {
+      this.open();
+    }
+  }
 
   close(): void {
+    if (this.shown) {
+      this.closing = true;
+      this.closedAt = Date.now();
+      this.shown = false;
+    }
+  }
+
+  markClosing(): void {
+    this.closing = true;
+    this.closedAt = Date.now();
+    this.shown = false;
+  }
+
+  markClosed(): void {
+    this.closing = false;
+    this.closedAt = Date.now();
     this.shown = false;
   }
 }
@@ -199,14 +234,19 @@ export struct HeaderMoreButton {
       .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
       .onClick((): void => {
         if (this.available && !this.busy) {
-          this.menuSwitch.shown = true;
+          this.menuSwitch.toggle();
         }
       })
       .bindMenu(this.menuSwitch.shown, this.menu, headerMenuOptions(this.effectiveMotion(), {
         bare: this.bareMenu,
-        onOpenChange: (open: boolean): void => { this.menuOpen = open; },
+        onOpenChange: (open: boolean): void => {
+          this.menuOpen = open;
+          if (!open) {
+            this.menuSwitch.markClosing();
+          }
+        },
         onDisappear: (): void => {
-          this.menuSwitch.shown = false;
+          this.menuSwitch.markClosed();
           this.onMenuDisappear();
         }
       }))

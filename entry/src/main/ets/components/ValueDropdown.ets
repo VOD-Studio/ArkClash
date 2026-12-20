@@ -3,7 +3,7 @@ import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { DelayedBusy } from './DelayedBusy';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, headerMenuCheckMark, VALUE_MENU_WIDTH, valueMenuOptions
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, headerMenuCheckMark, MenuSwitch, VALUE_MENU_WIDTH, valueMenuOptions
 } from './HeaderMenu';
 import { PressRipple, PressRippleState } from './PressRipple';
 import { SymbolIcon } from './SymbolIcon';
@@ -36,6 +36,7 @@ export struct ValueDropdownRow {
   @Param motionEnabled: boolean | undefined = undefined;
   @Event onSelect: (key: string) => void = (): void => {};
   @Local private menuOpen: boolean = false;
+  private menuSwitch: MenuSwitch = new MenuSwitch();
   @Local private pendingKey: string | undefined = undefined;
   @Local private displayedKey: string = '';
   @Local private swapOpacity: number = 1;
@@ -101,13 +102,13 @@ export struct ValueDropdownRow {
     this.clearDismissTimer();
     if (key === this.selectedKey) {
       this.pendingKey = undefined;
-      this.menuOpen = false;
+      this.menuSwitch.close();
       return;
     }
     this.pendingKey = key;
     if (!this.effectiveMotion()) {
       this.displayedKey = key;
-      this.menuOpen = false;
+      this.menuSwitch.close();
       this.pendingKey = undefined;
       this.onSelect(key);
       return;
@@ -118,7 +119,7 @@ export struct ValueDropdownRow {
         return;
       }
       this.queuedSwapKey = key;
-      this.menuOpen = false;
+      this.menuSwitch.close();
       this.onSelect(key);
     }, SELECT_DISMISS_DELAY_MS);
   }
@@ -212,18 +213,22 @@ export struct ValueDropdownRow {
           .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : this.appStyle.palette.surfaceBlock)
           .enabled(this.available)
           .constraintSize({ maxWidth: '52%' })
-          .bindMenu(this.menuOpen, this.DropdownMenu(), valueMenuOptions(this.effectiveMotion(), {
+          .bindMenu(this.menuSwitch.shown, this.DropdownMenu(), valueMenuOptions(this.effectiveMotion(), {
             onOpenChange: (open: boolean): void => {
               this.menuOpen = open;
               if (!open) {
+                this.menuSwitch.markClosing();
                 this.press.fadeOut(this.getUIContext(), false);
               }
             },
-            onDisappear: (): void => { this.handleDisappear(); }
+            onDisappear: (): void => {
+              this.menuSwitch.markClosed();
+              this.handleDisappear();
+            }
           }))
           .onClick((): void => {
             if (this.available && !this.busy) {
-              this.menuOpen = true;
+              this.menuSwitch.toggle();
             }
           })
         }
@@ -248,7 +253,7 @@ export struct ValueDropdownRow {
     })
     .onClick((): void => {
       if (this.available && !this.busy) {
-        this.menuOpen = true;
+        this.menuSwitch.toggle();
       }
     })
   }

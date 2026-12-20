@@ -720,10 +720,10 @@ export struct AddedRulesPage {
       Stack() {
         this.Content()
         Column()
-          // 规则编辑采用底部全屏大抽屉，预设列表同样用大尺寸；删除与对象动作表随内容自适应。
+          // 规则编辑随表单内容自适应高度，避免底部大面积留白；预设列表保持大尺寸。
           .bindSheet($$this.editShown, this.EditorSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.LARGE,
+            height: SheetSize.FIT_CONTENT,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void =>
