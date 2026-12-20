@@ -943,6 +943,36 @@ try {
   assert.equal(suspendedServices.results.github.httpCode, 200, '挂起不锁死自动检测');
   suspendedServices.suspend();
 
+  const singleClick = new DashboardServiceState();
+  singleClick.observe('/unused', 'single-a', true, true, []);
+  const singleGoogle = singleClick.runSingle('google');
+  await flush();
+  const singleGoogleReq = requests.at(-1);
+  assert.equal(singleClick.busy, true);
+  assert.equal(singleClick.bulkBusy, false, '单项点击不让顶部全部检测按钮进入 loading');
+  assert.deepEqual(plain(singleClick.busyIds), ['google']);
+  const singleGithub = singleClick.runSingle('github');
+  await flush();
+  const singleGithubReq = requests.at(-1);
+  assert.equal(singleClick.bulkBusy, false);
+  assert.deepEqual(plain(singleClick.busyIds), ['google', 'github']);
+  respondProbe(singleGoogleReq, {}, 204);
+  await singleGoogle;
+  assert.deepEqual(plain(singleClick.busyIds), ['github']);
+  assert.equal(singleClick.busy, true);
+  const bulkRun = singleClick.run(['google', 'github'], true);
+  await flush();
+  assert.equal(singleGithubReq.destroyed, true, '触发顶部全量检测会中止未完单项任务');
+  respondProbe(singleGithubReq, {}, 200);
+  assert.equal(singleClick.bulkBusy, true);
+  const bulkReqs = requests.slice(-2);
+  respondProbe(bulkReqs[0], {}, 204);
+  respondProbe(bulkReqs[1], {}, 200);
+  await Promise.all([singleGithub, bulkRun]);
+  assert.equal(singleClick.bulkBusy, false);
+  assert.equal(singleClick.busy, false);
+  assert.deepEqual(plain(singleClick.busyIds), []);
+
   const exits = load(path.join(ets, 'client/ExitIp.ets'));
   assert.equal(exits.validExitAddress('2001:db8::1'), true); assert.equal(exits.validExitAddress(':::'), false);
   assert.equal(exits.validExitAddress('999.1.2.3'), false);

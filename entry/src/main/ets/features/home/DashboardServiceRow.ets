@@ -42,7 +42,7 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
     return $r('app.string.dash_probe_busy');
   }
   if (result.controlStatus > 0 || result.failure === 'controller' || result.failure === 'invalidResponse') {
-    return result.failure === 'timeout' ? $r('app.string.dash_probe_timeout') : $r('app.string.dash_probe_failed');
+    return result.failure === 'timeout' ? $r('app.string.dash_service_timeout') : $r('app.string.dash_service_failed');
   }
   switch (result.reachability) {
     case 'reachable': return $r('app.string.dash_service_reachable', result.delay);
@@ -134,7 +134,7 @@ export struct DashboardServiceRow {
   }
 
   private canRun(): boolean {
-    return !this.state.busy && !this.conn.busy && !this.conn.modePending;
+    return !this.state.bulkBusy && !this.checking() && !this.conn.busy && !this.conn.modePending;
   }
 
   private saving(): boolean {
@@ -166,10 +166,8 @@ export struct DashboardServiceRow {
   private statusLabel(): ResourceStr {
     if (this.off()) { return $r('app.string.dash_service_untested'); }
     const result = this.result();
-    // 已有结果时刷新保留旧读数，只用低透明度示意进行中，不先清空再填。
-    const initialChecking = this.checking() && result === undefined;
-    return this.state.failed && result === undefined && !initialChecking ?
-      $r('app.string.dash_probe_failed') : serviceConnectivityLabel(result, initialChecking);
+    return this.state.failed && result === undefined && !this.checking() ?
+      $r('app.string.dash_service_failed') : serviceConnectivityLabel(result, this.checking());
   }
 
   private statusColor(): ResourceColor {
@@ -246,7 +244,7 @@ export struct DashboardServiceRow {
           .margin({ right: 4 })
       } else {
         Stack({ alignContent: Alignment.End }) {
-          if (this.checking() && this.result() === undefined) {
+          if (!this.off() && this.checking()) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
             Text(this.statusLabel())
@@ -256,7 +254,6 @@ export struct DashboardServiceRow {
               .fontWeight(500)
               .fontFeature('"tnum" on')
               .fontColor(this.statusColor())
-              .opacity(!this.off() && this.checking() && this.result() !== undefined ? 0.55 : 1)
               .textAlign(TextAlign.End)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })

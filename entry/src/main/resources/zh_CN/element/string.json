@@ -1118,7 +1118,7 @@
     },
     {
       "name": "dash_service_failed",
-      "value": "检测失败"
+      "value": "失败"
     },
     {
       "name": "dash_service_keep_one",
@@ -1190,7 +1190,7 @@
     },
     {
       "name": "dash_unlock_failed",
-      "value": "解锁检测失败"
+      "value": "失败"
     },
     {
       "name": "dash_unlock_isp",

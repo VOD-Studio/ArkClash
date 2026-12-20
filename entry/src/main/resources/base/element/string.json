@@ -1138,7 +1138,7 @@
     },
     {
       "name": "dash_service_failed",
-      "value": "Check failed"
+      "value": "Failed"
     },
     {
       "name": "dash_service_keep_one",
@@ -1210,7 +1210,7 @@
     },
     {
       "name": "dash_unlock_failed",
-      "value": "Availability check failed"
+      "value": "Failed"
     },
     {
       "name": "dash_unlock_isp",
