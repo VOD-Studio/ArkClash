@@ -83,17 +83,17 @@ const kits = {
   } }
 };
 
-function load(file, selectedSource, overrides = {}) {
+function load(file, selectedSource, overrides = {}, cache = true) {
   const absolute = path.resolve(file);
   const key = `${absolute}:${selectedSource ?? ''}`;
-  if (modules.has(key)) { return modules.get(key).exports; }
+  if (cache && modules.has(key)) { return modules.get(key).exports; }
   const source = selectedSource ?? fs.readFileSync(absolute, 'utf8');
   const compiled = ts.transpileModule(source, {
     fileName: absolute.replace(/\.ets$/, '.ts'),
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;
   const module = { exports: {} };
-  modules.set(key, module);
+  if (cache) { modules.set(key, module); }
   const localRequire = (name) => {
     if (kits[name]) { return kits[name]; }
     if (name === 'yaml') { return require(path.resolve(scriptDir, '../../entry/oh_modules/yaml/dist/index.js')); }
@@ -127,7 +127,7 @@ function componentControl(name, overrides = {}) {
     const decorators = ts.getDecorators(member) ?? [];
     return text.slice(decorators.at(-1)?.end ?? member.getStart(ast), member.end);
   }).join('\n');
-  return load(file, `export class ${name} {\n${members}\n}`, overrides)[name];
+  return load(file, `export class ${name} {\n${members}\n}`, overrides, false)[name];
 }
 
 const store = load(path.join(etsDir, 'shared/profiles/Store.ets'));
@@ -2210,8 +2210,9 @@ test('无详情配置错误不传空参数，中英文文案无多余末尾冒�
 test('配置卡随窗口切换列数，空状态和加载失败始终占满一行，短排序列表只在手机上自适应高度', () => {
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
   const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
   const Page = componentControl('ProfilesPage', {
-    ListSource, PageLoad, windowInsets, qrScanSupported: () => true, appAppearance: testAppearance,
+    ListSource, PageLoad, uiResourceText, windowInsets, qrScanSupported: () => true, appAppearance: testAppearance,
   });
   const page = new Page();
   page.store = { loaded: true, loadError: '', items: [{ id: 'a' }, { id: 'b' }] };
@@ -2377,4 +2378,119 @@ test('analyzeText 统计顶层规则数与 proxy/rule providers 数量', () => {
   assert.equal(summary.rules, 3);
   assert.equal(summary.ruleProviders, 2);
   assert.equal(summary.proxyProviders, 1);
+});
+
+test('配置页失败提示先解析嵌套错误资源为纯文本再传入 %s 占位符', async () => {
+  const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  const makeResource = (key, ...params) => ({ id: -1, params: [key, ...params] });
+  const zhStrings = new Map(
+    JSON.parse(fs.readFileSync(path.resolve(scriptDir, '../../entry/src/main/resources/zh_CN/element/string.json'), 'utf8'))
+      .string.map((entry) => [entry.name, entry.value])
+  );
+  const formatTemplate = (name, ...args) => {
+    let text = zhStrings.get(name);
+    assert.ok(text !== undefined, `missing string resource: ${name}`);
+    for (const arg of args) {
+      assert.equal(typeof arg, 'string', `${name} received non-string format argument`);
+    }
+    text = text.replace(/%([1-9])\$s/g, (_, idx) => String(args[Number(idx) - 1]));
+    let cursor = 0;
+    return text.replace(/%s/g, () => String(args[cursor++]));
+  };
+  const resourceManager = {
+    getStringByNameSync: (name, ...args) => formatTemplate(name, ...args),
+    getStringSync: () => { throw new Error('unexpected numeric id lookup'); }
+  };
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: makeResource }, false);
+  const Page = componentControl('ProfilesPage', {
+    ListSource,
+    PageLoad,
+    uiResourceText,
+    describeError,
+    qrScanSupported: () => true,
+    $r: makeResource,
+    appAppearance: testAppearance,
+    windowInsets,
+    setInterval: () => 1,
+    clearInterval: () => {},
+  });
+  const toasts = [];
+  const uiContext = {
+    getHostContext: () => ({ resourceManager, config: { language: 'zh_CN' } }),
+    getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) })
+  };
+  const page = new Page();
+  page.getUIContext = () => uiContext;
+  page.store = {
+    applyError: '',
+    importLocal: async () => 'http:502',
+    select: async () => 'network',
+    update: async () => 'invalid_yaml:12:4',
+    updateAll: async () => ({ failures: [{ id: 'p1', name: '订阅A', error: 'timeout' }] }),
+  };
+  page.clockVisible(true);
+
+  await page.importLocal();
+  await page.select({ id: 'p1' });
+  await page.update({ id: 'p1' });
+  await page.updateAll();
+
+  assert.equal(toasts.length, 4);
+  const rendered = toasts.map((res) => uiResourceText(uiContext, res));
+  assert.equal(rendered[0], '导入失败：服务器返回 502');
+  assert.equal(rendered[1], '切换失败：网络错误');
+  assert.equal(rendered[2], '下载失败：YAML 语法错误（第 12 行，第 4 列）');
+  assert.equal(rendered[3], '订阅A 更新失败：下载超时，请检查网络后重试。');
+  for (const text of rendered) {
+    assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
+  }
+});
+
+test('脚本错误位置与已保存应用失败提示不嵌套 Resource 且无字面 %s', () => {
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  const makeResource = (key, ...params) => ({ id: -1, params: [key, ...params] });
+  const zhStrings = new Map(
+    JSON.parse(fs.readFileSync(path.resolve(scriptDir, '../../entry/src/main/resources/zh_CN/element/string.json'), 'utf8'))
+      .string.map((entry) => [entry.name, entry.value])
+  );
+  const formatTemplate = (name, ...args) => {
+    let text = zhStrings.get(name);
+    assert.ok(text !== undefined, `missing string resource: ${name}`);
+    for (const arg of args) {
+      assert.equal(typeof arg, 'string', `${name} received non-string format argument`);
+    }
+    text = text.replace(/%([1-9])\$s/g, (_, idx) => String(args[Number(idx) - 1]));
+    let cursor = 0;
+    return text.replace(/%s/g, () => String(args[cursor++]));
+  };
+  const resourceManager = {
+    getStringByNameSync: (name, ...args) => formatTemplate(name, ...args),
+    getStringSync: () => { throw new Error('unexpected numeric id lookup'); }
+  };
+  const uiContext = { getHostContext: () => ({ resourceManager, config: { language: 'zh_CN' } }) };
+  const scriptMessagesPath = path.join(featureDir, 'ScriptMessages.ets');
+  const scriptMessagesSource = fs.readFileSync(scriptMessagesPath, 'utf8')
+    .replace("import { describeError } from './ProfileErrors';", '');
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: makeResource }, false);
+  const { configScriptError, configScriptApplyError } = load(
+    scriptMessagesPath,
+    scriptMessagesSource,
+    { $r: makeResource, describeError },
+    false
+  );
+
+  const posText = uiResourceText(uiContext, configScriptError(uiContext, new Error('script_syntax:12:5')));
+  const applyPosText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('script_syntax:12:5')));
+  const applyHttpText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('http:502')));
+  const applyYamlText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('invalid_yaml:8:3')));
+
+  assert.equal(posText, 'JavaScript 语法错误（第 12 行，第 5 列）');
+  assert.equal(applyPosText, '已保存，应用失败：JavaScript 语法错误（第 12 行，第 5 列）');
+  assert.equal(applyHttpText, '已保存，应用失败：服务器返回 502');
+  assert.equal(applyYamlText, '已保存，应用失败：YAML 语法错误（第 8 行，第 3 列）');
+  for (const text of [posText, applyPosText, applyHttpText, applyYamlText]) {
+    assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
+  }
 });

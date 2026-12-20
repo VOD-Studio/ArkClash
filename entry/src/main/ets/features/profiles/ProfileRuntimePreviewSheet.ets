@@ -70,7 +70,7 @@ export struct ProfileRuntimePreviewSheet {
       if (isPreviewHostUnavailable(error as Object)) {
         this.hostUnavailable = true;
       } else {
-        this.failureText = configScriptError(error as Object);
+        this.failureText = configScriptError(this.getUIContext(), error as Object);
       }
     } finally {
       if (this.mounted && this.guard.accepts(token, target)) {

@@ -4,8 +4,8 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { qrScanSupported, readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
 import { EmptyState } from '../../components/EmptyState';
-import { uiResourceText } from '../../components/ResourceText';
 import { ListSource } from '../../components/ListSource';
+import { uiResourceText } from '../../components/ResourceText';
 import { PageLoad } from '../../components/PageLoad';
 import {
   PrimaryButton, SecondaryButton, SETTLE_SPRING, SheetOptionCard, SheetOptionItem, SheetTitleBar

@@ -17,7 +17,7 @@ import { ConfigScript, ConfigScriptsSnapshot, emptyConfigScripts, readConfigScri
   readScriptText, removeConfigScript, reorderConfigScripts, saveConfigScript } from '../../shared/profiles/Scripts';
 import { readListAsync } from '../../shared/profiles/Store';
 import { pickDocumentFile, documentFileName } from '../../client/DocumentPicker';
-import { configScriptError } from './ScriptMessages';
+import { configScriptApplyError, configScriptError } from './ScriptMessages';
 import { ScriptDeleteSheet } from './ScriptDeleteSheet';
 import { ScriptRow } from './ScriptRow';
 import { ScriptsEmpty } from './ScriptsEmpty';
@@ -190,13 +190,14 @@ export struct ScriptsPage {
   private async importFile(): Promise<void> {
     if (this.busy) { return; }
     this.busy = true;
+    const uiContext = this.getUIContext();
     try {
       const uri = await pickDocumentFile(this.context);
       if (uri === undefined) { return; }
       const source = await readScriptText(uri);
       this.accept(await saveConfigScript(this.context.filesDir, undefined, documentFileName(uri), source, '', true), true);
       this.toast($r('app.string.script_saved'));
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
     finally { this.busy = false; }
   }
 
@@ -224,6 +225,7 @@ export struct ScriptsPage {
     this.busy = true;
     this.activeScript = item?.id ?? '';
     this.urlIssue = '';
+    const uiContext = this.getUIContext();
     try {
       const store = await fetchConfigScript(this.context, url.trim(), item);
       this.accept(store, true);
@@ -232,16 +234,17 @@ export struct ScriptsPage {
         try {
           const applied = await applyConfigScript(this.context.filesDir, store, '', item.id);
           this.toast(applied ? $r('app.string.script_applied') : $r('app.string.script_synced'));
-        } catch (error) { this.toast($r('app.string.script_saved_apply_error', configScriptError(error as Object))); }
+        } catch (error) { this.toast(configScriptApplyError(uiContext, error as Object)); }
       } else { this.toast($r('app.string.script_saved')); }
     } catch (error) {
-      if (this.urlShown) { this.urlIssue = configScriptError(error as Object); }
-      else { this.toast(configScriptError(error as Object)); }
+      if (this.urlShown) { this.urlIssue = configScriptError(uiContext, error as Object); }
+      else { this.toast(configScriptError(uiContext, error as Object)); }
     } finally { this.busy = false; this.activeScript = ''; }
   }
 
   private async openDelete(item: ConfigScript): Promise<void> {
     if (this.busy) { return; }
+    const uiContext = this.getUIContext();
     try {
       // 打开时取一次快照：哪些配置还在用这个脚本。
       const store = await readConfigScripts(this.context.filesDir);
@@ -250,18 +253,19 @@ export struct ScriptsPage {
         binding.profile === profile.id && binding.scriptId === item.id)).map((profile): string => profile.name).join('、');
       this.toDelete = item;
       this.deleteShown = true;
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
   }
 
   private async remove(): Promise<void> {
     const item = this.toDelete;
     if (item === undefined || this.busy) { return; }
     this.busy = true;
+    const uiContext = this.getUIContext();
     try {
       this.accept(await removeConfigScript(this.context.filesDir, item), true);
       this.deleteShown = false;
       this.toast($r('app.string.script_deleted'));
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
     finally { this.busy = false; }
   }
 
@@ -274,11 +278,12 @@ export struct ScriptsPage {
     this.firstId = order[0]?.key ?? '';
     this.lastId = order[order.length - 1]?.key ?? '';
     this.busy = true;
+    const uiContext = this.getUIContext();
     try { this.accept(await reorderConfigScripts(this.context.filesDir, scripts[from], scripts[to]), true); }
     catch (error) {
       // 没存上就按原顺序挪回去。
       this.accept(this.snapshot, true);
-      this.toast(configScriptError(error as Object));
+      this.toast(configScriptError(uiContext, error as Object));
     }
     finally { this.busy = false; }
   }

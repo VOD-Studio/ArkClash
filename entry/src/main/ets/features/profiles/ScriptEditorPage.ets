@@ -9,7 +9,7 @@ import { SourceCodeEditor, SourceCodeEditorController } from '../../components/S
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ConfigScript, readConfigScripts, saveConfigScript, SCRIPT_TEMPLATE } from '../../shared/profiles/Scripts';
-import { configScriptError } from './ScriptMessages';
+import { configScriptApplyError, configScriptError } from './ScriptMessages';
 
 @ComponentV2
 export struct ScriptEditorPage {
@@ -64,7 +64,7 @@ export struct ScriptEditorPage {
       this.scriptName = this.record?.name ?? '';
       if (this.mounted) { this.loaded = true; }
     } catch (error) {
-      if (this.mounted) { this.failure = configScriptError(error as Object); this.loadFailed = true; }
+      if (this.mounted) { this.failure = configScriptError(this.getUIContext(), error as Object); this.loadFailed = true; }
     }
   }
 
@@ -88,6 +88,7 @@ export struct ScriptEditorPage {
     if (this.scriptName.trim() === '') { this.editName(true); return; }
     this.saving = true;
     this.failure = '';
+    const uiContext = this.getUIContext();
     try {
       const source = await this.editorController.readText();
       const store = await saveConfigScript(this.context.filesDir, this.record, this.scriptName, source,
@@ -99,13 +100,13 @@ export struct ScriptEditorPage {
             feedback = $r('app.string.script_applied');
           }
         } catch (error) {
-          feedback = $r('app.string.script_saved_apply_error', configScriptError(error as Object));
+          feedback = configScriptApplyError(uiContext, error as Object);
         }
       }
       this.toast(feedback);
       this.close();
     } catch (error) {
-      this.failure = configScriptError(error as Object);
+      this.failure = configScriptError(uiContext, error as Object);
       this.toast(this.failure);
     } finally { this.saving = false; }
   }
