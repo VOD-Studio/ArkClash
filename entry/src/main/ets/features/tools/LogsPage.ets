@@ -14,7 +14,10 @@ import {
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, headerMenuCheckMark, HeaderMoreButton, MenuSwitch, VALUE_MENU_WIDTH
+} from '../../components/HeaderMenu';
+import { menuIcon } from '../../components/MenuIcon';
 import { TieredMenu, TieredOption, TieredRow } from '../../components/TieredMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { EmptyState } from '../../components/EmptyState';
@@ -34,7 +37,6 @@ import { appEventRecords } from './LogEvents';
 import { LogHistory, LogListRow } from './LogHistory';
 import { logCopyText, logLevelLabel, logSummaryLabel } from './LogLabels';
 import { logLevelLetter, LogRecordDetails, LogRecordItem } from './LogRecordView';
-import { RecordActionMenu, RecordMenuOption, RecordMenuState } from './RecordFilters';
 import { RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport } from './RecordList';
 
 const LOG_SEGMENT_LEVELS: string[] = ['', 'error', 'warning', 'info'];
@@ -84,7 +86,6 @@ export struct LogsPage {
   @Local private recordCount: number = 0;
   @Local private logView: LogView = 'core';
   @Local private eventsLoaded: boolean = false;
-  @Local private menuState: RecordMenuState = new RecordMenuState();
   private socket?: ControllerSocket;
   private boot: string = '';
   private session: string = '';
@@ -322,20 +323,29 @@ export struct LogsPage {
     });
   }
 
-  private openViewMenu(): void {
-    if (!this.active || this.detailsShown || this.detailOpen || this.actionsShown ||
-      this.actionOpen || this.exportShown || this.exportOpen || this.menuState.shown) {
-      return;
+  @Builder
+  ViewMenu() {
+    Menu() {
+      MenuItem({
+        content: $r('app.string.logs_view_core'),
+        startIcon: menuIcon($r('sys.symbol.doc_plaintext')),
+        symbolEndIcon: headerMenuCheckMark(this.logView === 'core', this.appStyle.palette.brand)
+      })
+        .contentFontColor(this.logView === 'core' ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+        .accessibilitySelected(this.logView === 'core')
+        .onClick((): void => { this.selectView('core'); })
+      MenuItem({
+        content: $r('app.string.logs_view_events'),
+        startIcon: menuIcon($r('sys.symbol.list_bullet')),
+        symbolEndIcon: headerMenuCheckMark(this.logView === 'events', this.appStyle.palette.brand)
+      })
+        .contentFontColor(this.logView === 'events' ? this.appStyle.palette.brand : $r('sys.color.font_primary'))
+        .accessibilitySelected(this.logView === 'events')
+        .onClick((): void => { this.selectView('events'); })
     }
-    const choices: RecordMenuOption[] = [
-      { key: 'core', title: $r('app.string.logs_view_core') },
-      { key: 'events', title: $r('app.string.logs_view_events') }
-    ];
-    this.menuState.open($r('app.string.logs_view_menu'), choices, (choice: string): void => {
-      if (choice === 'core' || choice === 'events') {
-        this.selectView(choice as LogView);
-      }
-    });
+    .font(HEADER_MENU_FONT)
+    .width(VALUE_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   private selectView(next: LogView): void {
@@ -611,7 +621,7 @@ export struct LogsPage {
 
   // 导出会离开应用沙箱，每次由用户明确选择是否脱敏，不跟随屏幕显示的开关（ADR-0047）。
   private openExportMenu(): void {
-    if (!this.active || this.isExporting || this.menuState.shown || this.detailsShown || this.detailOpen ||
+    if (!this.active || this.isExporting || this.detailsShown || this.detailOpen ||
       this.actionsShown || this.actionOpen || this.exportShown || this.exportOpen) {
       return;
     }
@@ -745,7 +755,11 @@ export struct LogsPage {
 
   @Builder
   Header() {
-    DestinationTitle({ titleText: this.viewTitle, selectable: true, onSelect: (): void => { this.openViewMenu(); } })
+    DestinationTitle({
+      titleText: this.viewTitle,
+      hasMenu: true,
+      menu: (): void => { this.ViewMenu(); }
+    })
   }
 
   private searchAvailable(): boolean {
@@ -1035,7 +1049,6 @@ export struct LogsPage {
         .layoutWeight(1)
         .width('100%')
 
-        RecordActionMenu({ menuState: this.menuState })
         Column().bindSheet($$this.exportShown, this.ExportSheetContent, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,

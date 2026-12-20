@@ -1,3 +1,4 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -59,7 +60,6 @@ export struct ProfilesPage {
   @Local sortShown: boolean = false;
   @Local private sortDirty: boolean = false;
   @Local private sortSaving: boolean = false;
-  @Local private sortDiscardRequested: boolean = false;
   @Local resultShown: boolean = false;
   @Local result: ProfileBatchResult | undefined = undefined;
   @Local removeShown: boolean = false;
@@ -186,7 +186,6 @@ export struct ProfilesPage {
         action: (): void => {
           this.sortDirty = false;
           this.sortSaving = false;
-          this.sortDiscardRequested = false;
           this.sortShown = true;
         } } });
     }
@@ -471,24 +470,24 @@ export struct ProfilesPage {
     }, onBusy: (busy: boolean): void => { this.adding = busy; },
       onClose: (): void => { if (!this.adding) { this.addShown = false; } } })
   }
-  private settleSort(apply: () => void): void {
-    if (!this.reduceMotion) {
-      this.getUIContext().animateTo({
-        curve: SETTLE_SPRING, expectedFrameRateRange: INTERACTIVE_FRAME_RATE
-      }, apply);
-    } else {
-      apply();
-    }
-  }
-
   private requestSortDismiss(dismiss: () => void): void {
     if (this.sortSaving) {
       return;
     }
     if (this.sortDirty) {
-      if (!this.sortDiscardRequested) {
-        this.settleSort((): void => { this.sortDiscardRequested = true; });
-      }
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.profile_unsaved_message'),
+        actions: [{ label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.profile_keep_editing'),
+        onDidDisappear: (): void => {
+          if (discard) {
+            this.sortDirty = false;
+            dismiss();
+          }
+        }
+      });
       return;
     }
     dismiss();
@@ -500,23 +499,11 @@ export struct ProfilesPage {
       store: this.store,
       motion: !this.reduceMotion,
       compact: this.compactSort(),
-      discardRequested: this.sortDiscardRequested,
       onDirtyChange: (dirty: boolean): void => { this.sortDirty = dirty; },
       onSavingChange: (saving: boolean): void => { this.sortSaving = saving; },
-      onResume: (): void => {
-        if (this.sortDiscardRequested) {
-          this.settleSort((): void => { this.sortDiscardRequested = false; });
-        }
-      },
-      onDiscard: (): void => {
-        this.sortDirty = false;
-        this.sortDiscardRequested = false;
-        this.sortShown = false;
-      },
       onSaved: (): void => {
         this.sortDirty = false;
         this.sortSaving = false;
-        this.sortDiscardRequested = false;
         this.sortShown = false;
       },
       onCancel: (): void => this.requestSortDismiss((): void => { this.sortShown = false; })
@@ -585,7 +572,6 @@ export struct ProfilesPage {
           onDisappear: (): void => {
             this.sortDirty = false;
             this.sortSaving = false;
-            this.sortDiscardRequested = false;
           }
         }, true))
       }

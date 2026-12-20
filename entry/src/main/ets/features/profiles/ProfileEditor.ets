@@ -1,6 +1,7 @@
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { UIContext } from '@kit.ArkUI';
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { formatBytes, formatDateTime } from '../../components/Format';
 import { SheetIconButton } from '../../components/SheetParts';
 import {
@@ -29,15 +30,14 @@ export function confirmProfileEditorDismiss(context: UIContext, draft: ProfileDr
   if (draft.saving) { return; }
   if (!draft.dirty()) { dismiss(); return; }
   let choice: 'save' | 'discard' | undefined = undefined;
-  context.showActionSheet({
-    title: $r('app.string.profile_unsaved_title'), message: $r('app.string.profile_unsaved_message'),
-    alignment: DialogAlignment.Bottom, systemMaterial: appAppearance.sheetMaterial(), autoCancel: true,
-    sheets: [
-      { title: $r('app.string.action_save'), action: (): void => { choice = 'save'; } },
-      { title: $r('app.string.profile_discard'), action: (): void => { choice = 'discard'; } }
+  showConfirmSheet(context, {
+    title: $r('app.string.profile_unsaved_title'),
+    message: $r('app.string.profile_unsaved_message'),
+    actions: [
+      { label: $r('app.string.action_save'), role: 'primary', action: (): void => { choice = 'save'; } },
+      { label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { choice = 'discard'; } }
     ],
-    confirm: { value: $r('app.string.profile_keep_editing'), defaultFocus: true, action: (): void => {} },
-    onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+    cancelLabel: $r('app.string.profile_keep_editing'),
     onDidDisappear: (): void => {
       if (choice === 'discard') { dismiss(); }
       if (choice === 'save') {
@@ -195,15 +195,14 @@ export struct ProfileEditor {
     if (this.validating) { return; }
     if (!this.sourceDirty && this.sourceText === this.sourceOriginal) { dismiss(); return; }
     let choice: 'save' | 'discard' | undefined = undefined;
-    this.getUIContext().showActionSheet({
-      title: $r('app.string.profile_unsaved_title'), message: $r('app.string.profile_unsaved_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [
-        { title: $r('app.string.action_save'), action: (): void => { choice = 'save'; } },
-        { title: $r('app.string.profile_discard'), action: (): void => { choice = 'discard'; } }
+    showConfirmSheet(this.getUIContext(), {
+      title: $r('app.string.profile_unsaved_title'),
+      message: $r('app.string.profile_unsaved_message'),
+      actions: [
+        { label: $r('app.string.action_save'), role: 'primary', action: (): void => { choice = 'save'; } },
+        { label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { choice = 'discard'; } }
       ],
-      confirm: { value: $r('app.string.profile_keep_editing'), defaultFocus: true, action: (): void => {} },
-      onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+      cancelLabel: $r('app.string.profile_keep_editing'),
       onDidDisappear: (): void => {
         if (choice === 'discard') { dismiss(); }
         if (choice === 'save') {
@@ -253,17 +252,15 @@ export struct ProfileEditor {
         resolve(disabled);
       };
       this.cancelAutoUpdateChoice = (): void => finish(undefined);
-      this.getUIContext().showActionSheet({
-        title: $r('app.string.profile_source_title'), message: $r('app.string.profile_manual_auto_update'),
-        alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-        sheets: [
-          { title: $r('app.string.profile_keep_auto_update'), action: (): void => finish(false) },
-          { title: $r('app.string.profile_disable_auto_update'), action: (): void => finish(true) }
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.profile_source_title'),
+        message: $r('app.string.profile_manual_auto_update'),
+        actions: [
+          { label: $r('app.string.profile_keep_auto_update'), role: 'primary', action: (): void => finish(false) },
+          { label: $r('app.string.profile_disable_auto_update'), role: 'normal', action: (): void => finish(true) }
         ],
-        confirm: { value: $r('app.string.action_cancel'), defaultFocus: true,
-          action: (): void => finish(undefined) },
-        cancel: (): void => finish(undefined),
-        onWillDismiss: (action: DismissDialogAction): void => { finish(undefined); action.dismiss(); },
+        cancelLabel: $r('app.string.action_cancel'),
+        onCancel: (): void => finish(undefined),
         onDidDisappear: (): void => finish(undefined)
       });
     });

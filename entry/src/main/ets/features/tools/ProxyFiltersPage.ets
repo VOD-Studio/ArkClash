@@ -3,7 +3,7 @@ import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { checkProxyFilter } from '../../client/ProxyFilterValidation';
-import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader, showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
@@ -11,8 +11,8 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { PageLoad } from '../../components/PageLoad';
 import { KeyedListSource } from '../../components/KeyedListSource';
-import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton, SheetTitleBar } from '../../components/SheetParts';
+import { HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
   ProxyFilterPreset, ProxyFilterSnapshot, readProxyFilters, searchProxyFilters
@@ -48,7 +48,6 @@ export struct ProxyFiltersPage {
   @Local private lastId: string = '';
   @Local private sheetShown: boolean = false;
   @Local private deleting: boolean = false;
-  @Local private discardRequested: boolean = false;
   @Local private editing: ProxyFilterPreset | undefined = undefined;
   @Local private labelDraft: string = '';
   @Local private expressionDraft: string = '';
@@ -144,7 +143,6 @@ export struct ProxyFiltersPage {
     this.expressionDraft = preset?.expression ?? '';
     this.deleting = false;
     this.issue = '';
-    this.discardRequested = false;
     this.sheetShown = true;
   }
 
@@ -152,7 +150,14 @@ export struct ProxyFiltersPage {
     if (this.saving) { return; }
     if (!this.deleting && (this.labelDraft !== (this.editing?.label ?? '') ||
       this.expressionDraft !== (this.editing?.expression ?? ''))) {
-      this.discardRequested = !this.discardRequested;
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.added_rules_unsaved'),
+        actions: [{ label: $r('app.string.added_rules_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.added_rules_resume'),
+        onDidDisappear: (): void => { if (discard) { dismiss(); } }
+      });
       return;
     }
     dismiss();
@@ -400,43 +405,27 @@ export struct ProxyFiltersPage {
           Text(this.issue).fontSize(14).fontColor($r('app.color.status_error')).width('100%')
         }
       }
-      if (this.discardRequested && !this.deleting) {
-        Text($r('app.string.added_rules_unsaved'))
-          .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
-        Row({ space: 10 }) {
-          SecondaryButton({
-            label: $r('app.string.added_rules_resume'),
-            onPress: (): void => { this.discardRequested = false; }
-          }).layoutWeight(1)
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.action_cancel'),
+          onPress: (): void => { if (!this.saving) { this.closeSheet((): void => { this.sheetShown = false; }); } }
+        }).layoutWeight(1)
+        if (this.deleting) {
           PrimaryButton({
-            label: $r('app.string.added_rules_discard'),
+            label: $r('app.string.action_delete'),
+            busyLabel: $r('app.string.action_delete'),
             danger: true,
-            onPress: (): void => { this.sheetShown = false; }
+            busy: this.saving,
+            onPress: (): void => { this.deleteSelected(); }
           }).layoutWeight(1)
-        }.width('100%')
-      } else {
-        Row({ space: 10 }) {
-          SecondaryButton({
-            label: $r('app.string.action_cancel'),
-            onPress: (): void => { if (!this.saving) { this.closeSheet((): void => { this.sheetShown = false; }); } }
+        } else {
+          PrimaryButton({
+            label: $r('app.string.action_save'),
+            busy: this.saving,
+            onPress: (): void => { this.saveEditor(); }
           }).layoutWeight(1)
-          if (this.deleting) {
-            PrimaryButton({
-              label: $r('app.string.action_delete'),
-              busyLabel: $r('app.string.action_delete'),
-              danger: true,
-              busy: this.saving,
-              onPress: (): void => { this.deleteSelected(); }
-            }).layoutWeight(1)
-          } else {
-            PrimaryButton({
-              label: $r('app.string.action_save'),
-              busy: this.saving,
-              onPress: (): void => { this.saveEditor(); }
-            }).layoutWeight(1)
-          }
-        }.width('100%')
-      }
+        }
+      }.width('100%')
     }
     .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
@@ -528,11 +517,14 @@ struct ProxyFilterHeaderButton {
   @Event onPress: () => void = (): void => {};
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-    }
-    .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
+    SheetIconButton({
+      icon: this.icon,
+      iconSize: HEADER_ICON_SIZE,
+      iconColor: $r('sys.color.font_primary'),
+      label: this.label,
+      available: this.available,
+      onPress: (): void => this.onPress()
+    })
   }
 }
 

@@ -1,3 +1,4 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
@@ -323,12 +324,11 @@ export struct ResourcesPage {
     const generation = this.generation;
     let discard = false;
     this.actionOpen = true;
-    this.getUIContext().showActionSheet({
-      title: $r('app.string.geo_unsaved_title'), message: $r('app.string.geo_unsaved_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [{ title: $r('app.string.geo_discard'), action: (): void => { discard = true; } }],
-      confirm: { value: $r('app.string.geo_keep_editing'), defaultFocus: true, action: (): void => {} },
-      onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+    showConfirmSheet(this.getUIContext(), {
+      title: $r('app.string.geo_unsaved_title'),
+      message: $r('app.string.geo_unsaved_message'),
+      actions: [{ label: $r('app.string.geo_discard'), role: 'danger', action: (): void => { discard = true; } }],
+      cancelLabel: $r('app.string.geo_keep_editing'),
       onDidDisappear: (): void => {
         this.actionOpen = false;
         if (discard && this.isCurrent(generation)) { dismiss(); }
@@ -408,11 +408,11 @@ export struct ResourcesPage {
     const generation = this.generation;
     let reset = false;
     this.actionOpen = true;
-    this.getUIContext().showActionSheet({
-      title: $r('app.string.geo_reset_settings'), message: $r('app.string.geo_reset_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [{ title: $r('app.string.geo_reset_settings'), action: (): void => { reset = true; } }],
-      confirm: { value: $r('app.string.action_cancel'), defaultFocus: true, action: (): void => {} },
+    showConfirmSheet(this.getUIContext(), {
+      title: $r('app.string.geo_reset_settings'),
+      message: $r('app.string.geo_reset_message'),
+      actions: [{ label: $r('app.string.geo_reset_settings'), role: 'danger', action: (): void => { reset = true; } }],
+      cancelLabel: $r('app.string.action_cancel'),
       onDidDisappear: (): void => {
         this.actionOpen = false;
         if (reset && this.isCurrent(generation)) { this.resetSettings(); }

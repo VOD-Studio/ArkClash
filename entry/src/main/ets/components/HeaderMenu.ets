@@ -81,7 +81,8 @@ export function valueMenuOptions(motionEnabled?: boolean, options?: MenuAnchorOp
     centerX: options?.centerX ?? '90%',
     centerY: options?.centerY,
     onOpenChange: options?.onOpenChange,
-    onDisappear: options?.onDisappear
+    onDisappear: options?.onDisappear,
+    bare: options?.bare
   });
 }
 

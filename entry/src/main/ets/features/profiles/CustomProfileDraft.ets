@@ -1,5 +1,5 @@
 import { UIContext } from '@kit.ArkUI';
-import { appAppearance } from '../../components/AppearanceState';
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { ProfileItem } from './ProfileModels';
 
 @ObservedV2
@@ -27,12 +27,11 @@ export function confirmCustomDismiss(context: UIContext, draft: CustomProfileDra
   if (draft?.busy === true) { return; }
   if (draft?.dirty() !== true) { dismiss(); return; }
   let discard = false;
-  context.showActionSheet({
-    title: $r('app.string.custom_discard_title'), message: $r('app.string.profile_unsaved_message'),
-    alignment: DialogAlignment.Bottom, systemMaterial: appAppearance.sheetMaterial(),
-    sheets: [{ title: $r('app.string.profile_discard'), action: (): void => { discard = true; } }],
-    confirm: { value: $r('app.string.profile_keep_editing'), defaultFocus: true, action: (): void => {} },
-    onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+  showConfirmSheet(context, {
+    title: $r('app.string.custom_discard_title'),
+    message: $r('app.string.profile_unsaved_message'),
+    actions: [{ label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { discard = true; } }],
+    cancelLabel: $r('app.string.profile_keep_editing'),
     onDidDisappear: (): void => { if (discard) { dismiss(); } }
   });
 }

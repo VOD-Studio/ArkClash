@@ -8,7 +8,7 @@ import {
   validAddedRule, validExitName
 } from '../../client/AddedRules';
 import { readRuleSets, RuleSetItem } from '../../client/RuleSets';
-import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader, showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import {
@@ -19,7 +19,8 @@ import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { PageLoad } from '../../components/PageLoad';
-import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
+import { SheetIconButton } from '../../components/SheetParts';
+import { HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { AddedRuleDraft, AddedRuleEditor } from './AddedRuleEditor';
 import { AddedRuleDeleteSheet, RULE_DELETE_PREVIEW_LIMIT, RuleDeletePreview } from './AddedRuleDeleteSheet';
 import { AddedRulePresets } from './AddedRulePresets';
@@ -100,7 +101,6 @@ export struct AddedRulesPage {
   @Local private deleteShown: boolean = false;
   @Local private deletePreviews: RuleDeletePreview[] = [];
   @Local private deleteTotal: number = 0;
-  @Local private discardRequested: boolean = false;
   @Local private editIssue: ResourceStr = '';
   @Local private ruleSets: RuleSetItem[] = cachedAddedRuleSets ?? [];
   @Local private actionRule?: AddedRule;
@@ -208,7 +208,6 @@ export struct AddedRulesPage {
     this.editFromSource = target;
     this.draft = new AddedRuleDraft(addedRuleFromTarget(target));
     this.editIssue = '';
-    this.discardRequested = false;
     this.editShown = true;
   }
 
@@ -220,7 +219,6 @@ export struct AddedRulesPage {
     this.editFromSource = '';
     this.draft = new AddedRuleDraft(rule ?? newAddedRule('DOMAIN-SUFFIX'));
     this.editIssue = '';
-    this.discardRequested = false;
     this.editShown = true;
   }
 
@@ -323,7 +321,14 @@ export struct AddedRulesPage {
       return;
     }
     if (this.draft?.dirty() === true) {
-      this.discardRequested = true;
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.added_rules_unsaved'),
+        actions: [{ label: $r('app.string.added_rules_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.added_rules_resume'),
+        onDidDisappear: (): void => { if (discard) { dismiss(); } }
+      });
     } else {
       dismiss();
     }
@@ -655,13 +660,11 @@ export struct AddedRulesPage {
     if (this.draft !== undefined) {
       AddedRuleEditor({
         draft: this.draft, editing: this.editingExisting, saving: this.saving, issue: this.editIssue,
-        discardRequested: this.discardRequested, ruleSets: this.ruleSets, motion: !this.reduceMotion,
+        ruleSets: this.ruleSets, motion: !this.reduceMotion,
         fromSource: this.editFromSource,
         knownExits: namedExits(this.settings.rules.concat(this.standard().rules)),
         onSave: (): void => this.saveDraft(), onChange: (): void => { this.editIssue = ''; },
-        onCancel: (): void => this.requestCloseEditor((): void => { this.editShown = false; }),
-        onResume: (): void => { this.discardRequested = false; },
-        onDiscard: (): void => { this.editShown = false; }
+        onCancel: (): void => this.requestCloseEditor((): void => { this.editShown = false; })
       })
     }
   }
@@ -755,21 +758,20 @@ export struct AddedRulesPage {
 
 @ComponentV2
 struct AddedRuleHeaderButton {
-  @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require icon: Resource;
   @Param @Require label: Resource;
   @Param available: boolean = true;
   @Event onPress: () => void = (): void => {};
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-    }
-    .attributeModifier(HEADER_ACTION)
-    .systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText(this.label)
-    .enabled(this.available)
-    .onClick((): void => this.onPress())
+    SheetIconButton({
+      icon: this.icon,
+      iconSize: HEADER_ICON_SIZE,
+      iconColor: $r('sys.color.font_primary'),
+      label: this.label,
+      available: this.available,
+      onPress: (): void => this.onPress()
+    })
   }
 }
 

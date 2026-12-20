@@ -1,5 +1,5 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition,
+import { ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, sectionTransition,
   SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TILE_SIZE, SheetHeader } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -34,12 +34,9 @@ export struct ScriptUrlSheet {
   @Param scriptName: string = '';
   @Param busy: boolean = false;
   @Param issue: ResourceStr = '';
-  @Param discardRequested: boolean = false;
   @Param motion: boolean = true;
   @Event onSubmit: () => void = (): void => {};
   @Event onClose: () => void = (): void => {};
-  @Event onResume: () => void = (): void => {};
-  @Event onDiscard: () => void = (): void => {};
   @Event onChange: () => void = (): void => {};
   @Local private entered: boolean = false;
 
@@ -56,7 +53,7 @@ export struct ScriptUrlSheet {
   }
 
   private submit(): void {
-    if (this.ready() && !this.busy && !this.discardRequested) {
+    if (this.ready() && !this.busy) {
       this.onSubmit();
     }
   }
@@ -109,33 +106,12 @@ export struct ScriptUrlSheet {
 
   @Builder
   Actions() {
-    // 两套操作叠在同一格里交替出现，切换时不会先把高度撑成两份。
-    Stack({ alignContent: Alignment.Bottom }) {
-      if (this.discardRequested) {
-        Column({ space: 12 }) {
-          NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: $r('app.string.added_rules_unsaved') })
-          Row({ space: 10 }) {
-            SecondaryButton({ label: $r('app.string.added_rules_resume'), onPress: (): void => this.onResume() })
-              .layoutWeight(1)
-            SecondaryButton({ label: $r('app.string.added_rules_discard'), danger: true,
-              onPress: (): void => this.onDiscard() })
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      } else {
-        Column() {
-          PrimaryButton({
-            label: this.editing() ? $r('app.string.script_sync') : $r('app.string.script_import'),
-            busyLabel: this.editing() ? $r('app.string.script_syncing') : $r('app.string.script_importing'),
-            busy: this.busy, available: this.ready(), onPress: (): void => this.submit()
-          })
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      }
+    Column() {
+      PrimaryButton({
+        label: this.editing() ? $r('app.string.script_sync') : $r('app.string.script_import'),
+        busyLabel: this.editing() ? $r('app.string.script_syncing') : $r('app.string.script_importing'),
+        busy: this.busy, available: this.ready(), onPress: (): void => this.submit()
+      })
     }
     .width('100%')
   }

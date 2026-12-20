@@ -3,10 +3,12 @@ import { AddedRule, ADDED_RULE_KINDS, ADDED_RULE_TARGETS, addedRuleHasParams } f
 import { RuleSetItem } from '../../client/RuleSets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, headerMenuCheckMark, VALUE_MENU_WIDTH, valueMenuOptions
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, headerMenuCheckMark, MenuSwitch, VALUE_MENU_WIDTH,
+  valueMenuOptions
 } from '../../components/HeaderMenu';
+import { TieredMenu, TieredOption, TieredRow } from '../../components/TieredMenu';
 import { PAGE_GUTTER } from '../../components/Theme';
-import { ChoiceChip, ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition,
+import { ChoiceChip, ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, sectionTransition,
   SETTLE_SPRING, SHEET_CARD_RADIUS, SHEET_ROW_HEIGHT, SHEET_TEXT_INSET, SHEET_TILE_SIZE,
   SheetHeader } from '../../components/SheetParts';
 import { ruleTargetTone } from './AddedRuleTone';
@@ -142,7 +144,6 @@ export struct AddedRuleEditor {
   @Param @Require draft: AddedRuleDraft;
   @Param editing: boolean = false;
   @Param saving: boolean = false;
-  @Param discardRequested: boolean = false;
   @Param issue: ResourceStr = '';
   @Param ruleSets: RuleSetItem[] = [];
   @Param knownExits: string[] = [];
@@ -150,14 +151,13 @@ export struct AddedRuleEditor {
   @Param motion: boolean = true;
   @Event onSave: () => void = () => {};
   @Event onCancel: () => void = () => {};
-  @Event onDiscard: () => void = () => {};
-  @Event onResume: () => void = () => {};
   @Event onChange: () => void = () => {};
   @Local private entered: boolean = false;
   // 正在给新出口起名。和 draft.target 分开记：名字敲到与已有出口同名时，输入框不能突然消失。
   @Local private naming: boolean = false;
   @Local private kindMenuOpen: boolean = false;
   @Local private ruleSetMenuOpen: boolean = false;
+  private kindMenuSwitch: MenuSwitch = new MenuSwitch();
   private readonly iconSwap: ReplaceSymbolEffect = new ReplaceSymbolEffect(EffectScope.WHOLE);
   // 横排打开时让当前策略露在视野里，前面再留半个邻居，看得出还能往回滑。
   private targetStart: number = 0;
@@ -288,27 +288,57 @@ export struct AddedRuleEditor {
       .animation(this.motion ? { duration: 220, curve: Curve.EaseOut } : { duration: 0 })
   }
 
+  private kindMenuRows(): TieredRow[] {
+    const rows: TieredRow[] = [];
+    for (const group of KIND_GROUPS) {
+      if (group.kinds.length === 0) {
+        continue;
+      }
+      if (group.kinds.length === 1) {
+        const only = group.kinds[0];
+        rows.push({
+          key: `single:${only}`,
+          label: group.label,
+          icon: group.icon,
+          value: only,
+          checked: this.draft.kind === only ? true : undefined
+        });
+      } else {
+        const active = group.kinds.includes(this.draft.kind);
+        rows.push({
+          key: group.id,
+          label: group.label,
+          icon: group.icon,
+          value: active ? this.draft.kind : undefined,
+          selected: this.draft.kind,
+          closeOnSelect: true,
+          options: group.kinds.map((kind: string): TieredOption => ({ key: kind, label: kind }))
+        });
+      }
+    }
+    return rows;
+  }
+
   @Builder
   KindMenu() {
-    Menu() {
-      ForEach(KIND_GROUPS, (group: RuleKindGroup) => {
-        MenuItemGroup({ header: group.label }) {
-          ForEach(group.kinds, (kind: string) => {
-            MenuItem({
-              content: kind,
-              symbolEndIcon: headerMenuCheckMark(kind === this.draft.kind, this.appStyle.palette.brand)
-            })
-              .contentFontColor(kind === this.draft.kind ?
-                this.appStyle.palette.brand : $r('sys.color.font_primary'))
-              .accessibilitySelected(kind === this.draft.kind)
-              .onClick((): void => this.pickKind(kind))
-          }, (kind: string): string => kind)
+    TieredMenu({
+      rows: this.kindMenuRows(),
+      menuWidth: HEADER_MENU_WIDTH,
+      anchorEnd: true,
+      motionEnabled: this.motion,
+      onRow: (key: string): void => {
+        if (key.startsWith('single:')) {
+          this.pickKind(key.slice('single:'.length));
+          this.kindMenuSwitch.close();
         }
-      }, (group: RuleKindGroup): string => group.id)
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+      },
+      onOption: (_row: string, kind: string): void => {
+        this.pickKind(kind);
+      },
+      onClose: (): void => {
+        this.kindMenuSwitch.close();
+      }
+    })
   }
 
   @Builder
@@ -370,8 +400,11 @@ export struct AddedRuleEditor {
     .borderRadius(0)
     .padding(0)
     .backgroundColor(this.kindMenuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
-    .bindMenu(this.KindMenu, valueMenuOptions(this.motion, {
-      onOpenChange: (open: boolean): void => { this.kindMenuOpen = open; }
+    .onClick((): void => { this.kindMenuSwitch.shown = true; })
+    .bindMenu(this.kindMenuSwitch.shown, this.KindMenu, valueMenuOptions(this.motion, {
+      bare: true,
+      onOpenChange: (open: boolean): void => { this.kindMenuOpen = open; },
+      onDisappear: (): void => { this.kindMenuSwitch.close(); }
     }))
   }
 
@@ -588,30 +621,9 @@ export struct AddedRuleEditor {
 
   @Builder
   Actions() {
-    // 两套操作叠在同一格里交替出现，切换时不会先把高度撑成两份。
-    Stack({ alignContent: Alignment.Bottom }) {
-      if (this.discardRequested) {
-        Column({ space: 12 }) {
-          NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: $r('app.string.added_rules_unsaved') })
-          Row({ space: 10 }) {
-            SecondaryButton({ label: $r('app.string.added_rules_resume'), onPress: (): void => this.onResume() })
-              .layoutWeight(1)
-            SecondaryButton({ label: $r('app.string.added_rules_discard'), danger: true,
-              onPress: (): void => this.onDiscard() })
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      } else {
-        Column() {
-          PrimaryButton({ label: $r('app.string.action_save'), busy: this.saving, available: this.ready,
-            onPress: (): void => this.onSave() })
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      }
+    Column() {
+      PrimaryButton({ label: $r('app.string.action_save'), busy: this.saving, available: this.ready,
+        onPress: (): void => this.onSave() })
     }
     .width('100%')
   }
