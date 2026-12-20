@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 按 geodata.lock 下载 mihomo 用的四份 Geo 数据，压缩为 .zip 打包进 HAP 的 rawfile。
+# 按 geodata.lock 下载 Mahoro 用的四份 Geo 数据，压缩为 .zip 打包进 HAP 的 rawfile。
 # 鸿蒙 HAP 对 rawfile 默认不压缩，先压成单文件 ZIP 可把四份数据控制在 ~15 MB 内，
 # 首次启动由 GeoData.ets 异步解压到 homeDir，避免国内直连 GitHub 现场下载超时。
 # 已有且成员哈希一致的 .zip 不重复下载；锁文件由 scripts/geodata/update.sh 维护。

@@ -1,6 +1,6 @@
 {
   "modelVersion": "6.0.0",
-  "description": "A native HarmonyOS proxy client powered by mihomo.",
+  "description": "A native HarmonyOS proxy client powered by Mahoro.",
   "dependencies": {
   },
   "devDependencies": {

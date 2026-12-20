@@ -26,7 +26,7 @@ test('预发布草稿绑定构建提交，只续传缺失文件并拒绝重用�
   const tablet = `ArkClash-${version}-ohos-tablet-2in1-arm64-unsigned.hap`;
   const script = path.join(scripts, 'publish-release.sh');
   const state = path.join(dir, 'state.json');
-  const env = { ...process.env, CORE_IMPL: 'go', PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
   const run = (args, options = {}) => spawnSync('bash', [script, ...args], { cwd: dir, env: { ...env, ...options }, encoding: 'utf8' });
   const load = () => JSON.parse(readFileSync(state, 'utf8'));
   const save = value => writeFileSync(state, JSON.stringify(value));
@@ -93,15 +93,27 @@ if (args[0] === 'api') {
     assert.match(run(publish, { BETA_TAG_STATUS: '0' }).stderr, /已打 tag/);
     assert.equal(load().uploads.length, 1);
 
-    const mahoro = { CORE_IMPL: 'mahoro' };
-    assert.match(run(['upload', 'v0.7.3'], mahoro).stderr, /只能上传到 beta/);
-    assert.match(run(['prerelease', 'v0.7.3', 'v0.7.2'], mahoro).stderr, /只能上传到 beta/);
-    assert.match(run(publish, mahoro).stderr, /内核不符/);
-    save({ assets: [], uploads: [] });
-    const beta = run(publish, mahoro);
-    assert.equal(beta.status, 0, beta.stderr);
-    assert.match(load().release.name, /Mahoro/);
+    assert.match(draft.release.name, /Mahoro/);
+    draft.release.name = tag;
+    save(draft);
     assert.match(run(publish).stderr, /内核不符/);
+    assert.match(run(['prerelease', 'v0.7.3', 'v0.7.2']).stderr, /不接受此版本标签/);
+    assert.match(run(['prerelease', 'v0.7.3-beta.99', 'v0.7.2']).stderr, /不接受此版本标签/);
+    assert.match(run(['upload', tag]).stderr, /不接受此版本标签/);
+    assert.equal(load().uploads.length, 1);
+
+    const stable = '0.7.3';
+    writeFileSync(path.join(dist, `ArkClash-${stable}-release-unsigned.hap`), 'stable');
+    writeFileSync(path.join(dist, `ArkClash-${stable}-release-tablet-pc-unsigned.hap`), 'stable tablet');
+    save({ assets: [], uploads: [] });
+    assert.equal(run(['prepare', `v${stable}`]).status, 0);
+    const upload = run(['upload', `v${stable}`]);
+    assert.equal(upload.status, 0, upload.stderr);
+    assert.deepEqual(load().uploads, [[
+      `ArkClash-${stable}-ohos-arm64-unsigned.hap`,
+      `ArkClash-${stable}-ohos-tablet-2in1-arm64-unsigned.hap`,
+      'SHA256SUMS', '--clobber',
+    ]]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -172,8 +184,8 @@ test('changes.py 改服务图标时同时触发 ui 与 website', () => {
   });
 });
 
-test('changes.py 改 Go 或 Rust 内核依赖时只触发 core、build 与 deps', () => {
-  for (const file of ['core/go.sum', 'core/rust/Cargo.lock', 'core/rust/Cargo.toml',
+test('changes.py 改 Rust 内核依赖时只触发 core、build 与 deps', () => {
+  for (const file of ['core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'core/rust/arkstore/Cargo.toml',
     'core/rust/ark-api/Cargo.toml', 'core/rust/ark-backup-core/Cargo.toml',
     'core/rust/ark-script/Cargo.toml', 'core/rust/arkclash-core/Cargo.toml', '.gitmodules', 'third_party/mahoro']) {
     assert.deepEqual(runChanges([file]), {
@@ -221,7 +233,7 @@ test('format-release-notes.py 自动清洗 scope、SHA 链接、内部项与重�
     '### 新增',
     '',
     '* **run:** 支持通知、音频、定位、画中画四种后台保活方式 ([e48f290](https://github.com/VOD-Studio/ArkClash/commit/e48f290))',
-    '* **toolchain:** 升级 Go 补丁脚本 ([1234567](https://github.com/VOD-Studio/ArkClash/commit/1234567))',
+    '* **toolchain:** 升级 Rust 工具链 ([1234567](https://github.com/VOD-Studio/ArkClash/commit/1234567))',
     '* **run:** 支持通知、音频、定位、画中画四种后台保活方式。 ([abcdef1](https://github.com/VOD-Studio/ArkClash/commit/abcdef1))',
     '',
     '### 性能',
@@ -430,9 +442,47 @@ test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--
     };
     writeFileSync(path.join(dir, 'contributors.json'), JSON.stringify(seed, null, 2) + '\n', 'utf8');
 
-    // 使用不存在的仓库触发 gh 失败，验证本地非严格模式不会清空已有 issues 与 login。
-    const offlineEnv = { ...process.env, CORE_IMPL: 'go', GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test', GH_HOST: '127.0.0.1:1' };
-    execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--out-dir', dir], {
+    // 快速检查不检出子模块，用纯路径依赖让 Cargo 在离线环境中解析真实依赖图。
+    const script = path.join(dir, 'scripts/tools/gen-about-data.mjs');
+    mkdirSync(path.dirname(script), { recursive: true });
+    writeFileSync(script, readFileSync(GEN_ABOUT_DATA_MJS));
+    const crate = (location, name, license, dependencies = '') => {
+      const root = path.join(dir, location);
+      mkdirSync(path.join(root, 'src'), { recursive: true });
+      writeFileSync(path.join(root, 'src/lib.rs'), '');
+      writeFileSync(path.join(root, 'Cargo.toml'), `[package]
+name = "${name}"
+version = "1.0.0"
+edition = "2021"
+license = "${license}"
+${dependencies}`);
+    };
+    crate('core/rust', 'arkclash-core', 'GPL-3.0-only', `[dependencies]
+mahoro-core = { path = "../../mahoro-core" }
+tokio = { path = "../../tokio" }
+[dev-dependencies]
+test-tool = { path = "../../test-tool" }
+`);
+    crate('mahoro-core', 'mahoro-core', 'GPL-3.0-only', `[dependencies]
+tcpip = { path = "../tcpip" }
+`);
+    crate('tcpip', 'tcpip', 'MIT');
+    crate('tokio', 'tokio', 'MIT');
+    crate('test-tool', 'test-tool', 'MIT');
+    execFileSync('cargo', ['generate-lockfile', '--offline'], { cwd: path.join(dir, 'core/rust') });
+    writeFileSync(path.join(dir, 'oh-package.json5'), JSON.stringify({
+      modelVersion: '6.0.0', dependencies: { '@example/ui': '^1.2.3' },
+    }));
+    mkdirSync(path.join(dir, 'oh_modules/@example/ui'), { recursive: true });
+    writeFileSync(path.join(dir, 'oh_modules/@example/ui/oh-package.json5'), JSON.stringify({ license: 'ISC' }));
+    const offlineEnv = {
+      ...process.env,
+      GIT_DIR: execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: ROOT, encoding: 'utf8' }).trim(),
+      GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test',
+      GH_HOST: '127.0.0.1:1',
+      CARGO_NET_OFFLINE: 'true',
+    };
+    execFileSync(process.execPath, [script, '--out-dir', dir], {
       cwd: ROOT,
       encoding: 'utf8',
       env: offlineEnv,
@@ -443,17 +493,19 @@ test('gen-about-data.mjs 离线时保留已有 GitHub 账号与反馈统计，--
     assert.deepEqual(merged.issues, seed.issues);
     assert.equal(merged.code.find((entry) => entry.name === 'mizuki')?.login, 'xunrua');
 
-    // 许可证列只能是许可证标识或空串，不能把 go.mod / oh-package.json5 里的版本号当成许可证。
     const oss = JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'), 'utf8'));
-    assert.ok(oss.length > 4);
-    for (const item of oss) {
-      assert.doesNotMatch(item.license, /^[\^~]?v?\d/, `${item.name} 的许可证被写成了版本号：${item.license}`);
-    }
-    assert.equal(oss.find((item) => item.name === 'github.com/miekg/dns')?.license, 'BSD-3-Clause');
+    assert.deepEqual(oss.map(item => [item.name, item.license]).sort(), [
+      ['@example/ui', 'ISC'],
+      ['CodeMirror 6', 'MIT'],
+      ['Mahoro', 'GPL-3.0-only'],
+      ['quickjs-ng', 'MIT'],
+      ['tcpip', 'MIT'],
+      ['tokio', 'MIT'],
+    ]);
 
     assert.throws(
       () =>
-        execFileSync(process.execPath, [GEN_ABOUT_DATA_MJS, '--strict', '--out-dir', dir], {
+        execFileSync(process.execPath, [script, '--strict', '--out-dir', dir], {
           cwd: ROOT,
           encoding: 'utf8',
           env: offlineEnv,

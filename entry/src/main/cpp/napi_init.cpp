@@ -278,7 +278,7 @@ napi_value Version(napi_env env, napi_callback_info) {
   return result;
 }
 
-// ---- 订阅类命令：Go → ArkTS ----
+// ---- 订阅类命令：Mahoro → ArkTS ----
 
 struct Command {
   long long id;
@@ -304,7 +304,7 @@ void CallCommand(napi_env env, napi_value callback, void *, void *data) {
   delete c;
 }
 
-// 由 Go 在它自己的线程上调用，name 和 body 在返回后失效，所以先复制。
+// 由内核线程调用，name 和 body 在返回后失效，所以先复制。
 void OnCommand(long long id, const char *name, const char *body) {
   auto *c = new Command{id, name, body};
   {

@@ -1,6 +1,6 @@
 ---
 title: 从源码构建
-description: 准备 HarmonyOS SDK、Go 工具链与 Python 3，使用 Makefile 构建 ARM64 或 x86_64 模拟器安装包。
+description: 准备 HarmonyOS SDK、Rust 工具链、protoc 与 Python 3，使用 Makefile 构建 ARM64 真机或 x86_64 模拟器安装包。
 sidebar:
   order: 1
 ---
@@ -14,9 +14,18 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 | 依赖 | 说明 |
 |---|---|
 | **DevEco Studio** 或 **Command Line Tools** | 需包含 **HarmonyOS SDK API 26** |
-| **Go** | 版本固定在仓库根目录的 `.go-version` |
+| **Rust 1.97+** | 包含 Cargo，代码检查还需 rustfmt 和 Clippy |
+| **`protoc`** | Mahoro 的 EasyTier 构建依赖 |
 | **Python 3** | 用于架构分层规则检查与 CI 辅助脚本 |
 | **Bun**（可选） | 仅构建或预览本项目官网与文档站点（`website/`）时需要 |
+
+在仓库根目录初始化锁定的 Mahoro 子模块，并安装对应设备的 Rust 编译目标：
+
+```sh
+git submodule update --init third_party/mahoro
+rustup target add aarch64-unknown-linux-ohos  # ARM64 真机
+rustup target add x86_64-unknown-linux-ohos   # 仅 x86_64 模拟器需要
+```
 
 ### 环境变量定位规则
 
@@ -24,7 +33,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 - 使用 Command Line Tools 时，可设置 `HARMONYOS_TOOLS_HOME`。未指定 Studio 或 CLT 路径时，脚本也会读取 `DEVECO_CLI_CLT_PATH`，或在 Linux 上自动选用 `~/.local/opt/harmonyos-clt-*/command-line-tools` 下唯一的安装。
 - 使用 DevEco Studio 时，可通过 `DEVECO_HOME` 指定安装路径（macOS 默认 `/Applications/DevEco-Studio.app/Contents`）。
-- 若需单独指定编译 Go 内核使用的 OpenHarmony SDK，设置 `OHOS_SDK`。
+- 若需单独指定编译 Mahoro 使用的 OpenHarmony SDK，设置 `OHOS_SDK`。
 
 首次接手 Fork 或在新机器搭建完整环境（含改包名、配置私有 CI 工具链）请参阅 [Fork 环境准备](../fork-setup/)。
 
@@ -50,7 +59,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
    ```
 
    <Aside type="note">
-     首次执行 `make core` 会在 `.toolchain/` 准备打过补丁的 Go 工具链与 mihomo / gVisor 补丁副本，需要几分钟时间；后续构建会直接复用缓存。
+     首次执行 `make core` 需要联网下载依赖。Cargo 按 `core/rust/Cargo.lock` 中锁定的版本构建。
    </Aside>
 
 </Steps>
@@ -74,7 +83,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
     make core-smoke ABI=x86_64
     ```
 
-    详细边界见 [ADR-0014](../adr/0014-x86-emulator-toolchain/)。
+    这项检查不能验证签名应用的系统 VPN、物理网络绑定或实际代理转发，仍需 ARM64 真机验收。
   </TabItem>
 </Tabs>
 
@@ -96,13 +105,13 @@ make site-dev
 | 命令 | 用途 |
 |---|---|
 | `make geodata` | 下载并校验内置 Geo 数据到 `entry/src/main/resources/rawfile/geo/` |
-| `make core` | 使用补丁版 Go 工具链交叉编译 `libclash.so`（支持 `ABI=arm64-v8a\|x86_64`） |
+| `make core` | 将 Mahoro 交叉编译为 `libclash.so`（支持 `ABI=arm64-v8a\|x86_64`） |
 | `make hap` | 打包 HAP 到 `dist/`（支持 `MODE=debug\|release` 与 `ABI`） |
 | `make install` / `make run` | 安装当前版本签名包 / 安装并启动 |
 | `make log` | 实时跟踪内核（`ArkClashCore`）与 VPN 进程（`ClashVpnAbility`）日志 |
 | `make lint` | 运行全套静态检查（含 ArkTS 分层规则 `scripts/check-arch.py`、shellcheck、actionlint、zizmor 等） |
-| `make test` | 运行不依赖真机的宿主业务回归与 Go 测试 |
+| `make test` | 运行宿主业务回归与 Rust 测试；用 `TESTS=core` 或 `TESTS=rust` 单独运行内核回归 |
 | `make bench` | 执行真机冷启动、VPN 接入与新连接延迟基准测试 |
 | `make site-dev` / `make site-build` | 本地预览或构建项目官网与文档站点（`website/`） |
 | `make site-check` | 检查文档站点的类型和内容契约 |
-| `make clean` | 清理构建产物（保留 `.toolchain/` 内的补丁工具链） |
+| `make clean` | 清理构建产物 |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 代码检查。用法：lint.sh [go] [rust] [shell] [arch] [arkts] [actions] [commits] [vuln]，
+# 代码检查。用法：lint.sh [rust] [shell] [arch] [arkts] [actions] [commits] [vuln]，
 # 不带参数（或 all）时跑除 vuln 以外的全部检查；vuln 要联网下载漏洞库，单独跑。
 # 缺少某个工具时跳过对应检查并提示；CI 里这些工具都齐全。
 set -euo pipefail
@@ -7,63 +7,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/env.sh
 source "$ROOT/scripts/env.sh"
-export GOTOOLCHAIN="${GOTOOLCHAIN:-go$(cat "$ROOT/.go-version")}"
 cd "$ROOT"
 
 checks=("$@")
 if [[ ${#checks[@]} -eq 0 || "${checks[0]}" == "all" ]]; then
-  checks=(go rust shell arch arkts actions commits)
+  checks=(rust shell arch arkts actions commits)
 fi
 failed=0
-
-# 在调用方的子 shell 里准备补丁依赖与 QuickJS 头文件路径。
-prepare_core_deps() {
-  bash "$ROOT/scripts/core/prepare-deps.sh" "$1" || return 1
-  export CGO_CPPFLAGS="${CGO_CPPFLAGS:-} -I \"$1/quickjs\""
-}
-
-lint_go() {
-  if ! command -v go >/dev/null; then
-    echo "跳过：没有安装 go"
-    return
-  fi
-
-  echo "== gofmt"
-  local unformatted
-  # core/rust/ 存放 rust-anything 生成的 Rust crate 与嵌套桥接模块，不纳入 Go 模块格式化检查。
-  unformatted="$(gofmt -l core/cmd core/internal scripts/core scripts/tests scripts/ci/check-core-arch)"
-  if [[ -n "$unformatted" ]]; then
-    echo "需要 gofmt：$unformatted" >&2
-    failed=1
-  fi
-
-  echo "== go arch & vet"
-  local clang="$OHOS_SDK/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
-  (
-    lint_deps="$(mktemp -d "${TMPDIR:-/tmp}/arkclash-lint.XXXXXX")" || exit 1
-    trap 'rm -rf "$lint_deps"' EXIT
-    prepare_core_deps "$lint_deps" || exit 1
-    cd core || exit 1
-
-    # 先自检架构门禁的静态检查与负向单测，确保门禁自身不退化。
-    CGO_ENABLED=0 go vet "$ROOT/scripts/ci/check-core-arch/main.go" "$ROOT/scripts/ci/check-core-arch/main_test.go" || exit 1
-    CGO_ENABLED=0 go test -count=1 "$ROOT/scripts/ci/check-core-arch/main.go" "$ROOT/scripts/ci/check-core-arch/main_test.go" || exit 1
-
-    # 校验零根 .go 文件、构建标签隔离、Cgo 边界、DAG 白名单、init() 与 C ABI 导出位置。
-    go run "$ROOT/scripts/ci/check-core-arch/main.go" -core "$ROOT/core" -modfile "$lint_deps/go.mod" || exit 1
-
-    # 无 NDK 时也能检查全部纯 Go 与宿主 cgo（QuickJS）代码。
-    CGO_ENABLED=1 go vet -modfile "$lint_deps/go.mod" -tags with_gvisor ./... || exit 1
-
-    # 内核平台代码用 cgo 引用 OHOS NDK 的头文件，含 ohos 标签的 vet 仍需 NDK 编译器。
-    if [[ -x "$clang" ]]; then
-      CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC="$clang" \
-        go vet -modfile "$lint_deps/go.mod" -tags with_gvisor,ohos ./... || exit 1
-    else
-      echo "跳过 OHOS NDK go vet：找不到 OHOS NDK（${clang}）"
-    fi
-  ) || failed=1
-}
 
 lint_rust() {
   if ! command -v cargo >/dev/null; then
@@ -165,42 +115,15 @@ lint_commits() {
   python3 scripts/ci/check-commits.py "${COMMIT_RANGE:-origin/main..HEAD}" || failed=1
 }
 
-GOVULNCHECK_VERSION="v1.9.0"
 lint_vuln() {
-  if [[ "${CORE_IMPL:-go}" == mahoro ]]; then
-    echo "== cargo audit"
-    local tools="$ROOT/.toolchain"
-    cargo install --root "$tools" --locked --version '=0.23.0' cargo-audit || { failed=1; return; }
-    "$tools/bin/cargo-audit" audit --file core/rust/Cargo.lock || failed=1
-    return
-  fi
-  echo "== govulncheck"
-  # 只报告代码真正调用到的漏洞；和 go vet 一样要用 NDK 的编译器与打过补丁的 mihomo。
-  local clang="$OHOS_SDK/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
-  if [[ -x "$clang" ]]; then
-    # govulncheck 本身按本机平台安装；分析时才切到目标平台，否则装出来的是 arm64 程序跑不了。
-    GOBIN="$ROOT/.toolchain/bin" go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"
-    (
-      vuln_deps="$(mktemp -d "${TMPDIR:-/tmp}/arkclash-vuln.XXXXXX")" || exit 1
-      trap 'rm -rf "$vuln_deps"' EXIT
-      prepare_core_deps "$vuln_deps" || exit 1
-      # 只复制被扫描的 Go 包，排除 Rust 工作区和多架构编译缓存。
-      mkdir "$vuln_deps/core" || exit 1
-      cp -R core/cmd core/internal core/arkclash.h "$vuln_deps/core/" || exit 1
-      chmod -R u+w "$vuln_deps/core" || exit 1
-      cp "$vuln_deps/go.mod" "$vuln_deps/go.sum" "$vuln_deps/core/" || exit 1
-      cd "$vuln_deps/core" || exit 1
-      CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC="$clang" \
-        "$ROOT/.toolchain/bin/govulncheck" -tags with_gvisor,ohos ./... || exit 1
-    ) || failed=1
-  else
-    echo "跳过：找不到 OHOS NDK（${clang}）"
-  fi
+  echo "== cargo audit"
+  local tools="$ROOT/.toolchain"
+  cargo install --root "$tools" --locked --version '=0.23.0' cargo-audit || { failed=1; return; }
+  "$tools/bin/cargo-audit" audit --file core/rust/Cargo.lock || failed=1
 }
 
 for check in "${checks[@]}"; do
   case "$check" in
-    go) lint_go ;;
     rust) lint_rust ;;
     shell) lint_shell ;;
     arch) lint_arch ;;

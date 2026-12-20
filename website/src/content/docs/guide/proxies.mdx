@@ -17,7 +17,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Tailscale 节点
 
-在 mihomo 配置中加入 `type: tailscale` 节点后，可在「代理」页长按节点选择「登录 Tailscale」，并在浏览器完成授权。需要管理员审批的 tailnet 须等待批准。可用 `exit-node` 指定已批准的出口节点，或在 `dns.nameserver-policy` 中用 `ts://节点名` 解析 tailnet 域名。
+在 Clash / mihomo 格式的配置中加入 `type: tailscale` 节点后，可在「代理」页长按节点选择「登录 Tailscale」，并在浏览器完成授权。需要管理员审批的 tailnet 须等待批准。可用 `exit-node` 指定已批准的出口节点，或在 `dns.nameserver-policy` 中用 `ts://节点名` 解析 tailnet 域名。
 
 ## 出口 IP 与服务探测
 

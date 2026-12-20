@@ -122,10 +122,7 @@ export class Connection {
   });
 
   get coreLabel(): string {
-    if (this.coreVersion === '') {
-      return '';
-    }
-    return this.coreVersion.startsWith('mahoro-') ? `Mahoro ${this.coreVersion.slice(7)}` : `mihomo ${this.coreVersion}`;
+    return this.coreVersion.startsWith('mahoro-') ? `Mahoro ${this.coreVersion.slice(7)}` : this.coreVersion;
   }
 
   get busy(): boolean {
@@ -555,7 +552,7 @@ export class Connection {
           }
         } catch (error) {
           const message = (error as Error).message;
-          // Go 内核的 cleanupFailure / tunCloseAttempted 在本进程生命周期内永久锁存，
+          // 内核的 cleanupFailure / tunCloseAttempted 在本进程生命周期内永久锁存，
           // 同宿主重试 vpn/disconnect 永远返回 vpn_detach_failed；已处于 failed 清理态再次失败同理，
           // 唯一可靠恢复路径是升级停止扩展进程，让系统回收全部句柄。
           const unrecoverable = generation === this.generation &&

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-hero.webp" alt="ArkClash — Native HarmonyOS NEXT proxy client powered by mihomo and ArkUI, showcasing Dashboard, Tools, and Appearance screens" width="100%">
+  <img src="docs/assets/readme-hero.webp" alt="ArkClash — Native HarmonyOS NEXT proxy client powered by Mahoro and ArkUI, showcasing Dashboard, Tools, and Appearance screens" width="100%">
 </p>
 
 <p align="center">
@@ -23,13 +23,13 @@
 
 ---
 
-**ArkClash** is a native proxy client written from the ground up for **HarmonyOS NEXT** — an **ArkTS / ArkUI** frontend paired with the **[mihomo](https://github.com/MetaCubeX/mihomo)** core (Go, cross-compiled to `libclash.so`). With interaction design inspired by [FlClash](https://github.com/chen08209/FlClash), it is built to run faster, leaner, and steadier on real devices.
+**ArkClash** is a native proxy client for **HarmonyOS NEXT** with an **ArkTS / ArkUI** frontend and the **[Mahoro](https://github.com/VOD-Studio/mahoro)** Rust core, cross-compiled to `libclash.so`. Its interaction design is inspired by [FlClash](https://github.com/chen08209/FlClash).
 
 <table>
   <tr>
     <td width="33%" valign="top">
       <strong>Native Isolation</strong><br>
-      The UI process stays strictly UI-only and never loads <code>libclash.so</code>. Core and TUN run inside a dedicated VPN process, exchanging data only through the mihomo controller and app sandbox files.
+      The UI process never loads <code>libclash.so</code>. Mahoro and TUN run in a dedicated VPN process. The two processes communicate only through the mihomo-compatible controller API and app sandbox files.
     </td>
     <td width="33%" valign="top">
       <strong>Light on Battery</strong><br>
@@ -58,7 +58,7 @@
 | :--- | :--- |
 | **Connections & Nodes** | Select nodes and run latency tests once the core is ready, before starting the VPN · Independent node selection saved per profile · Tailscale outbound, MagicDNS, and exit nodes (long-press a Tailscale node under *Proxies* to sign in via browser) · Automatic reconnect after system process reclamation, connect-on-launch, and background keep-alive (Live View on phone/tablet; compute task preferred on PC / 2-in-1) |
 | **Profiles & Rules** | Import via subscription URL, QR scan, album QR, `age`-encrypted subscription, node share links, or local Clash / mihomo YAML · Edit YAML inline or assemble custom profiles · Append rules, JavaScript overrides, local node library, rulesets, filter presets, and proxy group icons |
-| **Observability** | Live upload/download rates, connection counters, exit IP lookup, connectivity checks, and app update checks on the Dashboard · Real-time connections, recent requests, DNS queries, and kernel logs under *Tools* · Enable *Proxy alerts* under *Tools → Run* to get notified when the proxy on Home fails a mihomo health check (off by default) |
+| **Observability** | Live upload/download rates, connection counters, exit IP lookup, connectivity checks, and app update checks on the Dashboard · Real-time connections, recent requests, DNS queries, and kernel logs under *Tools* · Enable *Proxy alerts* under *Tools → Run* to get notified when the proxy on Home fails a health check (off by default) |
 | **System & Appearance** | Built-in MMDB and GEOSITE with custom download sources and auto-updates · VPN network settings and per-app allow/blocklists via the system app picker · Light, dark, pure black OLED, color styles, and custom accent colors · Local ZIP and WebDAV backup &amp; restore · Home-screen service cards for VPN control, LAN proxy, and cumulative traffic |
 
 ## Installation
@@ -85,13 +85,15 @@ For subscriptions, overrides, and advanced tuning, see the [Usage Guide](docs/us
 
 ## Build from Source
 
-Requires **DevEco Studio** or **Command Line Tools** (HarmonyOS SDK API 26), **Go** (pinned in [`.go-version`](.go-version)), and **Python 3**. Set `HARMONYOS_TOOLS_HOME` when using Command Line Tools, and `OHOS_SDK` if pointing to a separate OpenHarmony SDK for core compilation.
+Requires **DevEco Studio** or **Command Line Tools** (HarmonyOS SDK API 26), **Rust 1.97+** with Cargo, **`protoc`**, and **Python 3**. Set `HARMONYOS_TOOLS_HOME` when using Command Line Tools, and `OHOS_SDK` if pointing to a separate OpenHarmony SDK for core compilation.
 
 To install on a phone, open the project in DevEco Studio and configure automatic signing under *File → Project Structure → Signing Configs* first (see the [Fork & Environment Setup Guide](docs/agents/fork-setup.md)).
 
 ```sh
+git submodule update --init third_party/mahoro
+rustup target add aarch64-unknown-linux-ohos
 make geodata   # Download Geo databases bundled into the HAP
-make core      # Cross-compile the mihomo core (libclash.so)
+make core      # Cross-compile Mahoro (libclash.so)
 make hap       # Package the HAP into dist/
 make run       # Install and launch on a connected device
 ```
@@ -101,15 +103,15 @@ Default targets build the ARM64 universal package. Common overrides:
 | Flag | Example | Purpose |
 | :--- | :--- | :--- |
 | `VARIANT=tablet-pc` | `make hap VARIANT=tablet-pc` | Build the tablet / PC (`2in1`) package without `phone` or restricted ACL |
-| `ABI=x86_64` | `make core hap run ABI=x86_64` | Build and run for the x86_64 emulator ([notes](docs/adr/0014-x86-emulator-toolchain.md#验证与边界)) |
+| `ABI=x86_64` | `make core hap run ABI=x86_64` | Build and run for the emulator after `rustup target add x86_64-unknown-linux-ohos` |
 
 Run `make help` for the full list of targets.
 
 ## Device Verification
 
-Core VPN setup and proxy forwarding are verified on a **HUAWEI Pura 70 Ultra (API 26)**. Public same-device comparison baselines for cold start time, 8-hour standby battery draw, new-connection latency, and 24-hour stability are not yet published.
+Mahoro still needs verification on a physical ARM64 device for system VPN setup, proxy forwarding, cold start time, 8-hour standby battery draw, new-connection latency, and 24-hour stability.
 
-- [Forwarding verification log](docs/adr/0013-runtime-host-process-evidence.md#验证)
+- [Historical forwarding results for the previous core](docs/adr/0013-runtime-host-process-evidence.md#验证)
 - [Performance measurement methodology](docs/adr/0017-core-ready-without-vpn.md)
 
 ## Documentation
@@ -131,9 +133,9 @@ Issues and pull requests are welcome — please read [CONTRIBUTING.md](CONTRIBUT
 
 ## Acknowledgments
 
-- [mihomo](https://github.com/MetaCubeX/mihomo) — proxy core
+- [Mahoro](https://github.com/VOD-Studio/mahoro) — Rust proxy core and TUN stack
+- [mihomo](https://github.com/MetaCubeX/mihomo) — configuration and controller API compatibility
 - [FlClash v0.9.3](https://github.com/chen08209/FlClash/tree/be84736605527034689c95bf27828ff27d912c5e) — interaction design reference
-- [sing-tun](https://github.com/SagerNet/sing-tun) &amp; [gVisor](https://github.com/google/gvisor) — TUN network stack
 - [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) — bundled Geo data
 
 ## License & Disclaimer

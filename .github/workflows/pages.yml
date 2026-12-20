@@ -13,7 +13,6 @@ on:
       - "SECURITY.md"
       - "GLOSSARY.md"
       - ".release-please-manifest.json"
-      - ".go-version"
       - "entry/src/main/resources/base/media/svc_*.svg"
       - ".github/workflows/pages.yml"
   workflow_dispatch:

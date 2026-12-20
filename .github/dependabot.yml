@@ -2,8 +2,8 @@
 # 避开刚发布就被发现有问题或被投毒的版本。
 version: 2
 updates:
-  - package-ecosystem: gomod
-    directory: /core
+  - package-ecosystem: cargo
+    directory: /core/rust
     schedule:
       interval: monthly
     cooldown:
@@ -15,7 +15,6 @@ updates:
     commit-message:
       prefix: build
       include: scope
-    # 内核依赖（尤其 mihomo、gVisor）升级后补丁可能打不上，或在真机上出问题：
     # 合并前按 docs/agents/platform-pitfalls.md 复查，并在真机上验证。
     labels: [needs-device]
 

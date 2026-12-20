@@ -2,8 +2,7 @@
 
 关联决策：[ADR-0061](../adr/0061-mahoro-rust-core.md) · 现行架构：[架构文档](../architecture.md) · 平台约束：[平台陷阱](../agents/platform-pitfalls.md)
 
-> **状态**：Stage 3 双内核并行。`ark-engine`、`ark-api` 与 `arkclash-core` 已接入应用构建；Mahoro 锁定 `embed/v1.19.35-10`。本地构建与预发布选择见[构建说明](../ci.md#mahoro-嵌入验证)。正式版仍为 Go。ARM64 真机 TUN 转发、物理网络绑定、四项产品底线和 beta 稳定性仍是切流前提。
-
+> **状态**：当前分支仅构建 Mahoro，见[构建说明](../ci.md#mahoro-嵌入验证)。下文保留原迁移计划和阶段性记录，双内核命令已失效。代码切换不代表 ARM64 真机转发、物理网络绑定、四项产品底线或 beta 验收通过。
 ---
 
 ## 0. 目标、边界与硬性约束

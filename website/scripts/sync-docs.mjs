@@ -146,7 +146,7 @@ function syncDocs() {
       src: 'docs/architecture.md',
       dest: path.join(devDir, 'architecture.md'),
       title: '系统架构',
-      description: 'ArkClash 双进程结构、连接时序、状态归属、ArkTS 分层与 Go 内核模块总览。',
+      description: 'ArkClash 双进程结构、连接时序、状态归属、ArkTS 分层与 Mahoro 内核集成总览。',
       sidebarOrder: 2,
       rewriter: (p) => {
         const m = p.match(/^adr\/([0-9]{4}-[^/]+)\.md$/);
@@ -158,7 +158,7 @@ function syncDocs() {
       src: 'docs/agents/platform-pitfalls.md',
       dest: path.join(devDir, 'platform-pitfalls.md'),
       title: '鸿蒙平台陷阱与补丁',
-      description: 'musl TLSDESC 冲突、Go 出站物理网络绑定、SELinux TUN fstat 拒绝与 netlink 禁用等底层实践记录。',
+      description: 'Mahoro 在鸿蒙上的动态加载、出站物理网络绑定与 TUN 访问限制。',
       sidebarOrder: 3,
       rewriter: (p) => {
         const m = p.match(/^\.\.\/adr\/([0-9]{4}-[^/]+)\.md$/);
@@ -313,10 +313,8 @@ function syncDocs() {
 
 function writeMetadata(adrList) {
   const manifest = JSON.parse(readUtf8(path.join(REPO_DIR, '.release-please-manifest.json')));
-  const goVersion = readUtf8(path.join(REPO_DIR, '.go-version')).trim();
   const meta = {
     version: manifest['.'] || '0.6.0',
-    goVersion,
     adrCount: adrList.length,
     repoUrl: 'https://github.com/VOD-Studio/ArkClash',
     releasesUrl: 'https://github.com/VOD-Studio/ArkClash/releases/latest',

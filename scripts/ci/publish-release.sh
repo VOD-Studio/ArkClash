@@ -15,17 +15,17 @@ MAIN_HAP="ArkClash-${VERSION}-ohos-arm64-unsigned.hap"
 TABLET_HAP="ArkClash-${VERSION}-ohos-tablet-2in1-arm64-unsigned.hap"
 repo="${GITHUB_REPOSITORY:-VOD-Studio/ArkClash}"
 
-if [[ "${CORE_IMPL:-go}" == mahoro && "$STEP" != prepare &&
-      ( "$STEP" != prerelease || ! "$TAG" =~ -beta\.([1-9]|[1-8][0-9]|9[0-8])$ ) ]]; then
-  echo '::error::Mahoro 只能上传到 beta 预发布草稿' >&2
+stable_pattern='v(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,2})'
+beta_pattern="${stable_pattern}-beta\.([1-9]|[1-8][0-9]|9[0-8])"
+if [[ "$STEP" == prerelease && ! "$TAG" =~ ^${beta_pattern}$ ]] ||
+   [[ "$STEP" == upload && ! "$TAG" =~ ^${stable_pattern}$ ]] ||
+   [[ "$STEP" == prepare && ! "$TAG" =~ ^(${stable_pattern}|${beta_pattern})$ ]]; then
+  echo "::error::${STEP} 不接受此版本标签：${TAG}" >&2
   exit 1
 fi
 
 upload_prerelease() {
-  local previous_tag="$1" release assets file digest remote_digest tag_status title="$TAG"
-  if [[ "${CORE_IMPL:-go}" == mahoro ]]; then
-    title="${TAG}（Mahoro 内核测试版）"
-  fi
+  local previous_tag="$1" release assets file digest remote_digest tag_status title="${TAG}（Mahoro 内核测试版）"
   local -a files=("$MAIN_HAP" "$TABLET_HAP" SHA256SUMS) missing=()
 
   # 已公开后撤回草稿的版本仍保留 tag，同一编号不能重发。

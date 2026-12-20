@@ -7,22 +7,12 @@ const RESTRICTED_APP_PICKER_PERMISSION = 'ohos.permission.USE_FRAUD_APP_PICKER';
 const RESTRICTED_TASK_KEEPING_PERMISSION = 'ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM';
 const CONNECTION_APP_PERMISSION = 'ohos.permission.GET_BUNDLE_INFO_PRIVILEGED';
 
-// 离线拉订阅时沿用当前内核对应的 mihomo 基线版本，不能把 Mahoro 品牌前缀拼到 User-Agent 里。
-function readMihomoVersion(): string {
-  if (process.env.CORE_IMPL === 'mahoro') {
-    const manifest = path.resolve(__dirname, '../third_party/mahoro/Cargo.toml');
-    const workspace = fs.readFileSync(manifest, 'utf8');
-    const match = /^\[workspace\.package\]\s+version\s*=\s*"([^"]+)"/m.exec(workspace);
-    if (match === null) {
-      throw new Error(`未能在 ${manifest} 中解析 Mahoro 基线版本号`);
-    }
-    return match[1];
-  }
-  const goModPath = path.resolve(__dirname, '../core/go.mod');
-  const goMod = fs.readFileSync(goModPath, 'utf8');
-  const match = /^\s*(?:require\s+)?github\.com\/metacubex\/mihomo\s+v?([0-9]+\.[0-9]+\.[0-9]+[^\s]*)/m.exec(goMod);
+function readMahoroVersion(): string {
+  const manifest = path.resolve(__dirname, '../third_party/mahoro/Cargo.toml');
+  const workspace = fs.readFileSync(manifest, 'utf8');
+  const match = /^\[workspace\.package\]\s+version\s*=\s*"([^"]+)"/m.exec(workspace);
   if (match === null) {
-    throw new Error(`未能在 ${goModPath} 中解析 mihomo 版本号`);
+    throw new Error(`未能在 ${manifest} 中解析 Mahoro 版本号`);
   }
   return match[1];
 }
@@ -57,8 +47,7 @@ getNode(__filename).afterNodeEvaluate((node: HvigorNode) => {
   const arkOptions = buildOption.arkOptions ?? {};
   arkOptions.buildProfileFields = {
     ...(arkOptions.buildProfileFields ?? {}),
-    MIHOMO_VERSION: readMihomoVersion(),
-    MAHORO: process.env.CORE_IMPL === 'mahoro',
+    MAHORO_VERSION: readMahoroVersion(),
     NATIVE_ABI: abi === 'arm64-v8a' ? 'arm64' : abi,
     TRAFFIC_APP_ATTRIBUTION_ACL: appAttributionAcl
   };

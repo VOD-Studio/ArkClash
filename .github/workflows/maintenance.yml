@@ -38,13 +38,7 @@ jobs:
 
   # 存量上游漏洞在 #8 跟踪，修完前仅记录报告、不把整条定时运行标红。
   vuln:
-    name: 依赖漏洞（${{ matrix.impl }}）
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
-    env:
-      CORE_IMPL: ${{ matrix.impl }}
+    name: 依赖漏洞
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -54,14 +48,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: ${{ matrix.impl == 'mahoro' }}
+          submodules: true
       - uses: ./.github/actions/setup-core-toolchain
         with:
-          host-only: ${{ matrix.impl == 'mahoro' }}
+          host-only: "true"
       - run: make lint CHECKS=vuln
 
   codeql:
-    name: CodeQL 分析 Go
+    name: CodeQL 分析 Rust
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -71,28 +65,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: true
       - uses: ./.github/actions/setup-core-toolchain
+        with:
+          host-only: "true"
       - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
-          languages: go
-          # 内核要用 OHOS NDK 交叉编译 cgo，只能手动构建。
-          build-mode: manual
-      - name: 构建（供 CodeQL 提取）
-        run: make core-codeql
+          languages: rust
+          build-mode: none
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
-          category: /language:go
+          category: /language:rust
 
   fresh-build:
-    name: 无缓存全量构建（${{ matrix.impl }}）
+    name: 无缓存全量构建
     runs-on: ubuntu-latest
     timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
     env:
-      CORE_IMPL: ${{ matrix.impl }}
       CARGO_INCREMENTAL: "0"
     permissions:
       contents: read
@@ -105,7 +94,7 @@ jobs:
         with:
           fresh-tools: "true"
           fresh-build: "true"
-          lint: ${{ matrix.impl == 'go' }}
+          lint: "true"
           upload-artifact: ${{ vars.HARMONYOS_TOOLS_REPO == '' && 'true' || 'false' }}
           retention-days: "7"
       - if: vars.HARMONYOS_TOOLS_REPO != ''
@@ -115,7 +104,7 @@ jobs:
           tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
           token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
           mode: debug
-          lint: ${{ matrix.impl == 'go' }}
+          lint: "true"
           download-artifact: "false"
           fresh-tools: "true"
           fresh-build: "true"

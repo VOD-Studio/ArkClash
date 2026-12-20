@@ -6,7 +6,7 @@ import { DirectDownloader, DOWNLOAD_TIMEOUT_MS, DownloadInfo, DownloadRequestIde
 import { errorString, ProfileError } from '../shared/profiles/Errors';
 import { removeProfileFile } from '../shared/profiles/Store';
 
-// 和 core/internal/subfetch/fetch.go 的 Limit 一致。
+// 和 ark-subfetch 的下载上限一致。
 const SUBSCRIPTION_MAX_BYTES = 64 * 1024 * 1024;
 
 interface FetchRoute {
@@ -21,7 +21,7 @@ interface SubscriptionRuntime {
   forward: string;
 }
 
-// 和 core/internal/subfetch/fetch.go 的 Request、Result 一致。
+// 和 ark-subfetch 的请求与响应格式一致。
 interface FetchRequest {
   url?: string;
   header?: Record<string, string>;

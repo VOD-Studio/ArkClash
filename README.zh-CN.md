@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-hero.webp" alt="ArkClash：基于 mihomo 与 ArkUI 的原生 HarmonyOS NEXT 代理客户端，展示仪表盘、工具与主题界面" width="100%">
+  <img src="docs/assets/readme-hero.webp" alt="ArkClash：基于 Mahoro 与 ArkUI 的原生 HarmonyOS NEXT 代理客户端，展示仪表盘、工具与主题界面" width="100%">
 </p>
 
 <p align="center">
@@ -23,13 +23,13 @@
 
 ---
 
-**ArkClash** 是面向 **HarmonyOS NEXT** 原生开发的代理客户端：界面使用 **ArkTS / ArkUI**，内核采用 **[mihomo](https://github.com/MetaCubeX/mihomo)**（Go 交叉编译为 `libclash.so`）。交互参考 [FlClash](https://github.com/chen08209/FlClash)，目标是在同一台真机上更快、更省电、更稳。
+**ArkClash** 是面向 **HarmonyOS NEXT** 原生开发的代理客户端：界面使用 **ArkTS / ArkUI**，内核采用 **[Mahoro](https://github.com/VOD-Studio/mahoro)**（Rust 交叉编译为 `libclash.so`）。交互参考 [FlClash](https://github.com/chen08209/FlClash)，目标是在同一台真机上更快、更省电、更稳。
 
 <table>
   <tr>
     <td width="33%" valign="top">
       <strong>原生双进程</strong><br>
-      界面进程只负责界面，不加载 <code>libclash.so</code>；内核与 TUN 运行在独立的 VPN 进程中，两者仅通过 mihomo controller 与沙箱文件通信。
+      界面进程不加载 <code>libclash.so</code>；Mahoro 与 TUN 运行在独立的 VPN 进程中。两个进程仅通过兼容 mihomo 的控制接口与沙箱文件通信。
     </td>
     <td width="33%" valign="top">
       <strong>轻量省电</strong><br>
@@ -58,7 +58,7 @@
 | :--- | :--- |
 | **连接与节点** | 内核就绪后即可在连接 VPN 前选节点与测速 · 每份配置独立保存节点选择 · 支持 Tailscale 出站、MagicDNS 与出口节点（在「代理」长按 Tailscale 节点通过浏览器登录） · VPN 进程被系统回收后自动重连，支持「打开应用时连接」与「后台保活」（手机与平板使用数据传输实况窗，PC / 2in1 优先使用计算任务） |
 | **配置与规则** | 支持订阅链接、扫码、相册识码、`age` 加密订阅、节点分享链接与本地 Clash / mihomo YAML · 支持直接编辑 YAML 或组装自定义配置 · 支持附加规则、JavaScript 覆写、本地节点库、规则集、筛选预设与代理组图标 |
-| **观测与排查** | 仪表盘展示实时速率、连接统计与出口 IP，支持连通性与应用更新检测 · 工具页集中提供实时连接、近期请求、DNS 查询与运行日志 · 在「工具 → 运行」开启「节点异常提醒」，首页节点未通过 mihomo 健康检查时接收通知（默认关闭） |
+| **观测与排查** | 仪表盘展示实时速率、连接统计与出口 IP，支持连通性与应用更新检测 · 工具页集中提供实时连接、近期请求、DNS 查询与运行日志 · 在「工具 → 运行」开启「节点异常提醒」，首页节点未通过健康检查时接收通知（默认关闭） |
 | **系统与外观** | 内置 MMDB 与 GEOSITE，支持自定义下载源与自动更新 · 支持 VPN 网络设置、通过系统应用选择器配置应用黑白名单 · 支持浅色、深色、纯黑背景、配色风格与自定义主题色 · 支持本地 ZIP 与 WebDAV 备份恢复 · 提供桌面服务卡片（VPN 控制、局域网代理、网络流量） |
 
 ## 安装
@@ -85,13 +85,15 @@
 
 ## 从源码构建
 
-需要 **DevEco Studio** 或 **Command Line Tools**（含 HarmonyOS SDK API 26）、**Go**（版本固定在 [`.go-version`](.go-version)）与 **Python 3**。使用 Command Line Tools 时设置 `HARMONYOS_TOOLS_HOME`；如需单独指定内核编译用的 OpenHarmony SDK，设置 `OHOS_SDK`。
+需要 **DevEco Studio** 或 **Command Line Tools**（含 HarmonyOS SDK API 26）、**Rust 1.97+**（含 Cargo）、**`protoc`** 与 **Python 3**。使用 Command Line Tools 时设置 `HARMONYOS_TOOLS_HOME`；如需单独指定内核编译用的 OpenHarmony SDK，设置 `OHOS_SDK`。
 
 真机安装前，先在 DevEco Studio 中打开项目，通过 *File → Project Structure → Signing Configs* 完成自动签名（首次搭环境见 [配置指南](docs/agents/fork-setup.md)）。
 
 ```sh
+git submodule update --init third_party/mahoro
+rustup target add aarch64-unknown-linux-ohos
 make geodata   # 下载 Geo 数据并内置进 HAP
-make core      # 交叉编译 mihomo 内核（libclash.so）
+make core      # 交叉编译 Mahoro 内核（libclash.so）
 make hap       # 打包 HAP 到 dist/
 make run       # 安装到已连接设备并启动
 ```
@@ -101,15 +103,15 @@ make run       # 安装到已连接设备并启动
 | 参数 | 示例 | 用途 |
 | :--- | :--- | :--- |
 | `VARIANT=tablet-pc` | `make hap VARIANT=tablet-pc` | 构建不含 `phone` 声明与受限 ACL 的平板 / PC（`2in1`）专用包 |
-| `ABI=x86_64` | `make core hap run ABI=x86_64` | 针对 x86_64 模拟器编译与运行（[验证与边界](docs/adr/0014-x86-emulator-toolchain.md#验证与边界)） |
+| `ABI=x86_64` | `make core hap run ABI=x86_64` | 针对模拟器编译与运行，先执行 `rustup target add x86_64-unknown-linux-ohos` |
 
 执行 `make help` 查看全部命令。
 
 ## 真机验证
 
-基础 VPN 连接与代理转发已在 **HUAWEI Pura 70 Ultra（API 26）** 上验证。冷启动到可操作耗时、开代理待机 8 小时耗电、新连接建立延迟与 24 小时内核稳定性暂无公开的同机对照结果。
+Mahoro 的系统 VPN 连接、代理转发、冷启动到可操作耗时、开代理待机 8 小时耗电、新连接建立延迟与 24 小时内核稳定性仍待 ARM64 真机验证。
 
-- [转发验证记录](docs/adr/0013-runtime-host-process-evidence.md#验证)
+- [旧内核转发验证记录](docs/adr/0013-runtime-host-process-evidence.md#验证)
 - [性能测量方法](docs/adr/0017-core-ready-without-vpn.md)
 
 ## 文档
@@ -129,9 +131,9 @@ make run       # 安装到已连接设备并启动
 
 ## 致谢
 
-- [mihomo](https://github.com/MetaCubeX/mihomo)：代理内核
+- [Mahoro](https://github.com/VOD-Studio/mahoro)：Rust 代理内核与 TUN 协议栈
+- [mihomo](https://github.com/MetaCubeX/mihomo)：配置格式与控制接口兼容参考
 - [FlClash v0.9.3](https://github.com/chen08209/FlClash/tree/be84736605527034689c95bf27828ff27d912c5e)：交互设计参考
-- [sing-tun](https://github.com/SagerNet/sing-tun) 与 [gVisor](https://github.com/google/gvisor)：TUN 协议栈
 - [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)：内置 Geo 数据
 
 ## 许可证与免责声明

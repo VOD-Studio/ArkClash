@@ -1,6 +1,6 @@
 # 0014 为 x86_64 模拟器单独适配 Go 工具链
 
-- 状态：已采纳（2026-11-16）。原生加载、构建和签名应用启动通过，VPN 转发待验收。
+已被 [ADR-0061](0061-mahoro-rust-core.md) 取代。
 - 跟踪：[#99](https://github.com/VOD-Studio/ArkClash/issues/99)
 
 ## 背景

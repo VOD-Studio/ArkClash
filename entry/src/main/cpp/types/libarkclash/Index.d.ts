@@ -1,4 +1,4 @@
-/** 无 TUN 启动核心；参数见 core/lifecycle.go，失败时 reject。 */
+/** 无 TUN 启动核心；参数见 ark-config 的 StartOptions，失败时 reject。 */
 export const start: (optionsJson: string) => Promise<void>;
 export const stop: () => Promise<void>;
 export const reclaimMemory: () => Promise<boolean>;
@@ -10,7 +10,7 @@ export const runtimeStatus: () => Promise<string>;
 export const reload: (path: string, profile: string, expectedProfile?: string) => Promise<void>;
 /** 经内核下载或处理系统下载的订阅正文，JSON 结构见 subfetch.Request、subfetch.Result。 */
 export const fetch: (requestJson: string) => Promise<string>;
-/** 预先下载 path 里本地还没有的 rule-provider，结果 JSON 见 core/api.go 的 prefetchResult。 */
+/** 预先下载 path 里本地还没有的 rule-provider，结果 JSON 见 core/arkclash.h。 */
 export const prefetch: (path: string) => Promise<string>;
 /** 正在运行的配置编号（界面发起的热切换也会更新它），没在运行时是空串。 */
 export const runningProfile: () => string;

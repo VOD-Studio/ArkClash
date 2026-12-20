@@ -200,9 +200,8 @@ int main(int argc, char **argv)
         }
         fail("empty version");
     }
-    const char *implementation = strncmp(version, "mahoro-", 7) == 0 ? "mahoro" : "go";
-    if (strcmp(implementation, EXPECTED_IMPL) != 0) {
-        fail("loaded core does not match CORE_IMPL");
+    if (strncmp(version, "mahoro-", 7) != 0) {
+        fail("expected Mahoro core");
     }
     expected_version = version;
     unsigned completed = 0;
@@ -243,10 +242,9 @@ int main(int argc, char **argv)
     api.release(version);
     check_stopped(library);
     const double elapsed = monotonic_seconds() - started;
-    // Go runtime 不支持 dlclose；让进程退出统一回收共享库和运行时线程。
     // 多线程外还有版本查询与释放、其余 12 个入口及 5 个返回串的释放。
-    printf("core-smoke: PASS impl=%s pre_threads=%u post_threads=%u iterations=%u "
-           "api_calls=%u elapsed_ms=%.3f\n", implementation, OLD_THREADS, NEW_THREADS * NEW_WAVES,
+    printf("core-smoke: PASS impl=mahoro pre_threads=%u post_threads=%u iterations=%u "
+           "api_calls=%u elapsed_ms=%.3f\n", OLD_THREADS, NEW_THREADS * NEW_WAVES,
            completed, completed * 8 + 2 + 12 + 5, elapsed * 1000.0);
     return EXIT_SUCCESS;
 }

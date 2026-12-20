@@ -3,7 +3,7 @@ import { http } from '@kit.NetworkKit';
 import { call } from '../shared/ControllerRequest';
 import { ControllerSocket } from './ControllerSocket';
 
-// 文件名和字段与内核 core/internal/usage 一致，两边一起改。
+// 文件名和字段与 ark-usage 一致，两边一起改。
 const USAGE_FILE = 'traffic-usage.json';
 const HOUR_MS = 3600000;
 const OUTBOUND_LIMIT = 12;

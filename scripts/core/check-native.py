@@ -13,7 +13,6 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 READELF = Path(os.environ['OHOS_SDK']) / 'native/llvm/bin/llvm-readelf'
 ABI = os.environ['ABI']
-IMPL = os.environ.get('CORE_IMPL', 'go')
 MACHINE, STATIC_TLS = {
     'arm64-v8a': ('AArch64', b'R_AARCH64_TLS_TPREL'),
     'x86_64': ('Advanced Micro Devices X86-64', b'R_X86_64_(?:TPOFF|GOTTPOFF)'),
@@ -33,16 +32,13 @@ def check_identity(path, elf):
         sys.exit(f'{path} 不是 {ABI} ELF64 库')
     if not re.search(r'\(SONAME\).*\[' + re.escape(path.name) + r'\]', elf):
         sys.exit(f'{path} 的 SONAME 不符')
-    if path.name == 'libclash.so':
-        markers = {'go': '.go.buildinfo', 'mahoro': '.arkclash.mahoro'}
-        actual = {name for name, section in markers.items() if f' {section} ' in elf}
-        if actual != {IMPL}:
-            sys.exit(f'{path} 内核与 CORE_IMPL={IMPL} 不符，请运行 make core CORE_IMPL={IMPL} ABI={ABI}')
+    if path.name == 'libclash.so' and (' .arkclash.mahoro ' not in elf or ' .go.buildinfo ' in elf):
+        sys.exit(f'{path} 不是 Mahoro 内核，请运行 make core ABI={ABI}')
 
 
 def check_library(path, packaging):
     if not path.is_file():
-        sys.exit(f'缺少 {path}，请运行 make core CORE_IMPL={IMPL} ABI={ABI}')
+        sys.exit(f'缺少 {path}，请运行 make core ABI={ABI}')
     args = [] if packaging else ['--dyn-syms']
     elf = subprocess.check_output([READELF, '-W', '-h', '-d', '-S', '-n', *args, path], text=True)
     check_identity(path, elf)

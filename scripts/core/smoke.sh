@@ -7,9 +7,9 @@ source "$ROOT/scripts/env.sh"
 use_abi
 LLVM="$OHOS_SDK/native/llvm/bin"
 triple="$ABI_TRIPLE"
-case "$ABI_GOARCH" in
-  arm64) machine=AArch64 ;;
-  amd64) machine='Advanced Micro Devices X86-64' ;;
+case "$ABI" in
+  arm64-v8a) machine=AArch64 ;;
+  x86_64) machine='Advanced Micro Devices X86-64' ;;
 esac
 
 if command -v timeout >/dev/null 2>&1; then
@@ -30,7 +30,7 @@ done
 rust_test="${1:-}"
 LIBRARY="$ROOT/entry/libs/$ABI/libclash.so"
 if [[ -z "$rust_test" && ! -f "$LIBRARY" ]]; then
-  echo "Missing $LIBRARY; run make core CORE_IMPL=${CORE_IMPL:-go} ABI=$ABI first" >&2
+  echo "Missing $LIBRARY; run make core ABI=$ABI first" >&2
   exit 1
 fi
 
@@ -112,10 +112,9 @@ if [[ -n "$rust_test" ]]; then
 else
   executable="$WORK/core-smoke"
   argument="$REMOTE/libclash.so"
-  success="^core-smoke: PASS impl=${CORE_IMPL:-go} "'pre_threads=[1-9][0-9]* post_threads=[1-9][0-9]* iterations=[1-9][0-9]* api_calls=[1-9][0-9]* elapsed_ms=[0-9]+\.[0-9]+$'
+  success='^core-smoke: PASS impl=mahoro pre_threads=[1-9][0-9]* post_threads=[1-9][0-9]* iterations=[1-9][0-9]* api_calls=[1-9][0-9]* elapsed_ms=[0-9]+\.[0-9]+$'
   "$TIMEOUT" -k 2s 60s "$LLVM/$triple-clang" \
     -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie -pthread \
-    "-DEXPECTED_IMPL=\"${CORE_IMPL:-go}\"" \
     -I "$ROOT/core" "$ROOT/scripts/core/smoke.c" -ldl -o "$executable"
 fi
 check_machine "$executable"

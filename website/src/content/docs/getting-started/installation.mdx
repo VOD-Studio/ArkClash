@@ -50,7 +50,7 @@ Release 仅提供未签名包，完成下方签名步骤后使用 `hdc` 安装�
 
 如果已解压同版本源码，也可将签名包保存为 `dist/ArkClash-<版本>-release-signed.hap`，在项目根目录运行 `make install MODE=release`。
 
-安装 Mahoro 预发布包时另加 `CORE_IMPL=mahoro`。无需先编译内核；若已在同一架构下构建过内核，安装脚本还会核对包内原生库与本地构建是否一致。
+安装已签名包无需先编译 Mahoro 内核；若已在同一架构下构建过内核，安装脚本还会核对包内原生库与本地构建是否一致。
 
 ## 给未签名 HAP 签名
 
@@ -75,7 +75,7 @@ java -jar "/path/to/hap-sign-tool.jar" sign-app \
 
 <Tabs>
   <TabItem label="快速步骤">
-    1. 克隆仓库并在 DevEco Studio 中打开项目。
+    1. 克隆仓库，按[从源码构建](../../developer/build-from-source/)准备 Rust 工具链、`protoc` 和 Mahoro 子模块，再在 DevEco Studio 中打开项目。
     2. 如果账号无法为原包名签名，在 `AppScope/app.json5` 中将 `bundleName` 改为自己的包名。
     3. 进入 **File → Project Structure → Signing Configs**，登录华为账号完成自动签名（签名改动只留在本机）。
     4. 在终端依次执行：

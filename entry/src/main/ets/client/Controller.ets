@@ -4,7 +4,7 @@ import { call } from '../shared/ControllerRequest';
 
 export { call };
 
-// 能选出实际节点的代理组类型，见 mihomo adapter/outboundgroup。
+// 能选出实际节点的代理组类型。
 const GROUP_TYPES: string[] = ['Selector', 'URLTest', 'Fallback', 'LoadBalance'];
 
 export type OutboundMode = 'rule' | 'global' | 'direct';
@@ -124,7 +124,7 @@ export async function getRuntimeStatus(filesDir: string): Promise<RuntimeStatus>
   return JSON.parse(await call(filesDir, http.RequestMethod.GET, '/arkclash/status')) as RuntimeStatus;
 }
 
-/** 在后台预先下载 path 里的 rule-provider（core/prefetch.go）。 */
+/** 在后台预先下载 path 里的 rule-provider。 */
 export async function prefetchProfile(filesDir: string, path: string): Promise<void> {
   const body: Record<string, string> = { 'path': path };
   await call(filesDir, http.RequestMethod.POST, '/arkclash/prefetch', JSON.stringify(body), 120000);

@@ -1,6 +1,6 @@
 # 代码注释规范
 
-适用于 Go（`core/`）、C++（`entry/src/main/cpp/`）、ArkTS（`entry/src/main/ets/`）、脚本和补丁文件。
+适用于 Rust（`core/rust/`）、C++（`entry/src/main/cpp/`）、ArkTS（`entry/src/main/ets/`）、脚本和补丁文件。
 
 ## 语言
 
@@ -14,7 +14,7 @@
 
 - **非显然的陷阱**：`// 先取地址再读：共享库模式下直接读全局变量会借用 R27 中转，而 R27 正存着 LR。`
 - **平台约束**：`// 鸿蒙限制 VpnConfig.mtu 最大 1500`、`// SELinux 不允许应用对 TUN fd 做 fstat`。
-- **跨进程、跨语言的约定**：`// 必须和 core/tun.go 的 tunAddress 一致`、`// libclash.so 导出的 C API（core/lib.go），两边一起改`。
+- **跨进程、跨语言的约定**：`// 必须和 ark-engine 的 TUN 地址 一致`、`// libclash.so 导出的 C API（core/arkclash.h），两边一起改`。
 - **魔法值的理由**：`const READY_TIMEOUT_MS = 30000; // 首次启动内核可能要解析上万条规则`。
 - **导出符号的契约**：调用方要知道的返回值、所有权、线程要求（`// 返回的字符串由调用方用 ArkClashFree 释放`）。
 
@@ -25,14 +25,13 @@
 - **复述签名**：名字已经说清楚的，不再用中文翻译一遍。名字是泛词（`start`、`handle`、`update`）时，补一句它具体做什么。
 - **设计论证和历史**：为什么选这个方案、否决了什么，写进 commit body 或 `docs/`。注释只管代码现在做什么、有什么坑。
 - **短函数里的分隔标签**：几十行的函数不用 `// --- xxx ---` 分段；几百行的文件可以用分段导航。
-- **一个包多份 package 注释**：Go 的 `// Package xxx` 只写在一个文件里。
 
 ## 字段注释
 
 判断标准：去掉注释，调用方能不能从字段名和类型推断出正确用法？能就不写，不能就写。需要写的通常是：
 
-- 零值、空串、`undefined` 的含义：`stack: string // 空串 = gvisor`
-- 合法取值：`stack: string // 'gvisor' | 'system' | 'mixed' | 'mips'`
+- 零值、空串、`undefined` 的含义：`stack: string // 旧配置保留，转发使用 tcpip`
+- 合法取值：`stack: string // 'gvisor' | 'mips'（旧偏好）`
 - 单位和格式：`timeoutMs`、`// RFC3339`
 - 跨进程共享的结构（`RuntimeConfig`、`startOptions`、`CoreOptions`）：写清楚哪边写、哪边读。
 

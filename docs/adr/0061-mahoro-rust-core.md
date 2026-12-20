@@ -2,20 +2,20 @@
 
 ## 状态
 
-双内核并行验证中。Mahoro 可用于本地构建和预发布，正式版仍使用 Go。完成真机与 beta 验收后才取代 [ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md) 的 Go 实现约束，并更新 [ADR-0008](0008-bind-core-sockets-to-physical-network.md)、[ADR-0034](0034-harmonyos-system-dns.md)、[ADR-0035](0035-tailscale-network-monitor.md)、[ADR-0053](0053-memory-footprint-and-isolated-source-editor.md) 的内核侧实现方式。
+当前分支已采用 Mahoro 单内核。代码切换与正式发布验收分开，ARM64 真机和 beta 门禁仍未完成。取代 [ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md) 的 Go 实现约束，并更新 [ADR-0008](0008-bind-core-sockets-to-physical-network.md)、[ADR-0034](0034-harmonyos-system-dns.md)、[ADR-0035](0035-tailscale-network-monitor.md)、[ADR-0053](0053-memory-footprint-and-isolated-source-editor.md) 的内核侧实现方式。
 
 详细实施蓝图见 `docs/plans/mahoro-rust-core.md`。
 
 ## 背景
 
-ArkClash 当前使用交叉编译的 Go 版 `metacubex/mihomo v1.19.34` 作为 VPN 扩展进程内的 `libclash.so`，并在此基础上叠加了 15 个 Go 内部包、35 余条 `/arkclash/*` 控制面路由、16 个 C ABI 导出符号，以及 27 个上游源码补丁（22 个 mihomo 补丁、1 个 gVisor 补丁、2 个 Tailscale 补丁与 2 个 Go 编译器 TLS 补丁）。这套结构带来四类长期成本：
+切换前 ArkClash 使用交叉编译的 Go 版 `metacubex/mihomo v1.19.34` 作为 VPN 扩展进程内的 `libclash.so`，并在此基础上叠加了 15 个 Go 内部包、35 余条 `/arkclash/*` 控制面路由、16 个 C ABI 导出符号，以及 27 个上游源码补丁（22 个 mihomo 补丁、1 个 gVisor 补丁、2 个 Tailscale 补丁与 2 个 Go 编译器 TLS 补丁）。这套结构带来四类长期成本：
 
 1. **鸿蒙平台工具链债**：Go 在 Linux 上使用 initial-exec TLS 存放 `g`，鸿蒙 musl 拒绝 `dlopen` 加载，导致每个 Go 小版本升级都必须维护 `ohos-arm64.patch` / `ohos-amd64.patch` 私有工具链副本（[ADR-0002](0002-patched-go-toolchain.md)、[ADR-0014](0014-x86-emulator-toolchain.md)）。相比之下，ArkClash 已稳定通过标准 `cargo --target aarch64-unknown-linux-ohos` / `x86_64-unknown-linux-ohos` 产出纯 Rust `cdylib`（`libarkstore_impl.so`）并通过 `llvm-readelf -r` 静态 TLS 重定位门禁。
 2. **手机端内存与线程开销**：Go 运行时堆冗余、GC 扫描以及 Cgo 阻塞调用引发的常驻 OS 线程膨胀，迫使 ArkClash 额外维护 `GOGC=40`、`GOMEMLIMIT=80 MiB`、延后 `FreeOSMemory`、节点定义紧凑序列化与 8 槽 Cgo 限流（[ADR-0053](0053-memory-footprint-and-isolated-source-editor.md)）。
 3. **补丁漂移维护成本**：ArkClash 需要的运行态观测、转发代次回收、规则集复用、异步加载、节点健康提醒与 TUN 停滞监测，只能通过 22 个侵入式补丁挂在 mihomo 内部私有路径上，每次同步上游都需要逐一复核与回归。
 4. **同组织 Rust 替代内核已成型**：同属 VOD-Studio 的 `mahoro` 已对齐同一 `mihomo v1.19.34` 基线（同为 GPL-3.0），具备纯 Rust 用户态 TUN（`tcpip 0.2` + `xtun 0.2.1`，且 `xtun` 已原生处理 `target_env = "ohos"` 的 `TUNGETIFF` `EACCES`）、纯 Rust uTLS（`shaped-rustls` + `ring`，零 BoringSSL C 依赖）、逐 socket 保护回调与可合并扩展的 `axum::Router`。其在 Linux x86_64 同基线基准中相比 Go mihomo 展现更低的空闲 RSS（-60.5%）、更小的二进制体积（-32.7%）与更低的规则穿透延迟和 CPU 耗时（鸿蒙真机表现仍待实测）。
 
-早期 `core/rust/*-rs` 下的 `rust-anything` 迁移不参与应用构建。
+早期差分桥已移除，保留录制的回归样本。
 
 ## 考虑过的方案
 
@@ -47,19 +47,17 @@ ArkClash 当前使用交叉编译的 Go 版 `metacubex/mihomo v1.19.34` 作为 V
    - ArkClash 的 Rust `libclash.so` 采用 `panic = "unwind"` 并在全部 16 个 `extern "C"` 入口用 `std::panic::catch_unwind` 兜底，配合自定义 `panic::set_hook` 写入 `logs/core-crash.txt`，延续 [ADR-0047](0047-persistent-run-events-and-log-redaction-switch.md) 与 [ADR-0054](0054-munin-crash-reporting.md) 的崩溃归档与脱敏上报（Stage 0 实测 ARM64 全协议 `unwind` 仅增 6.64 MiB、总计 39.27 MiB，且已在 API 26 模拟器验证 `catch_unwind` 跨 C ABI 生效）。
    - `libohhidebug.so`（HiDebug PSS+SwapPss）改用运行期 `dlopen(..., RTLD_LAZY)` 懒加载，避免 `DT_NEEDED` 传递引入 `libark_jsruntime.so` 破坏裸 `hdc shell` 原生冒烟。
    - 保持每配置节点选择存储在 `profiles/<id>.selected.json`（关闭 `mahoro-core` 全局 `store_selected`），避免历史全局缓存跨配置污染（[ADR-0012](0012-profile-state-and-runtime-separation.md)）。
-5. **双内核并行门禁与先 PoC 后全量迁移**：
-   - 必须先通过 **Stage 0**（OHOS 双 ABI 最小 `cdylib` 交叉编译、TLS 检查与真机 TUN/保护/20 轮连断实测）再启动 Stage 2 全量迁移。
-   - 过渡期 `Makefile` 支持 `CORE_IMPL=go|mahoro` 双实现切换，在同一真机、同一配置下对照全部产品底线达标后再移除 Go 工具链与全部 27 个补丁。
+5. **只构建 Mahoro**：删除 Go 内核、工具链补丁和 CI 选择器。对比测试使用切换前的独立构建；回退需使用旧版本，不在同一应用内切换。
 
 ## 与既有 ADR 的关系
 
-- **和 [ADR-0005](0005-gvisor-default-stack.md) 矛盾，但拟重新收敛**：Mahoro 仅提供单一纯 Rust 用户态协议栈 `tcpip`（支持 `Reno`/`Cubic`/`Bbr`/`BbrV1` 拥塞控制），不再区分 `gVisor` 与 `Mips`。切流后配置与网络页中的历史 `gvisor`/`mips` 栈值需向单一用户态栈平滑归一化，同时保留拥塞控制设置。
+- **和 [ADR-0005](0005-gvisor-default-stack.md) 的差异**：Mahoro 仅提供单一纯 Rust 用户态协议栈 `tcpip`（支持 `Reno`/`Cubic`/`Bbr`/`BbrV1` 拥塞控制），不再区分 `gVisor` 与 `Mips`。网络页只展示 `tcpip`，历史 `gvisor`/`mips` 仅作为兼容偏好保留，同时保留拥塞控制设置。
 - **延续而非推翻**：[ADR-0001](0001-core-in-vpn-extension.md)（VPN 扩展承载内核）、[ADR-0003](0003-ui-core-via-external-controller.md)/[ADR-0009](0009-arkclash-commands-on-controller.md)（controller + 文件双通道）、[ADR-0010](0010-hot-switch-reload-in-vpn.md)/[ADR-0017](0017-core-ready-without-vpn.md)（无 TUN 预热与无重建 TUN 热切换）、[ADR-0015](0015-geo-resource-management.md)（Geo 原子热换）、[ADR-0019](0019-app-diagnostics-capture.md)/[ADR-0039](0039-boot-scoped-structured-logs.md)/[ADR-0047](0047-persistent-run-events-and-log-redaction-switch.md)（诊断与日志）、[ADR-0048](0048-hourly-traffic-usage-in-core.md)/[ADR-0055](0055-traffic-usage-app-attribution.md)（小时流量与应用归因）、[ADR-0056](0056-panel-controller-from-profile.md)–[ADR-0060](0060-proxy-health-alerts.md) 的全部产品语义契约均完整保留。
-- **切流完成后将标记为「已被 0061 取代」**：[ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md)。在 Stage 4 真正退役 Go 实现之前，这些旧 ADR 保持现行有效。
+- **已标记为「已被 0061 取代」**：[ADR-0002](0002-patched-go-toolchain.md)、[ADR-0005](0005-gvisor-default-stack.md)、[ADR-0014](0014-x86-emulator-toolchain.md)、[ADR-0040](0040-core-build-tags-and-host-tests.md)、[ADR-0044](0044-core-cmd-and-five-layer-internal-dag.md)。
 
 ## 后果
 
-- **正面**：彻底移除私有 Go 工具链与 27 个跨仓库补丁；显著降低 VPN 进程常驻内存、二进制体积与高规则数下的建连 CPU 开销；全栈（备份库 + 代理内核）统一至 Rust 生态与 OHOS NDK 工具链。
+- **正面**：彻底移除私有 Go 工具链与 27 个跨仓库补丁；全栈（备份库 + 代理内核）统一至 Rust 生态与 OHOS NDK 工具链。
 - **风险与代价**：
   - 迁移周期内需要同时维护 `mahoro` 上游嵌入式接口与 ArkClash 控制面重写，前期投入高于维持现有 Go 补丁；
   - `mahoro` 在复杂真实订阅、长尾协议与移动端弱网/切网长时间驻留上的边缘缺陷需要在 Stage 0 与 Stage 3 真机长测中暴露并闭环；
@@ -68,7 +66,7 @@ ArkClash 当前使用交叉编译的 Go 版 `metacubex/mihomo v1.19.34` 作为 V
 
 ## 真机验收
 
-最终切流前，须在同一台 HarmonyOS 7（API 26+）ARM64 真机、同一订阅配置与同一节点下对比 Go 版与 Mahoro 版：
+正式发布前，须在同一台 HarmonyOS 7（API 26+）ARM64 真机、同一订阅配置与同一节点下对比 Go 版与 Mahoro 版：
 
 1. **四项产品底线**：冷启动到可操作耗时（< 500 ms 且不劣于 Go 版）、开启代理待机 8 小时耗电、新连接建立首字节延迟、24 小时连续运行内核不重启且无 RSS/fd/线程持续泄漏。
 2. **鸿蒙专项门禁**：`llvm-readelf -r` 零静态 TLS 重定位；外部应用经 TUN 的 TCP/UDP/QUIC/DNS 转发；Wi-Fi 与蜂窝切换下逐 socket 物理网络绑定与 `system://` DNS 刷新无连接风暴；连续 20 轮连接/断开与配置热切换的 fd、线程与 PSS+SwapPss 曲线稳定；Tailscale 登录与切网恢复；TUN 停滞检测与节点健康提醒；崩溃写入 `logs/core-crash.txt` 与脱敏上报。

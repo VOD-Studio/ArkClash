@@ -237,8 +237,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
         async stopVpnExtensionAbility() { await invoke('stopVpnExtensionAbility'); }
       } }],
     ['libarkclash.so', { default: native }],
-    ['BuildProfile', { default: { MIHOMO_VERSION: '1.19.34', VERSION_NAME: '0.7.3', DEBUG: false },
-      MIHOMO_VERSION: '1.19.34' }],
+    ['BuildProfile', { default: { MAHORO_VERSION: '1.19.35', VERSION_NAME: '0.7.3', DEBUG: false } }],
     [new URL('shared/profiles/Updater.ets', root).href, { UpdateScheduler: Scheduler,
       async downloadNewSubscription() { throw new Error('unexpected subscription download'); } }],
     [new URL('vpn/GeoData.ets', root).href, { async installGeoData() { await invoke('installGeoData'); } }],

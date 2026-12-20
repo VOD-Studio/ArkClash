@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO = process.env.GITHUB_REPOSITORY || 'VOD-Studio/ArkClash';
-const MAHORO = process.env.CORE_IMPL === 'mahoro';
-const OSS_FILE = MAHORO ? 'oss-licenses-mahoro.json' : 'oss-licenses.json';
+const OSS_FILE = 'oss-licenses.json';
 
 function parseArgs(argv) {
   let strict = false;
@@ -179,25 +178,6 @@ function collectIssueContributors(existing) {
   }
 }
 
-// go.mod 直接依赖的许可证（SPDX 标识）。go.mod 只有版本号，没有许可证信息，新增直接依赖时在这里补上；
-// 发版的 --strict 模式遇到未登记的依赖会报错，本地生成时写空串，关于页显示为未知。
-const GO_MODULE_LICENSES = {
-  'github.com/dlclark/regexp2': 'MIT',
-  'github.com/gobwas/ws': 'MIT',
-  'github.com/klauspost/compress': 'BSD-3-Clause',
-  'github.com/metacubex/age': 'BSD-3-Clause',
-  'github.com/metacubex/chi': 'MIT',
-  'github.com/metacubex/gvisor': 'Apache-2.0',
-  'github.com/metacubex/http': 'BSD-3-Clause',
-  'github.com/metacubex/sing-tun': 'GPL-3.0-or-later',
-  'github.com/metacubex/tailscale': 'BSD-3-Clause',
-  'github.com/miekg/dns': 'BSD-3-Clause',
-  'github.com/oschwald/maxminddb-golang': 'ISC',
-  'go.yaml.in/yaml/v3': 'MIT, Apache-2.0',
-  'golang.org/x/sys': 'BSD-3-Clause',
-  'google.golang.org/protobuf': 'BSD-3-Clause'
-};
-
 // ohpm 包的许可证取自已安装包自己的 oh-package.json5，取不到返回空串。
 function ohPackageLicense(pkg) {
   const manifest = path.join(ROOT, 'oh_modules', ...pkg.split('/'), 'oh-package.json5');
@@ -209,7 +189,7 @@ function ohPackageLicense(pkg) {
   }
 }
 
-// 与 go.mod 一样列出运行时直接依赖；工作区内部 crate 不重复列，Mahoro 各库合并为一项。
+// 只列运行时直接依赖；工作区内部 crate 不重复列，Mahoro 各库合并为一项。
 function mahoroComponents() {
   const metadata = JSON.parse(execFileSync('cargo', [
     'metadata', '--format-version', '1', '--locked', '--filter-platform', 'aarch64-unknown-linux-ohos',
@@ -227,7 +207,7 @@ function mahoroComponents() {
   const seen = new Set();
   for (const pkg of metadata.packages) {
     if (pkg.name === 'mahoro-core') {
-      items.unshift({ name: 'Mahoro', license: pkg.license, url: pkg.repository });
+      items.unshift({ name: 'Mahoro', license: pkg.license ?? '', url: pkg.repository ?? '' });
     } else if (pkg.name === 'tcpip' || (direct.has(pkg.id) && !pkg.name.startsWith('mahoro-'))) {
       const key = `${pkg.name}\0${pkg.license}\0${pkg.repository}`;
       if (seen.has(key)) continue;
@@ -239,32 +219,12 @@ function mahoroComponents() {
 }
 
 function collectOssComponents() {
-  const items = [
-    ...(MAHORO ? mahoroComponents() : [
-      { name: 'mihomo (Clash Meta)', license: 'GPL-3.0', url: 'https://github.com/MetaCubeX/mihomo' },
-      { name: 'gVisor', license: 'Apache-2.0', url: 'https://github.com/google/gvisor' }
-    ]),
+  const items = mahoroComponents();
+  items.push(
     { name: 'quickjs-ng', license: 'MIT', url: 'https://github.com/quickjs-ng/quickjs' },
     { name: 'CodeMirror 6', license: 'MIT', url: 'https://codemirror.net' }
-  ];
+  );
   const seen = new Set(items.map(i => i.name.toLowerCase()));
-  const goModPath = path.join(ROOT, 'core', 'go.mod');
-  if (!MAHORO && fs.existsSync(goModPath)) {
-    const text = fs.readFileSync(goModPath, 'utf8');
-    let inRequire = false;
-    for (const rawLine of text.split('\n')) {
-      const line = rawLine.trim();
-      if (line.startsWith('require (')) { inRequire = true; continue; }
-      if (inRequire && line === ')') { inRequire = false; continue; }
-      if (!inRequire || line === '' || line.startsWith('//') || line.includes('// indirect')) { continue; }
-      const parts = line.split(/\s+/);
-      if (parts.length < 2) { continue; }
-      const mod = parts[0];
-      if (seen.has(mod.toLowerCase())) { continue; }
-      seen.add(mod.toLowerCase());
-      items.push({ name: mod, license: GO_MODULE_LICENSES[mod] ?? '', url: `https://${mod}` });
-    }
-  }
   const ohPkgPath = path.join(ROOT, 'oh-package.json5');
   if (fs.existsSync(ohPkgPath)) {
     const text = fs.readFileSync(ohPkgPath, 'utf8');

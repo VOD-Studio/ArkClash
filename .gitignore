@@ -23,7 +23,7 @@
 *.p7b
 *.csr
 
-# Patched Go toolchain (scripts/core/build.sh)
+# 构建依赖和检查工具缓存
 /.toolchain/
 
 # Geo 数据（scripts/geodata/fetch.sh 下载）

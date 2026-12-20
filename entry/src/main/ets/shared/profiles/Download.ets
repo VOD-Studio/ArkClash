@@ -14,16 +14,16 @@ function defaultUserAgent(coreVersion: string): string {
 }
 
 // 将 clash.meta/<内核版本> 放在首位，满足 XBoard/V2Board 对 Hysteria2、AnyTLS、ECH 的版本号识别。
-export const USER_AGENT = defaultUserAgent(BuildProfile.MIHOMO_VERSION);
+export const USER_AGENT = defaultUserAgent(BuildProfile.MAHORO_VERSION);
 export const DOWNLOAD_TIMEOUT_MS = 20000;
 export const CONNECT_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
 export const READ_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
 const AGE_ARMOR_HEADER = '-----BEGIN AGE ENCRYPTED FILE-----';
 const AGE_BINARY_HEADER = 'age-encryption.org/v1\n';
-// 和 core/internal/subfetch/sharelinks.go 的 shareLinkPeek 一致。
+// 与 ark-subfetch 的分享链接探测窗口一致。
 const SHARE_LINK_PEEK = 4096;
 
-/** 与 core/internal/proxylink 的 LooksLikeShareLinks 同一判定：分享链接列表或其 Base64，两边一起改。 */
+/** 与 ark-proxylink 同一判定：分享链接列表或其 Base64，两边一起改。 */
 export function looksLikeShareLinks(head: string): boolean {
   const text = head.replace(new RegExp('^\\ufeff'), '').replace(new RegExp('^[ \\t\\r\\n]+'), '');
   if (text === '') {

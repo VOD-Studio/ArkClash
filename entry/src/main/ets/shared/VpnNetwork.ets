@@ -4,7 +4,7 @@ export const TUN_IPV6 = 'fdfe:dcba:9876::1';
 export const TUN_IPV6_DNS = 'fdfe:dcba:9876::2';
 // 鸿蒙上本应用经 protectProcessNet 与 blockedApplications 排除出 VPN 且禁用 netlink，
 // system/mixed 协议栈依赖本地 TCP 监听回环接管，会导致外部 App TCP 无法完成握手；
-// 仅保留纯用户态协议栈 gVisor 与 Mips，历史配置中的 system/mixed 自动迁移为 gvisor。
+// 仅用于兼容已保存的偏好，实际转发统一使用 Mahoro 的 tcpip。
 export const TUN_STACKS: string[] = ['gvisor', 'mips'];
 const LEGACY_UNSUPPORTED_TUN_STACKS: string[] = ['system', 'mixed'];
 export const TUN_CONGESTION_CONTROLLERS: string[] = ['cubic', 'reno', 'bbr', 'bbr3'];

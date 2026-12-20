@@ -20,7 +20,7 @@ struct BackupWork {
 void RunBackup(napi_env, void *data)
 {
     auto &job = *static_cast<BackupWork *>(data);
-    // 首次使用备份才加载独立存储库，界面冷启动不初始化它的 Go 运行时。
+    // 首次使用备份才加载独立存储库，避免增加界面冷启动开销。
     static std::once_flag load;
     static Run run = nullptr;
     static Free release = nullptr;

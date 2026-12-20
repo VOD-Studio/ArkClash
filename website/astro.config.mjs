@@ -19,7 +19,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'ArkClash',
-      description: '基于 mihomo 的原生 HarmonyOS NEXT 代理客户端，双进程隔离、轻量省电、支持热切换与进阶覆写。',
+      description: '基于 Mahoro 的原生 HarmonyOS NEXT 代理客户端，界面与 VPN 分进程运行，支持配置热切换与进阶覆写。',
       defaultLocale: 'root',
       locales: {
         root: {

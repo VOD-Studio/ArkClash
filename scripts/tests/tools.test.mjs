@@ -128,7 +128,6 @@ export function createToolsHarness(extraKits = {}) {
     }
   };
   const kits = {
-    'BuildProfile': { default: { MAHORO: process.env.CORE_IMPL === 'mahoro' } },
     '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': network,
     '@kit.ArkData': { preferences: { async getPreferences() {
       if (controls.preferenceGetError) throw new Error('private preferences unavailable');
@@ -1964,8 +1963,8 @@ test('工具一级页设置搜索索引按关键词命中并精确拆分高亮�
   assert.ok(items.length >= 30);
   const stackHits = keyword => filterToolSearchItems(items, keyword, item => item.id, () => '')
     .some(item => item.id === 'net_stack');
-  assert.equal(stackHits('tcpip'), process.env.CORE_IMPL === 'mahoro');
-  assert.equal(stackHits('gVisor'), process.env.CORE_IMPL !== 'mahoro');
+  assert.equal(stackHits('tcpip'), true);
+  assert.equal(stackHits('gVisor'), false);
   const timeoutHits = filterToolSearchItems(items, '超时', item => item.id, () => '');
   assert.ok(timeoutHits.some(item => item.id === 'speed_timeout'));
   const webdavHits = filterToolSearchItems(items, 'webdav', item => item.id, () => '');

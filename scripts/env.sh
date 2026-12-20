@@ -59,13 +59,13 @@ export HVIGORW OHPM HDC CODELINTER
 _env_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # 校验 ABI（默认 arm64-v8a）并导出；设置 ABI_SUFFIX（安装包文件名后缀）、
-# ABI_GOARCH（Go 的目标架构）与 ABI_TRIPLE（OHOS NDK 的 clang 前缀）。
+# ABI_TRIPLE（OHOS NDK 的 clang 前缀）。
 use_abi() {
   export ABI="${ABI:-arm64-v8a}"
   # shellcheck disable=SC2034  # 这些变量给 source 本文件的脚本使用
   case "$ABI" in
-    arm64-v8a) ABI_SUFFIX="" ABI_GOARCH=arm64 ABI_TRIPLE=aarch64-unknown-linux-ohos ;;
-    x86_64) ABI_SUFFIX="-x86_64" ABI_GOARCH=amd64 ABI_TRIPLE=x86_64-unknown-linux-ohos ;;
+    arm64-v8a) ABI_SUFFIX="" ABI_TRIPLE=aarch64-unknown-linux-ohos ;;
+    x86_64) ABI_SUFFIX="-x86_64" ABI_TRIPLE=x86_64-unknown-linux-ohos ;;
     *)
       echo "不支持的 ABI：${ABI}（仅支持 arm64-v8a、x86_64）" >&2
       return 1

@@ -1,11 +1,11 @@
 ---
 title: JavaScript 覆写脚本
-description: 使用内置 QuickJS 引擎编写 main(config) 脚本，在 VPN 进程内动态修改 mihomo 配置。
+description: 使用内置 QuickJS 引擎编写 main(config) 脚本，在 VPN 进程内动态修改 Clash / mihomo 格式配置。
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-订阅与普通本地配置可绑定 JavaScript 脚本。加载配置时，VPN 进程用 QuickJS 执行脚本，再校验输出的 mihomo 配置。
+订阅与普通本地配置可绑定 JavaScript 脚本。加载配置时，VPN 进程用 QuickJS 执行脚本，再由 Mahoro 校验输出的配置。
 
 ## 使用步骤
 

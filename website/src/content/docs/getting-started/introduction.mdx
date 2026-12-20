@@ -5,7 +5,7 @@ description: 了解 ArkClash 的核心特性、设计理念与 HarmonyOS 设备�
 
 import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
 
-**ArkClash** 是一款基于 [mihomo](https://github.com/MetaCubeX/mihomo) 内核的原生 HarmonyOS NEXT 代理客户端。界面使用 ArkTS / ArkUI 编写，交互参考 FlClash v0.9.3，并以 GPL-3.0 协议开源。
+**ArkClash** 是一款基于 [Mahoro](https://github.com/VOD-Studio/mahoro) Rust 内核的原生 HarmonyOS NEXT 代理客户端，支持导入 Clash / mihomo 格式配置。界面使用 ArkTS / ArkUI 编写，交互参考 FlClash v0.9.3，并以 GPL-3.0 协议开源。
 
 ## 设计目标
 
@@ -44,7 +44,7 @@ ArkClash 的目标是缩短启动与新连接建立时间，降低待机耗电�
 | 安装方式 | GitHub 发布包需要匹配的调试签名。也可用 DevEco Studio 自动签名并从源码构建 |
 
 <Aside type="note" title="真机验证说明">
-  基础 VPN 连接和代理转发已在 Pura 70 Ultra（API 26）上验证。冷启动到可操作耗时、开启代理待机 8 小时耗电、新连接延迟和 24 小时内核稳定性暂无公开的同机对照数据，具体测量方法见 [参与贡献与性能基准](../../developer/contributing/) 与 [ADR-0017](../../developer/adr/0017-core-ready-without-vpn/)。
+  Mahoro 的系统 VPN 连接、代理转发、冷启动到可操作耗时、开启代理待机 8 小时耗电、新连接延迟和 24 小时内核稳定性仍待 ARM64 真机验证。测量方法见 [参与贡献与性能基准](../../developer/contributing/) 与 [ADR-0017](../../developer/adr/0017-core-ready-without-vpn/)。
 </Aside>
 
 ## 下一步

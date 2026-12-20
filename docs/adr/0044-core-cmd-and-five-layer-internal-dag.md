@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳（宿主全量回归、`-race` 竞态回归、Linux TUN fd 容器测试、CodeQL 分析构建、双 ABI OHOS NDK 构建与导出符号核对及全包架构门禁负向单测均已通过；真机 `make core-smoke` 与实网代理转发待连接真机/模拟器后复核）。
+已被 [ADR-0061](0061-mahoro-rust-core.md) 取代。
 
 ## 背景
 

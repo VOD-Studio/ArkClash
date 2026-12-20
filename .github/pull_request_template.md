@@ -17,5 +17,5 @@
 ## 检查
 
 - [ ] `make lint` 通过
-- [ ] 升级了 Go / mihomo / gVisor 时，已按 `docs/agents/platform-pitfalls.md` 复查
+- [ ] 升级了 Rust / Mahoro 时，已按 `docs/agents/platform-pitfalls.md` 复查
 - [ ] 没有提交签名配置，没有带订阅链接、节点、secret

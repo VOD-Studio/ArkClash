@@ -13,7 +13,7 @@
 
 1. 第一次搭环境按 [docs/agents/fork-setup.md](docs/agents/fork-setup.md) 完成，`make help` 列出全部命令。
 2. 分支名和提交信息的格式见 [docs/agents/git.md](docs/agents/git.md)。提交信息使用中文 Conventional Commits，一个提交只做一件事。发版说明由这些提交自动生成，所以每个提交都要写规范。
-3. 动到内核、NAPI 或 VPN 时，必须在真机上验证：`make hap && make run`，连接后打开一个需要代理的网站，确认 `make log` 里这条连接走了代理节点。PR 里写明设备和验证结果。
+3. 动到内核、NAPI 或 VPN 时，必须在真机上验证：`make core && make hap && make run`，连接后打开一个需要代理的网站，确认 `make log` 里这条连接走了代理节点。PR 里写明设备和验证结果。
 4. 提交前跑 `make lint`，并按 PR 模板填写。
 5. 签名配置（`build-profile.json5` 的 `signingConfigs`）只留在本机，不要提交。
 
@@ -23,7 +23,7 @@
 
 运行 `make test` 执行宿主业务回归，或用 `make test TESTS="profiles runtime"` 只运行指定分组。使用 Command Line Tools 时先设置 `HARMONYOS_TOOLS_HOME`，脚本会定位 TypeScript 编译器并安装 OHPM 依赖，不必先打包 HAP。
 
-Go 宿主用例使用 `.go-version` 固定的工具链；依赖下载和编译在准备阶段完成，不占用用例执行时限。首次运行需要联网。宿主测试不加载手机共享库，不能替代上述真机验证。
+首次运行前用 `git submodule update --init third_party/mahoro` 检出锁定的 Mahoro 子模块，安装 Rust 1.97+、rustfmt、Clippy 和 `protoc`。用 `make test TESTS=core` 或 `make test TESTS=rust` 运行内核宿主回归，`make lint CHECKS=rust` 检查 Rust 代码，`make lint CHECKS=vuln` 扫描依赖漏洞。宿主测试不加载手机共享库，不能替代上述真机验证。
 
 ## 真机性能基准
 

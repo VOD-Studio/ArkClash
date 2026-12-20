@@ -1,5 +1,5 @@
 name: 准备内核工具链
-description: 按 CORE_IMPL 准备 Go 或 Rust 宿主环境，交叉编译时从公开的 OpenHarmony SDK 取出 Linux 版 NDK 并设置 OHOS_SDK
+description: 准备 Rust 宿主环境，交叉编译时从公开的 OpenHarmony SDK 取出 Linux 版 NDK 并设置 OHOS_SDK
 inputs:
   host-only:
     description: 宿主测试不需要 OHOS NDK
@@ -24,14 +24,7 @@ runs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
         fi
         df -h "$RUNNER_TOOL_CACHE"
-    - if: env.CORE_IMPL != 'mahoro'
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-      with:
-        go-version-file: .go-version
-        cache: ${{ inputs.fresh != 'true' && inputs.fresh-build != 'true' }}
-        cache-dependency-path: core/go.sum
     - name: 准备 Rust 和 EasyTier 构建依赖
-      if: inputs.rust-target != '' || env.CORE_IMPL == 'mahoro'
       shell: bash
       env:
         TARGET: ${{ inputs.rust-target }}
@@ -49,7 +42,7 @@ runs:
         fi
         protoc --version
     - name: 缓存 Cargo 下载（宿主与双 ABI 共用）
-      if: (inputs.rust-target != '' || env.CORE_IMPL == 'mahoro') && inputs.fresh != 'true' && inputs.fresh-build != 'true'
+      if: inputs.fresh != 'true' && inputs.fresh-build != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

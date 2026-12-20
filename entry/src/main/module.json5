@@ -74,8 +74,7 @@
         ]
       },
       {
-        // Runs in its own process and hosts the mihomo core, so the proxy keeps
-        // working when the UI is closed or killed.
+        // Mahoro 由独立 VPN 进程承载，不依赖界面进程存活。
         "name": "ClashVpnAbility",
         "srcEntry": "./ets/vpn/ClashVpnAbility.ets",
         "description": "$string:ClashVpnAbility_desc",

@@ -1,20 +1,20 @@
 name: 构建内核
-description: 使用公开 OpenHarmony NDK 交叉编译 CORE_IMPL 指定的转发内核与独立备份库，按实现和 ABI 隔离产物
+description: 使用公开 OpenHarmony NDK 交叉编译 Mahoro 与独立备份库，按 ABI 隔离产物
 inputs:
   abi:
     description: 目标架构（arm64-v8a 或 x86_64）
     default: arm64-v8a
   fresh-tools:
-    description: 不读写 Go 模块与 OpenHarmony NDK 下载缓存（每周无缓存验证用）
+    description: 不读写 Cargo 与 OpenHarmony NDK 下载缓存（每周无缓存验证用）
     default: "false"
   fresh-build:
-    description: 不读写 .so、补丁工具链与编译缓存（发版与每周验证用）
+    description: 不读写 .so 与 Cargo 缓存（发版与每周验证用）
     default: "false"
   lint:
-    description: 检查 Rust 工作区与嵌入测试链接，Go 内核另检查 gofmt、架构与 go vet
+    description: 检查 Rust 工作区与嵌入测试链接
     default: "true"
   upload-artifact:
-    description: 是否上传 libclash artifact（同机紧接 build-hap 时设为 false 避免 73 MB 倒手）
+    description: 是否上传 libclash artifact（同机紧接 build-hap 时设为 false）
     default: "true"
   retention-days:
     description: libclash artifact 保留天数
@@ -39,29 +39,13 @@ runs:
         path: |
           entry/libs/${{ inputs.abi }}/libclash.so
           entry/libs/${{ inputs.abi }}/libarkstore_impl.so
-        key: core-libs-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ runner.os }}-${{ steps.source.outputs.mahoro }}-${{ hashFiles('.go-version', 'core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile', '.github/actions/setup-core-toolchain/action.yml') }}
+        key: core-libs-${{ inputs.abi }}-${{ runner.os }}-${{ steps.source.outputs.mahoro }}-${{ hashFiles('core/**', 'scripts/core/**', 'scripts/env.sh', 'Makefile', '.github/actions/setup-core-toolchain/action.yml') }}
     - if: steps.libs.outputs.cache-hit != 'true' || inputs.lint == 'true'
       uses: ./.github/actions/setup-core-toolchain
       with:
         rust-target: ${{ steps.source.outputs.target }}
         fresh: ${{ inputs.fresh-tools }}
         fresh-build: ${{ inputs.fresh-build }}
-    # 缓存打过补丁的 Go 工具链与 QuickJS 源码，依赖补丁副本由 prepare-deps.sh 现场生成。
-    - if: env.CORE_IMPL == 'go' && inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          .toolchain/go*-ohos-${{ inputs.abi }}
-          .toolchain/quickjs*
-        key: core-patched-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'scripts/core/patches/go/**', 'scripts/core/prepare-quickjs.sh') }}
-    # Go 增量编译缓存：按 core 源码哈希更新，通过 prefix restore-key 复用上游已编好的 mihomo/gVisor 对象。
-    - if: env.CORE_IMPL == 'go' && inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/go-build
-        key: go-build-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-${{ hashFiles('core/**/*.go') }}
-        restore-keys: |
-          go-build-${{ inputs.abi }}-${{ runner.os }}-${{ hashFiles('.go-version', 'core/go.sum', 'scripts/core/patches/**') }}-
     # 只复用交叉编译的两个发布 profile，不把宿主测试和嵌入测试的 debug 目录塞进缓存。
     - if: inputs.fresh-build != 'true' && steps.libs.outputs.cache-hit != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -71,9 +55,9 @@ runs:
           core/rust/target/${{ steps.source.outputs.target }}/arkstore
           core/rust/target/release
           core/rust/target/${{ steps.source.outputs.target }}/release
-        key: cargo-build-${{ runner.os }}-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', '.github/actions/setup-core-toolchain/action.yml') }}-${{ steps.source.outputs.mahoro }}
+        key: cargo-build-${{ runner.os }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', 'scripts/core/prepare-quickjs.sh', '.github/actions/setup-core-toolchain/action.yml') }}-${{ steps.source.outputs.mahoro }}
         restore-keys: |
-          cargo-build-${{ runner.os }}-${{ env.CORE_IMPL }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', '.github/actions/setup-core-toolchain/action.yml') }}-
+          cargo-build-${{ runner.os }}-${{ inputs.abi }}-${{ hashFiles('core/rust/Cargo.lock', 'core/rust/Cargo.toml', 'scripts/core/rust.sh', 'scripts/core/prepare-quickjs.sh', '.github/actions/setup-core-toolchain/action.yml') }}-
     - if: steps.libs.outputs.cache-hit != 'true'
       shell: bash
       env:
@@ -84,11 +68,7 @@ runs:
       env:
         ABI: ${{ inputs.abi }}
       run: |
-        if [[ "$CORE_IMPL" == go ]]; then
-          make lint CHECKS="go rust"
-        else
-          make lint CHECKS=rust
-        fi
+        make lint CHECKS=rust
         make mahoro-check
     - name: 检查原生库体积
       shell: bash
@@ -98,12 +78,7 @@ runs:
         CACHE_HIT: ${{ steps.libs.outputs.cache-hit }}
       run: |
         {
-          echo "### 内核：${CORE_IMPL} / ${ABI}"
-          if [[ "$CORE_IMPL" == go ]]; then
-            echo "Go $(cat .go-version) / mihomo $(awk '$1 == "github.com/metacubex/mihomo" { print $2; exit }' core/go.mod)"
-          else
-            echo "Mahoro ${MAHORO}"
-          fi
+          echo "### 内核：Mahoro ${MAHORO} / ${ABI}"
           if [[ "$CACHE_HIT" == true ]]; then
             echo "命中缓存"
           else
@@ -115,7 +90,7 @@ runs:
     - if: inputs.upload-artifact == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: libclash${{ env.CORE_IMPL == 'mahoro' && '-mahoro' || '' }}${{ inputs.abi == 'x86_64' && '-x86_64' || '' }}
+        name: libclash${{ inputs.abi == 'x86_64' && '-x86_64' || '' }}
         path: |
           entry/libs/${{ inputs.abi }}/libclash.so
           entry/libs/${{ inputs.abi }}/libarkstore_impl.so

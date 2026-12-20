@@ -18,5 +18,5 @@
 
 ## 范围
 
-- ArkClash 自己的代码：ArkTS 界面、VPN 扩展、NAPI 桥、`core/` 下的 Go 封装、构建与发版流程。
-- mihomo、sing-tun、gVisor 等上游项目本身的漏洞，请报告给对应项目；如果 ArkClash 因为使用方式而受影响，也欢迎告诉我们。
+- ArkClash 自己的代码：ArkTS 界面、VPN 扩展、NAPI 桥、`core/rust/` 下的 Mahoro 集成、构建与发版流程。
+- Mahoro 等上游项目本身的漏洞，请报告给对应项目；如果 ArkClash 因为使用方式而受影响，也欢迎告诉我们。

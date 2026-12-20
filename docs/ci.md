@@ -8,40 +8,39 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 
 | 目录 | 入口（make 目标） | 放什么 |
 |---|---|---|
-| `scripts/core/` | `build.sh`（`core`）、`rust.sh`（`mahoro-check`、`mahoro-smoke`）、`smoke.sh`（`core-smoke`） | 内核构建材料：`prepare-deps.sh` 准备补丁依赖、临时 `go.mod` 与 QuickJS；`rust.sh` 统一 Rust 工作区入口；`smoke.sh` 在设备运行动态库冒烟或 Mahoro 嵌入测试 |
-| `scripts/core/patches/<模块>/` | — | Go 工具链（`go/ohos-<arch>.patch`）与 gVisor、mihomo、tailscale 的补丁。依赖补丁按同目录 `series` 的顺序应用，没登记的补丁会让准备失败 |
+| `scripts/core/` | `build.sh`（`core`）、`rust.sh`（`mahoro-check`、`mahoro-smoke`）、`smoke.sh`（`core-smoke`） | 交叉编译 Mahoro 和独立备份库，检查原生库，在设备运行动态库冒烟或 Mahoro 嵌入测试 |
 | `scripts/geodata/` | `fetch.sh`（`geodata`）、`update.sh`（`geodata-update`） | 按 `geodata.lock` 下载内置 Geo 数据；每周镜像上游并重写锁文件 |
-| `scripts/tests/` | 由 `test.sh` 调用 | 宿主用例 `<名字>.test.mjs`，`TESTS=<名字>` 选择；`mihomo/` 下按包路径镜像的白盒测试，运行时叠加到打过补丁的 mihomo 副本 |
+| `scripts/tests/` | 由 `test.sh` 调用 | 宿主用例 `<名字>.test.mjs`，`TESTS=<名字>` 选择 |
 | `scripts/bench/` | `run.sh`（`bench`） | 基准实现与设备端辅助程序 |
 | `scripts/script-editor/` | 由 `build-hap.sh` 调用 | 离线脚本编辑器源码与 `build.sh`，构建进 rawfile |
 | `scripts/tools/` | `gen-about-data.mjs`（`about-data`）、`gen-replay-audio.py` | 关于页贡献者与开源组件清单生成脚本（发版构建时自动执行）及贡献回顾音频生成脚本 |
-| `scripts/ci/` | 由 workflow / action 调用 | 只在 GitHub Actions 里用的脚本（`changes.py`、`format-release-notes.py`、`notify-telegram.py`、`ohpm-install.sh`、`publish-release.sh`、`check-hap.py`、`check-commits.py` 等）与 Go 架构门禁 |
+| `scripts/ci/` | 由 workflow / action 调用 | 变更检测、发版、通知、打包检查等脚本与 Rust 架构门禁 |
 
-新增 Makefile 目标时，属于某个领域就把入口放进该领域目录；确实跨领域才放顶层，并同时更新 `lint.sh` 里的名单。新增补丁时把文件放进对应模块目录并登记到 `series`。
+新增 Makefile 目标时，属于某个领域就把入口放进该领域目录；确实跨领域才放顶层，并同时更新 `lint.sh` 里的名单。
 
 ## Mahoro 嵌入验证
 
 先按[首次准备](agents/fork-setup.md)初始化 `third_party/mahoro` 并安装 Rust 目标和 `protoc`。内核测试和构建任务检出锁定的子模块提交。升级子模块时，须同步其工作区根清单的 `[patch]` 到 `core/rust/Cargo.toml`，再刷新 `core/rust/Cargo.lock`。常规构建、测试与 Clippy 均用 `--locked`。
 
-- `make test TESTS=rust`：只跑 Rust 宿主回归，包括共享契约、备份、脚本限额、分享链接与规则集差分、控制面背压、规则拨号、平台监听和 Mahoro 嵌入；`make test TESTS=core` 包含这些用例。
-- `make lint CHECKS=rust`：检查格式、工作区依赖方向、原生符号与 OHOS 系统库边界，再执行 Clippy。Rust 脚本库用 `prepare-quickjs.sh` 校验并缓存与 Go 相同的 QuickJS 源码；单独编译 `arkstore` 不需要它。
+- `make test TESTS=core` 或 `make test TESTS=rust`：运行 Rust 宿主回归，包括共享契约、备份、脚本限额、分享链接与规则集差分、控制面背压、规则拨号、平台监听和 Mahoro 嵌入。
+- `make lint CHECKS=rust`：检查格式、工作区依赖方向、原生符号与 OHOS 系统库边界，再执行 Clippy。脚本库用 `prepare-quickjs.sh` 校验并缓存 QuickJS 源码；单独编译 `arkstore` 不需要它。
 - `make mahoro-check`：交叉编译并链接 ARM64 嵌入测试；`ABI=x86_64` 选择模拟器。CI 在内核检查时构建 ARM64 版本。
 - `make mahoro-smoke ABI=x86_64`：编译后通过 hdc 在匹配架构的设备运行测试，可传 `HDC_TARGET`。测试用本地 `SOCK_SEQPACKET` 队列驱动真实用户态栈，检查 ICMP 收发与 fd 释放；用内建 REJECT、REJECT-DROP 和 FakeIP 验证连接生命周期、DNS 观察、FakeIPv6 开关、规则试匹配、暂停回收已退出统计的 TCP 任务与内部规则拨号取消。Provider 用临时目录离线检查节点定义、文件替换、主动取消测速和热重载复用；不请求订阅站点。无网络权限的 shell 可验证 Network Kit 拒绝出站与 DNS 查询，不能证明物理网络绑定或系统 VPN 转发成功。
 
 这两个嵌入测试目标均不写 `entry/libs/`。要验证实际应用库，用同一组参数依次运行：
 
 ```sh
-make core CORE_IMPL=mahoro ABI=x86_64
-make core-smoke CORE_IMPL=mahoro ABI=x86_64
-make hap CORE_IMPL=mahoro ABI=x86_64
-make run CORE_IMPL=mahoro ABI=x86_64
+make core ABI=x86_64
+make core-smoke ABI=x86_64
+make hap ABI=x86_64
+make run ABI=x86_64
 ```
 
-真机省略 `ABI`。`CORE_IMPL` 默认 `go`，切换时从 `make core` 重新开始；同一 ABI 只有一对活动库。构建检查 ELF 架构、SONAME、静态 TLS 和 16 个 C 入口；打包和安装还核对内核标记与 HAP 内两个动态库的 Build ID，防止串包。`make core-smoke` 在设备上验证的是动态加载、多线程调用和失败清理，不代表 VPN 验收。
+真机省略 `ABI`。构建检查 ELF 架构、SONAME、静态 TLS 和 16 个 C 入口；打包和安装核对 HAP 内两个动态库的 Build ID，防止串包。`make core-smoke` 在设备上验证的是动态加载、多线程调用和失败清理，不代表 VPN 验收。
 
 多台设备在线时，给 `make core-smoke`、`make install`、`make run`、`make log` 和 `make vpn-exits` 传同一个 `HDC_TARGET`（取自 `hdc list targets`）。`make run` 只有在设备确认安装成功后才会启动应用。
 
-`make test TESTS=core CORE_IMPL=mahoro` 只跑 Rust 工作区。`make test TESTS=rust RUST_PACKAGE=ark-engine` 可单独回归引擎。升级锁定版本用 `make rust-lock`；直接依赖变更后用 `make about-data CORE_IMPL=mahoro` 刷新关于页清单。
+`make test TESTS=rust RUST_PACKAGE=ark-engine` 可单独回归引擎。升级锁定版本用 `make rust-lock`；直接依赖变更后用 `make about-data` 刷新关于页清单。
 
 ## 流水线（4 个 Workflow + 4 个 Composite Actions）
 
@@ -52,7 +51,7 @@ make run CORE_IMPL=mahoro ABI=x86_64
 | `ci.yml`（`CI`） | PR（`opened` / `reopened` / `synchronize`，不监听 `edited`）、推送到 `main` / `release/**`、机器人手动触发 | 细粒度分层检查、内核宿主测试、同机免 artifact 倒手的内核与未签名 HAP 构建及官网预检，最后由「CI 通过」汇总 |
 | `release.yml`（`Release`） | 默认手动触发（`workflow_dispatch`）；合并发版 PR 改动 `.release-please-manifest.json` 时自动触发构建；点击 Publish release 公开 `v*` 版本后触发 Telegram 通知 | `action=prepare` 维护正式发版 PR 并触发 CI，`action=prerelease` 从候选分支生成预发布草稿；两条路径共用干净构建、双层更新说明、校验和及来源证明，公开后可推送 Telegram 通知 |
 | `pages.yml`（`Pages`） | 合并到 `main`（命中官网/文档路径）、手动触发 | 缓存 Bun 依赖，同步文档、执行 `astro check`、构建并部署到 GitHub Pages |
-| `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Go、依赖漏洞报告（`continue-on-error`）、全无缓存（`fresh-tools` + `fresh-build`）完整构建；核心任务失败时开 issue |
+| `maintenance.yml`（`Maintenance`） | 每周一 10:00（北京时间），可手动 | 镜像 Geo 数据开 PR、CodeQL 扫描 Rust（`build-mode: none`）、依赖漏洞报告（`continue-on-error`）、全无缓存（`fresh-tools` + `fresh-build`）完整构建；核心任务失败时开 issue |
 
 ### ci.yml 的分层
 
@@ -69,12 +68,12 @@ make run CORE_IMPL=mahoro ABI=x86_64
 |---|---|---|
 | 变更范围 | `scripts/ci/changes.py` 输出 `core` / `ui` / `build` / `website` / `deps` | — |
 | 快速检查 | `shellcheck`、`actionlint`、`zizmor`、ArkTS 分层规则、`ci.test.mjs`；PR 另查提交信息格式，并对不符合规范的 PR 标题发出非阻断 warning | — |
-| 内核宿主测试 | Go 和 Mahoro 分任务执行 `make test TESTS=core`，Go 另跑 `CORE_RACE=1` 竞态回归 | `core=false`（纯 UI、文档或发版提交） |
+| 内核宿主测试 | `make test TESTS=core` 验证 Rust 工作区 | `core=false`（纯 UI、文档或发版提交） |
 | Mahoro 模拟器原生库 | 公开 NDK 构建 x86_64，验证库的导出、TLS 和体积 | `core=false` |
-| 构建与检查 HAP | 单机连续执行 `build-core`（缓存 `.so`、`.toolchain` 补丁 Go/QuickJS 与 `~/.cache/go-build`）+ `build-hap`（缓存 Geo、`ohpm` 精确命中跳过联网、`script-editor` 产物、`hvigor`/`entry/.cxx`；`codelinter`；`ui=true` 跑 14 个宿主单测；打包 `default` 与 `tablet-pc` **未签名** HAP 并校验体积），省去 73 MB artifact 倒手 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
+| 构建与检查 HAP | 同机执行 `build-core`（缓存 `.so`、Cargo 下载和交叉编译产物，原生库缓存键含 ABI 与 Mahoro 提交）和 `build-hap`（缓存 Geo、ohpm、脚本编辑器、Hvigor 与 `.cxx`）。执行 `codelinter`，`ui=true` 跑客户端宿主单测，否则只跑客户端与内核契约相关用例；打包 `default` 与 `tablet-pc` **未签名** HAP 并校验体积 | `build=false`、未配置工具链仓库，或 PR 来自外部 fork |
 | 内核（无 CLT） | 仅使用公开 OpenHarmony NDK 执行 `build-core` 并上传 `libclash` artifact，不接触私有 secret | `build=false`，或已由「构建与检查 HAP」覆盖 |
 | 官网校验 | 缓存 `~/.bun/install/cache`，执行 `bun install --frozen-lockfile`、`bun run check`、`bun run build` | `main` 上的 `push` 事件（由 `pages.yml` 部署）或 `website=false` |
-| 依赖漏洞 | `make lint CHECKS=vuln`：Go 用 `govulncheck` 检查调用，`CORE_IMPL=mahoro` 用 `cargo audit` 扫描 ArkClash 自己的锁文件 | 非 PR 或 `deps=false` |
+| 依赖漏洞 | `make lint CHECKS=vuln` 用 `cargo audit` 扫描 ArkClash 的 `core/rust/Cargo.lock` | 非 PR 或 `deps=false` |
 | CI 通过 | 汇总以上（依赖漏洞除外）：有失败或取消就失败，跳过不算失败 | — |
 
 - **合并规则只要求「CI 通过」**。以后增减任务只改 `ci.yml` 里它的 `needs`，不用改仓库设置。
@@ -167,7 +166,7 @@ gh run list -R VOD-Studio/ArkClash -w CI -b main -s success
 gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 ```
 
-Go 和 Mahoro 的 ARM64 原生库、HAP 与体积基线按内核分开。Mahoro 包的 artifact 名为 `hap-debug-mahoro`，原生库为 `libclash-mahoro` 和 `libclash-mahoro-x86_64`。HAP 文件名相同，下载到不同目录。
+无 CLT 时，ARM64 原生库的 artifact 名为 `libclash`。内核改动还会产出模拟器原生库 `libclash-x86_64`。
 
 ## 升级工具链
 
@@ -176,12 +175,12 @@ Go 和 Mahoro 的 ARM64 原生库、HAP 与体积基线按内核分开。Mahoro 
   ```sh
   curl -s https://repo.huaweicloud.com/openharmony/os/<发行版>/ohos-sdk-windows_linux-public.tar.gz | tar -tzf - | grep linux/native
   ```
-- **Go**：改 `.go-version`，本机 `make core` 确认 `scripts/core/patches/go/` 下的补丁能打上，再按 `docs/agents/platform-pitfalls.md` 第 1 条在真机上复查。
-- **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、govulncheck、cargo-audit 的版本在 `scripts/lint.sh`。GitHub Actions 的版本由 dependabot 更新。
+- **Rust**：CI 从 `third_party/mahoro/rust-toolchain.toml` 读取工具链版本。升级后验证两个 ABI，按 `docs/agents/platform-pitfalls.md` 在真机上复查。
+- **CI 里的检查工具**：actionlint 的版本和哈希在 `scripts/ci/install-actionlint.sh`，zizmor、cargo-audit 的版本在 `scripts/lint.sh`。GitHub Actions 和 Rust 工作区依赖由 Dependabot 检查更新。
 
 ## 发版与更新说明（默认手动触发 + Draft Release）
 
-正式版和正式版补传固定用 Go。测试 Mahoro 时，在候选分支选择 `core_impl=mahoro`，仅允许 `dry-run` 演练或 `prerelease` 创建 `vX.Y.Z-beta.N` 草稿。草稿标题标明内核，重试必须沿用同一提交与同一内核。公开前仍需人工确认。
+正式版、预发布版和演练均构建 Mahoro。预发布草稿标题标明内核，重试时核对标题、提交与已有文件摘要。公开前仍需人工确认。
 
 1. 平时按 Conventional Commits 将功能与修复合并到 `main`。**普通 PR 合并不会触发 `Release`**，也不会产生常驻机器人 PR 或额外 CI。
 2. 准备发版时，先确认上一版 Draft Release 已点击 **Publish release**（`v<版本>` tag 已生成；公开后又撤回成草稿的版本 tag 仍在，可以直接发下一版），再在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`（如需覆盖自动推导的版本号，可在可选字段 `version` 中填写如 `0.7.1`，留空则按提交自动推导）。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并在填写了 `version` 时将其同步改写为指定版本号，随后自动触发发版 PR 的 `CI`。默认规则下（`0.x` 阶段开启 `bump-patch-for-minor-pre-major`），`feat`、`fix` 和 `perf` 默认升修订号，仅破坏性变更或手动指定 `version` 才升次版本号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
@@ -221,7 +220,6 @@ Go 和 Mahoro 的 ARM64 原生库、HAP 与体积基线按内核分开。Mahoro 
 - **常规 CI 的 HAP 任务被跳过**：没配置 `HARMONYOS_TOOLS_REPO`，或者是外部 fork 发起的 PR（拿不到 secret）。
 - **自动发版显示成功，但 Release 没有 HAP**：检查各任务结果，不能只看 workflow 总状态。自动发版会跳过仅供手动补传的 `check`；GitHub Actions 的隐式 `success()` 会把跳过沿依赖链传播，所以 `core`、`hap`、`publish` 都要用 `!cancelled()` 加直接上游 `result == 'success'` 显式放行。旧 tag 的 workflow 不随 `main` 更新；已有版本缺包时，按「发版与更新说明」第 5 步手动补传。
 - **撤回已公开的版本**：在 Releases 页面把它改回草稿。`v<版本>` tag 受保护，不能删除或移动，所以这个版本号不能重发；修好后按「发版与更新说明」第 2 步直接发下一版，并在下一版的 `docs/releases/v<版本>.md` 里带上撤回版本的内容。
-- **CodeQL 构建缺少 `tunnel.DialContext` 等符号**：分析同样依赖 mihomo 补丁，不能直接在 `core/` 执行裸 `go build`。统一用 `make core-codeql`，它保持 CodeQL 能跟踪的标准 Go，通过 `scripts/core/prepare-deps.sh` 准备 mihomo/tailscale/gVisor 补丁和临时 modfile，并以 `-tags with_gvisor,ohos -a` 强制提取；分析产物随后删除，不用于装机或分发。
 - **ohpm 仓库偶发 503**：`build-hap` 已缓存 `~/.ohpm` / `oh_modules` 并通过 `scripts/ci/ohpm-install.sh` 自动退避重试 3 次；若上游长时间不可用，待恢复后重跑失败任务即可。
 - **dependabot 的 PR 上 HAP 报「没有 HARMONYOS_TOOLS_TOKEN」**：在 Dependabot secrets 里补配，见「变量与密钥」。
 - **机器人 PR 上没有「CI 通过」**：见「机器人 PR」。

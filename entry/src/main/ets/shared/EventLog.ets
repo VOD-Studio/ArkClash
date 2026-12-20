@@ -1,6 +1,6 @@
 // 落盘的低频生命周期与故障事件，内核没起来、卡住或被回收时仍可在日志页回看（ADR-0047）。
-// 每个写入方独占一个文件：UI 进程写 ui，VPN 扩展写 vpn，Go 内核写 core；跨进程不共用写句柄，读取方按时间合并。
-// 行格式与 core/internal/diagnostics/events.go 一致，两边一起改。
+// 每个写入方独占一个文件：UI 进程写 ui，VPN 扩展写 vpn，Mahoro 写 core；跨进程不共用写句柄，读取方按时间合并。
+// 行格式与 ark-diagnostics 一致，两边一起改。
 import { process } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { readText, writeTextAsync } from './Files';
@@ -30,7 +30,7 @@ export interface EventDetail {
 
 export const EVENT_SOURCES: string[] = ['ui', 'vpn', 'core'];
 const EVENT_LEVELS: string[] = ['debug', 'info', 'warning', 'error'];
-// 单文件写满后整份改名为 .1，每个写入方最多占 2 × 64 KiB；与 events.go 的 eventFileLimit 一致。
+// 单文件写满后整份改名为 .1，每个写入方最多占 2 × 64 KiB。
 const EVENT_FILE_LIMIT = 64 * 1024;
 // 写盘失败或初始化前最多暂存的条数，超出丢最旧的，不让诊断拖住业务。
 const EVENT_PENDING_LIMIT = 256;

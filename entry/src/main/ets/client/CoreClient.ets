@@ -1,5 +1,4 @@
-// UI-side control of the core: starts and stops ClashVpnAbility and talks to
-// mihomo's external controller. The UI never loads libclash.so itself.
+// UI 通过 ClashVpnAbility 启停内核，通过 Mahoro 控制面通信，不加载 libclash.so。
 import { common, Want } from '@kit.AbilityKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';

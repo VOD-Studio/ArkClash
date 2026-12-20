@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """判断这次 CI 要跑哪些任务，按 GITHUB_OUTPUT 格式输出到 stdout。
 
-  core=true|false     内核代码、补丁、NDK 工具链或 Go / Rust 架构与宿主测试有变更
+  core=true|false     内核代码、NDK 工具链或 Rust 架构与宿主测试有变更
   ui=true|false       ArkTS/ArkUI、HAP 打包、Geo 锁文件或客户端宿主单测有变更
   build=true|false    core 或 ui 任一为 true（需要内核产物与 HAP 检查）
   website=true|false  官网或同步到官网的文档/资源有变更
-  deps=true|false     内核依赖或 Go 版本有变更（决定是否跑依赖检查）
+  deps=true|false     Cargo 依赖或 Mahoro 子模块有变更（决定是否跑依赖检查）
 
 环境变量（由 ci.yml 传入）：EVENT、BASE、BEFORE、HEAD、HEAD_MESSAGE。
 本机调试：changes.py --files README.md docs/ci.md
@@ -16,9 +16,7 @@ import subprocess
 import sys
 
 DEPS_FILES = {
-    "core/go.mod", "core/go.sum", ".go-version", ".gitmodules", "third_party/mahoro",
-    "core/rust/Cargo.toml", "core/rust/Cargo.lock", "core/rust/arkstore/Cargo.toml",
-    "core/rust/arkclash-core/Cargo.toml",
+    ".gitmodules", "third_party/mahoro", "core/rust/Cargo.toml", "core/rust/Cargo.lock",
 }
 SHARED_BUILD_FILES = {
     "Makefile", "scripts/env.sh", "scripts/test.sh", "scripts/ci/check-hap.py", ".github/workflows/ci.yml",
@@ -39,7 +37,6 @@ WEBSITE_FILES = {
     "SECURITY.md",
     "GLOSSARY.md",
     ".release-please-manifest.json",
-    ".go-version",
     ".github/workflows/pages.yml",
 }
 
@@ -63,7 +60,6 @@ NON_BUILD_FILES = {
     "scripts/ci/open-bot-pr.sh",
     "scripts/ci/override-release-version.py",
     "scripts/ci/publish-release.sh",
-    "scripts/ci/build-codeql.sh",
     "scripts/ci/changes.py",
     "scripts/tests/ci.test.mjs",
 }
@@ -84,7 +80,6 @@ UI_FILES = {
 CORE_FILES = {
     ".gitmodules",
     "third_party/mahoro",
-    ".go-version",
     "scripts/tests/core.test.mjs",
     "scripts/ci/fetch-ohos-ndk.sh",
     "scripts/ci/check-rust-core-arch.py",
@@ -104,8 +99,6 @@ def is_core(path: str) -> bool:
         or path.startswith((
             "core/",
             "scripts/core/",
-            "scripts/tests/mihomo/",
-            "scripts/ci/check-core-arch/",
             ".github/actions/setup-core-toolchain/",
             ".github/actions/build-core/",
         ))
@@ -152,7 +145,7 @@ def decide(files: list[str]) -> dict[str, bool]:
     deps = False
 
     for path in cleaned:
-        if path in DEPS_FILES or re.fullmatch(r"core/rust/ark-[^/]+/Cargo\.toml", path):
+        if path in DEPS_FILES or re.fullmatch(r"core/rust/[^/]+/Cargo\.toml", path):
             deps = True
         if is_website(path):
             website = True

@@ -1,7 +1,7 @@
 name: CI
 
 # 统一持续集成流水线（ADR-0006、ADR-0052）：
-#   - 内部 PR / main / 机器人 PR（且已配 CLT）：单机连续执行 build-core + build-hap，省去 73 MB artifact 倒手与额外 runner 启动。
+#   - 内部 PR / main / 机器人 PR（且已配 CLT）：单机连续执行 build-core + build-hap，省去 artifact 倒手与额外 runner 启动。
 #   - 外部 fork PR（或未配 CLT）：仅运行只读公开工具链的 core 任务，不接触私有 secret。
 # main 的 ruleset 仅要求「CI 通过」一个检查名，内部任务增减无需改仓库规则。
 on:
@@ -88,17 +88,11 @@ jobs:
           fi
 
   core-test:
-    name: 内核宿主测试（${{ matrix.impl }}）
+    name: 内核宿主测试
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
-    env:
-      CORE_IMPL: ${{ matrix.impl }}
     permissions:
       contents: read
     steps:
@@ -109,31 +103,10 @@ jobs:
       - uses: ./.github/actions/setup-core-toolchain
         with:
           host-only: "true"
-      - name: 内核宿主回归
-        env:
-          # Rust 工作区由 Mahoro 任务独立运行，避免在 Go 任务重复编译。
-          CORE_GO_ONLY: ${{ matrix.impl == 'go' && '1' || '0' }}
-        run: make test TESTS=core
-      - name: 内核竞态检测
-        if: matrix.impl == 'go'
-        env:
-          CORE_GO_ONLY: "1"
-          CORE_RACE: "1"
-          # Linux TUN fd 用例以 CGO_ENABLED=0 运行，已在上一非竞态步骤覆盖。
-          CORE_LINUX_FD: "0"
-          # 仅跳过 2 项命中上游 mihomo 非原子全局变量的用例；其余全量跑 -race。
-          CORE_TEST_SKIP: "^(TestGeneralSettingsApplyWithoutReplacingTun|TestHTTPAndFileProviderRetirementReleasesBackgroundResources)$"
-        run: make test TESTS=core
+      - run: make test TESTS=core
 
-  # 内部 PR / main / 机器人 PR：同机完成内核（命中缓存则秒过）与未签名 HAP 打包，免去 73 MB artifact 倒手。
   build:
-    name: 构建与检查 HAP（${{ matrix.impl }}）
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
-    env:
-      CORE_IMPL: ${{ matrix.impl }}
+    name: 构建与检查 HAP
     needs: changes
     if: >-
       needs.changes.outputs.build == 'true' &&
@@ -150,7 +123,7 @@ jobs:
           submodules: true
       - uses: ./.github/actions/build-core
         with:
-          lint: ${{ matrix.impl == 'go' && needs.changes.outputs.core || 'false' }}
+          lint: ${{ needs.changes.outputs.core }}
           upload-artifact: "false"
       - uses: ./.github/actions/build-hap
         with:
@@ -158,21 +131,15 @@ jobs:
           tag: ${{ vars.HARMONYOS_TOOLS_TAG }}
           token: ${{ secrets.HARMONYOS_TOOLS_TOKEN }}
           mode: debug
-          lint: ${{ matrix.impl == 'go' }}
-          run-tests: ${{ matrix.impl == 'go' && needs.changes.outputs.ui || 'false' }}
+          lint: "true"
+          run-tests: ${{ needs.changes.outputs.ui }}
           download-artifact: "false"
           retention-days: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '14' || '7' }}
           save-baseline: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'true' || 'false' }}
 
-  # 外部 fork 的 PR 或未配置私有 CLT 时：仅用公开 OpenHarmony NDK 验证内核编译与 Go 架构门禁。
+  # 外部 fork 的 PR 或未配置私有 CLT 时，仅用公开 OpenHarmony NDK。
   core:
-    name: 内核（无 CLT，${{ matrix.impl }}）
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
-    env:
-      CORE_IMPL: ${{ matrix.impl }}
+    name: 内核（无 CLT）
     needs: changes
     if: >-
       needs.changes.outputs.build == 'true' &&
@@ -189,7 +156,7 @@ jobs:
           submodules: true
       - uses: ./.github/actions/build-core
         with:
-          lint: ${{ matrix.impl == 'go' && needs.changes.outputs.core || 'false' }}
+          lint: ${{ needs.changes.outputs.core }}
           upload-artifact: "true"
           retention-days: "7"
 
@@ -201,8 +168,6 @@ jobs:
     timeout-minutes: 80
     permissions:
       contents: read
-    env:
-      CORE_IMPL: mahoro
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -246,15 +211,8 @@ jobs:
         working-directory: website
         run: bun run build
 
-  # 分开执行，单侧的存量告警不能跳过另一侧扫描。
   vuln:
-    name: 依赖漏洞（${{ matrix.impl }}）
-    strategy:
-      fail-fast: false
-      matrix:
-        impl: [go, mahoro]
-    env:
-      CORE_IMPL: ${{ matrix.impl }}
+    name: 依赖漏洞
     needs: changes
     if: needs.changes.outputs.deps == 'true' && github.event_name == 'pull_request'
     continue-on-error: true
@@ -266,10 +224,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: ${{ matrix.impl == 'mahoro' }}
+          submodules: true
       - uses: ./.github/actions/setup-core-toolchain
         with:
-          host-only: ${{ matrix.impl == 'mahoro' }}
+          host-only: "true"
       - run: make lint CHECKS=vuln
 
   ci-ok:

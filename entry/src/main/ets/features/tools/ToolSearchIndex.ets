@@ -1,4 +1,3 @@
-import BuildProfile from 'BuildProfile';
 import { ToolRoute } from './ToolRoutes';
 
 export interface ToolSearchItem {
@@ -135,8 +134,7 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
     {
       id: 'net_stack', title: $r('app.string.tools_search_item_stack'), section: $r('app.string.network_title'),
       route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
-      keywords: BuildProfile.MAHORO ? ['栈模式', '协议栈', 'tcpip', 'TUN', 'stack'] :
-        ['栈模式', '协议栈', 'gVisor', 'Mips', 'mipstack', 'TUN', 'stack']
+      keywords: ['栈模式', '协议栈', 'tcpip', 'TUN', 'stack']
     },
     {
       id: 'dns_fakeip', title: $r('app.string.tools_search_item_fakeip'), section: $r('app.string.tools_dns_settings'),

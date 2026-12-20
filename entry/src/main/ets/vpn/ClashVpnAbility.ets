@@ -39,7 +39,7 @@ const TUN_RECOVERY_COOLDOWN_MS = 60 * 1000;
 // 内核就绪后再补齐其他配置的 rule-provider，不和启动抢资源。
 const PREFETCH_DELAY_MS = 10000;
 // UI 发出停止后最多等 5 秒确认宿主退出（CoreClient.stopRuntimeResources）。清理超过这个时间多半卡在
-// 内核调用上：Go 的 Start 持有生命周期锁时 core.stop 也会一直等，只能结束进程让系统回收 fd、端口和 VPN。
+// 内核调用上：启动持有生命周期锁时 core.stop 也会等待，只能结束进程让系统回收 fd、端口和 VPN。
 const DESTROY_WATCHDOG_MS = 3000;
 // 退出前留给事件日志写盘的时间。
 const EXIT_FLUSH_MS = 300;
@@ -48,7 +48,7 @@ const LOW_MEMORY_LEVELS: AbilityConstant.MemoryLevel[] = [
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
 ];
 
-// 和 core/internal/config/options.go 的 StartOptions 一致。
+// 和 ark-config 的 StartOptions 一致。
 interface CoreOptions {
   homeDir: string;
   configPath: string;
@@ -425,7 +425,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     this.checkGeneration(generation);
     const connection = vpnExtension.createVpnConnection(this.context);
     this.connection = connection;
-    // ArkTS/libc 的出站用进程保护；Go 的 socket 在 core/socket.go 单独绑定物理网络。
+    // ArkTS/libc 的出站用进程保护；Mahoro 的 socket 由 ark-platform 单独绑定物理网络。
     await connection.protectProcessNet();
     this.checkGeneration(generation);
 
@@ -779,7 +779,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   private vpnConfig(network: VpnNetworkSettings): vpnExtension.VpnConfig {
     const ownBundle = this.context.applicationInfo.name;
     const config: vpnExtension.VpnConfig = {
-      // 地址、前缀长度和 DNS 地址须与 core/tun.go 一致。
+      // 地址、前缀长度和 DNS 地址须与 ark-engine 的 TUN 配置一致。
       addresses: [{ address: { address: TUN_IPV4, family: FAMILY_IPV4 }, prefixLength: 30 }],
       routes: vpnRoutePrefixes(network).map((route: VpnRoutePrefix): networkConnection.RouteInfo => {
         const family = route.ipv6 ? FAMILY_IPV6 : FAMILY_IPV4;

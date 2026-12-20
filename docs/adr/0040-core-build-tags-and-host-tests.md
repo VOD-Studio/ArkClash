@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳（宿主回归、Go 架构门禁与 fail-closed 验证通过；OHOS NDK 双 ABI 符号/体积对照、`make core-smoke` 与真机门禁待验收）。关联 Issue #125。
+已被 [ADR-0061](0061-mahoro-rust-core.md) 取代。
 
 ## 背景
 

@@ -31,7 +31,6 @@ REQUIRED = [
     "resources/rawfile/geo/VERSION",
     "resources/rawfile/contributors.json",
     "resources/rawfile/oss-licenses.json",
-    "resources/rawfile/oss-licenses-mahoro.json",
     "resources/rawfile/licenses/quickjs.txt",
     "resources/rawfile/script-editor/index.html",
     "resources/rawfile/script-editor/style.css",

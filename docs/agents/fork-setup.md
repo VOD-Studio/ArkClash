@@ -6,7 +6,7 @@
 
 ## 1. 本机环境
 
-需要：DevEco Studio 或官方 Command Line Tools（带 HarmonyOS SDK API 26）、Go（版本见 `.go-version`）、Rust（至少 1.97，含 rustfmt 和 clippy）、`protoc`（Mahoro 的 EasyTier 构建依赖）、Python 3、`gh`；最好再装 shellcheck。
+需要：DevEco Studio 或官方 Command Line Tools（带 HarmonyOS SDK API 26）、Rust（至少 1.97，含 rustfmt 和 clippy）、`protoc`（Mahoro 的 EasyTier 构建依赖）、Python 3、`gh`；最好再装 shellcheck。
 
 首次检出后在仓库根目录执行，已有工作区切换分支或拉取更新后也要同步子模块：
 
@@ -17,9 +17,9 @@ rustup target add aarch64-unknown-linux-ohos
 rustup target add x86_64-unknown-linux-ohos
 ```
 
-Rust 工作区按 gitlink 和 `core/rust/Cargo.lock` 构建，不用 `git submodule update --remote`。`make core` 默认构建 Go 转发内核和 Rust 备份库。试用 Mahoro 时，给 `make core`、`make hap`、`make run` 都加 `CORE_IMPL=mahoro`，详见 [双内核构建与验证](../ci.md#mahoro-嵌入验证)。
+Rust 工作区按 gitlink 和 `core/rust/Cargo.lock` 构建，不用 `git submodule update --remote`。`make core` 构建 Mahoro 转发内核和独立 Rust 备份库，详见 [Mahoro 构建与验证](../ci.md#mahoro-嵌入验证)。
 
-- 检查：`go env GOVERSION`、`ls /Applications/DevEco-Studio.app`（macOS）、`gh auth status`。
+- 检查：`rustc --version`、`protoc --version`、`ls /Applications/DevEco-Studio.app`（macOS）、`gh auth status`。
 - 构建脚本优先使用 `HARMONYOS_TOOLS_HOME`（CLT），其次 `DEVECO_HOME`（Studio），再复用 `DEVECO_CLI_CLT_PATH`。Linux 未指定路径时，自动使用 `~/.local/opt/harmonyos-clt-*/command-line-tools` 下唯一的安装；有多个版本时必须显式选择，不自动切换 SDK。`DEVECO_SDK_HOME` 和 `OHOS_SDK` 的显式设置保持不变。
 - CLT 装在其他位置时，先执行 `export HARMONYOS_TOOLS_HOME=/实际路径/command-line-tools`。macOS 未指定路径时默认使用 Studio。只有需要单独指定 OpenHarmony SDK 时才设置 `OHOS_SDK`。
 - 没装工具链时 **【人工】**：从华为开发者网站下载安装，需要登录华为账号。
@@ -41,13 +41,7 @@ make core
 make hap
 ```
 
-- `make core` 第一次运行会在 `.toolchain/` 里准备打过补丁的 Go 工具链，需要几分钟。失败时先读 `docs/agents/platform-pitfalls.md`。
-- 在 `core/` 使用 `gopls` 或直接运行 `go` 命令时，先准备补丁依赖与临时 `go.mod`，再通过 `GOFLAGS` 指定 `-modfile`（不改动 `core/go.mod`）。编译 `internal/script` 等 cgo 包还要把 QuickJS 头文件加进 `CGO_CPPFLAGS`：
-  ```sh
-  scripts/core/prepare-deps.sh .toolchain/dev
-  export GOFLAGS="-modfile=$(pwd)/.toolchain/dev/go.mod"
-  export CGO_CPPFLAGS="-I $(pwd)/.toolchain/dev/quickjs"
-  ```
+- `make core` 首次运行会下载锁定的依赖并在 `.toolchain/` 缓存 QuickJS。失败时先读 `docs/agents/platform-pitfalls.md`。
 - **完成标准**：`dist/` 下出现 `ArkClash-<版本>-debug-unsigned.hap`。
 
 ## 4. 签名与真机 **【人工】**

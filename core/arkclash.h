@@ -1,4 +1,4 @@
-// C API exported by libclash.so (core/cmd/clash/lib.go). Keep the two in sync.
+// 与 core/rust/arkclash-core 导出的 libclash.so C 接口同步。
 #ifndef ARKCLASH_CORE_H
 #define ARKCLASH_CORE_H
 
@@ -10,7 +10,7 @@ extern "C" {
 // error message to release with ArkClashFree.
 char *ArkClashStart(char *optionsJSON);
 char *ArkClashStop(void);
-// 工作线程执行全堆 GC 并归还闲置页，执行过回收返回 1。
+// 工作线程请求归还闲置内存，接受请求返回 1。
 int ArkClashReclaimMemory(void);
 // 成功返回 NULL；错误与状态 JSON 均由调用方用 ArkClashFree 释放。
 char *ArkClashAttachTun(int fd, char *optionsJSON, char *bootId, char *profile,
@@ -25,11 +25,11 @@ char *ArkClashReload(char *path, char *profile, char *expectedProfile);
 // rule-provider，第一次热切换到它时不用等。 返回 JSON {"downloaded":n} 或
 // {"error":"..."}；会阻塞，只能在工作线程上调用；用 ArkClashFree 释放。
 char *ArkClashPrefetch(char *path);
-// 经内核下载，参数和结果都是 JSON（core/internal/subfetch 的 Request、Result）。
+// 经内核下载，参数和结果都是 JSON（ark-subfetch 的 Request、Result）。
 // 会阻塞到请求结束，只能在工作线程上调用；结果用 ArkClashFree 释放。
 char *ArkClashFetch(char *requestJSON);
 
-// 命令回调：Go 收到经 controller 鉴权的 profiles/vpn POST 后调用。
+// 命令回调：内核收到经 controller 鉴权的 profiles/vpn POST 后调用。
 // name 带 profiles/ 或 vpn/ 前缀；name/body 只在回调期间有效，用
 // ArkClashReply 回复同一个 id。
 typedef void (*ArkClashCommandHandler)(long long id, const char *name,

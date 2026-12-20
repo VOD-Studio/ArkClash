@@ -1,9 +1,7 @@
-import BuildProfile from 'BuildProfile';
 import { common } from '@kit.AbilityKit';
 import { Connection, connection } from '../../client/Connection';
 import { peekVpnNetworkSettings, readVpnNetworkSettings, saveVpnNetworkSettings } from '../../client/VpnNetworkSettings';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { ListRow } from '../../components/ListRow';
@@ -12,7 +10,7 @@ import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from
 import { PAGE_GUTTER } from '../../components/Theme';
 import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
-  MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, TUN_STACKS, VpnNetworkSettings
+  MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
 import { SettingsSection } from './SettingsSection';
 
@@ -21,12 +19,6 @@ enum NetworkEditor {
   Routes,
   Exclusions
 }
-
-// 顺序须与 TUN_STACKS 一致：选中态和点击都按下标互查。
-const STACK_OPTIONS: CapsuleSegOption[] = [
-  { key: 'gvisor', label: 'gVisor' },
-  { key: 'mips', label: 'Mips' }
-];
 
 const NETWORK_MTU_INPUT_ID = 'network-mtu-input';
 
@@ -83,11 +75,6 @@ export struct NetworkPage {
     return !this.loading && !this.loadFailed && !this.saving && !this.conn.busy;
   }
 
-  private stackIndex(): number {
-    const idx = TUN_STACKS.indexOf(this.settings.stack);
-    return idx >= 0 ? idx : 0;
-  }
-
   private async save(next: VpnNetworkSettings, inEditor: boolean): Promise<void> {
     if (!this.editable()) {
       return;
@@ -126,16 +113,6 @@ export struct NetworkPage {
       case 'empty_trusted_apps': return $r('app.string.access_control_empty_trusted');
       default: return $r('app.string.network_save_failed');
     }
-  }
-
-  private selectStack(index: number): void {
-    const stack = TUN_STACKS[index];
-    if (stack === undefined || stack === this.settings.stack || !this.editable()) {
-      return;
-    }
-    const next = this.settings.copy();
-    next.stack = stack;
-    this.save(next, false);
   }
 
   private setIPv6(isOn: boolean): void {
@@ -251,29 +228,7 @@ export struct NetworkPage {
 
   @Builder
   TunRows() {
-    if (BuildProfile.MAHORO) {
-      // 不改写旧栈偏好，切回 Go 包后仍能恢复原选择。
-      ListRow({ title: $r('app.string.network_stack'), value: 'tcpip', chevron: false })
-    } else {
-      Column({ space: 10 }) {
-        Text($r('app.string.network_stack'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .width('100%')
-        CapsuleSeg({
-          options: STACK_OPTIONS,
-          selectedIndex: this.stackIndex(),
-          reduceMotion: this.reduceMotion,
-          onSelect: (index: number): void => this.selectStack(index)
-        })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-      .enabled(this.editable())
-    }
-
+    ListRow({ title: $r('app.string.network_stack'), value: 'tcpip', chevron: false })
     this.Rule()
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
