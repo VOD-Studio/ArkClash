@@ -365,3 +365,56 @@ async fn tls_uses_current_custom_roots_and_negotiates_h2() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn h2_accepts_response_header_lists_above_16k() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let identity = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let cert = format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        STANDARD.encode(identity.cert.der())
+    );
+    let key = format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        STANDARD.encode(identity.signing_key.serialize_der())
+    );
+    let acceptor = TlsAcceptor::from(
+        build_server_config(cert.as_bytes(), key.as_bytes(), vec![b"h2".to_vec()]).unwrap(),
+    );
+    let (tunnel, mut raw) = configured(DIRECT);
+    raw.tls.custom_certificates.push(cert);
+    let cancel = CancellationToken::new();
+    let url = format!("https://{address}/gemini-like");
+    let server = async {
+        let (peer, _) = listener.accept().await.unwrap();
+        let tls = acceptor.accept(peer).await.unwrap();
+        let mut connection = h2::server::handshake(tls).await.unwrap();
+        let (_request, mut response) = connection.accept().await.unwrap().unwrap();
+        // 构造约 36 KiB 响应头（超过 h2 默认 16 KiB，模拟 Gemini CSP + reporting-endpoints）。
+        let mut reply = Response::builder().status(200);
+        let pad = "a".repeat(9 * 1024);
+        for index in 0..4 {
+            reply = reply.header(format!("x-large-{index}"), pad.as_str());
+        }
+        let mut body = response
+            .send_response(reply.body(()).unwrap(), false)
+            .unwrap();
+        body.send_data(Bytes::from_static(b",2,1,200,\"JPN\""), true)
+            .unwrap();
+        assert!(!matches!(connection.accept().await, Some(Ok(_))));
+    };
+    let client = async {
+        let transport = RuleTransport::new(&tunnel, &raw, || true);
+        let response = transport.request(get(&url), &cancel).await.unwrap();
+        assert_eq!(response.version(), Version::HTTP_2);
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.into_body().collect().await.unwrap().to_bytes(),
+            ",2,1,200,\"JPN\""
+        );
+    };
+    timeout(LIMIT, async { tokio::join!(server, client) })
+        .await
+        .unwrap();
+}

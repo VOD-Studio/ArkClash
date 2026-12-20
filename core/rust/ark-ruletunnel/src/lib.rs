@@ -26,6 +26,8 @@ use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+// Google/Gemini 等站点的响应头含多条长 CSP/上报字段，可达 30 KiB 以上，高于 h2 默认 16 KiB 上限。
+const H2_MAX_HEADER_LIST_SIZE: u32 = 128 * 1024;
 
 /// 底层错误可能包含订阅地址、证书名或代理返回的任意文本，不保留原文和错误链。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -247,13 +249,13 @@ impl<'a> RuleTransport<'a> {
             request.headers_mut().remove(HOST);
             let (tasks, queue) = mpsc::unbounded();
             let executor = ScopedExecutor(tasks);
-            let (mut sender, connection) = timeout_at(
-                options.handshake_deadline(),
-                http2::handshake(executor.clone(), io),
-            )
-            .await
-            .map_err(|_| Error::HandshakeTimeout)?
-            .map_err(|_| Error::Http)?;
+            let mut builder = http2::Builder::new(executor.clone());
+            builder.max_header_list_size(H2_MAX_HEADER_LIST_SIZE);
+            let (mut sender, connection) =
+                timeout_at(options.handshake_deadline(), builder.handshake(io))
+                    .await
+                    .map_err(|_| Error::HandshakeTimeout)?
+                    .map_err(|_| Error::Http)?;
             executor.execute(async move {
                 let _ = connection.await;
             });
