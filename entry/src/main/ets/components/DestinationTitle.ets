@@ -1,6 +1,6 @@
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
-import { headerMenuOptions } from './HeaderMenu';
+import { headerMenuOptions, MenuSwitch } from './HeaderMenu';
 import { uiResourceText } from './ResourceText';
 import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION_SIZE, HEADER_GAP } from './Theme';
 
@@ -22,6 +22,7 @@ export struct DestinationTitle {
   @BuilderParam menu: () => void = emptyTitleMenu;
   @Event onSelect: () => void = (): void => {};
   @Local private menuOpen: boolean = false;
+  private menuSwitch: MenuSwitch = new MenuSwitch();
 
   @Builder
   TitleText() {
@@ -53,11 +54,17 @@ export struct DestinationTitle {
         .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
         .padding({ left: SELECT_PRESS_INSET, right: SELECT_PRESS_INSET })
         .accessibilityText(uiResourceText(this.getUIContext(), this.titleText))
-        .bindMenu(this.menuOpen, this.menu, headerMenuOptions(undefined, {
+        .bindMenu(this.menuSwitch.shown, this.menu, headerMenuOptions(undefined, {
           placement: Placement.BottomLeft,
-          onOpenChange: (open: boolean): void => { this.menuOpen = open; }
+          onOpenChange: (open: boolean): void => {
+            this.menuOpen = open;
+            if (!open) {
+              this.menuSwitch.markClosing();
+            }
+          },
+          onDisappear: (): void => { this.menuSwitch.markClosed(); }
         }))
-        .onClick((): void => { this.menuOpen = true; })
+        .onClick((): void => { this.menuSwitch.toggle(); })
       } else if (this.selectable) {
         Button({ type: ButtonType.Capsule }) {
           Row({ space: HEADER_GAP }) {

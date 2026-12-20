@@ -400,11 +400,16 @@ export struct AddedRuleEditor {
     .borderRadius(0)
     .padding(0)
     .backgroundColor(this.kindMenuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
-    .onClick((): void => { this.kindMenuSwitch.shown = true; })
+    .onClick((): void => { this.kindMenuSwitch.toggle(); })
     .bindMenu(this.kindMenuSwitch.shown, this.KindMenu, valueMenuOptions(this.motion, {
       bare: true,
-      onOpenChange: (open: boolean): void => { this.kindMenuOpen = open; },
-      onDisappear: (): void => { this.kindMenuSwitch.close(); }
+      onOpenChange: (open: boolean): void => {
+        this.kindMenuOpen = open;
+        if (!open) {
+          this.kindMenuSwitch.markClosing();
+        }
+      },
+      onDisappear: (): void => { this.kindMenuSwitch.markClosed(); }
     }))
   }
 
