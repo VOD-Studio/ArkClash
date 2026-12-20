@@ -18,7 +18,8 @@ flowchart LR
   sys["系统 VPN 服务"]
   client -- "HTTP / WebSocket<br/>127.0.0.1:19090 + secret<br/>Mahoro API 和 /arkclash/" --> core
   client -- "filesDir 文件<br/>runtime.json / core_error.txt<br/>profiles/" --> ability
-  client -- "startVpnExtensionAbility" --> sys
+  client -- "临时启动绑定 / 运行期绑定" --> ability
+  ability -- "startVpnExtensionAbility" --> sys
   sys -- "拉起 / 销毁" --> ability
   ability -- "create(VpnConfig) → TUN fd" --> sys
 ```
@@ -44,15 +45,17 @@ sequenceDiagram
   participant Ext as ClashVpnAbility
   participant Core as 内核
   UI->>UI: 首帧缓存渲染；等待配置迁移与设置短提交
-  UI->>Sys: 前台 startVpnExtensionAbility（自动预热）
-  Sys-->>UI: 首次弹授权框，批准不等于接管流量
-  Sys->>Ext: onCreate，写实例证据并复位 stopped 意图
+  UI->>Ext: 临时绑定，携带本次启动关联号（ADR-0062）
+  Ext->>Sys: 核对关联号，调用 startVpnExtensionAbility
+  Sys-->>Ext: 返回系统授权结果，批准不等于接管流量
+  Ext->>Ext: 复核关联号，写实例证据并复位 stopped 意图
   Ext->>Ext: installGeoData；createVpnConnection / protectProcessNet
   Ext->>Core: start（配置可为空，不带 fd）
   Core->>Core: 加载 resolver、节点与选择，屏蔽业务入口
   loop 有界等待认证核心就绪
     UI->>Core: GET /arkclash/status（running）
   end
+  UI->>Ext: 释放临时绑定，按 bootId 建立运行期绑定
   UI->>UI: 点击连接，短锁写 intent + operation token
   UI->>Core: POST /arkclash/vpn/connect（boot/profile/configRevision）
   Core->>Ext: 进入统一操作队列

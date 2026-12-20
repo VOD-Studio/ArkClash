@@ -233,6 +233,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     ['@kit.PerformanceAnalysisKit', { hilog: { info() {}, error() {}, warn() {} } }],
     ['@kit.NetworkKit', { connection: network, VpnExtensionAbility: class { constructor() { this.context = context; } },
       vpnExtension: {
+        async startVpnExtensionAbility(want) { await invoke('startVpnExtensionAbility', [want]); },
         createVpnConnection() { calls.push({ name: 'createVpnConnection', args: [] }); return connection; },
         async stopVpnExtensionAbility() { await invoke('stopVpnExtensionAbility'); }
       } }],
@@ -346,6 +347,63 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     await instance.cleanupPending;
   });
   return api;
+}
+
+test('临时绑定冷启等待系统许可，划掉界面解除绑定后原隧道继续转发', async t => {
+  const f = fixture(t);
+  f.replaceRuntime({ attempt: 'trial' });
+  const grant = f.hold('startVpnExtensionAbility');
+  f.instance.onCreate({ parameters: { arkclashBootstrap: 'trial' } });
+  await grant.entered;
+  assert.equal(f.count('createVpnConnection'), 0);
+  assert.equal(f.files.has(instancePath), false);
+  grant.release();
+  await f.instance.startup;
+  assertWarm(f);
+  await connect(f);
+  const since = f.snapshot().startedAt;
+  f.advance(500);
+  f.instance.onDisconnect({});
+  assertConnected(f);
+  assert.equal(f.snapshot().startedAt, since);
+});
+
+test('运行期绑定误拉起扩展不申请授权，不恢复历史转发', async t => {
+  const f = fixture(t, { historicalIntent: 'started' });
+  f.instance.onCreate({ parameters: { arkclashHostBinding: true } });
+  assert.equal(f.count('stopVpnExtensionAbility'), 1);
+  assert.equal(f.count('startVpnExtensionAbility'), 0);
+  assert.equal(f.files.has(instancePath), false);
+  assert.equal(f.receipt(), undefined);
+});
+
+test('扩展正式启动被拒绝时向界面报告失败，不创建内核和隧道', async t => {
+  const f = fixture(t);
+  f.replaceRuntime({ attempt: 'trial' });
+  f.fail('startVpnExtensionAbility');
+  f.instance.onCreate({ parameters: { arkclashBootstrap: 'trial' } });
+  await assert.rejects(f.instance.startup, /bootstrap_start_failed/);
+  assert.equal(f.files.get(`${filesDir}/core_error.txt`), 'bootstrap_start_failed');
+  assert.equal(f.snapshot().running, false);
+  assert.equal(f.count('createVpnConnection'), 0);
+});
+
+for (const denied of [false, true]) {
+  test(`授权期间换代，迟到的${denied ? '拒绝' : '许可'}不污染新实例`, async t => {
+    const f = fixture(t);
+    f.replaceRuntime({ attempt: 'trial' });
+    const grant = f.hold('startVpnExtensionAbility');
+    if (denied) f.fail('startVpnExtensionAbility');
+    f.instance.onCreate({ parameters: { arkclashBootstrap: 'trial' } });
+    await grant.entered;
+    f.replaceRuntime({ attempt: 'next' });
+    grant.release();
+    await assert.rejects(f.instance.startup, /bootstrap_attempt_changed/);
+    assert.equal(f.runtime().attempt, 'next');
+    assert.equal(f.files.has(instancePath), false);
+    assert.equal(f.files.has(`${filesDir}/core_error.txt`), false);
+    assert.equal(f.count('createVpnConnection'), 0);
+  });
 }
 
 function assertWarm(f) {

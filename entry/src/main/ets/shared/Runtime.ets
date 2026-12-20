@@ -8,8 +8,9 @@ import { readText, writeText, writeTextAsync } from './Files';
 import { VpnNetworkSettings } from './VpnNetwork';
 
 export const CONTROLLER_ADDRESS = '127.0.0.1:19090';
-// 界面绑定扩展时携带的 Want 参数。扩展若因绑定被系统拉起，不能当作一次启动（ADR-0038）。
+// 运行期绑定不能拉起新宿主（ADR-0038）；只有携带本次启动关联号的临时绑定才允许扩展发起系统授权（ADR-0062）。
 export const HOST_BINDING_PARAM = 'arkclashHostBinding';
+export const HOST_BOOTSTRAP_PARAM = 'arkclashBootstrap';
 export const PROXY_ALERT_ACTION = 'arkclash.action.VIEW_PROXIES';
 export const SOURCE_EDITOR_PROCESS_FILE = 'source-editor-process.json';
 

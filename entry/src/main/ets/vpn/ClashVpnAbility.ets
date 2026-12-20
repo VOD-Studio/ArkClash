@@ -13,8 +13,8 @@ import { newId, ProfileRecord, readList, readListAsync, validProfileId, withProf
   yamlPath } from '../shared/profiles/Store';
 import { UpdateEnv, UpdateScheduler } from '../shared/profiles/Updater';
 import { rpc } from '@kit.IPCKit';
-import { beginRuntimeInstance, clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, readRuntime,
-  RuntimeConfig, writeCoreError, writeCoreStartupStage, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
+import { beginRuntimeInstance, clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, HOST_BOOTSTRAP_PARAM,
+  readRuntime, RuntimeConfig, writeCoreError, writeCoreStartupStage, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
 import {
   normalizeVpnNetworkSettings, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS, VpnNetworkSettings, VpnRoutePrefix,
   vpnRoutePrefixes
@@ -157,7 +157,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     const binding = want.parameters?.[HOST_BINDING_PARAM] === true;
     logEvent('info', 'vpn_create', { kv: { 'binding': binding } });
     if (binding) {
-      // 绑定只用于已在运行的宿主；宿主恰好退出时系统可能借绑定重新拉起扩展，这里直接退出，不写实例和回执。
+      // 运行期绑定碰上宿主退出时不能重启扩展，也不能写实例和回执。
       hilog.warn(DOMAIN, TAG, 'created by host binding, stopping');
       this.invalidateHost();
       vpnExtension.stopVpnExtensionAbility({
@@ -168,7 +168,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       return;
     }
     const generation = this.generation;
-    this.startup = this.start(generation);
+    const bootstrap = want.parameters?.[HOST_BOOTSTRAP_PARAM];
+    this.startup = this.start(generation, typeof bootstrap === 'string' ? bootstrap : '');
     this.startup.then((): void => {
       this.startupSettled = true;
     }, (): void => {
@@ -181,7 +182,10 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       hilog.error(DOMAIN, TAG, 'start failed');
       logEvent('error', 'vpn_start_failed', { run: this.run, ms: Date.now() - this.createdAt,
         msg: error.message, kv: { 'stage': this.stage } });
-      writeCoreError(this.context.filesDir, error.message);
+      // 启动错误文件由下一次读取消费，过期绑定不能把错误留给新代次。
+      if (error.message !== 'bootstrap_attempt_changed') {
+        writeCoreError(this.context.filesDir, error.message);
+      }
       this.invalidateHost();
       this.cleanup().then(async (): Promise<void> => {
         await vpnExtension.stopVpnExtensionAbility({
@@ -389,13 +393,36 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     }
   }
 
-  private async start(generation: number): Promise<void> {
+  private async start(generation: number, bootstrap: string): Promise<void> {
     const filesDir = this.context.filesDir;
+    if (bootstrap !== '') {
+      const current = await readRuntime(filesDir);
+      this.checkGeneration(generation);
+      if (current?.attempt !== bootstrap) {
+        throw new Error('bootstrap_attempt_changed');
+      }
+      this.run = bootstrap;
+      // 由 VPN 进程成为系统登记的启动者。等待用户授权期间不持有配置锁。
+      try {
+        await vpnExtension.startVpnExtensionAbility({
+          bundleName: this.context.applicationInfo.name, abilityName: 'ClashVpnAbility'
+        });
+      } catch (error) {
+        if ((await readRuntime(filesDir))?.attempt !== bootstrap) {
+          throw new Error('bootstrap_attempt_changed');
+        }
+        throw new Error(error === undefined ? 'vpn_authorization_denied' : 'bootstrap_start_failed');
+      }
+      this.checkGeneration(generation);
+    }
     const runtime = await withProfileStorage<RuntimeConfig>(filesDir, async (): Promise<RuntimeConfig> => {
       const saved = await readRuntime(filesDir);
       this.checkGeneration(generation);
       if (saved === undefined || typeof saved.secret !== 'string' || saved.secret === '') {
         throw new Error('runtime.json missing, start the core from the app');
+      }
+      if (bootstrap !== '' && saved.attempt !== bootstrap) {
+        throw new Error('bootstrap_attempt_changed');
       }
       this.run = saved.attempt ?? '';
       this.runtimeSecret = saved.secret;

@@ -14,7 +14,32 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const state = {};
 class Clock extends Date { static now() { return state.now; } }
-const context = { filesDir: '/isolated-fixture', applicationInfo: { name: 'fixture.application' } };
+function bootstrapContext(start) {
+  let nextId = 0;
+  return {
+    connectServiceExtensionAbility(want, callbacks) {
+      const id = ++nextId;
+      state.bindings.add(id);
+      start(want.parameters.arkclashBootstrap).then(() => callbacks.onConnect(), error => {
+        state.pendingCoreError = error?.message ?? 'vpn_authorization_denied';
+        callbacks.onConnect();
+      });
+      return id;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+}
+
+const context = { filesDir: '/isolated-fixture', applicationInfo: { name: 'fixture.application' },
+  ...bootstrapContext(async attempt => {
+    state.started++;
+    assert.equal(attempt, state.runtime.attempt);
+    await state.startGate;
+    if (state.denyAuthorization) { throw undefined; }
+    if (state.startError) { throw state.startError; }
+    state.active = true;
+    state.instance = { secret: state.runtime.secret, instance: `instance.${state.started}` };
+  }) };
 const ready = {
   profile: 'fixture', running: true, intent: 'started', forward: 'running', sessionMode: 'tun',
   tunAttached: true, vpnCreated: true, listenersOpen: true, startedAt: 1, bootId: 'fixture.boot', revision: 1, configRevision: 1,
@@ -64,14 +89,6 @@ const kits = {
       })
     },
     vpnExtension: {
-      async startVpnExtensionAbility() {
-        state.started++;
-        await state.startGate;
-        if (state.denyAuthorization) { throw undefined; }
-        if (state.startError) { throw state.startError; }
-        state.active = true;
-        state.instance = { secret: state.runtime.secret, instance: `instance.${state.started}` };
-      },
       async stopVpnExtensionAbility() {
         state.stopped++;
         if (state.stopError) { throw state.stopError; }
@@ -80,14 +97,18 @@ const kits = {
     }
   },
   '../shared/Runtime': {
-    CONTROLLER_ADDRESS: '127.0.0.1:19090',
+    CONTROLLER_ADDRESS: '127.0.0.1:19090', HOST_BOOTSTRAP_PARAM: 'arkclashBootstrap',
     clearCoreStartupStage: async () => { state.startupStage = undefined; },
     readCoreStartupStage: async (_filesDir, secret) =>
       state.startupStage?.secret === secret ? state.startupStage.stage : undefined,
     readRuntime: async () => state.runtime,
     readRuntimeInstance: async () => state.instance,
     wasRuntimeStopped: async (_filesDir, secret) => state.receipt !== undefined && state.receipt === secret,
-    takeCoreError: async () => undefined,
+    takeCoreError: async () => {
+      const message = state.pendingCoreError;
+      state.pendingCoreError = undefined;
+      return message;
+    },
     readHostEvidence: async () => ({ others: state.active ? 1 : 0, instance: true, receipt: state.receipt !== undefined }),
     writeRuntime: async (_filesDir, runtime) => {
       state.runtime = runtime;
@@ -219,6 +240,7 @@ beforeEach(() => {
   realmTimeouts.clear();
   eventLog.events.length = 0;
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
+    bindings: new Set(), pendingCoreError: undefined,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
     receipt: undefined, startError: undefined, stopError: undefined, stopCleans: false,
     active: false, flushError: false, saved: {}, writingRuntime: false,
@@ -774,15 +796,15 @@ test('系统查询期间runtime会话改变会丢弃旧的停止证据', async (
 
 function runtimeConsumers() {
   const { files, fixture, runtime } = runtimeFixture();
-  const localContext = { ...context, filesDir: '/fixture' };
   Object.assign(fixture, { starts: 0, stops: 0, stopCleans: true, stopError: undefined });
+  const localContext = { ...context, filesDir: '/fixture', ...bootstrapContext(async attempt => {
+    fixture.starts++;
+    fixture.processes = [{ pid: 41 }, { pid: 87 }];
+    const config = await runtime.readRuntime('/fixture');
+    assert.equal(attempt, config.attempt);
+    await runtime.beginRuntimeInstance('/fixture', config.secret, `instance.${fixture.starts}`);
+  }) };
   const network = { ...kits['@kit.NetworkKit'], vpnExtension: {
-    async startVpnExtensionAbility() {
-      fixture.starts++;
-      fixture.processes = [{ pid: 41 }, { pid: 87 }];
-      const config = await runtime.readRuntime('/fixture');
-      await runtime.beginRuntimeInstance('/fixture', config.secret, `instance.${fixture.starts}`);
-    },
     async stopVpnExtensionAbility() {
       fixture.stops++;
       if (fixture.stopError) throw fixture.stopError;
@@ -1170,6 +1192,38 @@ test('预热单飞，连接和普通断开保持同一核心', async () => {
   assert.equal(connection.bootId, warm.bootId);
   assert.equal(connection.configRevision, warm.configRevision);
   assert.deepEqual(state.commands.map(command => command.url.split('/').at(-1)), ['connect', 'disconnect']);
+});
+
+test('临时绑定保持到认证就绪，正常解绑不停止宿主', async () => {
+  let release;
+  state.status = warm;
+  state.statusGate = new Promise(resolve => { release = resolve; });
+  const pending = core.startCore(context, 'rule', undefined, () => true);
+  while (!state.requestingStatus) await Promise.resolve();
+  assert.equal(state.bindings.size, 1);
+  release();
+  await pending;
+  assert.equal(state.bindings.size, 0);
+  assert.equal((await core.readCoreHostStatus(context)).state, 'running');
+  assert.equal(state.stopped, 0);
+});
+
+test('临时绑定的成功回调不能代替授权，扩展退出时优先显示真实拒绝原因', async () => {
+  let bound;
+  const early = { ...context, connectServiceExtensionAbility(_want, callbacks) {
+    bound = callbacks;
+    state.bindings.add(6);
+    callbacks.onConnect();
+    return 6;
+  } };
+  const pending = core.startCore(early, 'rule', undefined, () => true);
+  while (state.now === 1000) await Promise.resolve();
+  state.pendingCoreError = 'vpn_authorization_denied';
+  bound.onDisconnect();
+  await assert.rejects(pending, /vpn_authorization_denied/);
+  assert.equal(state.bindings.size, 0);
+  assert.equal(state.requestingStatus, false);
+  assert.equal(state.stopped, 0);
 });
 
 test('系统 Promise 拒绝授权后立即结束启动，不等待 controller 或销毁不存在的 VPN', async () => {
@@ -1947,6 +2001,7 @@ test('系统启动回调挂起超时后释放等待，并仅清理同 secret 的
   const rechecking = connection.recheck(context);
   fireRealmTimeouts();
   await assert.rejects(warming, /代理启动超时/);
+  assert.equal(state.bindings.size, 0);
   assert.equal(await rechecking, false);
   assert.equal(connection.hostState, 'stopped');
   assert.equal(connection.offlineWritable, true);

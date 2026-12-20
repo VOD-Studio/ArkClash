@@ -5,8 +5,8 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { http, vpnExtension } from '@kit.NetworkKit';
 import { EventValue, logEvent, newEventRun } from '../shared/EventLog';
 import {
-  clearCoreStartupStage, CONTROLLER_ADDRESS, HostEvidence, readCoreStartupStage, readHostEvidence, readRuntime,
-  readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeRuntime
+  clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BOOTSTRAP_PARAM, HostEvidence, readCoreStartupStage, readHostEvidence,
+  readRuntime, readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeRuntime
 } from '../shared/Runtime';
 import { RuntimeStatus } from './Controller';
 import { readVpnNetworkSettings } from './VpnNetworkSettings';
@@ -16,14 +16,42 @@ import { vpnHostBinding } from './VpnHostBinding';
 // Generous until Geo data is bundled: the first start may download it.
 const READY_TIMEOUT_MS = 30000;
 const READY_POLL_MS = 200;
-// startVpnExtensionAbility / stopVpnExtensionAbility 是纯本地 IPC（不经过网络），
-// 但模拟器或异常固件可能让 Promise 永不返回；自动预热给 15s，手动连接给 30s，避免锁死 readyPending / recheck。
+// 绑定回调或停止请求可能一直不返回，不能锁死 readyPending / recheck。
 const AUTO_EXTENSION_START_TIMEOUT_MS = 15000;
 const MANUAL_EXTENSION_START_TIMEOUT_MS = READY_TIMEOUT_MS;
 const STOP_TIMEOUT_MS = 5000;
 
 let pendingStart: Promise<CoreStart> | undefined = undefined;
 let hostGeneration: number = 0;
+
+interface BootstrapBinding {
+  context: common.UIAbilityContext;
+  id: number;
+}
+
+// 与 pendingStart 一样只允许一个。停止时必须先解绑，否则系统可能等到最后一个绑定释放才销毁扩展。
+let bootstrapBinding: BootstrapBinding | undefined = undefined;
+
+async function releaseBootstrap(): Promise<void> {
+  const binding = bootstrapBinding;
+  bootstrapBinding = undefined;
+  if (binding === undefined) {
+    return;
+  }
+  let timer = -1;
+  try {
+    await Promise.race<void>([
+      binding.context.disconnectServiceExtensionAbility(binding.id),
+      new Promise<void>((resolve: () => void): void => {
+        timer = setTimeout(resolve, STOP_TIMEOUT_MS);
+      })
+    ]);
+  } catch (_error) {
+    // 系统已断开或扩展已退出时，绑定号已经失效。
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function vpnWant(context: common.UIAbilityContext): Want {
   return { bundleName: context.applicationInfo.name, abilityName: 'ClashVpnAbility' };
@@ -256,9 +284,24 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     if (!isCurrent()) {
       throw new Error('启动已取消');
     }
-    // 系统 Promise 已报告授权结果；部分固件回收 VpnObserver 时会使 UI 进程崩溃。
+    // 系统跟踪正式启动者的 PID。UI 只绑定，避免划掉界面时系统连带拆除隧道。
     const startTimeoutMs = recoverUnconfirmed ? MANUAL_EXTENSION_START_TIMEOUT_MS : AUTO_EXTENSION_START_TIMEOUT_MS;
-    const startPromise = vpnExtension.startVpnExtensionAbility(vpnWant(context));
+    const want = vpnWant(context);
+    const parameters: Record<string, Object> = {};
+    parameters[HOST_BOOTSTRAP_PARAM] = run;
+    want.parameters = parameters;
+    let disconnected = false;
+    const startPromise = new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
+      const id = context.connectServiceExtensionAbility(want, {
+        onConnect: (): void => { resolve(); },
+        onDisconnect: (): void => {
+          disconnected = true;
+          reject(new Error('bootstrap_disconnected'));
+        },
+        onFailed: (code: number): void => { reject(new Error(`bootstrap_failed_${code}`)); }
+      });
+      bootstrapBinding = { context: context, id: id };
+    });
     let startTimedOut = false;
     let startTimer = -1;
     try {
@@ -287,15 +330,15 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
           msg: 'extension_start_timeout', kv: { 'code': -1, 'timeout': true, 'manual': recoverUnconfirmed } });
         throw new Error('代理启动超时，请重试');
       }
-      const code = error === undefined ? -1 : (error as BusinessError).code;
+      if (!isCurrent()) {
+        throw new Error('启动已取消');
+      }
+      const code = (error as BusinessError).code;
+      const message = await takeCoreError(filesDir) ?? (error as Error).message;
       reported = true;
       logEvent('error', 'extension_start_failed', { run: run, ms: Date.now() - begin,
-        msg: error === undefined ? 'vpn_authorization_denied' : (error as Error).message,
-        kv: { 'code': typeof code === 'number' ? code : -1 } });
-      if (error === undefined) {
-        throw new Error('vpn_authorization_denied');
-      }
-      throw error as Error;
+        msg: message, kv: { 'code': typeof code === 'number' ? code : -1 } });
+      throw new Error(message);
     } finally {
       if (startTimer !== -1) {
         clearTimeout(startTimer);
@@ -316,7 +359,8 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
         await stopRuntimeResources(context, 'canceled');
         throw new Error('启动已取消');
       }
-      const error = await takeCoreError(filesDir);
+      // onConnect 只确认临时绑定；系统授权结果由扩展写回，成功仍以本代 controller 的认证快照为准。
+      const error = await takeCoreError(filesDir) ?? (disconnected ? 'bootstrap_disconnected' : undefined);
       if (error !== undefined) {
         reported = true;
         logEvent('error', 'core_start_failed', { run: run, ms: Date.now() - begin, msg: error });
@@ -346,6 +390,8 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
         kv: { 'extensionStarted': extensionStarted } });
     }
     throw new CoreStartError((error as Error).message, extensionStarted);
+  } finally {
+    await releaseBootstrap();
   }
 }
 
@@ -489,6 +535,7 @@ async function stopRuntimeResources(context: common.UIAbilityContext, reason: st
   let stopError: Error | undefined = undefined;
   const begin = Date.now();
   logEvent('info', 'host_stop_request', { kv: { 'reason': reason } });
+  await releaseBootstrap();
   await vpnHostBinding.release();
   let stopTimer = -1;
   try {

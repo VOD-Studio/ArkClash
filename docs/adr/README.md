@@ -66,3 +66,4 @@
 | [0060](0060-proxy-health-alerts.md) | 根据 mihomo 健康检查结果发送节点异常提醒 | 已实现，待真机验收 |
 | [0061](0061-mahoro-rust-core.md) | 用纯 Rust 内核 Mahoro 替代 Go mihomo 实现 `libclash.so` | 提议 |
 | [0061](0061-speed-notification.md) | VPN 扩展维护普通网速通知，下载保活复用实况窗 | 已采纳 |
+| [0062](0062-vpn-extension-start-owner.md) | 由 VPN 进程发起系统启动，划掉界面不主动断开隧道 | 已采纳 |
