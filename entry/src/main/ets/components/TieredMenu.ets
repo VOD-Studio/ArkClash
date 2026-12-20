@@ -182,6 +182,8 @@ export struct TieredMenu {
   @Param menuWidth: number = HEADER_MENU_WIDTH;
   // 菜单右缘贴锚点（标题栏 ⋯）为 true，二级向左长；左缘贴锚点（长按卡片）为 false，二级向右长
   @Param anchorEnd: boolean = true;
+  // 菜单向锚点上方弹出（如底部抽屉内选择行）时贴底对齐，避免上方预留高度在底部留出空隙。
+  @Param alignBottom: boolean = false;
   @Param motionEnabled: boolean | undefined = undefined;
   @Event onRow: (key: string) => void = (_key: string): void => {};
   @Event onOption: (row: string, option: string) => void = (_row: string, _option: string): void => {};
@@ -195,6 +197,7 @@ export struct TieredMenu {
   @Local private systemReduceMotion: boolean = false;
   private timer: number = -1;
   private rowHeights: Map<string, number> = new Map<string, number>();
+  private measuredPrimaryHeight: number = 0;
   private readonly reduceMotionChanged = (enabled: boolean): void => { this.systemReduceMotion = enabled; };
 
   aboutToAppear(): void {
@@ -255,9 +258,24 @@ export struct TieredMenu {
     return this.subKey !== '' && this.findRow(this.subKey)?.options !== undefined;
   }
 
+  private primaryHeight(): number {
+    let height = 0;
+    for (const row of this.rows) {
+      if (row.divider) { height += SEP; }
+      height += ITEM;
+    }
+    return height + PAD * 2;
+  }
+
+  private primaryOffset(): number {
+    if (!this.alignBottom) { return 0; }
+    const actual = this.measuredPrimaryHeight > 0 ? this.measuredPrimaryHeight : this.primaryHeight();
+    return Math.max(0, this.reservedHeight - actual);
+  }
+
   // 两个面板的内边距相同，首项自然对准触发行。
   private rowTop(): number {
-    let top = 0;
+    let top = this.primaryOffset();
     for (const row of this.rows) {
       if (row.divider) { top += SEP; }
       if (row.key === this.subKey) { break; }
@@ -266,20 +284,20 @@ export struct TieredMenu {
     return top;
   }
 
-  // 一开始就留足每个分类向下展开的空间，避免系统重新定位长按预览。
+  // 容器只预留一级菜单与单个最高二级面板的最大高度，底部行展开时向上收拢在容器内，不再拖出多余透明尾巴或滚动条。
   @Computed
   get reservedHeight(): number {
-    let top = 0;
-    let bottom = 0;
+    let primary = 0;
+    let tallestSub = 0;
     for (const row of this.rows) {
-      if (row.divider) { top += SEP; }
+      if (row.divider) { primary += SEP; }
       if (row.options !== undefined) {
         const heading = this.insets.wide ? 0 : ITEM + SEP;
-        bottom = Math.max(bottom, top + heading + row.options.length * ITEM);
+        tallestSub = Math.max(tallestSub, heading + row.options.length * ITEM);
       }
-      top += ITEM;
+      primary += ITEM;
     }
-    return Math.max(top, bottom) + PAD * 2;
+    return Math.max(primary, tallestSub) + PAD * 2;
   }
 
   private panelHeight(): number {
@@ -287,6 +305,25 @@ export struct TieredMenu {
     const header = this.insets.wide ? 0 : (this.rowHeights.get(row.key) ?? ITEM);
     const options = this.lifted ? (row.options?.length ?? 0) * ITEM + (this.insets.wide ? 0 : SEP) : 0;
     return PAD * 2 + header + options;
+  }
+
+  // 窄屏展开态与宽屏侧栏都限制在 reservedHeight 范围内，靠下行平滑向上生长而不越出锚点或触发滚动条。
+  private panelTop(): number {
+    const anchor = this.rowTop();
+    if (!this.insets.wide && !this.lifted) {
+      return anchor;
+    }
+    return Math.max(0, Math.min(anchor, this.reservedHeight - this.panelHeight()));
+  }
+
+  private stackAlignment(): Alignment {
+    if (!this.insets.wide) {
+      return this.alignBottom ? Alignment.Bottom : Alignment.Top;
+    }
+    if (this.alignBottom) {
+      return this.anchorEnd ? Alignment.BottomEnd : Alignment.BottomStart;
+    }
+    return this.anchorEnd ? Alignment.TopEnd : Alignment.TopStart;
   }
 
   // 先布置和原行重合的透明面板，初次测量完成后再展开尺寸并淡入浮层与阴影。
@@ -444,6 +481,12 @@ export struct TieredMenu {
     .width(this.menuWidth)
     .padding(PAD)
     .attributeModifier(MENU_SURFACE)
+    .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
+      const h = Number(size.height);
+      if (h > 0) {
+        this.measuredPrimaryHeight = h;
+      }
+    })
     .onClick((): void => {})
   }
 
@@ -479,7 +522,7 @@ export struct TieredMenu {
     .onSizeChange((): void => this.expandAfterLayout())
     .position({ x: this.insets.wide ? (this.anchorEnd ? 0 : this.menuWidth + SIDE_GAP) :
       (this.lifted ? 0 : OVERHANG), y: 0 })
-    .translate({ y: this.rowTop() })
+    .translate({ y: this.panelTop() })
     .opacity(this.insets.wide ? 1 : this.panelOpacity)
     .transition(this.insets.wide ? sideTransition(this.motion(), this.anchorEnd) : TransitionEffect.IDENTITY)
     .hitTestBehavior(this.lifted ? HitTestMode.Default : HitTestMode.None)
@@ -487,8 +530,7 @@ export struct TieredMenu {
   }
 
   build() {
-    Stack({ alignContent: !this.insets.wide ? Alignment.Top :
-      (this.anchorEnd ? Alignment.TopEnd : Alignment.TopStart) }) {
+    Stack({ alignContent: this.stackAlignment() }) {
       // MenuPattern 沿首个子节点寻找 Menu，缺少它时点击任意选项都会关闭整个原生菜单。
       Menu() {
       }

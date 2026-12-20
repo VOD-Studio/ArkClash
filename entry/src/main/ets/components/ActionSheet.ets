@@ -1,6 +1,6 @@
-import { ComponentContent, UIContext } from '@kit.ArkUI';
+import { accessibility } from '@kit.AccessibilityKit';
+import { ComponentContent, promptAction, UIContext } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { confirmDialogTransition } from './HeaderMenu';
 import { uiResourceText } from './ResourceText';
 import { PAGE_GUTTER } from './Theme';
 import { SymbolIcon } from './SymbolIcon';
@@ -96,58 +96,53 @@ struct ConfirmActionDialog {
 
   build() {
     Column() {
-      Column() {
-        if (this.params.title !== '') {
-          Text(this.params.title)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(20)
-            .lineHeight(26)
-            .fontWeight(600)
-            .fontColor($r('sys.color.font_primary'))
-            .textAlign(TextAlign.Center)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-        if (this.params.message !== '') {
-          Text(this.params.message)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(14)
-            .lineHeight(20)
-            .fontColor($r('sys.color.font_secondary'))
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .margin({ top: this.params.title !== '' ? 8 : 0 })
-        }
-        if (this.params.actions.length === 1) {
-          Row({ space: 10 }) {
-            Column() { this.CancelPill() }.layoutWeight(1)
-            Column() { this.ActionPill(this.params.actions[0]) }.layoutWeight(1)
-          }
+      if (this.params.title !== '') {
+        Text(this.params.title)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(20)
+          .lineHeight(26)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .textAlign(TextAlign.Center)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-          .margin({ top: 22 })
-        } else {
-          Column({ space: 10 }) {
-            ForEach(this.params.actions, (item: ConfirmSheetAction, index: number): void => {
+      }
+      if (this.params.message !== '') {
+        Text(this.params.message)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(20)
+          .fontColor($r('sys.color.font_secondary'))
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .margin({ top: this.params.title !== '' ? 8 : 0 })
+      }
+      if (this.params.actions.length === 1) {
+        Row({ space: 10 }) {
+          Column() { this.CancelPill() }.layoutWeight(1)
+          Column() { this.ActionPill(this.params.actions[0]) }.layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ top: 22 })
+      } else {
+        Column({ space: 10 }) {
+            ForEach(this.params.actions, (item: ConfirmSheetAction): void => {
               this.ActionPill(item)
             }, (_item: ConfirmSheetAction, index: number): string => index.toString())
-            this.CancelPill()
-          }
-          .width('100%')
-          .margin({ top: 20 })
+          this.CancelPill()
         }
+        .width('100%')
+        .margin({ top: 20 })
       }
-      .width('100%')
-      .constraintSize({ maxWidth: 340 })
-      .padding({ left: 22, right: 22, top: 24, bottom: 20 })
-      .backgroundColor(this.appStyle.palette.cardBackground)
-      .borderRadius(28)
-      .clip(true)
-      .systemMaterial(this.appStyle.sheetMaterial())
     }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
-    .alignItems(HorizontalAlign.Center)
+    .width('88%')
+    .constraintSize({ maxWidth: 340 })
+    .padding({ left: 22, right: 22, top: 24, bottom: 20 })
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(28)
+    .shadow(ShadowStyle.OUTER_DEFAULT_LG)
+    .systemMaterial(this.appStyle.sheetMaterial())
   }
 }
 
@@ -191,13 +186,21 @@ export function showConfirmSheet(context: UIContext, options: ConfirmSheetOption
       close();
     }
   };
+  let reduceMotion = false;
+  try {
+    reduceMotion = accessibility.isAnimationReduceEnabledSync();
+  } catch (_error) {
+    reduceMotion = false;
+  }
   content = new ComponentContent<ConfirmDialogParams>(context, wrapBuilder(buildConfirmDialog), params);
-  context.getPromptAction().openCustomDialog(content, {
+  // BaseDialogOptions.transition 会连整屏蒙层一起缩放位移，导致四周露白边；常规态留空走系统原生弹窗与全屏淡入蒙层，减弱动态仅关闭动效。
+  const dialogOptions: promptAction.BaseDialogOptions = {
     alignment: DialogAlignment.Center,
     offset: { dx: 0, dy: 0 },
-    transition: confirmDialogTransition(),
     autoCancel: true,
     isModal: true,
+    dialogTransition: reduceMotion ? TransitionEffect.IDENTITY : undefined,
+    maskTransition: reduceMotion ? TransitionEffect.IDENTITY : undefined,
     onWillDismiss: (action: DismissDialogAction): void => { action.dismiss(); },
     onDidDisappear: (): void => {
       closed = true;
@@ -209,7 +212,8 @@ export function showConfirmSheet(context: UIContext, options: ConfirmSheetOption
       content?.dispose();
       content = undefined;
     }
-  }).catch((): void => {
+  };
+  context.getPromptAction().openCustomDialog(content, dialogOptions).catch((): void => {
     if (!settled) {
       settled = true;
       options.onCancel?.();

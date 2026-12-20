@@ -325,6 +325,7 @@ export struct AddedRuleEditor {
       rows: this.kindMenuRows(),
       menuWidth: HEADER_MENU_WIDTH,
       anchorEnd: true,
+      alignBottom: true,
       motionEnabled: this.motion,
       onRow: (key: string): void => {
         if (key.startsWith('single:')) {
@@ -402,6 +403,7 @@ export struct AddedRuleEditor {
     .backgroundColor(this.kindMenuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
     .onClick((): void => { this.kindMenuSwitch.toggle(); })
     .bindMenu(this.kindMenuSwitch.shown, this.KindMenu, valueMenuOptions(this.motion, {
+      placement: Placement.TopRight,
       bare: true,
       onOpenChange: (open: boolean): void => {
         this.kindMenuOpen = open;
