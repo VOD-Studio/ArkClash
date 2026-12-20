@@ -242,6 +242,8 @@ export struct DashboardHero {
   @Local group: GroupSummary | undefined = lastGroup;
   @Local heroWidth: number = 0;
   @Local private shown: boolean = true;
+  @Local private toggleInView: boolean = false;
+  private interactiveReported: boolean = false;
   private appeared: boolean = false;
   private groupGeneration: number = 0;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -350,9 +352,20 @@ export struct DashboardHero {
       this.conn.vpnCreated, this.conn.hostState);
   }
 
-  private canToggle(): boolean {
-    return this.interactive && (this.profileReady || this.shouldStop()) &&
-      this.conn.state !== ConnectionState.Disconnecting;
+  @Computed
+  get toggleAction(): 'connect' | 'stop' | 'disabled' {
+    if (!this.interactive || this.conn.state === ConnectionState.Disconnecting) { return 'disabled'; }
+    if (this.shouldStop()) { return 'stop'; }
+    return this.profileReady && !this.conn.busy ? 'connect' : 'disabled';
+  }
+
+  // 冷启动时未确认宿主的按钮只能停止，不能把它算作可连接；也不等预热完成。
+  @Monitor('toggleInView', 'visible', 'toggleAction')
+  reportInteractive(): void {
+    if (!this.interactiveReported && this.visible && this.toggleInView && this.toggleAction === 'connect') {
+      this.interactiveReported = true;
+      hilog.info(0x0A11, 'ArkClashBench', 'dashboard_interactive');
+    }
   }
 
   private showError(message: ResourceStr): void {
@@ -362,10 +375,8 @@ export struct DashboardHero {
   }
 
   private async toggleRun(): Promise<void> {
-    if (!this.canToggle() || (this.conn.busy && !this.shouldStop())) {
-      return;
-    }
-    const shouldStop = this.shouldStop();
+    if (this.toggleAction === 'disabled') { return; }
+    const shouldStop = this.toggleAction === 'stop';
     try {
       if (shouldStop) {
         await this.conn.disconnect(this.context);
@@ -677,24 +688,31 @@ export struct DashboardHero {
       .opacity(this.shown ? 1 : 0)
       .translate({ y: this.shown ? 0 : ENTER_RISE })
       .animation(this.enterMotion(500, 60))
-      Row() {
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: false }) {
         DashboardMask({
           power: this.power(),
           stale: this.conn.connected && this.stats.stale,
           failedTrigger: this.conn.connectFailureId,
           motionEnabled: this.motionEnabled,
           ambientActive: this.ambientActive,
-          interactive: this.canToggle(),
           maskWidth: this.maskWidth(),
-          label: homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
-            this.conn.vpnCreated, this.conn.hostState),
-          entering: this.entering,
-          onToggle: (): void => { this.toggleRun(); }
+          entering: this.entering
         })
       }
-      .width('100%')
+      .id('arkclash_vpn_toggle')
+      .width(this.maskWidth())
       .height(this.maskWidth() * MASK_VIEW_HEIGHT / MASK_VIEW_WIDTH)
-      .justifyContent(FlexAlign.Center)
+      .padding(0)
+      .backgroundColor(Color.Transparent)
+      .clip(false)
+      .enabled(this.toggleAction !== 'disabled')
+      .clickEffect(this.toggleAction !== 'disabled' ? { level: ClickEffectLevel.LIGHT, scale: 0.97 } : null)
+      .accessibilityText(homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
+        this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState))
+      .onVisibleAreaChange([0], (_expanding: boolean, ratio: number): void => {
+        this.toggleInView = ratio > 0;
+      }, true)
+      .onClick((): void => { this.toggleRun(); })
       .margin({ top: 18 })
       .opacity(this.shown ? 1 : 0)
       .scale({ x: this.shown ? 1 : ENTER_MASK_SCALE, y: this.shown ? 1 : ENTER_MASK_SCALE })

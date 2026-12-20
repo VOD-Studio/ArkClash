@@ -117,14 +117,11 @@ export struct DashboardMask {
   @Param stale: boolean = false;
   @Param motionEnabled: boolean = false;
   @Param ambientActive: boolean = false;
-  @Param interactive: boolean = true;
   // 连接失败递增序号：触发一次短暂红边与左右轻晃，不常驻红框。
   @Param failedTrigger: number = 0;
   @Param maskWidth: number = 304;
-  @Param label: Resource = $r('app.string.action_connect');
   // 冷启动首次显示首页时为 true：笔触、刻痕和鼻子从未出现状态过渡到当前状态。
   @Param entering: boolean = false;
-  @Event onToggle: () => void = () => {};
   @Local private outlinePath: string = '';
   @Local private swooshPath: string = '';
   @Local private nosePath: string = '';
@@ -458,10 +455,6 @@ export struct DashboardMask {
     .width(this.maskWidth)
     .height(MASK_VIEW_HEIGHT * this.unit())
     .translate({ x: this.shift })
-    .clickEffect(this.interactive ? { level: ClickEffectLevel.LIGHT, scale: 0.97 } : null)
-    .accessibilityGroup(true)
-    .accessibilityText(this.label)
-    .onClick((): void => { if (this.interactive) { this.onToggle(); } })
     .onAppear((): void => { this.drawn = true; })
   }
 }
