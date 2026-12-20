@@ -20,10 +20,10 @@ import { EmptyState } from '../../components/EmptyState';
 import { PageLoad } from '../../components/PageLoad';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
 import { KeyedListSource } from '../../components/KeyedListSource';
-import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
+import { PrimaryButton, SecondaryButton, SheetIconButton, SheetTitleBar } from '../../components/SheetParts';
 import {
   COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER,
-  SHEET_HEADER_HEIGHT
+  SHEET_HEADER_TOP
 } from '../../components/Theme';
 import { utf8ByteLength, YamlSourceMode } from '../../components/YamlSourceModel';
 import { pickDocumentFile, documentFileName } from '../../client/DocumentPicker';
@@ -85,6 +85,8 @@ export struct RuleSetsPage {
   @Local private actionSheetShown: boolean = false;
   @Local private previewShown: boolean = false;
   @Local private sourceEditorShown: boolean = false;
+  @Local private editorLineCount: number = 0;
+  @Local private editorByteSize: number = 0;
   @Local private reduceMotion: boolean = false;
   @Local private pageLoad: PageLoad = new PageLoad();
 
@@ -709,6 +711,7 @@ export struct RuleSetsPage {
         height: SheetSize.LARGE,
         systemMaterial: this.appStyle.sheetMaterial(),
         showClose: false,
+        dragBar: false,
         keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE
       }))
     } else if (this.sheetMode === 'delete') {
@@ -722,7 +725,6 @@ export struct RuleSetsPage {
       titleText: this.selected.name,
       sourceText: this.sourceText,
       mode: this.ruleSetSourceMode(),
-      showHeader: true,
       noticeText: this.truncated ? $r('app.string.rule_set_preview_partial') : '',
       noticeTone: 'warning',
       reduceMotion: this.reduceMotion,
@@ -733,35 +735,49 @@ export struct RuleSetsPage {
   @Builder
   SourceEditorSheet() {
     Column() {
-      Row({ space: HEADER_GAP }) {
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
-          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+      Row({ space: 12 }) {
+        Column({ space: 2 }) {
+          Text(this.nameText.trim() !== '' ? this.nameText.trim() : $r('app.string.rule_set_edit_source'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(COMPACT_TITLE_SIZE)
+            .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.editorLineCount > 0) {
+            Text($r('app.string.source_viewer_meta', `${this.editorLineCount}`, formatBytes(this.editorByteSize)))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .lineHeight(17)
+              .fontFeature('"tnum" on')
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+          }
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_cancel'))
-        .onClick((): void => { this.sourceEditorShown = false; })
-        Text(this.nameText.trim() !== '' ? this.nameText.trim() : $r('app.string.rule_set_edit_source'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(COMPACT_TITLE_SIZE)
-          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
-          .fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .textAlign(TextAlign.Center)
-          .layoutWeight(1)
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
-          SymbolIcon({ symbol: $r('sys.symbol.checkmark'), iconSize: HEADER_ICON_SIZE, iconColor: this.appStyle.palette.brand })
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Row({ space: HEADER_GAP }) {
+          SheetIconButton({
+            icon: $r('sys.symbol.checkmark'),
+            iconColor: this.appStyle.palette.brand,
+            label: $r('app.string.action_done'),
+            available: !this.busy,
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.confirmSourceEditor(); }
+          })
+          SheetIconButton({
+            icon: $r('sys.symbol.xmark'),
+            label: $r('app.string.action_cancel'),
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.sourceEditorShown = false; }
+          })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_done'))
-        .onClick((): void => { this.confirmSourceEditor(); })
       }
       .width('100%')
-      .height(SHEET_HEADER_HEIGHT)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: SHEET_HEADER_TOP, bottom: 10 })
 
       SourceCodeEditor({
         initialText: this.sourceText,
@@ -769,7 +785,12 @@ export struct RuleSetsPage {
         editorEnabled: !this.busy,
         foreground: this.foreground && this.sourceEditorShown,
         reduceMotion: this.reduceMotion,
-        controller: this.sourceController
+        showMeta: false,
+        controller: this.sourceController,
+        onMetaChange: (lines: number, bytes: number): void => {
+          this.editorLineCount = lines;
+          this.editorByteSize = bytes;
+        }
       })
     }
     .width('100%')
@@ -898,6 +919,7 @@ export struct RuleSetsPage {
           height: SheetSize.LARGE,
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
+          dragBar: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           onDisappear: (): void => { this.sourceText = ''; }
         }))

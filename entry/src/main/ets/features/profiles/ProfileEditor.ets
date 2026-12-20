@@ -1,8 +1,11 @@
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { UIContext } from '@kit.ArkUI';
-import { formatDateTime } from '../../components/Format';
-import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { formatBytes, formatDateTime } from '../../components/Format';
+import { SheetIconButton } from '../../components/SheetParts';
+import {
+  COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_GAP, PAGE_GUTTER, SHEET_HEADER_TOP
+} from '../../components/Theme';
 import { contextMenuOptions } from '../../components/HeaderMenu';
 import { errorString } from '../../shared/profiles/Errors';
 import { describeError } from './ProfileErrors';
@@ -12,8 +15,13 @@ import { ProfileIconPicker } from './ProfileIconPicker';
 import { ProfileEdit, ProfileStore } from './Profiles';
 import { ProfileAgeKeyField } from './ProfileAgeKeyField';
 import { ProfileSheetHeader } from './ProfileSheetHeader';
-import { YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
+import { SourceEditorExtraAction, YamlCodeEditor, YamlCodeEditorController } from './YamlCodeEditor';
 import { SymbolIcon } from '../../components/SymbolIcon';
+
+const YAML_EXTRA_ACTIONS: SourceEditorExtraAction[] = [
+  { key: 'filter', icon: $r('sys.symbol.slider_horizontal_2'), label: $r('app.string.proxy_filter_insert') },
+  { key: 'icon', icon: $r('sys.symbol.picture'), label: $r('app.string.icon_set_choose_icon') }
+];
 
 export function confirmProfileEditorDismiss(context: UIContext, draft: ProfileDraft | undefined,
   dismiss: () => void): void {
@@ -55,6 +63,8 @@ export struct ProfileEditor {
   @Local private sourceError: ResourceStr = '';
   @Local loadingSource: boolean = false;
   @Local validating: boolean = false;
+  @Local private sourceLineCount: number = 0;
+  @Local private sourceByteSize: number = 0;
   private yamlController: YamlCodeEditorController = new YamlCodeEditorController();
   private cancelAutoUpdateChoice: (() => void) | undefined = undefined;
   private appeared: boolean = false;
@@ -260,19 +270,74 @@ export struct ProfileEditor {
   }
 
   @Builder
-  SourceActions() {
-    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      SymbolIcon({ symbol: $r('sys.symbol.line_3_horizontal'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
+  SourceEditorHeader() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text($r('app.string.profile_source_title'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(COMPACT_TITLE_SIZE)
+          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.draft.name !== '' || this.sourceLineCount > 0) {
+          Row({ space: 5 }) {
+            if (this.draft.name !== '') {
+              Text(this.draft.name)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+            }
+            if (this.draft.name !== '' && this.sourceLineCount > 0) {
+              Text('·')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_tertiary'))
+                .flexShrink(0)
+            }
+            if (this.sourceLineCount > 0) {
+              Text($r('app.string.source_viewer_meta', `${this.sourceLineCount}`, formatBytes(this.sourceByteSize)))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontFeature('"tnum" on')
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .flexShrink(0)
+            }
+          }
+          .width('100%')
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Row({ space: HEADER_GAP }) {
+        SheetIconButton({
+          icon: $r('sys.symbol.checkmark'),
+          iconColor: this.appStyle.palette.brand,
+          label: $r('app.string.action_save'),
+          available: !this.validating,
+          busy: this.validating,
+          onPress: (): void => { this.saveSource(); }
+        })
+        SheetIconButton({
+          icon: $r('sys.symbol.xmark'),
+          label: $r('app.string.action_close'),
+          available: !this.validating,
+          onPress: (): void => this.closeSource((): void => { this.sourceShown = false; })
+        })
+      }
     }
-    .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText($r('app.string.proxy_filter_insert')).enabled(!this.validating)
-    .onClick((): void => { this.openSourceTool('filter'); })
-    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      SymbolIcon({ symbol: $r('sys.symbol.picture'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-    }
-    .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText($r('app.string.icon_set_choose_icon')).enabled(!this.validating)
-    .onClick((): void => { this.openSourceTool('icon'); })
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: SHEET_HEADER_TOP, bottom: 10 })
   }
 
   @Builder
@@ -288,10 +353,7 @@ export struct ProfileEditor {
           onClose: (): void => { this.sourcePanel = 'text'; } })
       }
       Column() {
-        ProfileSheetHeader({ titleText: this.draft.name, saving: this.validating,
-          actions: (): void => this.SourceActions(),
-          onSave: (): void => { this.saveSource(); },
-          onClose: (): void => this.closeSource((): void => { this.sourceShown = false; }) })
+        this.SourceEditorHeader()
         if (this.sourceError !== '') {
           Text(this.sourceError)
             .fontFamily(this.appStyle.fontFamily)
@@ -299,17 +361,28 @@ export struct ProfileEditor {
             .lineHeight(18)
             .fontColor($r('app.color.status_error'))
             .width('100%')
-            .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 4 })
+            .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 8 })
         }
         YamlCodeEditor({
           initialText: this.sourceText,
           readOnly: false,
           editorEnabled: !this.validating,
           foreground: this.visible && this.sourceShown,
+          showMeta: false,
+          extraActions: YAML_EXTRA_ACTIONS,
           controller: this.yamlController,
           onDirtyChange: (dirty: boolean): void => {
             this.sourceDirty = dirty || this.sourceText !== this.sourceOriginal;
             if (dirty && this.sourceError !== '') { this.sourceError = ''; }
+          },
+          onExtraAction: (key: string): void => {
+            if (key === 'filter' || key === 'icon') {
+              this.openSourceTool(key);
+            }
+          },
+          onMetaChange: (lines: number, bytes: number): void => {
+            this.sourceLineCount = lines;
+            this.sourceByteSize = bytes;
           }
         })
       }
@@ -424,11 +497,11 @@ export struct ProfileEditor {
           .bindContextMenu(this.FileMenu(), ResponseType.LongPress, contextMenuOptions(undefined, undefined, 24))
         }
         .enabled(!this.draft.saving)
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 24, bottom: 16 })
+        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 16 })
         .width('100%')
         .bindSheet($$this.sourceShown, this.SourceEditor(), adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           onWillDismiss: (action: DismissSheetAction): void => this.closeSource((): void => action.dismiss())
         }))

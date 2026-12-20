@@ -6,10 +6,8 @@ import { fetchProfilePreview, isPreviewHostUnavailable, ProfilePreviewGuard, Run
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { IllustratedEmpty } from '../../components/IllustratedEmpty';
 import { PageLoad } from '../../components/PageLoad';
-import { SheetTitleBar } from '../../components/SheetParts';
 import { SourceCodeViewer } from '../../components/SourceCodeViewer';
-import { SymbolIcon } from '../../components/SymbolIcon';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { PAGE_GUTTER } from '../../components/Theme';
 import { configScriptError } from './ScriptMessages';
 
 @ComponentV2
@@ -110,67 +108,53 @@ export struct ProfileRuntimePreviewSheet {
       $r('app.string.profile_preview_version_unsaved');
   }
 
+  private showingStateBody(): boolean {
+    return this.pageLoad.holding || this.hostUnavailable || this.failureText !== '' || this.preview === undefined;
+  }
+
   @Builder
-  Header() {
-    Row({ space: HEADER_GAP }) {
-      SheetTitleBar({ heading: $r('app.string.profile_runtime_preview'), subheading: this.profileName,
-        showClose: false }).layoutWeight(1)
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-      }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_retry'))
-        .enabled(!this.loading && !this.startingCore)
-        .onClick((): void => { this.load(); })
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-      }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_close'))
-        .onClick((): void => this.onClose())
+  RuntimeStateBody() {
+    // 运行时配置是一整块文本，不知道长什么样，用整页加载（浣熊张望）而不是骨架。
+    if (this.pageLoad.holding) {
+      Column() {
+        IllustratedEmpty({ kind: this.pageLoad.kind, motion: !this.reduceMotion, heading: '' })
+      }.width('100%').layoutWeight(1)
+    } else if (this.hostUnavailable) {
+      Column({ space: 16 }) {
+        Text($r('app.string.profile_preview_host_unavailable')).fontFamily(this.appStyle.fontFamily)
+          .fontSize(15).lineHeight(22).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
+        Row({ space: 12 }) {
+          Button($r('app.string.profile_preview_start_core')).height(44)
+            .onClick((): void => { this.startCoreAndRetry(); })
+          Button($r('app.string.action_retry'), { buttonStyle: ButtonStyleMode.NORMAL }).height(44)
+            .onClick((): void => { this.load(); })
+        }
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
+    } else if (this.failureText !== '') {
+      Column({ space: 16 }) {
+        Text(this.failureText).fontFamily(this.appStyle.fontFamily)
+          .fontSize(15).lineHeight(22).fontColor($r('app.color.status_error')).textAlign(TextAlign.Center)
+        Button($r('app.string.action_retry')).height(44).onClick((): void => { this.load(); })
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
     }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 18, bottom: 10 })
   }
 
   build() {
-    Column() {
-      this.Header()
-      Column() {
-        // 运行时配置是一整块文本，不知道长什么样，用整页加载（浣熊张望）而不是骨架。
-        if (this.pageLoad.holding) {
-          Column() {
-            IllustratedEmpty({ kind: this.pageLoad.kind, motion: !this.reduceMotion, heading: '' })
-          }.width('100%').layoutWeight(1)
-        } else if (this.hostUnavailable) {
-          Column({ space: 16 }) {
-            Text($r('app.string.profile_preview_host_unavailable')).fontFamily(this.appStyle.fontFamily)
-              .fontSize(15).lineHeight(22).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
-            Row({ space: 12 }) {
-              Button($r('app.string.profile_preview_start_core')).height(44)
-                .onClick((): void => { this.startCoreAndRetry(); })
-              Button($r('app.string.action_retry'), { buttonStyle: ButtonStyleMode.NORMAL }).height(44)
-                .onClick((): void => { this.load(); })
-            }
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
-        } else if (this.failureText !== '') {
-          Column({ space: 16 }) {
-            Text(this.failureText).fontFamily(this.appStyle.fontFamily)
-              .fontSize(15).lineHeight(22).fontColor($r('app.color.status_error')).textAlign(TextAlign.Center)
-            Button($r('app.string.action_retry')).height(44).onClick((): void => { this.load(); })
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
-        } else if (this.preview !== undefined) {
-          SourceCodeViewer({
-            sourceText: this.preview.yaml,
-            subtitleText: this.versionSummary(this.preview),
-            mode: 'yaml',
-            showHeader: false,
-            noticeText: this.preview.applied ? '' : $r('app.string.profile_preview_not_applied'),
-            noticeTone: 'warning',
-            reduceMotion: this.reduceMotion
-          })
-        }
-      }.width('100%').layoutWeight(1)
-    }
-    .width('100%')
-    .height('100%')
+    SourceCodeViewer({
+      titleText: $r('app.string.profile_runtime_preview'),
+      subtitleText: this.profileName,
+      sourceText: this.preview?.yaml ?? '',
+      mode: 'yaml',
+      showRefresh: true,
+      refreshing: this.loading || this.startingCore,
+      metaBannerText: this.preview !== undefined ? this.versionSummary(this.preview) : '',
+      noticeText: this.preview !== undefined && !this.preview.applied ? $r('app.string.profile_preview_not_applied') : '',
+      noticeTone: this.preview !== undefined && !this.preview.applied ? 'warning' : 'neutral',
+      hasCustomBody: this.showingStateBody(),
+      customBody: (): void => this.RuntimeStateBody(),
+      reduceMotion: this.reduceMotion,
+      onRefresh: (): void => { this.load(); },
+      onClose: (): void => this.onClose()
+    })
   }
 }
