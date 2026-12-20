@@ -58,7 +58,6 @@
 | [0051](0051-multi-mode-background-keepalive.md) | 支持通知、音频、定位、画中画四种可选后台保活方式 | 已采纳，由 0059 扩展手机计算任务与通知子方式 |
 | [0052](0052-streamlined-cicd-and-release-notes.md) | 精简 CI/CD 流水线、移除 CI 调试签名包与双层发布说明 | 已采纳 |
 | [0053](0053-memory-footprint-and-isolated-source-editor.md) | 源码编辑器独立子进程隔离、内核内存约束与统一 PSS 统计 | 已采纳 |
-| [0054](0054-munin-crash-reporting.md) | Munin 崩溃白名单报告、持久队列与规则出站 | 已采纳，真机门禁待验收 |
 | [0055](0055-traffic-usage-app-attribution.md) | 在 VPN 进程异步识别流量来源应用 | 已实现，真机门禁待验收 |
 | [0056](0056-panel-controller-from-profile.md) | 外部控制器可从配置读取地址与密钥 | 已采纳，真机待验收 |
 | [0057](0057-proxy-provider-subscription-info.md) | 在运行时资源快照中展示代理集合订阅信息 | 已采纳，真机待验收 |
@@ -66,3 +65,4 @@
 | [0059](0059-phone-task-keeping-and-notice-channel.md) | 手机端计算任务保活（ACL）与通知子方式选择 | 已采纳 |
 | [0060](0060-proxy-health-alerts.md) | 根据 mihomo 健康检查结果发送节点异常提醒 | 已实现，待真机验收 |
 | [0061](0061-mahoro-rust-core.md) | 用纯 Rust 内核 Mahoro 替代 Go mihomo 实现 `libclash.so` | 提议 |
+| [0061](0061-speed-notification.md) | VPN 扩展维护普通网速通知，下载保活复用实况窗 | 已采纳 |

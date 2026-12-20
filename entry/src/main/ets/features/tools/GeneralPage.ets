@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { AppUpdateState, appUpdateState } from '../../client/AppUpdate';
@@ -5,9 +6,11 @@ import { getAllowLan } from '../../client/Controller';
 import { cloneGeneralSettings, GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { Connection, connection } from '../../client/Connection';
 import { appAppearance, AppearanceState } from '../../components/AppearanceState';
+import { DelayedBusy } from '../../components/DelayedBusy';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ListRow } from '../../components/ListRow';
+import { ValueDropdownOption, ValueDropdownRow } from '../../components/ValueDropdown';
 import { uiResourceText } from '../../components/ResourceText';
 import { SheetTitleBar } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
@@ -84,6 +87,22 @@ function geodataLoaderLabel(loader: string): Resource {
     $r('app.string.general_core_geodata_memconservative');
 }
 
+const LOG_LEVEL_OPTIONS: ValueDropdownOption[] = GENERAL_LEVELS.map((level: string): ValueDropdownOption => ({
+  key: level,
+  label: logLevelLabel(level)
+}));
+
+const TIMEOUT_OPTIONS: ValueDropdownOption[] = GENERAL_TIMEOUTS.map((ms: number): ValueDropdownOption => ({
+  key: ms.toString(),
+  label: $r('app.string.proxy_delay_ms', ms)
+}));
+
+const GEODATA_LOADER_OPTIONS: ValueDropdownOption[] =
+  GENERAL_GEODATA_LOADERS.map((loader: string): ValueDropdownOption => ({
+    key: loader,
+    label: geodataLoaderLabel(loader)
+  }));
+
 @ComponentV2
 export struct GeneralPage {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -115,6 +134,7 @@ export struct GeneralPage {
   private pendingCoreEditor?: 'testUrl' | 'geodataLoader';
   private allowLanGeneration: number = 0;
   private mounted: boolean = false;
+  private savingIndicator: DelayedBusy = new DelayedBusy();
 
   private context(): common.UIAbilityContext { return this.getUIContext().getHostContext() as common.UIAbilityContext; }
 
@@ -127,6 +147,12 @@ export struct GeneralPage {
   aboutToDisappear(): void {
     this.mounted = false;
     this.allowLanGeneration++;
+    this.savingIndicator.reset();
+  }
+
+  @Monitor('isSaving')
+  onSavingChange(): void {
+    this.savingIndicator.sync(this.isSaving);
   }
 
   @Monitor('conn.coreReady', 'conn.configRevision', 'conn.allowLan')
@@ -166,9 +192,6 @@ export struct GeneralPage {
         if (effective !== isOn) {
           throw new Error('allow_lan_not_applied');
         }
-      }
-      if (this.mounted) {
-        this.getUIContext().getPromptAction().showToast({ message: $r('app.string.general_saved') });
       }
     } catch (_error) {
       this.effectiveAllowLan = previous;
@@ -266,9 +289,6 @@ export struct GeneralPage {
       if (inEditor) { this.closeEditor(); }
       if (this.availableCoreOverrides().length === 0) {
         this.corePickerOpen = false;
-      }
-      if (this.mounted) {
-        this.getUIContext().getPromptAction().showToast({ message: $r('app.string.general_saved') });
       }
     } catch (error) {
       const label = this.errorLabel(error as Error);
@@ -389,18 +409,20 @@ export struct GeneralPage {
     this.save(draft, false, opKey);
   }
 
-  private selectGeodataLoader(loader: GeneralGeodataLoader): void {
+  private selectGeodataLoader(loader: GeneralGeodataLoader, fromSheet: boolean = true): void {
     if (this.isSaving) { return; }
     const draft = this.draft();
-    draft.revision = this.editorRevision;
+    if (fromSheet) {
+      draft.revision = this.editorRevision;
+    }
     if (draft.coreOverrides?.geodataLoader === loader) {
-      this.closeEditor();
+      if (fromSheet) { this.closeEditor(); }
       return;
     }
     const overrides = cloneCoreOverrides(draft.coreOverrides);
     overrides.geodataLoader = loader;
     draft.coreOverrides = compactGeneralCoreOverrides(overrides);
-    this.save(draft, true, `choice:${loader}`);
+    this.save(draft, fromSheet, `choice:geodataLoader`);
   }
 
   private saveEditor(inheritPorts: boolean = false): void {
@@ -501,20 +523,20 @@ export struct GeneralPage {
     this.save(draft, false, opKey);
   }
 
-  private selectLevel(level: string): void {
+  private selectLevel(level: string, fromSheet: boolean = true): void {
     if (this.isSaving) { return; }
     const draft = this.draft();
-    if (draft.logLevel === level) { this.closeEditor(); return; }
+    if (draft.logLevel === level) { if (fromSheet) { this.closeEditor(); } return; }
     draft.logLevel = level;
-    this.save(draft, true, `choice:${level}`);
+    this.save(draft, fromSheet, 'choice:level');
   }
 
-  private selectTimeout(ms: number): void {
+  private selectTimeout(ms: number, fromSheet: boolean = true): void {
     if (this.isSaving) { return; }
     const draft = this.draft();
-    if (draft.delayTimeout === ms) { this.closeEditor(); return; }
+    if (draft.delayTimeout === ms) { if (fromSheet) { this.closeEditor(); } return; }
     draft.delayTimeout = ms;
-    this.save(draft, true, `choice:${ms}`);
+    this.save(draft, fromSheet, 'choice:timeout');
   }
 
   // 外部控制器实际地址：内核在线时取运行快照，离线且从配置读取时还不知道地址。
@@ -574,9 +596,13 @@ export struct GeneralPage {
 
   @Builder
   Connections() {
-    ListRow({ title: $r('app.string.general_delay_timeout'),
-      value: $r('app.string.proxy_delay_ms', this.settings.saved.delayTimeout),
-      onTap: (): void => this.openEditor('timeout') })
+    ValueDropdownRow({
+      title: $r('app.string.general_delay_timeout'),
+      options: TIMEOUT_OPTIONS,
+      selectedKey: this.settings.saved.delayTimeout.toString(),
+      busy: this.savingKey === 'choice:timeout',
+      onSelect: (key: string): void => this.selectTimeout(Number(key), false)
+    })
     this.Rule()
     GeneralSwitchRow({ label: $r('app.string.general_close_connections'),
       checked: this.switchChecked('switch:closeConnections', this.settings.saved.closeConnections ?? true),
@@ -588,7 +614,7 @@ export struct GeneralPage {
   CoreOverrideRow(key: CoreOverrideKey) {
     Row() {
       Button({ type: ButtonType.Circle }) {
-        if (this.savingKey === `remove:${key}`) {
+        if (this.savingIndicator.visible && this.savingKey === `remove:${key}`) {
           LoadingProgress().width(18).height(18).color($r('app.color.status_error'))
         } else {
           SymbolIcon({ symbol: $r('sys.symbol.minus'), iconSize: 16, iconColor: $r('app.color.status_error') })
@@ -598,7 +624,7 @@ export struct GeneralPage {
       .height(40)
       .buttonStyle(ButtonStyleMode.NORMAL)
       .accessibilityText($r('app.string.general_core_override_remove'))
-      .enabled(!this.isSaving)
+      .hitTestBehavior(this.isSaving ? HitTestMode.None : HitTestMode.Default)
       .onClick((): void => this.removeCoreOverride(key))
       if (key === 'testUrl') {
         ListRow({ title: this.coreOverrideLabel(key),
@@ -606,9 +632,13 @@ export struct GeneralPage {
           onTap: (): void => this.openEditor('testUrl') })
           .layoutWeight(1)
       } else if (key === 'geodataLoader') {
-        ListRow({ title: this.coreOverrideLabel(key),
-          value: geodataLoaderLabel(this.settings.saved.coreOverrides?.geodataLoader ?? 'memconservative'),
-          onTap: (): void => this.openEditor('geodataLoader') })
+        ValueDropdownRow({
+          title: this.coreOverrideLabel(key),
+          options: GEODATA_LOADER_OPTIONS,
+          selectedKey: this.settings.saved.coreOverrides?.geodataLoader ?? 'memconservative',
+          busy: this.savingKey === 'choice:geodataLoader',
+          onSelect: (val: string): void => this.selectGeodataLoader(val as GeneralGeodataLoader, false)
+        })
           .layoutWeight(1)
       } else {
         Text(this.coreOverrideLabel(key))
@@ -617,7 +647,7 @@ export struct GeneralPage {
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
           .padding({ left: 12 })
-        if (this.savingKey === `core:${key}`) {
+        if (this.savingIndicator.visible && this.savingKey === `core:${key}`) {
           LoadingProgress()
             .width(20)
             .height(20)
@@ -627,7 +657,7 @@ export struct GeneralPage {
         Toggle({ type: ToggleType.Switch, isOn: this.switchChecked(`core:${key}`, this.coreOverrideChecked(key)) })
           .accessibilityText(uiResourceText(this.getUIContext(), this.coreOverrideLabel(key)))
           .selectedColor(this.appStyle.palette.brand)
-          .enabled(!this.isSaving)
+          .hitTestBehavior(this.isSaving ? HitTestMode.None : HitTestMode.Default)
           .onChange((isOn: boolean): void => this.setCoreToggle(key, isOn))
           .margin({ right: 16 })
       }
@@ -731,8 +761,13 @@ export struct GeneralPage {
 
   @Builder
   Diagnostics() {
-    ListRow({ title: $r('app.string.general_log_level'), value: logLevelLabel(this.settings.saved.logLevel),
-      onTap: (): void => this.openEditor('level') })
+    ValueDropdownRow({
+      title: $r('app.string.general_log_level'),
+      options: LOG_LEVEL_OPTIONS,
+      selectedKey: this.settings.saved.logLevel,
+      busy: this.savingKey === 'choice:level',
+      onSelect: (key: string): void => this.selectLevel(key, false)
+    })
     this.Rule()
     GeneralSwitchRow({ label: $r('app.string.general_capture_logs'),
       checked: this.switchChecked('switch:capture', this.settings.saved.captureLogs),
@@ -752,7 +787,7 @@ export struct GeneralPage {
     Text($r('app.string.general_ports_hint')).fontSize(13).fontColor($r('sys.color.font_secondary'))
     if (this.settings.saved.ports !== undefined) {
       Button() {
-        if (this.savingKey === 'editor:inherit') {
+        if (this.savingIndicator.visible && this.savingKey === 'editor:inherit') {
           LoadingProgress().width(18).height(18).color(this.appStyle.palette.brand)
         } else {
           Text($r('app.string.general_inherit'))
@@ -762,7 +797,7 @@ export struct GeneralPage {
         }
       }
       .buttonStyle(ButtonStyleMode.TEXTUAL)
-      .enabled(!this.isSaving)
+      .hitTestBehavior(this.isSaving ? HitTestMode.None : HitTestMode.Default)
       .onClick((): void => this.saveEditor(true))
     }
   }
@@ -891,7 +926,7 @@ export struct GeneralPage {
         if (this.editor !== 'level' && this.editor !== 'timeout' && this.editor !== 'geodataLoader' &&
           !this.agentEditorOpen) {
           Button() {
-            if (this.savingKey === 'editor:save') {
+            if (this.savingIndicator.visible && this.savingKey === 'editor:save') {
               LoadingProgress().width(20).height(20).color($r('sys.color.font_on_primary'))
             } else {
               Text($r('app.string.action_save'))
@@ -904,7 +939,7 @@ export struct GeneralPage {
           .id('general-editor-save')
           .width('100%')
           .height(48)
-          .enabled(!this.isSaving)
+          .hitTestBehavior(this.isSaving ? HitTestMode.None : HitTestMode.Default)
           .onClick((): void => this.saveEditor())
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
@@ -934,22 +969,22 @@ export struct GeneralPage {
         }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
           .clipContent(ContentClipMode.SAFE_AREA)
         Column()
-          .bindSheet($$this.corePickerOpen, this.CoreOverridePicker, {
+          .bindSheet($$this.corePickerOpen, this.CoreOverridePicker, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
-            preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
+            showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.isSaving) { action.dismiss(); } },
             onDisappear: (): void => this.openPendingCoreEditor()
-          })
+          }))
         Column()
-          .bindSheet($$this.editing, this.EditorSheet, {
+          .bindSheet($$this.editing, this.EditorSheet, adaptiveSheet({
             title: { title: this.editorTitle() },
             detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
             onWillDismiss: (action: DismissSheetAction): void => {
               if (!this.isSaving) { action.dismiss(); this.closeEditor(); }
             }
-          })
+          }))
       }.width('100%').height('100%')
     }
   }
@@ -963,15 +998,21 @@ struct GeneralSwitchRow {
   @Param busy: boolean = false;
   @Event onToggle: (isOn: boolean) => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  private indicator: DelayedBusy = new DelayedBusy();
+
+  aboutToAppear(): void { this.indicator.sync(this.busy); }
+  aboutToDisappear(): void { this.indicator.reset(); }
+  @Monitor('busy') onBusyChange(): void { this.indicator.sync(this.busy); }
 
   build() {
     Row({ space: 8 }) {
       Text(this.label).fontFamily(this.appStyle.fontFamily).fontSize(16).layoutWeight(1)
-      if (this.busy) {
+      if (this.indicator.visible) {
         LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
       }
       Toggle({ type: ToggleType.Switch, isOn: this.checked }).accessibilityText(this.label)
-        .selectedColor(this.appStyle.palette.brand).enabled(this.interactive)
+        .selectedColor(this.appStyle.palette.brand)
+        .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
         .onChange((isOn: boolean): void => { this.onToggle(isOn); })
     }.constraintSize({ minHeight: 56 }).padding({ left: 16, right: 16 }).width('100%')
   }
@@ -986,6 +1027,11 @@ struct CoreOverridePickerRow {
   @Param interactive: boolean = true;
   @Event onSelect: () => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  private indicator: DelayedBusy = new DelayedBusy();
+
+  aboutToAppear(): void { this.indicator.sync(this.busy); }
+  aboutToDisappear(): void { this.indicator.reset(); }
+  @Monitor('busy') onBusyChange(): void { this.indicator.sync(this.busy); }
 
   build() {
     Row({ space: 12 }) {
@@ -1006,7 +1052,7 @@ struct CoreOverridePickerRow {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      if (this.busy) {
+      if (this.indicator.visible) {
         LoadingProgress()
           .width(20)
           .height(20)

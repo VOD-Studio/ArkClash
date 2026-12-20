@@ -133,7 +133,7 @@ impl Engine {
         }
         if !matches!(
             forward,
-            "stopped" | "preparing" | "running" | "paused" | "failed"
+            "stopped" | "preparing" | "running" | "paused" | "interrupted" | "failed"
         ) {
             return Err("invalid_vpn_forward".into());
         }

@@ -2,7 +2,9 @@ import { common, Configuration, ConfigurationConstant, systemConfiguration } fro
 import { accessibility } from '@kit.AccessibilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AppearanceColorStyle } from '../components/AppearancePalette';
 import { appAppearance } from '../components/AppearanceState';
+import { appLauncherIcon } from '../components/AppLauncherIcon';
 
 export class AppearanceLifecycle {
   private loading?: Promise<void>;
@@ -31,7 +33,19 @@ export class AppearanceLifecycle {
   };
 
   load(context: common.UIAbilityContext): void {
-    this.loading = appAppearance.load(context);
+    appAppearance.onThemeChanged = (seed: number, dark: boolean, pureBlack: boolean,
+      style: AppearanceColorStyle): void => {
+      appLauncherIcon.syncWithTheme({ seed: seed, dark: dark, pureBlack: pureBlack, style: style }).catch((): void => {});
+    };
+    this.loading = appAppearance.load(context).then((): void => {
+      appLauncherIcon.syncWithTheme({
+        seed: appAppearance.seed,
+        dark: appAppearance.isDark,
+        pureBlack: appAppearance.isDark && appAppearance.config.pureBlack,
+        style: appAppearance.config.style
+      }).catch((): void => {});
+    });
+    appLauncherIcon.attach(context);
     try {
       const appContext = context.getApplicationContext();
       appContext.onSystemConfigurationUpdated(this.systemListener);
@@ -56,6 +70,8 @@ export class AppearanceLifecycle {
   }
 
   destroy(): void {
+    appAppearance.onThemeChanged = undefined;
+    appLauncherIcon.detach();
     this.appContext?.offSystemConfigurationUpdated(this.systemListener);
     this.appContext = undefined;
   }

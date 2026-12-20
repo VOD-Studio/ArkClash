@@ -881,6 +881,14 @@
       "value": "连接后显示节点"
     },
     {
+      "name": "dash_core_starting",
+      "value": "正在启动内核"
+    },
+    {
+      "name": "dash_loading_node",
+      "value": "正在加载节点"
+    },
+    {
       "name": "err_http",
       "value": "服务器返回 %s"
     },
@@ -1717,6 +1725,10 @@
       "value": "VPN 清理未确认，请重试停止"
     },
     {
+      "name": "dash_vpn_interrupted",
+      "value": "VPN 连接已中断，请停止后重连"
+    },
+    {
       "name": "proxy_node_not_addressable",
       "value": "同名节点无法单独指定"
     },
@@ -2219,10 +2231,6 @@
     {
       "name": "diagnostics_paused",
       "value": "已暂停跟随"
-    },
-    {
-      "name": "diagnostics_gap",
-      "value": "采集间断 %d 次 · 合并 %d · 淘汰 %d"
     },
     {
       "name": "diagnostics_details",
@@ -5313,10 +5321,6 @@
       "value": "运行时配置"
     },
     {
-      "name": "profile_preview_loading",
-      "value": "正在构建运行时配置…"
-    },
-    {
       "name": "profile_preview_host_unavailable",
       "value": "代理宿主未就绪，请先启动核心再生成运行时配置。"
     },
@@ -5621,6 +5625,18 @@
       "value": "打开应用时连接"
     },
     {
+      "name": "run_speed",
+      "value": "通知栏实时网速"
+    },
+    {
+      "name": "run_speed_hint",
+      "value": "亮屏时每秒更新上下行速度，下载保活时显示在实况窗中"
+    },
+    {
+      "name": "run_speed_permission",
+      "value": "请允许通知以显示实时网速"
+    },
+    {
       "name": "run_proxy_alert",
       "value": "节点异常提醒"
     },
@@ -5782,7 +5798,7 @@
     },
     {
       "name": "run_permission_notification_hint",
-      "value": "用于节点异常提醒和通知栏进度"
+      "value": "用于实时网速、节点异常提醒和下载进度"
     },
     {
       "name": "run_permission_location",
@@ -6015,14 +6031,6 @@
     {
       "name": "proxy_rule_switched",
       "value": "已切到规则"
-    },
-    {
-      "name": "proxy_offline_title",
-      "value": "未连接"
-    },
-    {
-      "name": "proxy_offline_hint",
-      "value": "选择会保存，连接后生效"
     },
     {
       "name": "proxy_no_profile_hint",
@@ -7850,11 +7858,23 @@
     },
     {
       "name": "backup_cloud_waiting",
-      "value": "备份已写入，等待云空间上传"
+      "value": "已写入，等待后台上传"
     },
     {
       "name": "backup_cloud_found",
       "value": "发现云端备份，可直接恢复"
+    },
+    {
+      "name": "backup_cloud_found_title",
+      "value": "发现云端备份"
+    },
+    {
+      "name": "backup_cloud_checking",
+      "value": "正在检查云端备份…"
+    },
+    {
+      "name": "backup_cloud_check",
+      "value": "检查备份"
     },
     {
       "name": "backup_cloud_sync_now",
@@ -7865,16 +7885,68 @@
       "value": "从云空间恢复"
     },
     {
+      "name": "backup_cloud_restore_now",
+      "value": "立即恢复"
+    },
+    {
+      "name": "backup_cloud_restoring",
+      "value": "正在恢复…"
+    },
+    {
+      "name": "backup_cloud_archive_label",
+      "value": "华为云空间归档"
+    },
+    {
+      "name": "backup_cloud_archive_updated",
+      "value": "备份于 %s"
+    },
+    {
+      "name": "backup_cloud_location_cloud",
+      "value": "云端"
+    },
+    {
+      "name": "backup_cloud_location_cached",
+      "value": "已缓存"
+    },
+    {
+      "name": "backup_cloud_prompt_title",
+      "value": "发现云空间备份"
+    },
+    {
+      "name": "backup_cloud_prompt_subtitle",
+      "value": "检测到此前同步到华为云空间的备份，可直接恢复到本机"
+    },
+    {
+      "name": "backup_cloud_prompt_later",
+      "value": "暂不恢复"
+    },
+    {
+      "name": "backup_cloud_overwrite_title",
+      "value": "覆盖云空间备份"
+    },
+    {
+      "name": "backup_cloud_overwrite_hint",
+      "value": "云空间已有备份，立即同步会用本机数据替换原有云端归档。"
+    },
+    {
+      "name": "backup_cloud_overwrite_detail",
+      "value": "云端备份于 %1$s · %2$s"
+    },
+    {
+      "name": "backup_cloud_overwrite_confirm",
+      "value": "仍要覆盖"
+    },
+    {
       "name": "backup_cloud_open_failed",
       "value": "无法打开华为云空间，请前往系统设置查看"
     },
     {
       "name": "backup_cloud_err_switch_off",
-      "value": "请先在华为云空间开启本应用同步"
+      "value": "请在云空间开启本应用同步"
     },
     {
       "name": "backup_cloud_err_network",
-      "value": "网络不可用，稍后可重试同步"
+      "value": "网络不可用，请稍后重试"
     },
     {
       "name": "backup_cloud_err_wifi",
@@ -7882,7 +7954,7 @@
     },
     {
       "name": "backup_cloud_err_battery",
-      "value": "电量偏低，系统已暂缓同步"
+      "value": "电量偏低，已暂缓同步"
     },
     {
       "name": "backup_cloud_err_storage_full",
@@ -7894,11 +7966,11 @@
     },
     {
       "name": "backup_cloud_err_overheat",
-      "value": "设备温度过高，系统已暂缓同步"
+      "value": "设备过热，已暂缓同步"
     },
     {
       "name": "backup_cloud_err_server",
-      "value": "云空间服务暂时异常，请稍后重试"
+      "value": "云空间服务异常，请稍后重试"
     },
     {
       "name": "backup_cloud_err_empty",
@@ -8164,38 +8236,7 @@
       "name": "about_oss_components",
       "value": "开源组件"
     },
-    {
-      "name": "about_crash_toggle",
-      "value": "自动上报崩溃"
-    },
-    {
-      "name": "about_crash_summary",
-      "value": "帮助排查崩溃和无响应"
-    },
-    {
-      "name": "about_crash_consent",
-      "value": "发送崩溃报告？"
-    },
-    {
-      "name": "about_crash_consent_hint",
-      "value": "仅上报开启后发生的崩溃和无响应。"
-    },
-    {
-      "name": "about_crash_payload",
-      "value": "Munin 会收到故障时间、类型、应用与系统版本及调用栈等诊断信息。"
-    },
-    {
-      "name": "about_crash_privacy",
-      "value": "订阅、节点和原始日志留在本机。关闭后会删除待发报告。"
-    },
-    {
-      "name": "about_crash_allow",
-      "value": "同意并开启"
-    },
-    {
-      "name": "about_crash_save_failed",
-      "value": "无法保存上报设置，请重试。"
-    },
+
     {
       "name": "about_disclaimer",
       "value": "免责声明"
@@ -8455,6 +8496,254 @@
     {
       "name": "profile_detail_kind_rule",
       "value": "规则"
+    },
+    {
+      "name": "theme_app_icon",
+      "value": "应用图标"
+    },
+    {
+      "name": "theme_app_icon_subtitle",
+      "value": "自由搭配图标样式与背景颜色"
+    },
+    {
+      "name": "theme_app_icon_style_section",
+      "value": "图标样式"
+    },
+    {
+      "name": "theme_app_icon_bg_section",
+      "value": "背景颜色"
+    },
+    {
+      "name": "theme_app_icon_bg_original",
+      "value": "原配"
+    },
+    {
+      "name": "theme_app_icon_bg_original_full",
+      "value": "原配背景"
+    },
+    {
+      "name": "theme_app_icon_mode_original",
+      "value": "原配"
+    },
+    {
+      "name": "theme_app_icon_mode_theme",
+      "value": "跟随主题"
+    },
+    {
+      "name": "theme_app_icon_mode_custom",
+      "value": "自选"
+    },
+    {
+      "name": "theme_app_icon_mode_original_hint",
+      "value": "保留每款样式专属的底色与材质纹理"
+    },
+    {
+      "name": "theme_app_icon_mode_theme_hint",
+      "value": "随主题色、配色风格及深浅色自动同步"
+    },
+    {
+      "name": "theme_app_icon_mode_theme_matched",
+      "value": "当前匹配：%s"
+    },
+    {
+      "name": "theme_app_icon_group_classic",
+      "value": "经典"
+    },
+    {
+      "name": "theme_app_icon_group_mist",
+      "value": "柔雾"
+    },
+    {
+      "name": "theme_app_icon_group_night",
+      "value": "夜色"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_01",
+      "value": "经典蓝"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_02",
+      "value": "湖水青"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_03",
+      "value": "松石绿"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_04",
+      "value": "鸢尾紫"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_05",
+      "value": "玫瑰粉"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_06",
+      "value": "珊瑚红"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_07",
+      "value": "琥珀黄"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_08",
+      "value": "石墨黑"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_01",
+      "value": "晴空蓝"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_02",
+      "value": "薄荷青"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_03",
+      "value": "鼠尾草"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_04",
+      "value": "丁香紫"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_05",
+      "value": "樱花粉"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_06",
+      "value": "蜜桃橙"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_07",
+      "value": "奶油黄"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_08",
+      "value": "雾霾蓝"
+    },
+    {
+      "name": "theme_app_icon_bg_night_01",
+      "value": "深海蓝"
+    },
+    {
+      "name": "theme_app_icon_bg_night_02",
+      "value": "深潭青"
+    },
+    {
+      "name": "theme_app_icon_bg_night_03",
+      "value": "墨松绿"
+    },
+    {
+      "name": "theme_app_icon_bg_night_04",
+      "value": "星云紫"
+    },
+    {
+      "name": "theme_app_icon_bg_night_05",
+      "value": "桑葚紫"
+    },
+    {
+      "name": "theme_app_icon_bg_night_06",
+      "value": "酒酿红"
+    },
+    {
+      "name": "theme_app_icon_bg_night_07",
+      "value": "栗棕色"
+    },
+    {
+      "name": "theme_app_icon_bg_night_08",
+      "value": "午夜黑"
+    },
+    {
+      "name": "theme_app_icon_active",
+      "value": "使用中"
+    },
+    {
+      "name": "theme_app_icon_applying",
+      "value": "切换中…"
+    },
+    {
+      "name": "theme_app_icon_switched",
+      "value": "已切换为「%s」图标"
+    },
+    {
+      "name": "theme_app_icon_unsupported",
+      "value": "当前环境暂不支持切换应用图标"
+    },
+    {
+      "name": "theme_app_icon_theme_conflict",
+      "value": "切换失败：当前系统主题已覆盖图标或处于应用分身"
+    },
+    {
+      "name": "theme_app_icon_failed",
+      "value": "切换应用图标失败，请稍后重试"
+    },
+    {
+      "name": "theme_app_icon_default",
+      "value": "默认"
+    },
+    {
+      "name": "theme_app_icon_default_desc",
+      "value": "经典立体光泽"
+    },
+    {
+      "name": "theme_app_icon_felt",
+      "value": "羊毛毡"
+    },
+    {
+      "name": "theme_app_icon_felt_desc",
+      "value": "温暖毛绒针毡"
+    },
+    {
+      "name": "theme_app_icon_paper",
+      "value": "立体剪纸"
+    },
+    {
+      "name": "theme_app_icon_paper_desc",
+      "value": "层叠纸艺浮雕"
+    },
+    {
+      "name": "theme_app_icon_enamel",
+      "value": "金边珐琅"
+    },
+    {
+      "name": "theme_app_icon_enamel_desc",
+      "value": "精致金属徽章"
+    },
+    {
+      "name": "theme_app_icon_flat",
+      "value": "极简扁平"
+    },
+    {
+      "name": "theme_app_icon_flat_desc",
+      "value": "纯粹现代几何"
+    },
+    {
+      "name": "theme_app_icon_pixel",
+      "value": "像素风"
+    },
+    {
+      "name": "theme_app_icon_pixel_desc",
+      "value": "复古 8-bit 点阵"
+    },
+    {
+      "name": "theme_app_icon_goofy",
+      "value": "鬼脸版"
+    },
+    {
+      "name": "theme_app_icon_goofy_desc",
+      "value": "俏皮歪耳吐舌"
+    },
+    {
+      "name": "tools_search_item_app_icon",
+      "value": "应用图标"
+    },
+    {
+      "name": "page_loading",
+      "value": "正在读取"
+    },
+    {
+      "name": "page_loading_slow",
+      "value": "仍在读取，内核响应较慢"
     }
   ]
 }

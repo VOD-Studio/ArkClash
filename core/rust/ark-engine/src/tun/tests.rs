@@ -168,40 +168,43 @@ mod device {
         assert_eq!(flags(), before);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn queued_input_survives_read_watch_and_only_a_new_session_rearms_it() {
         let (mut owner, peer) = pair();
         owner.set_nonblocking(true).unwrap();
-        let (observer, _) =
-            health::Observer::new(Some(owner.as_fd().try_clone_to_owned().unwrap()));
+        let window = Duration::from_millis(60);
+        let (observer, _) = health::Observer::with_window(
+            Some(owner.as_fd().try_clone_to_owned().unwrap()),
+            window,
+        );
         let (commands, mut faults) = reports();
         let monitor = observer.start(commands.clone());
         monitor.activate("one", 41);
-        sleep(Duration::from_secs(20)).await;
+        sleep(Duration::from_millis(120)).await;
         assert!(faults.is_empty());
         peer.send(b"drained").unwrap();
-        sleep(Duration::from_secs(3)).await;
+        sleep(Duration::from_millis(20)).await;
         let mut buf = [0; 16];
         assert_eq!(owner.read(&mut buf).unwrap(), 7);
-        sleep(Duration::from_secs(8)).await;
+        sleep(Duration::from_millis(100)).await;
         assert!(faults.is_empty());
         let queued = Instant::now();
         peer.send(b"queued").unwrap();
-        let (id, fault) = timeout(Duration::from_secs(10), faults.recv())
+        let (id, fault) = timeout(Duration::from_secs(2), faults.recv())
             .await
             .unwrap()
             .unwrap();
-        assert!(queued.elapsed() >= Duration::from_secs(8));
+        assert!(queued.elapsed() >= window);
         assert_eq!(
             fault,
             json!({"bootId":"one", "startedAt":41,"reason":"read"})
         );
         assert!(commands.reply(id, 200, "{}"));
         monitor.activate("one", 41);
-        sleep(Duration::from_secs(20)).await;
+        sleep(Duration::from_millis(120)).await;
         assert!(faults.is_empty());
         monitor.activate("two", 42);
-        let (id, fault) = timeout(Duration::from_secs(10), faults.recv())
+        let (id, fault) = timeout(Duration::from_secs(2), faults.recv())
             .await
             .unwrap()
             .unwrap();
@@ -216,6 +219,45 @@ mod device {
         assert!(!commands.reply(id, 200, "{}"));
         let n = owner.read(&mut buf).unwrap();
         assert_eq!(&buf[..n], b"queued");
+    }
+
+    #[tokio::test]
+    async fn independent_poll_watch_does_not_starve_concurrent_async_fd_reader() {
+        let (owner, peer) = pair();
+        owner.set_nonblocking(true).unwrap();
+        let watch_copy = owner.as_fd().try_clone_to_owned().unwrap();
+        let reader_copy = owner.as_fd().try_clone_to_owned().unwrap();
+        let window = Duration::from_millis(40);
+        let (observer, _) = health::Observer::with_window(Some(watch_copy), window);
+        let (commands, mut faults) = reports();
+        let monitor = observer.start(commands.clone());
+        monitor.activate("boot", 7);
+        // SAFETY: AsyncFd 独占 reader_copy，直到注销不关闭或替换。
+        let reader = unsafe { AsyncFd::register(reader_copy) }.unwrap();
+        let mut buf = [0u8; 8];
+        for i in 1u8..=4 {
+            peer.send(&[i]).unwrap();
+            let n = timeout(
+                Duration::from_secs(1),
+                reader.async_io(Interest::READABLE, |mut fd| fd.read(&mut buf)),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(&buf[..n], &[i]);
+            sleep(Duration::from_millis(60)).await;
+            assert!(faults.is_empty(), "active reader stalled on round {i}");
+        }
+        peer.send(&[99]).unwrap();
+        let (_, fault) = timeout(Duration::from_secs(2), faults.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            fault,
+            json!({"bootId":"boot", "startedAt":7,"reason":"read"})
+        );
+        monitor.close().await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

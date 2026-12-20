@@ -4,7 +4,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { connection as networkConnection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { OutboundMode, RuntimeStatus, setAllowLan, setMode } from './Controller';
-import { ControllerSocket } from './ControllerSocket';
+import { ControllerSocket } from '../shared/ControllerSocket';
 import {
   CoreHostState, clearRuntimeIntent, connectVpn, disconnectVpn, hostInterrupted, readCoreHostStatus, startCore,
   stopCore, updateRuntimeOptions
@@ -56,7 +56,7 @@ export class Connection {
   @Trace mode: OutboundMode | '' = '';
   @Trace allowLan: boolean | undefined = undefined;
   @Trace intent: 'started' | 'stopped' = 'stopped';
-  @Trace forward: 'stopped' | 'preparing' | 'running' | 'paused' | 'failed' = 'stopped';
+  @Trace forward: 'stopped' | 'preparing' | 'running' | 'paused' | 'interrupted' | 'failed' = 'stopped';
   @Trace panelOpen: boolean = false;
   @Trace panelAddress: string = '';
   @Trace panelAddressFromProfile: boolean = false;
@@ -307,6 +307,7 @@ export class Connection {
       return;
     }
     hilog.info(0x0A11, 'ArkClashBench', 'vpn_host_lost');
+    backgroundKeep.setTunnelConnected(false);
     logEvent('warning', 'host_lost', { kv: { 'foreground': this.foreground, 'wantConnected': this.wantConnected } });
     if (!this.foreground && !this.backgroundRecovery()) {
       return;
@@ -746,7 +747,10 @@ export class Connection {
     if (!hold) {
       this.intent = status.intent;
       this.forward = status.forward;
-      if (prevForward !== 'failed' && status.forward === 'failed') {
+      if (prevForward !== status.forward && (status.forward === 'failed' || status.forward === 'interrupted')) {
+        if (status.forward === 'interrupted') {
+          this.error = '';
+        }
         this.connectFailureId++;
         this.backgroundConnectFailureId++;
       }
@@ -850,6 +854,7 @@ export class Connection {
   }
 
   private syncEvents(): void {
+    backgroundKeep.setTunnelConnected(this.connected, this.bootId, this.connectedAt);
     if (this.foreground && !this.busy && this.coreReady) {
       this.events.start(this.filesDir);
     } else {

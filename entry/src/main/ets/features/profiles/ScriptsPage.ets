@@ -1,11 +1,13 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMenuActionButton, HeaderMoreButton
 } from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PageLoad } from '../../components/PageLoad';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { SETTLE_SPRING } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
@@ -52,6 +54,7 @@ export struct ScriptsPage {
   @Local private snapshot: ConfigScriptsSnapshot = cachedConfigScripts ?? emptyConfigScripts();
   @Local private loading: boolean = cachedConfigScripts === undefined;
   @Local private loadFailed: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
   @Local private searchShown: boolean = false;
@@ -80,7 +83,13 @@ export struct ScriptsPage {
   aboutToAppear(): void {
     if (cachedConfigScripts !== undefined) {
       this.accept(cachedConfigScripts);
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private toast(message: ResourceStr): void {
@@ -150,12 +159,20 @@ export struct ScriptsPage {
     const read = ++this.readId;
     const silent = cachedConfigScripts !== undefined;
     this.loadFailed = false;
+    if (!silent) {
+      this.pageLoad.begin();
+    }
     try {
       const store = await readConfigScripts(this.context.filesDir);
       if (read === this.readId) { this.accept(store, true); }
     } catch (error) {
       if (read === this.readId && !silent) { this.loadFailed = true; }
-    } finally { this.loading = false; }
+    } finally {
+      if (read === this.readId) {
+        this.loading = false;
+        this.pageLoad.end(!this.loadFailed && this.count > 0, this.animated());
+      }
+    }
   }
 
   private retry(): void {
@@ -287,7 +304,6 @@ export struct ScriptsPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.loadFailed && !this.sorting,
@@ -336,6 +352,9 @@ export struct ScriptsPage {
         startIcon: menuIcon($r('sys.symbol.folder')) })
         .onClick((): void => { this.importFile(); })
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -351,18 +370,14 @@ export struct ScriptsPage {
         .enabled(!this.busy)
         .onClick((): void => this.settle((): void => { this.sorting = false; }))
       } else {
-        Button({ type: ButtonType.Circle }) {
-          if (this.busy && this.activeScript === '') {
-            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-          } else {
-            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_add'))
-        .enabled(!this.busy && !this.loading && !this.loadFailed)
-        .bindMenu(this.AddMenu)
+        HeaderMenuActionButton({
+          menu: (): void => this.AddMenu(),
+          icon: $r('sys.symbol.plus'),
+          label: $r('app.string.action_add'),
+          available: !this.busy && !this.loading && !this.loadFailed,
+          busy: this.busy && this.activeScript === '',
+          busySize: 20
+        })
         if (this.hasMoreActions()) {
           HeaderMoreButton({
             menu: (): void => this.MoreMenu(),
@@ -406,28 +421,22 @@ export struct ScriptsPage {
 
   @Builder
   Content() {
-    if (this.loading) {
+    // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地扒住文件夹，按钮随后浮现。
+    if (this.pageLoad.holding || (!this.loadFailed && this.count === 0)) {
       Column() {
-        LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand)
+        ScriptsEmpty({ kind: this.pageLoad.holding ? this.pageLoad.kind : 'empty',
+          motion: !this.reduceMotion && this.foreground, available: !this.busy,
+          onCreate: (): void => this.createScript(), onImportUrl: (): void => this.openUrl(),
+          onImportFile: (): void => { this.importFile(); } })
       }
       .width('100%')
       .height('100%')
-      .justifyContent(FlexAlign.Center)
       .transition(this.reduceMotion ? TransitionEffect.IDENTITY : CONTENT_FADE)
     } else if (this.loadFailed) {
-      // 读取失败和空列表分成两支：重试后变成空列表时占位重新入场，插画从头展开。
+      // 读取失败单独一支：重试时换回加载分支，浣熊重新入场。
       Column() {
         ScriptsEmpty({ kind: 'failed', motion: !this.reduceMotion && this.foreground, available: !this.busy,
           onRetry: (): void => this.retry() })
-      }
-      .width('100%')
-      .height('100%')
-      .transition(this.reduceMotion ? TransitionEffect.IDENTITY : CONTENT_FADE)
-    } else if (this.count === 0) {
-      Column() {
-        ScriptsEmpty({ kind: 'empty', motion: !this.reduceMotion && this.foreground, available: !this.busy,
-          onCreate: (): void => this.createScript(), onImportUrl: (): void => this.openUrl(),
-          onImportFile: (): void => { this.importFile(); } })
       }
       .width('100%')
       .height('100%')
@@ -487,21 +496,21 @@ export struct ScriptsPage {
         this.Content()
         Column()
           // 两个抽屉的标题区由内容自己绘制，不用系统标题和关闭按钮，高度跟随内容。
-          .bindSheet($$this.urlShown, this.UrlSheet, {
+          .bindSheet($$this.urlShown, this.UrlSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             // 键盘弹起时整个抽屉抬到键盘上方并压缩高度，主按钮滚动可达，不被键盘挡住。
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => this.requestCloseUrl((): void => action.dismiss())
-          })
+          }))
         Column()
-          .bindSheet($$this.deleteShown, this.DeleteSheet, {
+          .bindSheet($$this.deleteShown, this.DeleteSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
-          })
+          }))
       }
       .width('100%').height('100%')
     }

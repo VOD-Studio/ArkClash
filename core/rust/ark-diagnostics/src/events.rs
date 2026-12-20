@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
-use crate::crash::{CrashHostBuild, CrashOutput};
+use crate::crash::CrashOutput;
 use crate::logs::{LogLevel, RawLog, Registration, describe_record, sanitize_event_field};
 use crate::now_ms;
 
@@ -61,13 +61,7 @@ fn ensure_directory(home: &Path) -> io::Result<()> {
 }
 
 impl Writer {
-    fn bind(
-        &mut self,
-        home: PathBuf,
-        run: String,
-        build: Option<CrashHostBuild>,
-        crash: &CrashOutput,
-    ) {
+    fn bind(&mut self, home: PathBuf, run: String, crash: &CrashOutput) {
         self.run = run;
         if self.home == home {
             return;
@@ -79,7 +73,7 @@ impl Writer {
             return;
         }
         if ensure_directory(&self.home).is_ok() {
-            let _ = crash.arm(&self.home.join("logs"), build);
+            let _ = crash.arm(&self.home.join("logs"));
         }
         #[cfg(debug_assertions)]
         if let Some(mode) = crate::crash::take_crash_marker(&self.home) {
@@ -174,12 +168,12 @@ impl EventLog {
         self.crash.clone()
     }
 
-    pub async fn bind(&self, home: impl AsRef<Path>, run: &str, build: Option<CrashHostBuild>) {
+    pub async fn bind(&self, home: impl AsRef<Path>, run: &str) {
         let home = home.as_ref().to_owned();
         let run = crate::logs::plain_log_text(run, 32);
         let this = self.clone();
         let _ = spawn_blocking(move || {
-            this.writer.lock().bind(home, run, build, &this.crash);
+            this.writer.lock().bind(home, run, &this.crash);
         })
         .await;
     }

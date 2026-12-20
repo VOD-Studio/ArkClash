@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import lazy { antifraudPicker } from '@kit.DeviceSecurityKit';
@@ -16,7 +17,7 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuOptions
 } from '../../components/HeaderMenu';
 import { MAX_VPN_EXCLUDED_APPS, MAX_VPN_TRUSTED_APPS, VpnNetworkSettings } from '../../shared/VpnNetwork';
 import { ACCESS_APP_CATEGORIES, AccessAppCategory } from './AccessControlCatalog';
@@ -65,6 +66,7 @@ export struct AccessControlPage {
   @Local private dirty: boolean = false;
   @Local private query: string = '';
   @Local private searchShown: boolean = false;
+  @Local private addMenuOpen: boolean = false;
   @Local private activeCategory: AccessAppCategory = 'all';
   @Local private visibleCount: number = 0;
   @Local private popBundle: string = '';
@@ -551,6 +553,9 @@ export struct AccessControlPage {
       })
         .onClick((): void => this.openImport())
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -720,11 +725,15 @@ export struct AccessControlPage {
     })
     .stateStyles({
       pressed: { .backgroundColor($r('sys.color.interactive_pressed')) },
-      normal: { .backgroundColor(this.appStyle.palette.cardBackground) }
+      normal: { .backgroundColor(this.addMenuOpen ? $r('sys.color.interactive_pressed') :
+        this.appStyle.palette.cardBackground) }
     })
     .accessibilityGroup(true)
     .enabled(this.editable())
-    .bindMenu(this.AddMenu)
+    .bindMenu(this.AddMenu, headerMenuOptions(undefined, {
+      centerX: '50%',
+      onOpenChange: (open: boolean): void => { this.addMenuOpen = open; }
+    }))
   }
 
   @Builder
@@ -737,27 +746,6 @@ export struct AccessControlPage {
       .fontColor($r('sys.color.font_secondary'))
       .width('100%')
       .padding({ left: 4, top: item.labelKind === 'results' ? 6 : 20, bottom: 8 })
-  }
-
-  @Builder
-  EmptyFront() {
-    Row({ space: 10 }) {
-      Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.magnifyingglass'), iconSize: 17, iconColor: this.appStyle.palette.brand })
-      }
-      .width(34)
-      .height(34)
-      .borderRadius(17)
-      .backgroundColor(this.appStyle.palette.brandSoft)
-      Column({ space: 7 }) {
-        Row().width(96).height(8).borderRadius(4).backgroundColor(this.appStyle.palette.tileBackground)
-        Row().width(62).height(6).borderRadius(3).backgroundColor(this.appStyle.palette.tileBackground)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -791,10 +779,10 @@ export struct AccessControlPage {
     } else if (item.kind === 'empty') {
       Column() {
         IllustratedEmpty({
-          kind: 'empty',
+          kind: 'noMatch',
+          actionsForNoMatch: true,
           motion: !this.reduceMotion,
           heading: $r('app.string.access_control_no_match', this.query),
-          front: (): void => this.EmptyFront(),
           actions: (): void => this.EmptyActions()
         })
       }
@@ -922,7 +910,8 @@ export struct AccessControlPage {
             ListItem() {
               this.SwitchCard()
             }
-            .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4 })
+            // 与列表 contentStartOffset(4) 合计 16vp，对齐其余设置二级页顶部留白且不改变吸顶筛选栏位置。
+            .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
             if (this.accessOn) {
               ListItem() {
                 this.ModeSegment()
@@ -953,21 +942,19 @@ export struct AccessControlPage {
 
         // 多个 bindSheet 必须挂在独立节点上，避免同节点后一个覆盖前一个。
         Column()
-          .bindSheet($$this.importShown, this.ImportSheet, {
+          .bindSheet($$this.importShown, this.ImportSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.access_control_import') },
             height: SheetSize.FIT_CONTENT,
-            preferType: SheetType.BOTTOM,
             showClose: true,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial()
-          })
+          }))
         Column()
           // 继续编辑靠下滑或点遮罩，抽屉里只放「放弃 / 保存」。
-          .bindSheet($$this.leaveShown, this.LeaveSheet, {
+          .bindSheet($$this.leaveShown, this.LeaveSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
-            preferType: SheetType.BOTTOM,
             showClose: false,
             systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => {
@@ -975,7 +962,7 @@ export struct AccessControlPage {
                 action.dismiss();
               }
             }
-          })
+          }))
       }
       .width('100%')
       .height('100%')

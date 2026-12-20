@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -17,6 +18,7 @@ import { HeaderSearch } from '../../components/HeaderSearch';
 import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PageLoad } from '../../components/PageLoad';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { AddedRuleDraft, AddedRuleEditor } from './AddedRuleEditor';
 import { AddedRuleDeleteSheet, RULE_DELETE_PREVIEW_LIMIT, RuleDeletePreview } from './AddedRuleDeleteSheet';
@@ -79,6 +81,7 @@ export struct AddedRulesPage {
   @Local private settings: AddedRulesSettings = cachedAddedRules ?? emptyAddedRules();
   @Local private loading: boolean = cachedAddedRules === undefined;
   @Local private loadFailed: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private saving: boolean = false;
   @Local private query: string = '';
   @Local private searchShown: boolean = false;
@@ -110,7 +113,13 @@ export struct AddedRulesPage {
   aboutToAppear(): void {
     if (cachedAddedRules !== undefined) {
       this.refreshRows();
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private context(): common.UIAbilityContext {
@@ -131,6 +140,7 @@ export struct AddedRulesPage {
     const silent = cachedAddedRules !== undefined;
     if (!silent) {
       this.loading = true;
+      this.pageLoad.begin();
     }
     try {
       const settings = await readAddedRules(this.context().filesDir);
@@ -152,6 +162,7 @@ export struct AddedRulesPage {
       }
     } finally {
       this.loading = false;
+      this.pageLoad.end(!this.loadFailed && this.visibleCount > 0, !this.reduceMotion && this.foreground);
     }
   }
 
@@ -526,7 +537,6 @@ export struct AddedRulesPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.loadFailed,
@@ -665,7 +675,7 @@ export struct AddedRulesPage {
 
   @Builder
   FilterControls() {
-    if (this.profileId !== '' && !this.loading && !this.loadFailed) {
+    if (this.profileId !== '' && !this.pageLoad.holding && !this.loadFailed) {
       ProfileRuleOptions({ standard: this.standard(), globals: this.settings.rules,
         ruleSets: this.ruleSets, saving: this.saving, onGlobalRules: (): void => this.onGlobalRules(),
         onChange: (next: ProfileAddedRules): void => { this.commit(next.rules, false, next); } })
@@ -676,16 +686,17 @@ export struct AddedRulesPage {
   @Builder
   Content() {
     ScrollControls({ controls: (): void => this.FilterControls() }) {
-      if (this.loading) {
-        Column() {
-          LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand)
-        }
-        .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
-      } else if (this.loadFailed || this.visibleCount === 0) {
+      // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地扒住文件夹，按钮随后浮现。
+      if (this.pageLoad.holding || (!this.loadFailed && this.visibleCount === 0)) {
         AddedRulesEmpty({
-          kind: this.loadFailed ? 'failed' : this.query.trim() === '' ? 'empty' : 'noMatch',
+          kind: this.pageLoad.holding ? this.pageLoad.kind : this.query.trim() === '' ? 'empty' : 'noMatch',
           motion: !this.reduceMotion && this.foreground, available: !this.saving,
-          onAdd: (): void => this.openEdit(), onPresets: (): void => this.openPresets(),
+          onAdd: (): void => this.openEdit(), onPresets: (): void => this.openPresets()
+        })
+        .layoutWeight(1)
+      } else if (this.loadFailed) {
+        AddedRulesEmpty({
+          kind: 'failed', motion: !this.reduceMotion && this.foreground, available: !this.saving,
           onRetry: (): void => { this.load(); }
         })
         .layoutWeight(1)
@@ -707,35 +718,35 @@ export struct AddedRulesPage {
         this.Content()
         Column()
           // 规则编辑采用底部全屏大抽屉，预设列表同样用大尺寸；删除与对象动作表随内容自适应。
-          .bindSheet($$this.editShown, this.EditorSheet, {
+          .bindSheet($$this.editShown, this.EditorSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
+            height: SheetSize.LARGE,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void =>
               this.requestCloseEditor((): void => action.dismiss())
-          })
+          }))
         Column()
-          .bindSheet($$this.actionSheetShown, this.RuleActionSheet, {
+          .bindSheet($$this.actionSheetShown, this.RuleActionSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             backgroundColor: this.appStyle.palette.pageBackground
-          })
+          }))
         Column()
-          .bindSheet($$this.presetsShown, this.PresetsSheet, {
+          .bindSheet($$this.presetsShown, this.PresetsSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.LARGE, preferType: SheetType.BOTTOM,
+            height: SheetSize.LARGE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
-          })
+          }))
         Column()
-          .bindSheet($$this.deleteShown, this.DeleteSheet, {
+          .bindSheet($$this.deleteShown, this.DeleteSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
-          })
+          }))
       }
       .width('100%').height('100%')
     }

@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { documentFileName, pickDocumentFile } from '../../client/DocumentPicker';
@@ -6,12 +7,13 @@ import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../com
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuOptions
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMenuActionButton, HeaderMoreButton, InlineMoreButton
 } from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { menuIcon } from '../../components/MenuIcon';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
+import { PageLoad } from '../../components/PageLoad';
 import { IconSetGrid, IconSetThumbnail } from '../../components/IconSetGrid';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
@@ -40,6 +42,7 @@ export struct IconSetsPage {
   @Local private snapshot: IconSetSnapshot = cachedIconSets ?? emptyIconSets();
   @Local private loading: boolean = cachedIconSets === undefined;
   @Local private loadFailed: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
   @Local private searchShown: boolean = false;
@@ -62,7 +65,13 @@ export struct IconSetsPage {
   aboutToAppear(): void {
     if (cachedIconSets !== undefined) {
       this.publish(cachedIconSets);
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private context(): common.UIAbilityContext {
@@ -132,13 +141,19 @@ export struct IconSetsPage {
   private async load(): Promise<void> {
     if (this.busy) { return; }
     const silent = cachedIconSets !== undefined;
-    if (!silent) { this.loading = true; }
+    if (!silent) {
+      this.loading = true;
+      this.pageLoad.begin();
+    }
     try {
       this.publish(await readIconSets(this.context().filesDir));
       this.loadFailed = false;
     } catch (_error) {
       if (!silent) { this.loadFailed = true; }
-    } finally { this.loading = false; }
+    } finally {
+      this.loading = false;
+      this.pageLoad.end(!this.loadFailed && this.visibleCount > 0, this.foreground);
+    }
   }
 
   private toast(message: ResourceStr): void {
@@ -272,6 +287,9 @@ export struct IconSetsPage {
       MenuItem({ content: $r('app.string.script_import_url') }).onClick((): void => this.open())
       MenuItem({ content: $r('app.string.action_import_file') }).onClick((): void => this.importFile())
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   private hasMoreActions(): boolean {
@@ -309,7 +327,6 @@ export struct IconSetsPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.loadFailed && !this.sorting,
@@ -330,16 +347,14 @@ export struct IconSetsPage {
         .enabled(!this.busy && !this.loading && !this.loadFailed)
         .accessibilityText($r('app.string.action_done')).onClick((): void => { this.sorting = false; })
       } else {
-        Button({ type: ButtonType.Circle }) {
-          if (this.busy && !this.sheetShown) {
-            LoadingProgress().width(22).height(22).color(this.appStyle.palette.brand)
-          } else {
-            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-        }
-        .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .enabled(!this.busy && !this.loading && !this.loadFailed)
-        .accessibilityText($r('app.string.action_add')).bindMenu(this.AddMenu)
+        HeaderMenuActionButton({
+          menu: (): void => this.AddMenu(),
+          icon: $r('sys.symbol.plus'),
+          label: $r('app.string.action_add'),
+          available: !this.busy && !this.loading && !this.loadFailed,
+          busy: this.busy && !this.sheetShown,
+          busySize: 22
+        })
         if (this.hasMoreActions()) {
           HeaderMoreButton({
             menu: (): void => this.MoreMenu(),
@@ -486,30 +501,30 @@ export struct IconSetsPage {
       }
     }) {
       Stack() {
-        if (this.loading) {
-          LoadingProgress().width(30).height(30).color(this.appStyle.palette.brand)
-        } else if (this.loadFailed || this.visibleCount === 0) {
-          EmptyState({ icon: $r('sys.symbol.picture'),
-            title: this.loadFailed ? $r('app.string.icon_set_error') :
-              this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.icon_sets_empty'),
-            actionLabel: this.loadFailed ? $r('app.string.action_retry') : '',
-            onAction: (): void => { this.load(); } })
+        // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地换成空状态。
+        if (this.pageLoad.holding || (!this.loadFailed && this.visibleCount === 0)) {
+          EmptyState({ kind: this.pageLoad.holding ? this.pageLoad.kind : this.query.trim() !== '' ? 'noMatch' : 'empty',
+            motion: this.foreground,
+            title: this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.icon_sets_empty') })
+        } else if (this.loadFailed) {
+          EmptyState({ kind: 'failed', motion: this.foreground, title: $r('app.string.icon_set_error'),
+            actionLabel: $r('app.string.action_retry'), onAction: (): void => { this.load(); } })
         } else {
           this.SetList()
         }
-        Column().bindSheet($$this.sheetShown, this.Sheet, {
+        Column().bindSheet($$this.sheetShown, this.Sheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+          height: SheetSize.FIT_CONTENT, showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.close((): void => action.dismiss())
-        })
-        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+        }))
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground
-        })
+        }))
       }.width('100%').height('100%')
     }
   }
@@ -528,6 +543,11 @@ struct IconSetRow {
   @Event onDelete: () => void = () => {};
   @Event onSync: () => void = () => {};
   @Event onLongPress: () => void = () => {};
+  private pendingDelete: boolean = false;
+
+  aboutToRecycle(): void {
+    this.pendingDelete = false;
+  }
 
   @Builder
   RowMenu() {
@@ -541,7 +561,7 @@ struct IconSetRow {
       MenuItemGroup() {
         MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
           .contentFontColor($r('app.color.status_error'))
-          .onClick((): void => this.onDelete())
+          .onClick((): void => { this.pendingDelete = true; })
       }
     }
     .font(HEADER_MENU_FONT)
@@ -577,9 +597,15 @@ struct IconSetRow {
           this.Label()
         }.height(62).layoutWeight(1).padding(0).backgroundColor(Color.Transparent)
           .onClick((): void => this.onPreview())
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
-        }.width(40).height(40).accessibilityText($r('app.string.action_more')).bindMenu(this.RowMenu, headerMenuOptions())
+        InlineMoreButton({
+          menu: (): void => this.RowMenu(),
+          onMenuDisappear: (): void => {
+            if (this.pendingDelete) {
+              this.pendingDelete = false;
+              this.onDelete();
+            }
+          }
+        })
       }
     }.width('100%').height(64).padding({ left: 16, right: 8 })
       .backgroundColor(this.appStyle.palette.cardBackground)
@@ -626,7 +652,7 @@ export struct IconSetPreviewPage {
   SearchControl() {
     if (!this.loading && this.set !== undefined) {
       TextInput({ text: this.query, placeholder: $r('app.string.icon_set_search') })
-        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 8 })
+        .height(40).margin({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12 })
         .onChange((text: string): void => { this.query = text; })
     }
   }
@@ -641,7 +667,7 @@ export struct IconSetPreviewPage {
           Column() { LoadingProgress().width(30).height(30).color(this.appStyle.palette.brand) }
             .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
         } else if (this.set === undefined) {
-          EmptyState({ icon: $r('sys.symbol.picture'), title: $r('app.string.icon_set_error'),
+          EmptyState({ kind: 'failed', title: $r('app.string.icon_set_error'),
             actionLabel: $r('app.string.action_retry'), onAction: (): void => { this.load(); } }).layoutWeight(1)
         } else {
           IconSetGrid({ icons: this.set.icons, query: this.query }).layoutWeight(1)

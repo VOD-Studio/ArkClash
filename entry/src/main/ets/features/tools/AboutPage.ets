@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -7,6 +8,8 @@ import {
 } from '../../client/AppUpdate';
 import { Connection, connection } from '../../client/Connection';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { AppLauncherIconState, appLauncherIcon } from '../../components/AppLauncherIcon';
+import { AppLauncherIconView } from '../../components/AppLauncherIconView';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ListRow } from '../../components/ListRow';
@@ -20,7 +23,6 @@ import {
   loadOssComponents, OssComponentEntry
 } from './ContributorsData';
 import { SettingsSection } from './SettingsSection';
-import { CrashReportSetting } from './CrashReportSetting';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 const SOURCE_URL = 'https://github.com/VOD-Studio/ArkClash';
@@ -44,6 +46,7 @@ export struct AboutPage {
   @Param reduceMotion: boolean = false;
   @Event onOpenContributors: () => void = () => {};
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private launcherIcon: AppLauncherIconState = appLauncherIcon;
   @Local private conn: Connection = connection;
   @Local private updates: AppUpdateState = appUpdateState;
   @Local private contributors: ContributorsBundle = {
@@ -197,12 +200,18 @@ export struct AboutPage {
   @Builder
   HeroSection() {
     Column() {
-      Image($r('app.media.startIcon'))
-        .width(88)
-        .height(88)
-        .borderRadius(24)
-        .shadow({ radius: 20, color: '#33082A7A', offsetY: 8 })
-        .onClick((): void => { this.handleHeroTap(); })
+      Column() {
+        AppLauncherIconView({
+          styleId: this.launcherIcon.styleId,
+          bgId: this.launcherIcon.bgId,
+          iconSide: 88,
+          cornerRadius: 24,
+          motion: !this.reduceMotion,
+          shadowRadius: 20,
+          shadowOffsetY: 8
+        })
+      }
+      .onClick((): void => { this.handleHeroTap(); })
       Text($r('app.string.app_title'))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(26)
@@ -578,7 +587,6 @@ export struct AboutPage {
             heading: $r('app.string.about_section_community'),
             rows: (): void => this.CommunityRows()
           })
-          CrashReportSetting({ foreground: this.foreground, reduceMotion: this.reduceMotion })
           SettingsSection({
             heading: $r('app.string.contributors_title'),
             rows: (): void => this.ContributorsCardRows()
@@ -593,15 +601,14 @@ export struct AboutPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      .bindSheet($$this.sheetOpen, this.SheetBody, {
+      .bindSheet($$this.sheetOpen, this.SheetBody, adaptiveSheet({
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: this.sheetKind === 'oss' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
         showClose: false,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }
-      })
+      }))
     }
   }
 }

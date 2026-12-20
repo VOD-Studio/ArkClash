@@ -12,9 +12,11 @@ import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
 import { measureRowRect, rowCornerRadii } from '../../components/RowExpandTransition';
 import { TabPage } from '../../components/TabPage';
+import { DestinationSearchState } from '../../components/ScrollDestination';
 import {
-  CARD_RADIUS, PAGE_GUTTER, TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
+  CARD_RADIUS, FLOATING_BAR_INSET, PAGE_GUTTER, TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
 } from '../../components/Theme';
+import { WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { SettingsSection } from './SettingsSection';
 import {
   ToolGroup, ToolRowOrigin, ToolsEntry, toolEntryValue, toolEntryValueDot, toolGroupEntries, toolRowId
@@ -30,6 +32,8 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 @ComponentV2
 struct ToolEntryRow {
   @Param @Require entry: ToolsEntry;
+  @Param selected: boolean = false;
+  @Local private appStyle: AppearanceState = appAppearance;
   @Event onTap: () => void = (): void => {};
   @Local private conn: Connection = connection;
   @Local private keep: BackgroundKeep = backgroundKeep;
@@ -42,6 +46,9 @@ struct ToolEntryRow {
   build() {
     ListRow({
       iconName: this.entry.icon,
+      iconColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.icon_secondary'),
+      titleColor: this.selected ? this.appStyle.palette.brand : $r('sys.color.font_primary'),
+      chevron: !this.selected,
       title: this.entry.title,
       value: toolEntryValue(this.entry.route, this.conn, this.keep, this.stats,
         this.usage, this.general, this.updates, this.summary),
@@ -55,12 +62,15 @@ struct ToolEntryRow {
 @ComponentV2
 export struct ToolsPage {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private stats: DiagnosticStats = diagnosticStats;
   @Local private usage: TrafficUsage = trafficUsage;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private summary: ToolsSummaryState = toolsSummary;
   @Local private searching: boolean = false;
+  private readonly listSearch: DestinationSearchState = new DestinationSearchState();
+  @Param selectedRoute: string = '';
   @Local private searchQuery: string = '';
   @Param @Require scroller: Scroller;
   @Param topInset: number = 0;
@@ -170,6 +180,7 @@ export struct ToolsPage {
   Toolbar() {
     Row() {
       HeaderSearch({
+        dest: this.listSearch,
         title: (): void => this.TitleText(),
         open: this.searching,
         query: this.searchQuery,
@@ -177,7 +188,6 @@ export struct ToolsPage {
         searchLabel: $r('app.string.tools_search_placeholder'),
         clearLabel: $r('app.string.header_search_clear'),
         closeLabel: $r('app.string.header_search_close'),
-        matchCount: this.searchQuery.trim() !== '' ? this.searchHits.length : -1,
         motionEnabled: !this.reduceMotion,
         onOpen: (): void => this.setSearchOpen(true),
         onClose: (): void => this.setSearchOpen(false),
@@ -245,6 +255,15 @@ export struct ToolsPage {
     .onClick((): void => this.openFromSearch(item.route))
   }
 
+  /**
+   * 搜索无结果的占位高度：和代理页一样占满标题栏与底栏之间的区域，浣熊大小、位置两页一致。
+   * 这里是滚动容器，百分比高度撑不开，按窗口高度减去状态栏、标题栏和底部留白计算。
+   */
+  private emptyHeight(): number {
+    const bottom = this.appStyle.floating ? FLOATING_BAR_INSET : 16;
+    return Math.max(0, this.insets.heightVp - this.topInset - TAB_HEADER_HEIGHT - bottom);
+  }
+
   @Builder
   SearchResults() {
     if (this.searchHits.length === 0) {
@@ -257,7 +276,7 @@ export struct ToolsPage {
         })
       }
       .width('100%')
-      .height(420)
+      .height(this.emptyHeight())
     } else {
       Column() {
         ForEach(this.searchHits, (item: ToolSearchItem, index: number): void => {
@@ -331,10 +350,12 @@ export struct ToolsPage {
       Column() {
         ToolEntryRow({
           entry: entry,
+          selected: this.selectedRoute === entry.route,
           onTap: (): void => this.openFromRow(entry, index, this.groupEntries(group).length)
         })
       }
       .width('100%')
+      .backgroundColor(this.selectedRoute === entry.route ? this.appStyle.palette.brandSoft : Color.Transparent)
       .id(toolRowId(entry.route))
     }, (entry: ToolsEntry): string => entry.route)
   }

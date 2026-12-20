@@ -42,6 +42,7 @@ pub(super) fn router(engine: Arc<Engine>) -> Router {
         .route("/profiles/{name}", post(command))
         .route("/vpn/connect", post(command))
         .route("/vpn/disconnect", post(command))
+        .route("/vpn/speed", post(command))
         .with_state(engine)
 }
 

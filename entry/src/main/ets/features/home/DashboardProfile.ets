@@ -1,6 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { dashboardCount, dashboardTraffic, dashboardTrafficValue } from './DashboardFormat';
 import { DASHBOARD_CARD } from '../../components/Theme';
+import { WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { DashboardUsageRing } from './DashboardUsageRing';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { DashboardFigure } from './DashboardFigure';
@@ -12,6 +13,8 @@ const EXPIRY_WARNING_DAYS = 7;
 @ComponentV2
 export struct DashboardProfile {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
+  @Local private narrow: boolean = false;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
   @Param profileLoaded: boolean = true;
@@ -39,6 +42,10 @@ export struct DashboardProfile {
     if (this.visible) {
       this.clock = Date.now();
     }
+  }
+
+  private tight(): boolean {
+    return this.insets.wide && this.narrow;
   }
 
   private usedRatio(): number {
@@ -71,12 +78,14 @@ export struct DashboardProfile {
 
   @Builder
   Usage() {
-    Row({ space: 10 }) {
-      DashboardUsageRing({ share: this.usedRatio(), ringSize: 40 })
+    Row({ space: this.tight() ? 5 : 10 }) {
+      DashboardUsageRing({ share: this.usedRatio(), ringSize: this.tight() ? 32 : 40 })
       Column() {
         Text(dashboardTraffic(Math.max(0, this.usedBytes)))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
+          .minFontSize(this.tight() ? 10 : 0)
+          .maxFontSize(14)
           .lineHeight(18)
           .height(18)
           .fontWeight(600)
@@ -111,10 +120,16 @@ export struct DashboardProfile {
       .fontColor(this.expiring() ? $r('app.color.warning') : $r('sys.color.font_secondary'))
       .maxLines(1)
       .margin({ bottom: 8 })
-    Row({ space: 8 }) {
+    Row({ space: this.tight() ? 4 : 8 }) {
       DashboardFigure({ figureText: dashboardCount(this.groupCount), label: $r('app.string.card_group') })
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
       DashboardFigure({ figureText: dashboardCount(this.proxyCount), label: $r('app.string.tab_proxies') })
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
       DashboardFigure({ figureText: dashboardCount(this.ruleCount), label: $r('app.string.dash_rules') })
+        .flexShrink(1)
+        .constraintSize({ minWidth: 0 })
     }
     .width('100%')
     .justifyContent(FlexAlign.SpaceBetween)
@@ -122,10 +137,10 @@ export struct DashboardProfile {
 
   @Builder
   LoadingUsage() {
-    Row({ space: 10 }) {
+    Row({ space: this.tight() ? 5 : 10 }) {
       Row()
-        .width(40)
-        .height(40)
+        .width(this.tight() ? 32 : 40)
+        .height(this.tight() ? 32 : 40)
         .borderRadius(20)
         .backgroundColor(this.appStyle.palette.track)
       Column({ space: 5 }) {
@@ -165,6 +180,8 @@ export struct DashboardProfile {
         Text(this.profileReady ? this.profileName : $r('app.string.action_add_subscription'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(17)
+          .minFontSize(this.profileReady ? 0 : 12)
+          .maxFontSize(17)
           .lineHeight(22)
           .height(22)
           .width('100%')
@@ -197,6 +214,7 @@ export struct DashboardProfile {
     }
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
+    .onSizeChange((_before: SizeOptions, size: SizeOptions): void => { this.narrow = Number(size.width) < 180; })
     .backgroundColor(this.appStyle.palette.cardBackground)
     .accessibilityDescription($r(this.profileReady ? 'app.string.dash_profile_hint' : 'app.string.action_add_subscription'))
     .onClick((): void => {

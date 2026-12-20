@@ -1,11 +1,16 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { decodeProxyLinks, encodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
+import {
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMenuActionButton
+} from '../../components/HeaderMenu';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
+import { PageLoad } from '../../components/PageLoad';
 import { ListSource } from '../../components/ListSource';
 import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
@@ -99,6 +104,7 @@ export struct LocalProxiesPage {
   @Local private issues: Map<string, string> = new Map<string, string>();
   @Local private loading: boolean = cachedLocalProxies === undefined;
   @Local private failed: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private busy: boolean = false;
   @Local private search: boolean = false;
   @Local private query: string = '';
@@ -127,7 +133,13 @@ export struct LocalProxiesPage {
     if (cachedLocalProxies !== undefined) {
       this.snapshot = cachedLocalProxies;
       this.showRows();
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private toast(message: ResourceStr): void {
@@ -152,13 +164,19 @@ export struct LocalProxiesPage {
     const generation = ++this.generation;
     const silent = cachedLocalProxies !== undefined;
     this.failed = false;
+    if (!silent) {
+      this.pageLoad.begin();
+    }
     try {
       const snapshot = await readLocalProxies(this.context.filesDir);
       if (this.shown && this.generation === generation) { this.accept(snapshot); }
     } catch (error) {
       if (this.shown && this.generation === generation && !silent) { this.failed = true; }
     } finally {
-      this.loading = false;
+      if (this.generation === generation) {
+        this.loading = false;
+        this.pageLoad.end(!this.failed && this.visible.length > 0, this.foreground);
+      }
     }
   }
 
@@ -359,6 +377,9 @@ export struct LocalProxiesPage {
       MenuItem({ content: $r('app.string.action_add') }).onClick((): void => this.openEditor())
       MenuItem({ content: $r('app.string.local_proxy_quick_edit') }).onClick((): void => { this.openLinks(); })
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -373,15 +394,14 @@ export struct LocalProxiesPage {
             this.deleteShown = true;
           } })
       } else {
-        Button({ type: ButtonType.Circle }) {
-          if (this.busy) {
-            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-          } else {
-            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-        }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-          .enabled(!this.loading && !this.failed && !this.busy)
-          .accessibilityText($r('app.string.action_add')).bindMenu(this.AddMenu)
+        HeaderMenuActionButton({
+          menu: (): void => this.AddMenu(),
+          icon: $r('sys.symbol.plus'),
+          label: $r('app.string.action_add'),
+          available: !this.loading && !this.failed && !this.busy,
+          busy: this.busy,
+          busySize: 20
+        })
       }
     }.height('100%').alignItems(VerticalAlign.Center).padding({ right: PAGE_GUTTER })
   }
@@ -516,7 +536,6 @@ export struct LocalProxiesPage {
       searchLabel: $r('app.string.proxy_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visible.length : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.failed && !this.busy,
@@ -540,37 +559,40 @@ export struct LocalProxiesPage {
     }) {
       Stack() {
         ScrollControls({ controls: (): void => {} }) {
-          if (this.loading) {
-            Column() { LoadingProgress().width(28).height(28).color(this.appStyle.palette.brand) }
-              .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-          } else if (this.failed || this.visible.length === 0) {
-            EmptyState({ icon: $r('sys.symbol.connection'), title: this.failed ? $r('app.string.local_proxy_store') :
-              this.query.trim() === '' ? $r('app.string.local_proxy_empty') : $r('app.string.diagnostics_no_matches'),
-              actionLabel: this.failed ? $r('app.string.action_retry') :
-                this.query.trim() === '' ? $r('app.string.action_add') : '',
-              onAction: (): void => { if (this.failed) { this.refresh(); } else { this.openEditor(); } } })
+          // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地换成空状态。
+          if (this.pageLoad.holding || (!this.failed && this.visible.length === 0)) {
+            EmptyState({ kind: this.pageLoad.holding ? this.pageLoad.kind : this.query.trim() === '' ? 'empty' : 'noMatch',
+              motion: this.foreground,
+              title: this.query.trim() === '' ? $r('app.string.local_proxy_empty') : $r('app.string.diagnostics_no_matches'),
+              actionLabel: this.query.trim() === '' ? $r('app.string.action_add') : '',
+              actionIcon: $r('sys.symbol.plus'),
+              onAction: (): void => { this.openEditor(); } })
+              .layoutWeight(1)
+          } else if (this.failed) {
+            EmptyState({ kind: 'failed', motion: this.foreground, title: $r('app.string.local_proxy_store'),
+              actionLabel: $r('app.string.action_retry'), onAction: (): void => { this.refresh(); } })
               .layoutWeight(1)
           } else { this.Rows() }
         }
-        Column().bindSheet($$this.editShown, this.EditorSheet, {
+        Column().bindSheet($$this.editShown, this.EditorSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.editorProxy === undefined ? $r('app.string.local_proxy_add') :
             $r('app.string.local_proxy_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => { this.editorDismiss++; }
-        })
-        Column().bindSheet($$this.deleteShown, this.DeleteSheet, {
+        }))
+        Column().bindSheet($$this.deleteShown, this.DeleteSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+          height: SheetSize.FIT_CONTENT, showClose: false,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
-        })
-        Column().bindSheet($$this.linksShown, this.LinksSheet, {
+        }))
+        Column().bindSheet($$this.linksShown, this.LinksSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: $r('app.string.local_proxy_quick_edit') }, height: SheetSize.LARGE, showClose: true,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (_action: DismissSheetAction): void => this.closeLinks()
-        })
+        }))
       }.width('100%').height('100%')
     }
   }

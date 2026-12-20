@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { url } from '@kit.ArkTS';
@@ -8,7 +9,7 @@ import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../com
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuOptions
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMenuActionButton, HeaderMoreButton, InlineMoreButton
 } from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { menuIcon } from '../../components/MenuIcon';
@@ -16,6 +17,7 @@ import { ScrollDestination } from '../../components/ScrollDestination';
 import { SourceCodeEditor, SourceCodeEditorController, SourceCodeLanguage } from '../../components/SourceCodeEditor';
 import { SourceCodeViewer } from '../../components/SourceCodeViewer';
 import { EmptyState } from '../../components/EmptyState';
+import { PageLoad } from '../../components/PageLoad';
 import { formatBytes, formatUpdatedAgo } from '../../components/Format';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
@@ -79,10 +81,12 @@ export struct RuleSetsPage {
   @Local private first: string = '';
   @Local private last: string = '';
   @Local private actionItem?: RuleSetItem;
+  private pendingDeleteItem: RuleSetItem | undefined = undefined;
   @Local private actionSheetShown: boolean = false;
   @Local private previewShown: boolean = false;
   @Local private sourceEditorShown: boolean = false;
   @Local private reduceMotion: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
 
   private catalog: RuleSetCatalog = cachedRuleSetCatalog ?? { revision: 'default', items: [] };
   private shown: boolean = false;
@@ -98,11 +102,14 @@ export struct RuleSetsPage {
     accessibility.onAnimationReduceStateChange(this.reductionListener);
     if (cachedRuleSetCatalog !== undefined) {
       this.publish(cachedRuleSetCatalog);
+    } else {
+      this.pageLoad.begin();
     }
   }
 
   aboutToDisappear(): void {
     accessibility.offAnimationReduceStateChange(this.reductionListener);
+    this.pageLoad.dispose();
   }
 
   @Computed
@@ -113,6 +120,10 @@ export struct RuleSetsPage {
   @Computed
   get formatIndex(): number {
     return Math.max(0, RULE_SET_FORMATS.indexOf(this.format));
+  }
+
+  private motion(): boolean {
+    return !this.reduceMotion && this.foreground;
   }
 
   private context(): common.UIAbilityContext {
@@ -189,6 +200,7 @@ export struct RuleSetsPage {
     const silent = cachedRuleSetCatalog !== undefined;
     if (!silent) {
       this.loading = true;
+      this.pageLoad.begin();
     }
     try {
       this.publish(await readRuleSets(this.context().filesDir));
@@ -199,6 +211,7 @@ export struct RuleSetsPage {
       }
     } finally {
       this.loading = false;
+      this.pageLoad.end(!this.failed && this.visibleCount > 0, this.motion());
     }
   }
 
@@ -453,6 +466,9 @@ export struct RuleSetsPage {
       MenuItem({ content: $r('app.string.script_import_url') }).onClick((): void => { this.open('remote'); })
       MenuItem({ content: $r('app.string.action_import_file') }).onClick((): void => { this.importFile(); })
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -467,7 +483,7 @@ export struct RuleSetsPage {
       MenuItemGroup() {
         MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
           .contentFontColor($r('app.color.status_error'))
-          .onClick((): void => this.open('delete', item))
+          .onClick((): void => { this.pendingDeleteItem = item; })
       }
     }
     .font(HEADER_MENU_FONT)
@@ -510,7 +526,6 @@ export struct RuleSetsPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.failed && !this.sorting,
@@ -540,14 +555,12 @@ export struct RuleSetsPage {
         .enabled(!this.busy)
         .onClick((): void => { this.sorting = false; })
       } else {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_add'))
-        .enabled(!this.busy && !this.loading && !this.failed)
-        .bindMenu(this.AddMenu)
+        HeaderMenuActionButton({
+          menu: (): void => this.AddMenu(),
+          icon: $r('sys.symbol.plus'),
+          label: $r('app.string.action_add'),
+          available: !this.busy && !this.loading && !this.failed
+        })
         if (this.hasMoreActions()) {
           HeaderMoreButton({
             menu: (): void => this.MoreMenu(),
@@ -588,11 +601,17 @@ export struct RuleSetsPage {
           .accessibilityText($r('app.string.profile_sort'))
       } else {
         Text(row.updated).fontSize(12).fontColor($r('sys.color.font_secondary'))
-        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-          SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: 21, iconColor: $r('sys.color.font_secondary') })
-        }
-        .width(40).height(40).accessibilityText($r('app.string.action_more'))
-        .bindMenu((): void => this.RowMenu(row.item), headerMenuOptions())
+        InlineMoreButton({
+          menu: (): void => this.RowMenu(row.item),
+          iconSize: 21,
+          onMenuDisappear: (): void => {
+            const target = this.pendingDeleteItem;
+            this.pendingDeleteItem = undefined;
+            if (target !== undefined) {
+              this.open('delete', target);
+            }
+          }
+        })
       }
     }
     .width('100%').constraintSize({ minHeight: 64 }).padding({ left: 14, right: 8 })
@@ -685,14 +704,13 @@ export struct RuleSetsPage {
       .backgroundColor(this.appStyle.palette.cardBackground)
       .borderRadius(20)
       .onClick((): void => { this.openSourceEditor(); })
-      .bindSheet($$this.sourceEditorShown, this.SourceEditorSheet(), {
+      .bindSheet($$this.sourceEditorShown, this.SourceEditorSheet(), adaptiveSheet({
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        preferType: SheetType.BOTTOM,
         height: SheetSize.LARGE,
         systemMaterial: this.appStyle.sheetMaterial(),
         showClose: false,
         keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE
-      })
+      }))
     } else if (this.sheetMode === 'delete') {
       Text($r('app.string.rule_set_delete', this.selected.name)).fontColor($r('sys.color.font_secondary'))
     }
@@ -851,15 +869,17 @@ export struct RuleSetsPage {
       }
     }) {
       Stack() {
-        if (this.loading) {
-          LoadingProgress().width(30).height(30)
-        } else if (this.failed || this.visibleCount === 0) {
+        // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地换成空状态。
+        if (this.pageLoad.holding || (!this.failed && this.visibleCount === 0)) {
           EmptyState({
-            icon: $r('sys.symbol.list_bullet'),
-            title: this.failed ? $r('app.string.rule_set_failed') :
-              this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.rule_set_empty'),
-            actionLabel: this.failed ? $r('app.string.dns_override_retry') : '',
-            onAction: (): void => { this.load(); }
+            kind: this.pageLoad.holding ? this.pageLoad.kind : this.query.trim() !== '' ? 'noMatch' : 'empty',
+            motion: this.motion(),
+            title: this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.rule_set_empty')
+          })
+        } else if (this.failed) {
+          EmptyState({
+            kind: 'failed', motion: this.motion(), title: $r('app.string.rule_set_failed'),
+            actionLabel: $r('app.string.dns_override_retry'), onAction: (): void => { this.load(); }
           })
         } else {
           List({ space: 1 }) {
@@ -873,29 +893,28 @@ export struct RuleSetsPage {
           .clipContent(ContentClipMode.SAFE_AREA)
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
         }
-        Column().bindSheet($$this.previewShown, this.PreviewSheet(), {
+        Column().bindSheet($$this.previewShown, this.PreviewSheet(), adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          preferType: SheetType.BOTTOM,
           height: SheetSize.LARGE,
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           onDisappear: (): void => { this.sourceText = ''; }
-        })
-        Column().bindSheet($$this.sheetShown, this.SheetBody, {
+        }))
+        Column().bindSheet($$this.sheetShown, this.SheetBody, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: this.sheetMode === 'delete' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
-          preferType: SheetType.BOTTOM, showClose: false,
+          showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.closeSheet((): void => action.dismiss())
-        })
-        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+        }))
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground
-        })
+        }))
       }.width('100%').height('100%')
     }
   }

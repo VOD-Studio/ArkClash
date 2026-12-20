@@ -22,7 +22,7 @@ impl Status {
 
     fn consistent(&self) -> bool {
         match self.forward.as_str() {
-            "running" => {
+            "running" | "interrupted" => {
                 self.running && self.intent == "started" && self.tun_attached && self.vpn_created
             }
             "preparing" => self.running && self.intent == "started",

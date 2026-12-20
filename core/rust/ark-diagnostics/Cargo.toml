@@ -11,7 +11,6 @@ workspace = true
 
 [dependencies]
 ark-ctrl.workspace = true
-ark-ruletunnel.workspace = true
 axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

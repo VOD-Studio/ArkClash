@@ -160,7 +160,7 @@ function load(file) {
       } } }
     }; }
     if (name === '@kit.ArkUI') { return arkUiFixture; }
-    if (name === '@kit.PerformanceAnalysisKit') { return { hidebug: {
+    if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info: () => {}, warn: () => {}, error: () => {} }, hidebug: {
       getAppNativeMemInfoAsync: async () => ({ pss: 11n, rss: 17n })
     } }; }
     if (name.endsWith('/Runtime')) { return runtimeFixture; }
@@ -333,6 +333,12 @@ try {
   }
   assert.equal(runControls.homeRuntimeAppearsStarted('started', 'preparing', false, false, false, 'running'), true);
   assert.equal(runControls.homeHasPendingCleanup('running', true, true, true, 'running'), false);
+  assert.equal(runControls.homeForwardInterrupted('interrupted', 'running'), true);
+  assert.equal(runControls.homeForwardInterrupted('failed', 'running'), false);
+  assert.equal(runControls.homeHasPendingCleanup('interrupted', true, true, true, 'running'), false);
+  assert.equal(runControls.homeShouldStopRuntime('started', 'interrupted', true, true, true, 'running'), true);
+  assert.equal(runControls.homeRunActionLabel('started', 'interrupted', true, true, true, 'running'),
+    'app.string.action_disconnect');
   assert.equal(runControls.homeRunActionLabel('started', 'running', true, true, true, 'running'),
     'app.string.action_disconnect');
   assert.equal(runControls.homeShouldStopRuntime('stopped', 'failed', false, false, false, 'unknown'), true);
@@ -358,6 +364,10 @@ try {
   assert.equal(runControls.homeRunFailureMessage('vpn_create_failed;vpn_destroy_failed', false, fallback),
     'app.string.dash_cleanup_required');
   assert.equal(runControls.homeRunFailureMessage('conflict', true, fallback), 'app.string.dash_cleanup_required');
+  assert.equal(runControls.homeRunFailureMessage('', false, fallback, true), 'app.string.dash_vpn_interrupted');
+  assert.equal(runControls.homeRunFailureMessage('unexpected error', false, fallback, true),
+    'app.string.dash_vpn_interrupted');
+  assert.equal(runControls.homeRunFailureMessage('conflict', true, fallback, true), 'app.string.dash_cleanup_required');
   assert.equal(runControls.homeRunFailureMessage('unexpected error', false, fallback), fallback);
   const layout = load(path.join(homeSource, 'DashboardLayout.ets'));
   const services = load(path.join(homeSource, 'Services.ets'));
@@ -387,34 +397,68 @@ try {
   assert.deepEqual(plain(slots.get('vpn')), { x: 162, y: 0, width: 150, height: 100 });
   assert.deepEqual(plain(slots.get('groups')), { x: 0, y: 112, width: 312, height: 200 });
   assert.equal(layout.dashboardSlots(['profile', 'groups', 'vpn'], heights, 312, 12).get('vpn').y, 324);
-  const drop = (x, y) => plain(layout.dashboardDropOrder(['profile', 'vpn', 'groups'], 'groups', x, y,
-    heights, 312, 12, 6));
+  function measuredGrid(cards, sizes, width, wide = false) {
+    const grid = new layout.DashboardGridMetrics();
+    grid.width = width;
+    grid.columns = layout.dashboardColumns(wide, width);
+    grid.heights = sizes;
+    grid.slots = layout.dashboardSlots(cards, sizes, width, 12, grid.columns);
+    return grid;
+  }
+  function dropped(cards, id, x, y, sizes) {
+    const from = cards.indexOf(id);
+    const targets = layout.dashboardDropTargets(cards, id, measuredGrid(cards, sizes, 312));
+    return plain(layout.movedDashboardCards(cards, from, layout.dashboardDropIndex(targets, from, x, y, 6)));
+  }
+  const drop = (x, y) => dropped(['profile', 'vpn', 'groups'], 'groups', x, y, heights);
   assert.deepEqual(drop(156, 212), ['profile', 'vpn', 'groups']);
   assert.deepEqual(drop(156, 90), ['groups', 'profile', 'vpn']);
-  assert.deepEqual(plain(layout.dashboardDropOrder(['profile', 'vpn'], 'profile', 237, 50, heights, 312, 12, 6)),
-    ['vpn', 'profile']);
+  assert.deepEqual(dropped(['profile', 'vpn'], 'profile', 237, 50, heights), ['vpn', 'profile']);
   // 整行卡越过落单的半宽卡：自身落位不变，按手偏移的方向换位。
   const lone = new Map([['profile', 100], ['services', 120], ['vpn', 100]]);
-  const across = (y) => plain(layout.dashboardDropOrder(['profile', 'services', 'vpn'], 'services', 156, y,
-    lone, 312, 12, 6));
+  const across = (y) => dropped(['profile', 'services', 'vpn'], 'services', 156, y, lone);
   assert.deepEqual(across(180), ['profile', 'services', 'vpn']);
   assert.deepEqual(across(215), ['profile', 'vpn', 'services']);
 
+  // 600vp 窗口扣掉两边各 24vp，四列能并排两张整卡。固定窄条和左栏挤窄右栏时沿用手机宽度。
+  const allCards = plain(layout.DEFAULT_DASHBOARD_CARDS);
+  const cardSizes = new Map([['mode', 56], ['services', 120], ['exit', 138], ['lan', 175], ['groups', 220],
+    ['profile', 138], ['vpn', 136], ['connections', 188], ['memory', 108]]);
+  const wideSlots = measuredGrid(allCards, cardSizes, 552, true).slots;
+  assert.deepEqual(plain(wideSlots.get('mode')), { x: 0, y: 0, width: 552, height: 56 });
+  assert.deepEqual(plain(wideSlots.get('services')), { x: 0, y: 68, width: 270, height: 138 });
+  assert.deepEqual(plain(wideSlots.get('exit')), { x: 282, y: 68, width: 270, height: 138 });
+  assert.deepEqual(plain(wideSlots.get('groups')), { x: 282, y: 218, width: 270, height: 325 });
+  assert.deepEqual(plain(wideSlots.get('vpn')), { x: 141, y: 405, width: 129, height: 138 });
+  assert.equal(wideSlots.get('memory').y, 555);
+  const narrowSlots = measuredGrid(allCards, cardSizes, 324, true).slots;
+  assert.equal(narrowSlots.get('exit').width, 324);
+  assert.equal(narrowSlots.get('exit').y, 200);
+  assert.equal(measuredGrid(allCards, cardSizes, 560).slots.get('exit').width, 560);
+  // 代理组可拖到第一列；不够放两列的位置顺延换行，后面的模式始终单占整行。
+  const shifted = measuredGrid(['groups', 'lan', 'profile', 'vpn', 'mode'], cardSizes, 552, true).slots;
+  assert.equal(shifted.get('profile').x, 282);
+  assert.equal(shifted.get('vpn').x, 423);
+  assert.equal(shifted.get('mode').y, 337);
+  const middle = measuredGrid(['profile', 'groups', 'lan', 'mode'], cardSizes, 552, true).slots;
+  assert.equal(middle.get('lan').y, 232);
+  assert.equal(middle.get('mode').y, 419);
+  assert.equal(measuredGrid(['groups', 'mode'], cardSizes, 552, true).slots.get('mode').y, 232);
+  // 从整页滚动切到独立右栏，保留视野内卡片相对标题的偏移，首屏仍可见时从右栏顶部开始。
+  const heroAnchor = new layout.DashboardScrollAnchor(112, 280, narrowSlots);
+  assert.equal(heroAnchor.resolve(12, wideSlots), 0);
+  assert.equal(heroAnchor.resolve(280, narrowSlots), 112);
+  const exitAnchor = new layout.DashboardScrollAnchor(280 + 200 + 18, 280, narrowSlots);
+  assert.equal(exitAnchor.resolve(12, wideSlots), 12 + 68 + 18);
+  assert.equal(exitAnchor.resolve(280, narrowSlots), 280 + 200 + 18);
+  assert.equal(new layout.DashboardScrollAnchor(12 + 405 + 8, 12, wideSlots).resolve(280, narrowSlots),
+    280 + narrowSlots.get('profile').y + 8);
+
   // DashboardDrag 动画事务验证：同步置顶、控件独立短促显隐、定长落定与增量摆动。
-  const { DashboardDrag, DASHBOARD_GRID_ID, dashboardCardNodeId } = load(path.join(homeSource, 'DashboardDrag.ets'));
+  const { DashboardDrag } = load(path.join(homeSource, 'DashboardDrag.ets'));
   const dragEvents = [];
   const dragHeights = new Map([['groups', 200], ['vpn', 120], ['traffic', 130]]);
   const dragUi = {
-    px2vp: (v) => v,
-    getComponentUtils: () => ({
-      getRectangleById: (nodeId) => {
-        if (nodeId === DASHBOARD_GRID_ID) { return { size: { width: 360, height: 480 } }; }
-        for (const [cardId, h] of dragHeights.entries()) {
-          if (nodeId === dashboardCardNodeId(cardId)) { return { size: { width: 360, height: h } }; }
-        }
-        return { size: { width: 0, height: 0 } };
-      }
-    }),
     animateTo: (param, cb) => {
       const entry = { param, flushesBefore: uiFlushes };
       dragEvents.push(entry);
@@ -425,7 +469,9 @@ try {
   let committed = [];
   const dragScroller = { currentOffset: () => ({ yOffset: 0 }), isAtEnd: () => false, scrollBy: () => {} };
   const drag = new DashboardDrag();
-  drag.attach(dragUi, dragScroller, (order) => { committed = order.slice(); });
+  drag.attach(dragUi, (order) => { committed = order.slice(); });
+  const pickUp = (id, cards, x, y) => drag.pickUp(id, cards, x, y,
+    measuredGrid(cards, dragHeights, 360), dragScroller, { top: 80, bottom: 720 }, true);
   // 进入编辑态：平滑从 0° 起摆（非 duration:0 硬跳），完成后衔接无限往返摆动。
   drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
   assert.equal(dragEvents.length, 3);
@@ -447,7 +493,7 @@ try {
     if (dragEvents.length === 0) { raisedBeforeFirstAnim = drag.motion('traffic').raised && uiFlushes > flushesPrePick; }
     origAnimateTo(param, cb);
   };
-  drag.pickUp('traffic', ['groups', 'traffic', 'vpn'], 180, 360, 12, { top: 80, bottom: 720 }, true);
+  pickUp('traffic', ['groups', 'traffic', 'vpn'], 180, 360);
   dragUi.animateTo = origAnimateTo;
   assert.equal(raisedBeforeFirstAnim, true, 'zIndex 对应的 raised 必须在 animateTo 之前同步 flush');
   assert.equal(drag.activeId, 'traffic');
@@ -479,7 +525,7 @@ try {
   drag.jiggle(['groups', 'vpn', 'traffic'], true, true);
   assert.equal(dragEvents.length, 1);
   // 旧 drop 的 onFinish 晚到时不得误触发第二次提交或清除新状态。
-  drag.pickUp('vpn', ['groups', 'vpn', 'traffic'], 90, 360, 12, { top: 80, bottom: 720 }, true);
+  pickUp('vpn', ['groups', 'vpn', 'traffic'], 90, 360);
   dropAnim.param.onFinish();
   assert.equal(drag.activeId, 'vpn');
   // 退出编辑态：零时长终止全部摆动并失效尚未触发的起摆 onFinish。
@@ -494,7 +540,7 @@ try {
   // 卸载清理（detach）：不触发 animateTo/flushUIUpdates，并失效挂起的起摆与落定回调。
   drag.jiggle(['groups', 'vpn'], true, true);
   const detachEnter = dragEvents.at(-1).param.onFinish;
-  drag.pickUp('groups', ['groups', 'vpn'], 90, 200, 12, { top: 80, bottom: 720 }, true);
+  pickUp('groups', ['groups', 'vpn'], 90, 200);
   drag.drop();
   const detachDrop = dragEvents.findLast((ev) => typeof ev.param.onFinish === 'function').param.onFinish;
   dragEvents.length = 0;
@@ -509,6 +555,31 @@ try {
   detachDrop();
   drag.jiggle(['groups'], true, true);
   assert.equal(dragEvents.length, 0, 'detach 后过期回调和后续 jiggle 均应被忽略');
+
+  // 四列中的普通卡片允许横向拖动。减弱动态时直接落定，模式卡仍只跟随纵向位移。
+  const wideDrag = new DashboardDrag();
+  wideDrag.attach(dragUi, (order) => { committed = order.slice(); });
+  const trio = ['mode', 'services', 'exit'];
+  wideDrag.pickUp('services', trio, 135, 240, measuredGrid(trio, cardSizes, 552, true), dragScroller,
+    { top: 80, bottom: 720 }, false);
+  wideDrag.move(417, 240);
+  assert.equal(wideDrag.motion('services').x, 282);
+  assert.equal(wideDrag.motion('exit').x, -282);
+  wideDrag.drop();
+  assert.deepEqual(plain(committed), ['mode', 'exit', 'services']);
+  wideDrag.pickUp('mode', trio, 135, 240, measuredGrid(trio, cardSizes, 552, true), dragScroller,
+    { top: 80, bottom: 720 }, false);
+  wideDrag.move(417, 260);
+  assert.equal(wideDrag.motion('mode').x, 0);
+  wideDrag.reset();
+  // 把代理组前的内网卡拖走时，边上的小卡换行，同一张卡片应取目标行的高度。
+  wideDrag.pickUp('lan', allCards, 135, 320, measuredGrid(allCards, cardSizes, 552, true), dragScroller,
+    { top: 80, bottom: 720 }, false);
+  wideDrag.move(135, 170);
+  assert.equal(wideDrag.preview.get('services').height, 175);
+  wideDrag.drop();
+  assert.equal(wideDrag.preview, undefined);
+  wideDrag.detach();
 
   // 静态契约：HomePage 的 @Monitor 回调与 aboutToDisappear 不得同步调用 flushUIUpdates 或 drag.jiggle。
   const homePageSource = await fs.readFile(path.join(homeSource, 'HomePage.ets'), 'utf8');
@@ -629,6 +700,20 @@ try {
   assert.equal(traffic.stale, true, '重连后长时间无推送仍应标记过期');
   traffic.stop('card');
   traffic.reset(); assert.equal(traffic.upTotal, 0); assert.equal(traffic.samples.length, 0); assert.equal(traffic.stale, true);
+
+  const rates = [];
+  traffic.start('/unused', 'card');
+  const shared = sockets.at(-1);
+  traffic.watchSpeed('/unused', (...args) => rates.push(args));
+  shared.emit({ up: 13, down: 42 });
+  traffic.stop('card');
+  shared.emit({ up: 22, down: 31 });
+  assert.equal(traffic.samples.length, 1, '后台通知不刷新不可见的图表');
+  clock.now += 5000;
+  for (const callback of timers.values()) { callback(); }
+  assert.deepEqual(rates, [[13, 42, true], [22, 31, true], [0, 0, false]]);
+  traffic.unwatchSpeed();
+  assert.equal(shared.active, false);
 
   // 跨整秒边界抖动（如 10.995s -> 12.015s -> 12.990s -> 14.020s）不得被误判为断档或覆写丢点。
   const jitter = new Traffic();
@@ -767,9 +852,12 @@ try {
   const newRun = state.run(['google']); await flush(); const newRequest = requests.at(-1);
   respondProbe(oldRequest); respondProbe(newRequest); await Promise.all([oldRun, newRun]);
   assert.equal(state.results.google.route, 'route-b');
-  const cancelledRun = state.run(['google']); await flush(); const cancelledRequest = requests.at(-1);
-  state.observe('/unused', 'route-b', true, false, []); respondProbe(cancelledRequest, {}, 500); await cancelledRun;
-  assert.equal(cancelledRequest.destroyed, true); assert.equal(state.results.google.httpCode, 200);
+  // 离页不中断已有的一次性检测，切页期间返回的响应正常落盘；仅在路由变更或断开时中止。
+  const backgroundRun = state.run(['google']); await flush(); const backgroundRequest = requests.at(-1);
+  state.observe('/unused', 'route-b', true, false, []);
+  assert.equal(backgroundRequest.destroyed, false);
+  respondProbe(backgroundRequest, {}, 500); await backgroundRun;
+  assert.equal(state.results.google.httpCode, 500);
   state.observe('/unused', 'route-b', true, true, []);
   const obsoleteRun = state.run(['google']); await flush(); respond(requests.at(-1), { message: 'route changed' }, 409);
   await obsoleteRun; assert.equal(state.failed, true); assert.equal(Object.keys(state.results).length, 0);
@@ -858,7 +946,10 @@ try {
   const exits = load(path.join(ets, 'client/ExitIp.ets'));
   assert.equal(exits.validExitAddress('2001:db8::1'), true); assert.equal(exits.validExitAddress(':::'), false);
   assert.equal(exits.validExitAddress('999.1.2.3'), false);
-  const { parseExitIpQuality } = load(path.join(ets, 'client/ExitIpQuality.ets'));
+  const { parseExitIpQuality, exitIpQualityUrl } = load(path.join(ets, 'client/ExitIpQuality.ets'));
+  assert.equal(exitIpQualityUrl('ident.me', '198.51.100.2'), 'https://4.ident.me/json');
+  assert.equal(exitIpQualityUrl('ident.me', '2001:db8::1'), 'https://6.ident.me/json');
+  assert.equal(exitIpQualityUrl('ipquery.io', '198.51.100.2'), 'https://api.ipquery.io/198.51.100.2');
   const ipQuality = (body, ip = '198.51.100.2') => parseExitIpQuality(JSON.stringify(body), ip, 'test');
   assert.equal(ipQuality({ ip: '198.51.100.3', type: 'isp' }), undefined);
   assert.equal(ipQuality({ ip: '198.51.100.2', is_proxy: false }), undefined);
@@ -867,6 +958,10 @@ try {
   assert.equal(ipQuality({ ip: '198.51.100.2', company: { type: 'hosting' } }).level, 'normal');
   assert.equal(ipQuality({ ip: '198.51.100.2', is_mobile: true }).type, 'mobile');
   assert.equal(ipQuality({ ip: '198.51.100.2', type: 'government' }).type, 'business');
+  assert.equal(ipQuality({ ip: '198.51.100.2', type: 'Residential' }).type, 'residential');
+  assert.equal(ipQuality({ ip: '198.51.100.2', type: 'mobile' }).type, 'mobile');
+  assert.equal(ipQuality({ ip: '198.51.100.2', risk: { is_datacenter: false, is_mobile: false } }).type, 'residential');
+  assert.equal(ipQuality({ ip: '198.51.100.2', risk: { is_datacenter: true, is_mobile: false } }).type, 'hosting');
   assert.equal(ipQuality({ ip: '198.51.100.2', type: 'isp', privacy: { is_abuser: true } }).level, 'risky');
   assert.equal(ipQuality({ ip: '2001:0db8:0:0:0:0:0:1', type: 'isp' }, '2001:db8::1').type, 'residential');
   assert.equal(ipQuality({ ip: '2001:db8::2', type: 'isp' }, '2001:db8::1'), undefined);
@@ -893,7 +988,7 @@ try {
   assert.equal(exit.result.route, 'route-b'); assert.equal(exit.result.ip, '198.51.100.2');
   assertCoreRequest(newExitRequest, 'https://ipwho.is/', 'GET'); assert.equal(exit.result.bootId, 'host-boot');
   assert.equal(exit.qualityBusy, true); assert.equal(exit.quality, undefined);
-  assertCoreRequest(requests.at(-1), 'https://ident.me/json', 'GET');
+  assertCoreRequest(requests.at(-1), 'https://api.ipquery.io/198.51.100.2', 'GET');
   respondProbe(requests.at(-1), { ip: '198.51.100.2', type: 'isp' }); await flush();
   assert.equal(exit.quality.type, 'residential'); assert.equal(exit.quality.level, 'good');
   assert.equal(exit.qualityBusy, false); assert.equal(exit.busy, false);
@@ -958,6 +1053,18 @@ try {
   const hiddenQualityRequest = requests.at(-1); exit.observe('/unused', 'last-route', false, false);
   respond(hiddenQualityRequest, { ip: '203.0.113.11', type: 'hosting' }); await cancelledQuality;
   assert.equal(hiddenQualityRequest.destroyed, true); assert.equal(exit.quality, undefined);
+  // 质量源返回 429 后进入冷却，下一次自动探测直接跳过该源改用后备源。
+  exit.observe('/unused', 'cooldown-a', false, true); await flush();
+  respond(requests.at(-1), { ip: '203.0.113.20' }); await flush();
+  assert.equal(requests.at(-1).url, 'https://api.ipquery.io/203.0.113.20');
+  respond(requests.at(-1), {}, 429); await flush();
+  assert.equal(requests.at(-1).url, 'https://iplocate.io/api/lookup/203.0.113.20');
+  respond(requests.at(-1), { ip: '203.0.113.20', company: { type: 'isp' } }); await flush();
+  assert.equal(exit.quality.type, 'residential');
+  exit.observe('/unused', 'cooldown-b', false, true); await flush();
+  respond(requests.at(-1), { ip: '203.0.113.21' }); await flush();
+  assert.equal(requests.at(-1).url, 'https://iplocate.io/api/lookup/203.0.113.21');
+  respond(requests.at(-1), { ip: '203.0.113.21', company: { type: 'isp' } }); await flush();
 
   const coordinatedServices = new DashboardServiceState();
   const coordinatedExit = new exits.ExitIpProbe();

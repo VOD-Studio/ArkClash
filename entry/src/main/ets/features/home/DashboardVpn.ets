@@ -1,6 +1,8 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { connection, Connection } from '../../client/Connection';
 import { LabeledValue } from '../../components/Labels';
+import { ScrollSheet } from '../../components/ScrollSheet';
 import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 
@@ -12,6 +14,7 @@ export struct DashboardVpn {
   @Param motionEnabled: boolean = false;
   @Local conn: Connection = connection;
   @Local details: boolean = false;
+  private detailScroller: Scroller = new Scroller();
 
   @Monitor('visible')
   sync(): void {
@@ -27,16 +30,22 @@ export struct DashboardVpn {
 
   @Builder
   Details() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Text(this.conn.sessionMode === 'tun' ? $r('app.string.dash_vpn_mode_tun') :
-          $r('app.string.dash_vpn_mode_proxy'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(17)
-          .lineHeight(22)
-          .fontWeight(600)
-          .width('100%')
-          .padding({ left: 5, right: 5, top: 8 })
+    ScrollSheet({
+      heading: $r('app.string.dash_vpn'),
+      showClose: true,
+      scroller: this.detailScroller,
+      onClose: (): void => { this.details = false; }
+    }) {
+      Scroll(this.detailScroller) {
+        Column({ space: 16 }) {
+          Text(this.conn.sessionMode === 'tun' ? $r('app.string.dash_vpn_mode_tun') :
+            $r('app.string.dash_vpn_mode_proxy'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(17)
+            .lineHeight(22)
+            .fontWeight(600)
+            .width('100%')
+            .padding({ left: 5, right: 5 })
         Column({ space: 16 }) {
           LabeledValue({ label: $r('app.string.dash_vpn_listeners'), value: this.conn.listenersOpen ?
             $r('app.string.dash_vpn_open') : $r('app.string.dash_vpn_closed') })
@@ -55,10 +64,12 @@ export struct DashboardVpn {
       .alignItems(HorizontalAlign.Start)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 24 })
     }
-    .width('100%')
-    .height('100%')
-    .align(Alignment.TopStart)
-    .scrollBar(BarState.Off)
+      .width('100%')
+      .height('100%')
+      .align(Alignment.TopStart)
+      .clipContent(ContentClipMode.SAFE_AREA)
+      .scrollBar(BarState.Off)
+    }
   }
 
   build() {
@@ -111,10 +122,9 @@ export struct DashboardVpn {
     .accessibilityText($r('app.string.dash_vpn'))
     .accessibilityDescription($r('app.string.dash_vpn_capability'))
     .onClick((): void => { if (this.interactive) { this.details = true; } })
-    .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.dash_vpn') },
+    .bindSheet($$this.details, this.Details, adaptiveSheet({
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      systemMaterial: this.appStyle.sheetMaterial(), showClose: true
-    })
+      systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false
+    }))
   }
 }

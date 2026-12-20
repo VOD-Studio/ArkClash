@@ -1,13 +1,13 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH
-} from '../../components/HeaderMenu';
-import { menuIcon } from '../../components/MenuIcon';
+import { contextMenuOptions } from '../../components/HeaderMenu';
+import { PressRipple, PressRippleState } from '../../components/PressRipple';
+import { TieredMenu, TieredOption, TieredRow } from '../../components/TieredMenu';
 import { formatBytes, formatDate } from '../../components/Format';
 import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem } from './ProfileModels';
 import { SymbolIcon } from '../../components/SymbolIcon';
+import { windowInsets } from '../../components/WindowInsets';
 
 @ComponentV2
 @ReusableV2
@@ -15,6 +15,7 @@ export struct ProfileCard {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require item: ProfileItem;
   @Param selected: boolean = false;
+  @Param @Require motion: boolean;
   @Param applying: boolean = false;
   @Param running: boolean = false;
   @Param removable: boolean = true;
@@ -29,10 +30,21 @@ export struct ProfileCard {
   @Event onUpdate: () => void = (): void => {};
   @Param extensionAvailable: boolean = false;
   @Event onExtension: () => void = (): void => {};
-  @Param runtimePreviewAvailable: boolean = false;
   @Event onRuntimePreview: () => void = (): void => {};
   @Event onDetails: () => void = (): void => {};
+  private press: PressRippleState = new PressRippleState();
   private contextMenuOpen: boolean = false;
+  private pendingMenuAction: (() => void) | undefined = undefined;
+
+  aboutToRecycle(): void {
+    this.press.recycle();
+    this.pendingMenuAction = undefined;
+    this.contextMenuOpen = false;
+  }
+
+  aboutToReuse(): void {
+    this.press.reset();
+  }
 
   private used(): number { return (this.item.state.usage?.upload ?? 0) + (this.item.state.usage?.download ?? 0); }
   private expiry(): number { return (this.item.state.usage?.expire ?? 0) * 1000; }
@@ -82,51 +94,69 @@ export struct ProfileCard {
     return $r('app.string.profile_updated_now');
   }
 
-  @Builder
-  DetailsMenu() {
-    Menu() {
-      if (this.extensionAvailable) {
-        MenuItem({ content: $r('app.string.profile_extension') }).onClick((): void => this.onExtension())
-      }
-      if (this.runtimePreviewAvailable) {
-        MenuItem({ content: $r('app.string.profile_runtime_preview') }).onClick((): void => this.onRuntimePreview())
-      }
-      MenuItem({ content: $r('app.string.profile_details_title') }).onClick((): void => this.onDetails())
-      if (this.item.isSubscription) {
-        MenuItem({ content: $r('app.string.action_copy_link') }).onClick((): void => this.onCopy())
-        MenuItem({ content: $r('app.string.profile_qr_share') }).onClick((): void => this.onShare())
-      }
-      MenuItem({ content: $r('app.string.profile_export') }).onClick((): void => this.onExport())
+  private detailOptions(): TieredOption[] {
+    const options: TieredOption[] = [];
+    if (this.item.isSubscription) {
+      options.push({ key: 'copy', label: $r('app.string.action_copy_link'), icon: $r('sys.symbol.link') });
+      options.push({ key: 'share', label: $r('app.string.profile_qr_share'), icon: $r('sys.symbol.qrcode') });
     }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+    options.push({ key: 'runtime', label: $r('app.string.profile_runtime_preview'), icon: $r('sys.symbol.layer') });
+    options.push({ key: 'export', label: $r('app.string.profile_export'), icon: $r('sys.symbol.arrow_down_to_line') });
+    return options;
+  }
+
+  private moreRows(): TieredRow[] {
+    const busy = this.item.updating;
+    const rows: TieredRow[] = [
+      { key: 'edit', label: $r('app.string.action_edit'), icon: $r('sys.symbol.pencil_line'), disabled: busy }
+    ];
+    if (this.item.isSubscription) {
+      rows.push({ key: 'update', label: $r('app.string.action_update'), icon: $r('sys.symbol.arrow_clockwise'),
+        disabled: busy });
+    }
+    rows.push({ key: 'details', label: $r('app.string.profile_details_title'), icon: $r('sys.symbol.info_circle'),
+      disabled: busy });
+    if (this.extensionAvailable) {
+      rows.push({ key: 'extension', label: $r('app.string.profile_extension'), icon: $r('sys.symbol.square_stack_3d'),
+        disabled: busy });
+    }
+    rows.push({ key: 'more', label: $r('app.string.action_more'), icon: $r('sys.symbol.ellipsis_circle'),
+      disabled: busy, options: this.detailOptions() });
+    rows.push({ key: 'delete', label: $r('app.string.action_delete'), icon: $r('sys.symbol.trash'), danger: true,
+      divider: true, disabled: busy || !this.removable });
+    return rows;
+  }
+
+  // 长按预览在菜单退出时仍浮在最上层，等它消失后再打开面板或跳转。
+  private queueMenuAction(key: string): void {
+    switch (key) {
+      case 'edit': this.pendingMenuAction = this.onEdit; break;
+      case 'update': this.pendingMenuAction = this.onUpdate; break;
+      case 'delete': this.pendingMenuAction = this.onRemove; break;
+      case 'extension': this.pendingMenuAction = this.onExtension; break;
+      case 'runtime': this.pendingMenuAction = this.onRuntimePreview; break;
+      case 'details': this.pendingMenuAction = this.onDetails; break;
+      case 'copy': this.pendingMenuAction = this.onCopy; break;
+      case 'share': this.pendingMenuAction = this.onShare; break;
+      case 'export': this.pendingMenuAction = this.onExport; break;
+    }
+  }
+
+  private menuAnchorEnd(): boolean {
+    const layout = windowInsets();
+    return layout.wide && layout.touchX > layout.widthVp / 2;
   }
 
   @Builder
   MoreMenu() {
-    Menu() {
-      MenuItem({ content: $r('app.string.action_edit'), startIcon: menuIcon($r('sys.symbol.pencil_line')) })
-        .enabled(!this.item.updating)
-        .onClick((): void => this.onEdit())
-      if (this.item.isSubscription) {
-        MenuItem({ content: $r('app.string.action_update'), startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
-          .enabled(!this.item.updating)
-          .onClick((): void => this.onUpdate())
-      }
-      MenuItem({ content: $r('app.string.action_more'), startIcon: menuIcon($r('sys.symbol.ellipsis_circle')), builder: this.DetailsMenu })
-      MenuItemGroup() {
-        MenuItem({ content: $r('app.string.action_delete'), startIcon: menuIcon($r('sys.symbol.trash'), true) })
-          .contentFontColor($r('app.color.status_error'))
-          .enabled(this.removable && !this.item.updating)
-          .onClick((): void => this.onRemove())
-      }
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
-    .enabled(!this.item.updating)
+    TieredMenu({
+      rows: this.moreRows(),
+      anchorEnd: this.menuAnchorEnd(),
+      motionEnabled: this.motion,
+      onRow: (key: string): void => this.queueMenuAction(key),
+      onOption: (_row: string, option: string): void => this.queueMenuAction(option),
+      onClose: (): void => { this.getUIContext().getContextMenuController().close(); }
+    })
   }
 
   @Builder
@@ -193,22 +223,40 @@ export struct ProfileCard {
       }
     }
     .width('100%')
+    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .constraintSize({ minHeight: 64 })
   }
 
   build() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      this.CardContent()
+    Button({ type: ButtonType.Normal, stateEffect: false }) {
+      Stack({ alignContent: Alignment.TopStart }) {
+        PressRipple({ feedback: this.press, color: this.appStyle.palette.brandSoft })
+        this.CardContent()
+      }
+      .width('100%')
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .constraintSize({ minHeight: 64 })
+    .padding(0)
     .backgroundColor(this.appStyle.palette.cardBackground)
     .borderRadius(24)
+    .clip(true)
+    .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
+      this.press.resize(Number(after.width), Number(after.height));
+    })
+    .onTouch((event: TouchEvent): void => {
+      this.press.touch(event, this.getUIContext(), this.motion);
+    })
     .accessibilitySelected(this.selected)
     .onClick((): void => { if (!this.contextMenuOpen) { this.onSelect(); } })
-    .bindContextMenu(this.MoreMenu(), ResponseType.LongPress, {
+    .bindContextMenu(this.MoreMenu(), ResponseType.LongPress, contextMenuOptions(this.motion, {
       onWillAppear: (): void => { this.contextMenuOpen = true; },
-      onDidDisappear: (): void => { this.contextMenuOpen = false; }
-    })
+      onDidDisappear: (): void => {
+        this.contextMenuOpen = false;
+        this.press.reset();
+        const action = this.pendingMenuAction;
+        this.pendingMenuAction = undefined;
+        action?.();
+      }
+    }, 24, true))
   }
 }

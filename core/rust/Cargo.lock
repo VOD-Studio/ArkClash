@@ -255,7 +255,6 @@ dependencies = [
  "axum",
  "futures-util",
  "hickory-proto 0.26.4",
- "http-body-util",
  "mahoro-api",
  "mahoro-common",
  "mahoro-core",
@@ -265,7 +264,6 @@ dependencies = [
  "mahoro-net",
  "mahoro-outbound",
  "mahoro-transport",
- "mime",
  "rustix",
  "serde",
  "serde_json",
@@ -347,7 +345,6 @@ name = "ark-diagnostics"
 version = "0.1.0"
 dependencies = [
  "ark-ctrl",
- "ark-ruletunnel",
  "axum",
  "chrono",
  "futures-util",

@@ -7,7 +7,7 @@ use ark_config::filters::{
     FILTER_LIMIT, LOCAL_PROXY_LIMIT, LocalProxyBody, ProxyFilterRequest, ProxyFilterResult,
 };
 use ark_ctrl::{ApiError, SocketSessions, SocketUpgrade};
-use ark_diagnostics::{Action, Feed, crash::MuninRelay};
+use ark_diagnostics::{Action, Feed};
 use ark_engine::{Engine, View};
 use ark_ruletunnel::RuleTransport;
 use axum::{
@@ -25,7 +25,6 @@ use tokio::task::spawn_blocking;
 struct Services {
     engine: Arc<Engine>,
     sockets: Arc<SocketSessions>,
-    munin: MuninRelay,
     probes: ark_probe::Handler,
     dav: Mutex<()>,
 }
@@ -34,9 +33,7 @@ type Shared = Arc<Services>;
 type ApiResult<T> = Result<T, ApiError>;
 
 pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Router {
-    let view = engine.view();
     let services = Arc::new(Services {
-        munin: MuninRelay::new(&view.options.home_dir, view.options.munin_test),
         engine,
         sockets: sessions,
         probes: ark_probe::Handler::default(),
@@ -67,7 +64,6 @@ pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Rout
             "/diagnostics/dns/clear-cache",
             telemetry::action(Action::ClearDnsCache),
         )
-        .route("/diagnostics/crash-report", post(telemetry::crash_report))
         .route("/usage", get(telemetry::usage))
         .route("/usage/breakdown", get(telemetry::breakdown))
         .route("/memory", get(telemetry::memory))

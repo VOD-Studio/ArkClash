@@ -8,7 +8,7 @@ import { ListRow } from '../../components/ListRow';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
-import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
+import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
   MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
@@ -90,7 +90,9 @@ export struct NetworkPage {
       if (inEditor) {
         this.editing = false;
       }
-      this.toast(this.conn.connected ? $r('app.string.network_reconnect') : $r('app.string.network_saved'));
+      if (this.conn.connected) {
+        this.toast($r('app.string.network_reconnect'));
+      }
     } catch (error) {
       const message = this.errorText((error as Error).message);
       if (inEditor) {
@@ -313,8 +315,7 @@ export struct NetworkPage {
       Row({ space: 10 }) {
         SecondaryButton({
           label: $r('app.string.action_cancel'),
-          available: !this.saving,
-          onPress: (): void => { this.editing = false; }
+          onPress: (): void => { if (!this.saving) { this.editing = false; } }
         }).layoutWeight(1)
         PrimaryButton({
           label: $r('app.string.action_save'),
@@ -366,15 +367,14 @@ export struct NetworkPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      .bindSheet($$this.editing, this.Editor, {
+      .bindSheet($$this.editing, this.Editor, adaptiveSheet({
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
         showClose: false,
         keyboardAvoidMode: this.editKind === NetworkEditor.Mtu ?
           SheetKeyboardAvoidMode.NONE : SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
         systemMaterial: this.appStyle.sheetMaterial()
-      })
+      }))
     }
   }
 }

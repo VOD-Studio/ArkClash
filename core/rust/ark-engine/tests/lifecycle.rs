@@ -116,7 +116,20 @@ async fn active_profile_swap_rebinds_ports_or_rolls_back_without_replacing_the_h
         TcpListener::bind(proxy).await.unwrap();
         let (_client, _peer) = connect(next, &target).await;
         assert!(engine.reload("", "", None).await.is_err());
+        engine
+            .update_vpn_state("started", "interrupted", true)
+            .await
+            .unwrap();
+        assert_eq!(engine.view().status.forward, "interrupted");
+        assert_eq!(engine.view().status.started_at, 0);
         engine.detach_tun().await.unwrap();
+        assert!(
+            engine
+                .update_vpn_state("started", "interrupted", true)
+                .await
+                .is_err()
+        );
+        assert_eq!(engine.view().status.forward, "failed");
         engine
             .update_vpn_state("stopped", "stopped", false)
             .await

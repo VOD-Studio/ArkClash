@@ -5,13 +5,13 @@ import { fileIo as fs, hash, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { preferences } from '@kit.ArkData';
 import { removeFile } from '../shared/Files';
-import { releaseVersionFromBundle } from '../shared/ReleaseVersion';
 import { isTabletPcBundle } from './BundleVariant';
 
 const RELEASES = 'https://github.com/VOD-Studio/ArkClash/releases';
 const LATEST_RELEASE = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases/latest';
 const ALL_RELEASES = 'https://api.github.com/repos/VOD-Studio/ArkClash/releases?per_page=10';
 const VERSION = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z.-]+))?$/;
+const BETA_BUNDLE_VERSION = /^((?:0|[1-9]\d?)\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d{0,2}))\.([1-9]|[1-8]\d|9[0-8])$/;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const MAX_PACKAGE_BYTES = 256 * 1024 * 1024;
 const AUTO_CHECK_DELAY_MS = 1500;
@@ -91,7 +91,8 @@ function comparePrerelease(before: string, after: string): number {
 
 // HarmonyOS 包内版本名只允许纯数字，四段 x.y.z.N 在界面展示和比较时还原为 x.y.z-beta.N。
 export function formatDisplayVersion(versionName: string): string {
-  return releaseVersionFromBundle(versionName);
+  const beta = BETA_BUNDLE_VERSION.exec(versionName);
+  return beta === null ? versionName : `${beta[1]}-beta.${beta[2]}`;
 }
 
 export function isNewerRelease(installed: string, release: string): boolean {

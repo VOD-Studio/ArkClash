@@ -32,11 +32,7 @@ pub struct StartOptions {
     pub profile: String,
     pub mode: String,
     pub allow_lan: Option<bool>,
-    pub munin_test: bool,
     pub trace: String,
-    pub munin_app_version: String,
-    #[serde(rename = "muninOSAPI")]
-    pub munin_os_api: i32,
     pub traffic_app_attribution: bool,
     #[serde(skip)]
     pub general: GeneralSettings,

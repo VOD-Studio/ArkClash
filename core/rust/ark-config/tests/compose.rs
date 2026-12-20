@@ -279,8 +279,8 @@ fn settings_staging_is_atomic_bounded_and_does_not_serialize_runtime_secrets() {
         .unwrap();
     let saved: GeneralSettings = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(saved.revision, "default");
-    let opts: StartOptions = serde_json::from_value(json!({"homeDir":"sandbox","configPath":"p","muninOSAPI":26,"allowLan":false,"script":{"source":"bad"}})).unwrap();
-    assert_eq!(opts.munin_os_api, 26);
+    let opts: StartOptions = serde_json::from_value(json!({"homeDir":"sandbox","configPath":"p","trafficAppAttribution":true,"allowLan":false,"script":{"source":"bad"}})).unwrap();
+    assert!(opts.traffic_app_attribution);
     assert_eq!(opts.allow_lan, Some(false));
     assert!(!opts.script.enabled());
     assert!(

@@ -4,8 +4,6 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { hiAppEvent } from '@kit.PerformanceAnalysisKit';
 import { EventValue, initEventLog, logEvent } from '../shared/EventLog';
 import { removeFile } from '../shared/Files';
-import { CrashProcess, FaultFrame, FaultParams } from '../client/CrashReport';
-import { crashReportingFor } from '../client/CrashReporting';
 
 // 事件日志首批写盘推到首帧之后，冷启动路径上不做文件 I/O。
 const EVENT_LOG_DELAY_MS = 1500;
@@ -13,6 +11,48 @@ const FAULT_MESSAGE_LIMIT = 200;
 const FAULT_FRAME_LIMIT = 3;
 // 栈回溯失败时系统把回溯器的提示放进 message，它不是崩溃原因。
 const UNWIND_NOTICE = 'Failed to unwind';
+
+// 系统崩溃与卡死事件 params 中用到的字段，见 HiAppEvent「崩溃事件」「应用冻屏事件」字段说明。
+interface FaultSignal {
+  signo?: number;
+  code?: number;
+  address?: string;
+}
+
+interface FaultFrame {
+  file?: string;
+  symbol?: string;
+  pc?: string;
+  offset?: number; // 指令在函数内的字节偏移
+  buildId?: string;
+}
+
+interface FaultException {
+  name?: string; // JsError 与冻屏有，NativeCrash 没有
+  message?: string;
+  stack?: string;
+  signal?: FaultSignal;
+  thread_name?: string;
+  frames?: FaultFrame[];
+}
+
+interface FaultMemory {
+  rss?: number;
+}
+
+interface FaultParams {
+  time?: number;
+  crash_type?: string;
+  bundle_version?: string;
+  release_type?: string;
+  process_name?: string;
+  pid?: number;
+  foreground?: boolean;
+  process_life_time?: number;
+  memory?: FaultMemory;
+  exception?: FaultException;
+  external_log?: string[];
+}
 
 function signalName(signo: number): string {
   switch (signo) {
@@ -67,7 +107,7 @@ function lastExitName(reason: AbilityConstant.LastExitReason): string {
 }
 
 // 取值与 features/tools/LogEventLabels.ets 的 process 词表一致。
-export function faultProcess(params: FaultParams, uiPid: number): CrashProcess {
+export function faultProcess(params: FaultParams, uiPid: number): string {
   const name = params.process_name ?? '';
   if (name.endsWith(':vpn')) {
     return 'vpn';
@@ -142,9 +182,7 @@ function releaseFaultLogs(params: FaultParams): void {
 }
 
 // 崩溃进程的事件由系统在应用下次启动、观察者注册后补报；界面进程活着时 :vpn 崩溃也会在采集完成后回调。
-type FaultConsumer = (freeze: boolean, params: FaultParams, role: CrashProcess) => Promise<void>;
-
-function watchFaults(consume?: FaultConsumer): void {
+function watchFaults(): void {
   const uiPid = process.pid;
   try {
     hiAppEvent.addWatcher({
@@ -155,13 +193,7 @@ function watchFaults(consume?: FaultConsumer): void {
           for (const info of group.appEventInfos) {
             const params = info.params as FaultParams;
             recordFault(group.name, params, uiPid);
-            if (consume === undefined) {
-              releaseFaultLogs(params);
-            } else {
-              consume(group.name === hiAppEvent.event.APP_FREEZE, params, faultProcess(params, uiPid))
-                .catch((): void => {})
-                .finally((): void => releaseFaultLogs(params));
-            }
+            releaseFaultLogs(params);
           }
         }
       }
@@ -171,20 +203,13 @@ function watchFaults(consume?: FaultConsumer): void {
   }
 }
 
-export interface AppFaultLifecycle {
-  foreground(): void;
-  background(): void;
-}
-
 /** 界面进程入口调用一次。上次退出原因只对界面进程有效；VPN 进程的异常退出由崩溃事件与宿主取证体现。 */
-export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): AppFaultLifecycle {
+export function startAppEventLog(context: common.UIAbilityContext, launchParam: AbilityConstant.LaunchParam): void {
   initEventLog(context.filesDir, 'ui', EVENT_LOG_DELAY_MS);
   const exit = lastExitName(launchParam.lastExitReason);
   logEvent(exit === 'normal' || exit === 'unknown' ? 'info' : 'warning', 'app_launch',
     { msg: launchParam.lastExitMessage ?? '', kv: { 'lastExit': exit } });
-  const reporting = crashReportingFor(context.filesDir);
-  watchFaults((freeze, params, role): Promise<void> => reporting.fault(freeze, params, role));
+  watchFaults();
   // 0.6.7 的单条启动失败记录已由事件日志取代。
   removeFile(`${context.filesDir}/last-core-error.json`).catch((): void => {});
-  return reporting;
 }

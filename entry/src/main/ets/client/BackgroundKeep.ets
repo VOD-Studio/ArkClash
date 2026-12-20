@@ -7,15 +7,19 @@ import { AbilityConstant, common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { statistics } from '@kit.NetworkKit';
+import { http, statistics } from '@kit.NetworkKit';
+import { call } from '../shared/ControllerRequest';
+import { formatBytes, SpeedRequest, SpeedScreen } from '../shared/NotificationSpeed';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { traffic } from './Traffic';
 import { AudioKeepDriver, isAudioKeepSupported } from './BackgroundKeepAudio';
 import { isLocationKeepSupported, LocationKeepDriver, LocationKeepStatus } from './BackgroundKeepLocation';
 
 const DOMAIN = 0x0A11;
 const TAG = 'BackgroundKeep';
 const PREF_KEEP = 'backgroundKeep';
+const PREF_SPEED = 'notificationSpeed';
 const PREF_KEEP_MODE = 'backgroundKeepMode';
 const PREF_KEEP_NOTICE_CHANNEL = 'backgroundKeepNoticeChannel';
 const TUN_NAME = 'vpn-tun';
@@ -65,20 +69,6 @@ export function parseNoticeChannel(raw: string): BackgroundKeepChannel | '' {
   return '';
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${Math.max(0, Math.round(bytes))} B`;
-  }
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    ++unit;
-  }
-  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
-}
-
 @ObservedV2
 export class BackgroundKeep {
   @Trace enabled: boolean = true;
@@ -88,6 +78,7 @@ export class BackgroundKeep {
   @Trace noticeChannel: BackgroundKeepChannel = 'dataTransfer';
   @Trace channel: BackgroundKeepChannel = 'dataTransfer';
   @Trace notificationAllowed: boolean = false;
+  @Trace speedEnabled: boolean = false;
   @Trace audioSupported: boolean = true;
   @Trace locationSupported: boolean = false;
   @Trace locationAllowed: boolean = false;
@@ -101,6 +92,14 @@ export class BackgroundKeep {
   private context?: common.UIAbilityContext;
   private prefs?: preferences.Preferences;
   private wanted: boolean = false;
+  private tunnelConnected: boolean = false;
+  private speedScreen: SpeedScreen = new SpeedScreen();
+  private speedBoot: string = '';
+  private speedStart: number = 0;
+  private normalSpeed: boolean = false;
+  private watchingSpeed: boolean = false;
+  private speedText: string = '';
+  private speedPending: boolean = false;
   private removedByUser: boolean = false;
   private task?: backgroundTaskManager.ContinuousTaskNotification;
   private activeChannel?: BackgroundKeepChannel;
@@ -111,6 +110,7 @@ export class BackgroundKeep {
   private timer: number = -1;
   private pipTimer: number = -1;
   private work: Promise<void> = Promise.resolve();
+  private configSeq: number = 0;
   private listening: boolean = false;
   private pressureUntil: number = 0;
   private readonly audioDriver: AudioKeepDriver = new AudioKeepDriver();
@@ -179,6 +179,7 @@ export class BackgroundKeep {
     this.pipSupported = this.pipHost !== undefined ? this.pipHost.isSupported() : false;
     this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
     this.enabled = this.prefs.getSync(PREF_KEEP, true) as boolean;
+    this.speedEnabled = this.prefs.getSync(PREF_SPEED, false) as boolean;
     this.mode = parseKeepMode(this.prefs.getSync(PREF_KEEP_MODE, 'notice') as string);
     const savedNotice = parseNoticeChannel(this.prefs.getSync(PREF_KEEP_NOTICE_CHANNEL, '') as string);
     this.noticeChannel = this.resolveNoticeChannel(savedNotice);
@@ -191,25 +192,67 @@ export class BackgroundKeep {
     this.reconcile();
   }
 
-  /** 开启时若当前方式缺权限则引导授权；未授权时保留开启态并在运行页显示「待授权」与授权入口。 */
-  async setEnabled(context: common.UIAbilityContext, enabled: boolean): Promise<void> {
-    if (enabled) {
+  private clearTransientIssue(): void {
+    if (this.state === 'failed' || this.state === 'removed' || this.state === 'stopped' || this.state === 'suspended') {
+      this.state = this.enabled ? 'idle' : 'off';
+    }
+  }
+
+  private promptPermissionForCurrentMode(context: common.UIAbilityContext, seq: number): void {
+    const run = async (): Promise<void> => {
       if (this.needsNotification) {
         await this.notificationsAllowed(context);
       } else if (this.mode === 'location' && this.locationSupported) {
         const status = await this.refreshLocationStatus();
+        if (seq !== this.configSeq || !this.enabled || this.mode !== 'location') {
+          return;
+        }
         if (!status.foreground || !status.background) {
           this.applyLocationStatus(await this.locationDriver.requestPermission(context));
         }
-      } else if (this.mode === 'pip') {
-        this.pipSupported = this.pipHost !== undefined ? this.pipHost.isSupported() : false;
       }
+      if (seq !== this.configSeq) {
+        return;
+      }
+      this.reconcile();
+    };
+    run().catch((): void => {});
+  }
+
+  /** 开启时若当前方式缺权限则引导授权；未授权时保留开启态并在运行页显示「待授权」与授权入口。 */
+  async setEnabled(context: common.UIAbilityContext, enabled: boolean): Promise<void> {
+    if (enabled === this.enabled) {
+      return;
     }
-    this.prefs?.putSync(PREF_KEEP, enabled);
-    await this.prefs?.flush();
+    const previous = this.enabled;
+    const seq = ++this.configSeq;
+    this.context = context;
     this.enabled = enabled;
     this.removedByUser = false;
     this.suspendReason = 0;
+    this.clearTransientIssue();
+    if (enabled && this.mode === 'pip') {
+      this.pipSupported = this.pipHost !== undefined ? this.pipHost.isSupported() : false;
+    }
+    try {
+      this.prefs?.putSync(PREF_KEEP, enabled);
+      await this.prefs?.flush();
+    } catch (error) {
+      if (seq === this.configSeq) {
+        this.enabled = previous;
+        this.prefs?.putSync(PREF_KEEP, previous);
+        this.reconcile();
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    if (seq !== this.configSeq) {
+      return;
+    }
+    // 权限弹窗异步触发且不阻塞开关状态返回，避免用户等待或系统弹窗未回调时无法关闭开关。
+    if (enabled && (this.needsNotification || (this.mode === 'location' && this.locationSupported))) {
+      this.promptPermissionForCurrentMode(context, seq);
+      return;
+    }
     this.reconcile();
   }
 
@@ -218,12 +261,27 @@ export class BackgroundKeep {
     if (mode === this.mode) {
       return;
     }
+    const previous = this.mode;
+    const seq = ++this.configSeq;
     this.context = context;
-    this.prefs?.putSync(PREF_KEEP_MODE, mode);
-    await this.prefs?.flush();
     this.mode = mode;
     this.removedByUser = false;
     this.suspendReason = 0;
+    this.clearTransientIssue();
+    try {
+      this.prefs?.putSync(PREF_KEEP_MODE, mode);
+      await this.prefs?.flush();
+    } catch (error) {
+      if (seq === this.configSeq) {
+        this.mode = previous;
+        this.prefs?.putSync(PREF_KEEP_MODE, previous);
+        this.reconcile();
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    if (seq !== this.configSeq) {
+      return;
+    }
     if (mode === 'notice') {
       await this.refreshNotificationStatus();
     } else if (mode === 'audio') {
@@ -232,6 +290,9 @@ export class BackgroundKeep {
       await this.refreshLocationStatus();
     } else if (mode === 'pip') {
       this.pipSupported = this.pipHost !== undefined ? this.pipHost.isSupported() : false;
+    }
+    if (seq !== this.configSeq) {
+      return;
     }
     this.reconcile();
   }
@@ -242,17 +303,63 @@ export class BackgroundKeep {
     if (resolved === this.noticeChannel && resolved === this.channel) {
       return;
     }
+    const previousNotice = this.noticeChannel;
+    const previousChannel = this.channel;
+    const seq = ++this.configSeq;
     this.context = context;
-    this.prefs?.putSync(PREF_KEEP_NOTICE_CHANNEL, resolved);
-    await this.prefs?.flush();
     this.noticeChannel = resolved;
     this.channel = resolved;
     this.removedByUser = false;
     this.suspendReason = 0;
+    this.clearTransientIssue();
+    try {
+      this.prefs?.putSync(PREF_KEEP_NOTICE_CHANNEL, resolved);
+      await this.prefs?.flush();
+    } catch (error) {
+      if (seq === this.configSeq) {
+        this.noticeChannel = previousNotice;
+        this.channel = previousChannel;
+        this.prefs?.putSync(PREF_KEEP_NOTICE_CHANNEL, previousNotice);
+        this.reconcile();
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    if (seq !== this.configSeq) {
+      return;
+    }
     if (this.mode === 'notice' && resolved === 'dataTransfer') {
       await this.refreshNotificationStatus();
     }
+    if (seq !== this.configSeq) {
+      return;
+    }
     this.reconcile();
+  }
+
+  async setSpeedEnabled(enabled: boolean): Promise<void> {
+    const prefs = this.prefs;
+    if (prefs === undefined || this.speedEnabled === enabled) { return; }
+    prefs.putSync(PREF_SPEED, enabled);
+    try {
+      await prefs.flush();
+    } catch (error) {
+      prefs.putSync(PREF_SPEED, this.speedEnabled);
+      throw error as Error;
+    }
+    this.speedEnabled = enabled;
+    this.syncSpeed();
+  }
+
+  setTunnelConnected(connected: boolean, bootId: string = '', startedAt: number = 0): void {
+    if (connected && (this.speedBoot !== bootId || this.speedStart !== startedAt)) {
+      this.speedBoot = bootId;
+      this.speedStart = startedAt;
+      this.normalSpeed = false;
+    } else if (this.tunnelConnected === connected) {
+      return;
+    }
+    this.tunnelConnected = connected;
+    this.syncSpeed();
   }
 
   /** 用户希望保持连接时持有任务；宿主恢复期间保持不变。 */
@@ -262,6 +369,7 @@ export class BackgroundKeep {
       this.suspendReason = 0;
     }
     this.wanted = wanted;
+    if (!wanted) { this.setTunnelConnected(false); }
     this.reconcile();
   }
 
@@ -300,6 +408,7 @@ export class BackgroundKeep {
         await this.stop(context);
       }
       await this.apply();
+      this.syncSpeed();
     }).catch((): void => {});
   }
 
@@ -351,6 +460,7 @@ export class BackgroundKeep {
     try {
       const allowed = await notificationManager.isNotificationEnabled();
       this.notificationAllowed = allowed;
+      this.syncSpeed();
       return allowed;
     } catch (_error) {
       return this.notificationAllowed;
@@ -461,7 +571,9 @@ export class BackgroundKeep {
   }
 
   private reconcile(): void {
-    this.work = this.work.then((): Promise<void> => this.apply()).catch((): void => {});
+    this.work = this.work.then((): Promise<void> => this.apply()).catch((): void => {}).then((): void => {
+      this.syncSpeed();
+    });
   }
 
   private desired(): boolean {
@@ -573,9 +685,12 @@ export class BackgroundKeep {
       this.activeMode = 'notice';
       this.state = 'active';
       hilog.info(DOMAIN, TAG, 'continuous task started (dataTransfer)');
+      await this.routeNormalSpeed(false);
       await this.publish();
       clearInterval(this.timer);
-      this.timer = setInterval((): void => { this.publish(); }, PROGRESS_INTERVAL_MS);
+      this.timer = setInterval((): void => {
+        this.work = this.work.then((): Promise<void> => this.publish());
+      }, PROGRESS_INTERVAL_MS);
     } catch (error) {
       this.state = 'failed';
       hilog.warn(DOMAIN, TAG, 'continuous task refused %{public}d', (error as BusinessError).code ?? -1);
@@ -724,6 +839,7 @@ export class BackgroundKeep {
     this.activeMode = undefined;
     this.lastTrafficText = '';
     this.lastProgress = 0;
+    this.speedText = '';
     this.suspendReason = 0;
     await this.audioDriver.stop();
     this.locationDriver.stop();
@@ -769,35 +885,104 @@ export class BackgroundKeep {
     }
   }
 
-  // 实况窗显示隧道累计流量，进度随流量前进，满足数据传输任务的进度更新要求。
+  private syncSpeed(): void {
+    const enabled = this.speedEnabled && this.notificationAllowed && this.tunnelConnected && !this.removedByUser;
+    const live = this.activeChannel === 'dataTransfer';
+    if (enabled && live && this.state !== 'suspended') {
+      this.speedScreen.start((active: boolean): void => this.watchLiveSpeed(active));
+    } else {
+      this.speedScreen.stop();
+      this.watchLiveSpeed(false);
+    }
+    if (this.tunnelConnected) {
+      this.work = this.work.then((): Promise<void> => this.routeNormalSpeed(this.speedEnabled &&
+        this.notificationAllowed && !this.removedByUser && this.activeChannel !== 'dataTransfer'));
+    }
+  }
+
+  private async routeNormalSpeed(enabled: boolean): Promise<void> {
+    const context = this.context;
+    if (!this.tunnelConnected || context === undefined || this.normalSpeed === enabled) { return; }
+    const request: SpeedRequest = { bootId: this.speedBoot, startedAt: this.speedStart, enabled: enabled };
+    try {
+      await call(context.filesDir, http.RequestMethod.POST, '/arkclash/vpn/speed', JSON.stringify(request));
+      if (this.speedBoot === request.bootId && this.speedStart === request.startedAt) { this.normalSpeed = enabled; }
+    } catch (_error) {
+      hilog.warn(DOMAIN, TAG, 'speed notification command failed');
+    }
+  }
+
+  private watchLiveSpeed(active: boolean): void {
+    const context = this.context;
+    if (this.watchingSpeed === active || context === undefined) { return; }
+    this.watchingSpeed = active;
+    if (!active) {
+      traffic.unwatchSpeed();
+      this.clearSpeed();
+      return;
+    }
+    traffic.watchSpeed(context.filesDir, (up: number, down: number, available: boolean): void => {
+      if (available) { this.queueSpeed(up, down); } else { this.clearSpeed(); }
+    });
+  }
+
+  private clearSpeed(): void {
+    this.work = this.work.then(async (): Promise<void> => {
+      this.speedText = '';
+      if (this.tunnelConnected && this.activeChannel === 'dataTransfer') { await this.publish(); }
+    });
+  }
+
+  private queueSpeed(up: number, down: number): void {
+    if (this.speedPending) { return; }
+    this.speedPending = true;
+    this.work = this.work.then(async (): Promise<void> => {
+      const context = this.context;
+      if (!this.watchingSpeed || context === undefined) { return; }
+      const text = context.resourceManager.getStringByNameSync('keep_notification_text', `${formatBytes(up)}/s`,
+        `${formatBytes(down)}/s`);
+      if (this.speedText === text) { return; }
+      await this.publishLive(context, text);
+      if (this.watchingSpeed) { this.speedText = text; }
+    }).catch((error: BusinessError): void => {
+      hilog.warn(DOMAIN, TAG, 'speed update failed %{public}d', error.code);
+      if (error.code === 1600004) { this.notificationAllowed = false; this.syncSpeed(); }
+    }).finally((): void => { this.speedPending = false; });
+  }
+
+  // 速率可能长时间不变，下载任务仍需独立按隧道累计流量更新进度。
   private async publish(): Promise<void> {
     const task = this.task;
     const context = this.context;
     if (task === undefined || context === undefined || this.activeChannel !== 'dataTransfer') {
       return;
     }
-    const text = await this.sampleTraffic(context);
-    if (this.task !== task) {
-      return;
-    }
-    const title = context.resourceManager.getStringByNameSync('keep_notification_title');
-    const progress = this.lastProgress;
     try {
-      await notificationManager.publish({
-        id: task.notificationId,
-        notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
-        isAlertOnce: true,
-        tapDismissed: false,
-        wantAgent: this.agent,
-        content: {
-          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
-          systemLiveView: { typeCode: 8, title: title, text: text }
-        },
-        template: { name: 'downloadTemplate', data: { title: title, fileName: text, progressValue: progress } }
-      });
+      const text = await this.sampleTraffic(context);
+      if (this.task !== task) { return; }
+      await this.publishLive(context, this.speedText || text);
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'progress update failed %{public}d', (error as BusinessError).code ?? -1);
     }
+  }
+
+  private async publishLive(context: common.UIAbilityContext, text: string): Promise<void> {
+    const task = this.task;
+    if (task === undefined || this.activeChannel !== 'dataTransfer') { return; }
+    const title = context.resourceManager.getStringByNameSync('keep_notification_title');
+    await notificationManager.publish({
+      id: task.notificationId,
+      notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
+      isAlertOnce: true,
+      tapDismissed: false,
+      wantAgent: this.agent,
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
+        systemLiveView: { typeCode: 8, title: title, text: text }
+      },
+      template: { name: 'downloadTemplate', data: { title: title, fileName: text, progressValue: this.lastProgress } }
+    });
+    this.lastTrafficText = text;
   }
 
   private listen(context: common.UIAbilityContext): void {
@@ -828,6 +1013,8 @@ export class BackgroundKeep {
           info.reason === backgroundTaskManager.ContinuousTaskCancelReason.USER_CANCEL_REMOVE_NOTIFICATION;
         this.removedByUser = byUser;
         this.state = byUser ? 'removed' : 'stopped';
+        this.speedText = '';
+        this.syncSpeed();
         hilog.info(DOMAIN, TAG, 'continuous task cancelled %{public}d/%{public}d', info.reason,
           info.detailedReason ?? -1);
       });
@@ -836,6 +1023,7 @@ export class BackgroundKeep {
           if (this.task !== undefined && info.continuousTaskId === this.task.continuousTaskId) {
             this.suspendReason = info.suspendReason;
             this.state = 'suspended';
+            this.syncSpeed();
             hilog.info(DOMAIN, TAG, 'continuous task suspended %{public}d', info.suspendReason);
           }
         });
@@ -843,6 +1031,7 @@ export class BackgroundKeep {
         if (this.task !== undefined && info.id === this.task.continuousTaskId) {
           this.suspendReason = 0;
           this.state = 'active';
+          this.syncSpeed();
           hilog.info(DOMAIN, TAG, 'continuous task active');
         }
       });

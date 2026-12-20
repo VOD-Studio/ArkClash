@@ -52,8 +52,7 @@ impl Core {
         let options = CString::new(
             json!({
                 "homeDir": home.path(), "controller": "127.0.0.1:0", "secret": "abi-test",
-                "mode": "rule", "profile": "", "configPath": "", "muninOSAPI": 26,
-                "muninAppVersion": "0.7.3", "trace": "abi"
+                "mode": "rule", "profile": "", "configPath": "", "trace": "abi"
             })
             .to_string(),
         )
@@ -96,7 +95,7 @@ fn invalid_native_inputs_and_failed_start_allow_host_cleanup_and_restart() {
             ptr::null(),
             c"{".as_ptr(),
             invalid.as_ptr(),
-            c"{\"muninOSAPI\":\"private-value\"}".as_ptr(),
+            c"{\"trafficAppAttribution\":\"private-value\"}".as_ptr(),
         ] {
             let error = take(ArkClashStart(raw)).unwrap();
             assert!(!error.is_empty() && !error.contains("private-value"));
@@ -387,8 +386,6 @@ fn panic_is_contained_at_the_abi_and_each_boot_archives_its_own_incident() {
     assert_eq!(core.start(), None);
     let logs = core.home.path().join("logs");
     let path = logs.join("core-crash.txt");
-    let sidecar = path.with_added_extension("host.json");
-    let original = fs::read(&sidecar).unwrap();
     // 在异步上下文重入同步 ABI 会触发 Tokio 的嵌套 block_on panic，无需测试专用导出或故障开关。
     let current = Builder::new_current_thread().build().unwrap();
     let rejected = current.block_on(async { take(ArkClashDetachTun()) });
@@ -405,11 +402,6 @@ fn panic_is_contained_at_the_abi_and_each_boot_archives_its_own_incident() {
         .find(|file| file != &path && file.extension().is_some_and(|ext| ext == "txt"))
         .unwrap();
     assert_eq!(fs::read_to_string(&archive).unwrap(), report);
-    assert_eq!(
-        fs::read(archive.with_added_extension("host.json")).unwrap(),
-        original
-    );
-    assert_ne!(fs::read(&sidecar).unwrap(), original);
     assert_eq!(fs::metadata(&path).unwrap().len(), 0);
     let crashed = thread::Builder::new()
         .name("private-thread".into())

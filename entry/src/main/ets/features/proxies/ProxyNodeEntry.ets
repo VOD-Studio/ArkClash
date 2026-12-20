@@ -26,25 +26,50 @@ export struct ProxyNodeEntry {
   @Param cardType: ProxyDensity = 'standard';
   @Param iconStyle: ProxyIconStyle = 'filled';
   private press: PressRippleState = new PressRippleState();
+  private lastNodeName: string = '';
+  private downWasChosen: boolean = false;
+  private downAt: number = 0;
+  @Local private pendingSelect: boolean = false;
+  private clearRippleTimer: number = -1;
   @Event onChoose: () => void = () => {};
   @Event onTest: () => void = () => {};
   @Event onActions: () => void = () => {};
 
+  aboutToAppear(): void {
+    this.lastNodeName = this.node.name;
+  }
+
+  private cancelClearTimer(): void {
+    if (this.clearRippleTimer >= 0) {
+      clearTimeout(this.clearRippleTimer);
+      this.clearRippleTimer = -1;
+    }
+    this.pendingSelect = false;
+  }
+
   aboutToDisappear(): void {
+    this.cancelClearTimer();
     this.press.reset();
   }
 
   aboutToRecycle(): void {
+    this.cancelClearTimer();
     this.press.recycle();
   }
 
   aboutToReuse(): void {
+    this.cancelClearTimer();
+    this.lastNodeName = this.node.name;
     this.press.reset();
   }
 
   @Monitor('node')
   resetPress(): void {
-    this.press.reset();
+    if (this.node.name !== this.lastNodeName) {
+      this.cancelClearTimer();
+      this.lastNodeName = this.node.name;
+      this.press.reset();
+    }
   }
 
   private chosen(): boolean {
@@ -117,20 +142,52 @@ export struct ProxyNodeEntry {
   build() {
     Stack() {
       Button({ type: ButtonType.Normal }) {
-        PressRipple({ feedback: this.press })
+        PressRipple({ feedback: this.press, color: this.appStyle.palette.brandSoft })
       }
         .width('100%')
         .height('100%')
         .padding(0)
-        .backgroundColor(this.chosen() ? this.appStyle.palette.brandSoft : Color.Transparent)
+        // 选中底色 brandSoft 为半透明；波纹扩满 300ms 前暂不叠加宿主底色，到点同一帧切走波纹避免双层变深。
+        .backgroundColor(this.chosen() && !this.pendingSelect ? this.appStyle.palette.brandSoft : Color.Transparent)
+        .animation(this.env.motionEnabled && !this.chosen() ? { duration: 200, curve: Curve.EaseOut } : { duration: 0 })
         .borderRadius(this.rowRadius())
         .clip(true)
-        .stateEffect(!this.env.motionEnabled)
+        .stateEffect(false)
         .onSizeChange((_before: SizeOptions, after: SizeOptions): void => {
           this.press.resize(Number(after.width), Number(after.height));
         })
-        .onTouch((event: TouchEvent): void =>
-          this.press.touch(event, this.getUIContext(), this.env.active && this.env.motionEnabled))
+        .onTouch((event: TouchEvent): void => {
+          if (!this.env.active) {
+            this.press.reset();
+            return;
+          }
+          if (event.type === TouchType.Down) {
+            this.downWasChosen = this.chosen();
+            if (this.downWasChosen) {
+              this.press.reset();
+              return;
+            }
+            this.cancelClearTimer();
+            this.downAt = Date.now();
+          } else if (this.downWasChosen) {
+            return;
+          }
+          this.press.touch(event, this.getUIContext(), this.env.motionEnabled, true);
+          if (event.type === TouchType.Up) {
+            this.cancelClearTimer();
+            const remaining = this.env.motionEnabled ? Math.max(0, 300 - (Date.now() - this.downAt)) : 0;
+            if (remaining === 0) {
+              this.press.reset();
+            } else {
+              this.pendingSelect = true;
+              this.clearRippleTimer = setTimeout((): void => {
+                this.clearRippleTimer = -1;
+                this.pendingSelect = false;
+                this.press.reset();
+              }, remaining);
+            }
+          }
+        })
         .accessibilityText(this.node.name)
         .accessibilityDescription(this.accessibleState())
         .accessibilitySelected(this.chosen())
@@ -266,10 +323,9 @@ export struct ProxyNodeEntry {
     .width('100%')
     .height(proxyEntryHeight(this.cardType, this.env.textScale))
     .borderRadius(this.rowRadius())
-    // 只为定位高亮的描边与阴影挂隐式动画，避免宽高与圆角在挂载和复用时触发额外布局动画。
+    // 只为定位高亮的阴影挂隐式动画，不改 border 宽度以免触发内容布局抖动。
     .animation(undefined)
-    .border({ width: this.node.located ? 2 : 0, color: this.appStyle.palette.brand })
-    .shadow(this.node.located ? { radius: 12, color: this.appStyle.palette.brandPulse } : undefined)
+    .shadow(this.node.located ? { radius: 14, color: this.appStyle.palette.brandPulse } : undefined)
     .animation({ duration: this.env.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
     // 长按优先于行自身的点击，松手早于阈值时仍按点击处理。
     .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {

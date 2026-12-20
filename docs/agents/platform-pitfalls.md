@@ -6,6 +6,8 @@
 
 鸿蒙 musl 不允许 `dlopen` 的共享库依赖 initial-exec TLS。`make core` 检查 TLS 重定位、SONAME、架构、Mahoro 标记和 16 个 C 入口。HiDebug 必须按需加载，否则裸 `hdc shell` 会因缺少传递依赖 `libark_jsruntime.so` 加载失败。`make core-smoke` 检查多线程调用，不覆盖应用权限。
 
+鸿蒙 `vpn_isolate_hap` 沙箱禁止读取 `/proc/self/auxv` 且内核不支持 `PR_GET_AUXV`，`rustix` 默认 `linux_raw` 后端初始化 `auxv` 会直接 `panic`（`SIGABRT`）。在 `target_env = "ohos"` 依赖上启用 `rustix/use-libc-auxv`，改走 OHOS musl 的 `sysconf(_SC_PAGESIZE)` / `sysconf(_SC_CLK_TCK)`。
+
 ## 2. 防止内核流量绕回 VPN
 
 `protectProcessNet()` 和应用排除名单不能替代逐 socket 保护。`ark-platform` 在首次拨号前安装出站和系统 DNS 钩子，通过 Network Kit 获取默认物理网络并绑定 socket，失败时拒绝出站。不能依赖受限的 netlink 枚举接口。切网后检查 DNS 刷新、Tailscale 链路快照、外部应用的 TCP/UDP 连接，确认没有递归拨号、连接数或内存持续增长。模拟器 shell 的权限拒绝不是绑定成功的证据。
@@ -15,6 +17,7 @@
 系统 VPN 服务销毁时关闭原始 fd。内核只接收并关闭副本，不依赖对设备做 `fstat` 或探测 `io_uring`。关闭失败不能盲目重试，fd 可能已复用。`make mahoro-smoke` 的本地队列可验证副本释放，但系统 VPN 需要另测。
 
 - 使用纯用户态 `tcpip`，保留旧配置的 `gvisor`、`mips` 存储值。依赖系统回环转发的协议栈在应用排除后可能丢失外部 TCP 握手。
+- 读队列停滞监测（`ark-engine/src/tun/health.rs`）必须使用独立 `libc::poll` 与取消管道在副本上等待可读，禁止把 TUN 副本二次挂进 Tokio 全局 `epoll`（`AsyncFd`），否则鸿蒙内核的同文件描述 `EPOLL_CTL_ADD/DEL` 会破坏 Mahoro 侧 `AsyncFd` 的 `EPOLLET` 读唤醒，导致 TUN 队列溢出断流。
 - `shared/VpnNetwork.ets` 和 `ark-engine` 的地址、路由和 DNS 参数必须一致。MTU 范围 576–1500，启用 IPv6 时为 1280–1500。
 - 连续 20 轮连接、断开和热切换，核对 fd、线程和 PSS+SwapPss；必须从外部应用实际访问站点并确认代理命中。
 

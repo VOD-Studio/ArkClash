@@ -1,9 +1,8 @@
-import BuildProfile from 'BuildProfile';
 // VPN 扩展持有内核与 TUN；系统销毁扩展后不承诺继续运行。
 import { refreshDueScripts } from './ScriptUpdates';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
-import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { connection as networkConnection, vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import core from 'libarkclash.so';
@@ -25,6 +24,8 @@ import { installGeoData } from './GeoData';
 import { KernelDownloader } from './KernelDownloader';
 import { emitUpdated } from './ProfileCommands';
 import { ProxyHealthAlert, ProxyHealthSignal } from './ProxyHealthAlert';
+import { SpeedRequest } from '../shared/NotificationSpeed';
+import { SpeedNotification } from './SpeedNotification';
 import { readTunnelState, TunnelMonitor } from './TunnelMonitor';
 
 const DOMAIN = 0x0A11;
@@ -57,9 +58,6 @@ interface CoreOptions {
   profile: string;
   mode: string;
   allowLan?: boolean;
-  muninTest: boolean;
-  muninAppVersion?: string;
-  muninOSAPI?: number;
   trafficAppAttribution: boolean;
   trace: string; // 诊断关联号，内核只写进落盘事件日志
 }
@@ -136,6 +134,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   private vpnCreated: boolean = false;
   private tunnelMonitor?: TunnelMonitor;
   private proxyAlert: ProxyHealthAlert = new ProxyHealthAlert();
+  private speed: SpeedNotification = new SpeedNotification();
+  private showSpeed: boolean = false;
   private nextTunnelRecoveryAt: number = 0;
   private tunnelStartedAt: number = 0;
   // create 拒绝也必须尝试 destroy，不能把没有 fd 当作平台已释放的证据。
@@ -439,9 +439,6 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       profile: profile,
       mode: runtime.mode,
       allowLan: runtime.allowLan,
-      muninTest: BuildProfile.DEBUG,
-      muninAppVersion: BuildProfile.VERSION_NAME,
-      muninOSAPI: deviceInfo.sdkApiVersion,
       trafficAppAttribution: trafficAppAttribution,
       trace: this.run
     };
@@ -533,6 +530,17 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   }
 
   private async handleVpnCommand(name: string, body: string): Promise<Object> {
+    if (name === 'speed') {
+      const request = JSON.parse(body) as SpeedRequest;
+      if (this.stopped || this.tunnelMonitor === undefined || request.bootId !== this.bootId ||
+        request.startedAt !== this.tunnelStartedAt || typeof request.enabled !== 'boolean') {
+        throw new VpnCommandError(409, 'conflict');
+      }
+      this.showSpeed = request.enabled;
+      if (request.enabled) { this.speed.start(this.context); } else { await this.speed.stop(); }
+      const reply: Record<string, boolean> = {};
+      return reply;
+    }
     if (name === 'proxy-health') {
       const signal = JSON.parse(body) as ProxyHealthSignal;
       if (!this.stopped && signal.bootId === this.bootId) {
@@ -667,6 +675,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
         this.tunnelLost(monitor, canRecover);
       });
       this.tunnelMonitor.start();
+      if (!recovering) { this.showSpeed = false; }
+      if (this.showSpeed) { this.speed.start(this.context); }
       return ready;
     } catch (error) {
       const platformError = error instanceof PlatformVpnError ? error : undefined;
@@ -688,6 +698,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   }
 
   private stopTunnelMonitor(): void {
+    if (this.showSpeed) { this.speed.stop(); }
     this.tunnelMonitor?.stop();
     this.tunnelMonitor = undefined;
   }
@@ -724,8 +735,11 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       if (this.stopped) { return; }
       const status = await this.nativeStatus();
       if (status.forward === 'running' || status.forward === 'preparing') {
-        const failed: Promise<void> = core.updateVpnState('started', 'failed', this.vpnCreated);
-        await failed;
+        // 仍在运行态且未经历清理失败时记为 interrupted，与清理未确认的 failed 区分。
+        const nextForward = status.forward === 'running' && status.tunAttached && this.vpnCreated ?
+          'interrupted' : 'failed';
+        const published: Promise<void> = core.updateVpnState('started', nextForward, this.vpnCreated);
+        await published;
       }
     }).catch((): void => {
       logEvent('error', 'vpn_tun_failed', { run: this.run, kv: { 'phase': 'vpn_state_failed' } });

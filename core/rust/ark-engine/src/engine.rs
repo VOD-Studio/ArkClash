@@ -7,10 +7,7 @@ use arc_swap::ArcSwap;
 use ark_backup_core::store;
 use ark_config::{compose, options::StartOptions};
 use ark_ctrl::{ApiError, Commands, EventBus};
-use ark_diagnostics::{
-    crash::CrashHostBuild,
-    events::{EventFields, EventLog},
-};
+use ark_diagnostics::events::{EventFields, EventLog};
 use ark_geo::{Manager, Outcome};
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
@@ -76,14 +73,7 @@ impl Engine {
         commands: Arc<Commands>,
         log: EventLog,
     ) -> Result<Arc<Self>, String> {
-        let build = u16::try_from(opts.munin_os_api)
-            .ok()
-            .filter(|&api| api != 0 && !opts.munin_app_version.is_empty())
-            .map(|os_api| CrashHostBuild {
-                app_version: opts.munin_app_version.clone(),
-                os_api,
-            });
-        log.bind(&opts.home_dir, &opts.trace, build).await;
+        log.bind(&opts.home_dir, &opts.trace).await;
         let start = Instant::now();
         log.record(
             LogLevel::Info,

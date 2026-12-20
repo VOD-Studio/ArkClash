@@ -1,13 +1,15 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
 import {
   AppReleaseAsset, appReleaseUrl, AppUpdateState, appUpdateState, formatDisplayVersion
 } from '../../client/AppUpdate';
 import { connection, Connection } from '../../client/Connection';
-import { ControllerSocket, ControllerSocketState } from '../../client/ControllerSocket';
+import { ControllerSocket, ControllerSocketState } from '../../shared/ControllerSocket';
 import { parseGeoEvent } from '../../client/GeoResources';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { formatBytes } from '../../components/Format';
 import { ListRow } from '../../components/ListRow';
+import { ScrollSheet } from '../../components/ScrollSheet';
 import { CARD_RADIUS, HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { GeoResourceStatus } from '../../shared/GeoResources';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -19,6 +21,7 @@ export struct DashboardLiveStatus {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
   @Local private expanded: boolean = false;
+  private sheetScroller: Scroller = new Scroller();
   @Local private resources: GeoResourceStatus[] = [];
   @Local private resourceError: boolean = false;
   @Local private updates: AppUpdateState = appUpdateState;
@@ -233,7 +236,14 @@ export struct DashboardLiveStatus {
 
   @Builder
   StatusSheet() {
-    Scroll() {
+    ScrollSheet({
+      heading: $r('app.string.live_status_title'),
+      dragBar: false,
+      showClose: true,
+      scroller: this.sheetScroller,
+      onClose: (): void => { this.expanded = false; }
+    }) {
+      Scroll(this.sheetScroller) {
       Column({ space: 12 }) {
         Column() {
           ListRow({ title: $r('app.string.about_core'), value: this.coreLabel(), chevron: false })
@@ -257,8 +267,9 @@ export struct DashboardLiveStatus {
               chevron: false })
           }, (item: GeoResourceStatus): string => item.operationId)
         }.width('100%').borderRadius(CARD_RADIUS).backgroundColor(this.appStyle.palette.cardBackground)
-      }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 12, bottom: 24 })
-    }.width('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      }.width('100%').padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 24 })
+    }.width('100%').height('100%').align(Alignment.Top).clipContent(ContentClipMode.SAFE_AREA).scrollBar(BarState.Off)
+    }
   }
 
   build() {
@@ -288,13 +299,13 @@ export struct DashboardLiveStatus {
     .accessibilityText(this.statusCount > 0 ? $r('app.string.live_status_count', this.statusCount) :
       $r('app.string.live_status_title'))
     .onClick((): void => { this.expanded = true; })
-    .bindSheet($$this.expanded, this.StatusSheet, {
+    .bindSheet($$this.expanded, this.StatusSheet, adaptiveSheet({
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      title: { title: $r('app.string.live_status_title') }, height: SheetSize.LARGE, showClose: true,
+      height: SheetSize.LARGE, showClose: false,
       systemMaterial: this.appStyle.sheetMaterial(),
       onDisappear: (): void => {
         if (this.openResources) { this.openResources = false; this.onOpenResources(); }
       }
-    })
+    }))
   }
 }

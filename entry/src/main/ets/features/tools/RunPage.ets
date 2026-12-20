@@ -8,13 +8,15 @@ import { Connection, connection } from '../../client/Connection';
 import { cloneGeneralSettings, GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { TrustedWifiState, trustedWifiState, normalizeWifiSsid } from '../../client/TrustedWifi';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { AppLauncherIconState, appLauncherIcon } from '../../components/AppLauncherIcon';
+import { AppLauncherIconView } from '../../components/AppLauncherIconView';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
-import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
+import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -46,14 +48,15 @@ export struct RunPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private launcherIcon: AppLauncherIconState = appLauncherIcon;
   @Local private insets: WindowInsets = windowInsets();
   @Local private conn: Connection = connection;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private pendingProxyAlert: boolean | undefined = undefined;
+  @Local private pendingSpeed: boolean | undefined = undefined;
   @Local private keep: BackgroundKeep = backgroundKeep;
   @Local private trustedWifi: TrustedWifiState = trustedWifiState;
   @Local private autoConnectSaving: boolean = false;
-  @Local private keepSaving: boolean = false;
   @Local private onDemandSaving: boolean = false;
   @Local private requestingNotification: boolean = false;
   @Local private requestingLocation: boolean = false;
@@ -111,17 +114,30 @@ export struct RunPage {
     }
   }
 
+  private async changeSpeed(isOn: boolean): Promise<void> {
+    if (this.pendingSpeed !== undefined || isOn === this.keep.speedEnabled) { return; }
+    this.pendingSpeed = isOn;
+    try {
+      if (isOn && !await this.keep.requestNotificationPermission(this.context())) {
+        this.toast($r('app.string.run_speed_permission'));
+        return;
+      }
+      await this.keep.setSpeedEnabled(isOn);
+    } catch (_error) {
+      this.toast($r('app.string.network_save_failed'));
+    } finally {
+      this.pendingSpeed = undefined;
+    }
+  }
+
   private async changeKeep(isOn: boolean): Promise<void> {
-    if (this.keepSaving || isOn === this.keep.enabled) {
+    if (isOn === this.keep.enabled) {
       return;
     }
-    this.keepSaving = true;
     try {
       await this.keep.setEnabled(this.context(), isOn);
     } catch (_error) {
       this.toast($r('app.string.network_save_failed'));
-    } finally {
-      this.keepSaving = false;
     }
   }
 
@@ -132,16 +148,13 @@ export struct RunPage {
 
   private async changeKeepMode(index: number): Promise<void> {
     const next: BackgroundKeepMode = BACKGROUND_KEEP_MODES[index] ?? 'notice';
-    if (this.keepSaving || next === this.keep.mode) {
+    if (next === this.keep.mode) {
       return;
     }
-    this.keepSaving = true;
     try {
       await this.keep.setMode(this.context(), next);
     } catch (_error) {
       this.toast($r('app.string.network_save_failed'));
-    } finally {
-      this.keepSaving = false;
     }
   }
 
@@ -152,16 +165,13 @@ export struct RunPage {
 
   private async changeNoticeChannel(index: number): Promise<void> {
     const next: BackgroundKeepChannel = BACKGROUND_NOTICE_CHANNELS[index] ?? 'taskKeeping';
-    if (this.keepSaving || next === this.keep.channel) {
+    if (next === this.keep.channel) {
       return;
     }
-    this.keepSaving = true;
     try {
       await this.keep.setNoticeChannel(this.context(), next);
     } catch (_error) {
       this.toast($r('app.string.network_save_failed'));
-    } finally {
-      this.keepSaving = false;
     }
   }
 
@@ -381,7 +391,9 @@ export struct RunPage {
   private previewTraffic(): ResourceStr {
     const active = this.keep.state === 'active';
     const text = this.keep.lastTrafficText;
-    return active && text !== '' ? text : $r('app.string.keep_notification_text', '1.2 MB', '36 MB');
+    if (active && text !== '') { return text; }
+    return this.keep.speedEnabled ? $r('app.string.keep_notification_text', '128 KB/s', '3.5 MB/s') :
+      $r('app.string.keep_notification_text', '1.2 MB', '36 MB');
   }
 
   @Builder
@@ -468,7 +480,6 @@ export struct RunPage {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 14, bottom: 12 })
-    .enabled(!this.keepSaving)
   }
 
   @Builder
@@ -495,7 +506,6 @@ export struct RunPage {
     .width('100%')
     .padding({ left: 16, right: 16, top: 0, bottom: 12 })
     .alignItems(VerticalAlign.Center)
-    .enabled(!this.keepSaving)
   }
 
   @Builder
@@ -518,10 +528,14 @@ export struct RunPage {
       Column() {
         if (this.keep.mode === 'audio') {
           Row({ space: 12 }) {
-            Image($r('app.media.startIcon'))
-              .width(38)
-              .height(38)
-              .borderRadius(10)
+            AppLauncherIconView({
+              styleId: this.launcherIcon.styleId,
+              bgId: this.launcherIcon.bgId,
+              iconSide: 38,
+              cornerRadius: 10,
+              motion: !this.reduceMotion,
+              elevated: false
+            })
             Column({ space: 2 }) {
               Text($r('app.string.keep_notification_title'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -546,13 +560,16 @@ export struct RunPage {
           .padding({ left: 14, right: 14, top: 14, bottom: 14 })
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
         } else if (this.keep.mode === 'location') {
           Row({ space: 12 }) {
-            Image($r('app.media.startIcon'))
-              .width(38)
-              .height(38)
-              .borderRadius(10)
+            AppLauncherIconView({
+              styleId: this.launcherIcon.styleId,
+              bgId: this.launcherIcon.bgId,
+              iconSide: 38,
+              cornerRadius: 10,
+              motion: !this.reduceMotion,
+              elevated: false
+            })
             Column({ space: 2 }) {
               Text($r('app.string.keep_notification_title'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -578,13 +595,16 @@ export struct RunPage {
           .padding({ left: 14, right: 14, top: 14, bottom: 14 })
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
         } else if (this.keep.mode === 'pip') {
           Row({ space: 12 }) {
-            Image($r('app.media.startIcon'))
-              .width(38)
-              .height(38)
-              .borderRadius(10)
+            AppLauncherIconView({
+              styleId: this.launcherIcon.styleId,
+              bgId: this.launcherIcon.bgId,
+              iconSide: 38,
+              cornerRadius: 10,
+              motion: !this.reduceMotion,
+              elevated: false
+            })
             Column({ space: 2 }) {
               Text($r('app.string.keep_notification_title'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -625,13 +645,16 @@ export struct RunPage {
           .padding({ left: 14, right: 14, top: 14, bottom: 14 })
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
         } else if (this.keep.channel === 'taskKeeping') {
           Row({ space: 12 }) {
-            Image($r('app.media.startIcon'))
-              .width(38)
-              .height(38)
-              .borderRadius(10)
+            AppLauncherIconView({
+              styleId: this.launcherIcon.styleId,
+              bgId: this.launcherIcon.bgId,
+              iconSide: 38,
+              cornerRadius: 10,
+              motion: !this.reduceMotion,
+              elevated: false
+            })
             Column({ space: 2 }) {
               Text($r('app.string.app_title'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -654,13 +677,16 @@ export struct RunPage {
           .padding({ left: 14, right: 14, top: 14, bottom: 14 })
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
         } else {
           Row({ space: 12 }) {
-            Image($r('app.media.startIcon'))
-              .width(38)
-              .height(38)
-              .borderRadius(10)
+            AppLauncherIconView({
+              styleId: this.launcherIcon.styleId,
+              bgId: this.launcherIcon.bgId,
+              iconSide: 38,
+              cornerRadius: 10,
+              motion: !this.reduceMotion,
+              elevated: false
+            })
             Column({ space: 2 }) {
               Text($r('app.string.keep_notification_title'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -692,7 +718,6 @@ export struct RunPage {
           .padding({ left: 14, right: 14, top: 14, bottom: 14 })
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.cardBackground)
-          .border({ width: 1, color: this.appStyle.palette.divider })
         }
       }
       .width('100%')
@@ -717,14 +742,23 @@ export struct RunPage {
       label: $r('app.string.run_proxy_alert'),
       detail: $r('app.string.run_proxy_alert_hint'),
       checked: this.pendingProxyAlert ?? (this.general.saved.notifyProxyDown === true),
-      available: this.general.loaded && this.pendingProxyAlert === undefined && !this.requestingNotification,
+      available: this.general.loaded && this.pendingProxyAlert === undefined && !this.requestingNotification &&
+        this.pendingSpeed === undefined,
       onToggle: (isOn: boolean): void => { this.changeProxyAlert(isOn); }
+    })
+    this.Rule()
+    RunToggleRow({
+      label: $r('app.string.run_speed'),
+      detail: this.keep.speedEnabled && !this.keep.notificationAllowed ? $r('app.string.run_speed_permission') :
+        $r('app.string.run_speed_hint'),
+      checked: this.pendingSpeed ?? this.keep.speedEnabled,
+      available: this.pendingSpeed === undefined && !this.requestingNotification && this.pendingProxyAlert === undefined,
+      onToggle: (isOn: boolean): void => { this.changeSpeed(isOn); }
     })
     this.Rule()
     RunToggleRow({
       label: $r('app.string.run_keep_alive'),
       checked: this.keep.enabled,
-      available: !this.keepSaving,
       onToggle: (isOn: boolean): void => { this.changeKeep(isOn); }
     })
     InlineExpand({
@@ -875,7 +909,8 @@ export struct RunPage {
     .padding(0)
     .borderRadius(0)
     .backgroundColor(Color.Transparent)
-    .enabled(!this.keep.notificationAllowed && !this.requestingNotification && this.pendingProxyAlert === undefined)
+    .enabled(!this.keep.notificationAllowed && !this.requestingNotification && this.pendingProxyAlert === undefined &&
+      this.pendingSpeed === undefined)
     .onClick((): void => { this.authorizeNotification(); })
 
     if (this.keep.mode === 'location' && this.keep.locationSupported) {
@@ -1077,16 +1112,15 @@ export struct RunPage {
       .align(Alignment.Top)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      .bindSheet($$this.sheetOpen, this.SheetBody, {
+      .bindSheet($$this.sheetOpen, this.SheetBody, adaptiveSheet({
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM,
         showClose: false,
         keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
         systemMaterial: this.appStyle.sheetMaterial(),
         backgroundColor: this.appStyle.palette.cardBackground,
         onDisappear: (): void => { this.sheetKind = 'none'; }
-      })
+      }))
     }
   }
 }
@@ -1094,6 +1128,7 @@ export struct RunPage {
 @ComponentV2
 struct RunToggleRow {
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private launcherIcon: AppLauncherIconState = appLauncherIcon;
   @Param @Require label: Resource;
   @Param detail: Resource | undefined = undefined;
   @Param checked: boolean = false;

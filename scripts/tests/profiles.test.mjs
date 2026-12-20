@@ -94,7 +94,7 @@ function load(file, selectedSource, overrides = {}) {
     return load(path.resolve(path.dirname(absolute), `${name}.ets`));
   };
   vm.runInNewContext(compiled, { module, exports: module.exports, require: localRequire, console, URL,
-    setTimeout, clearTimeout, TextEncoder, TextDecoder, Buffer, ...overrides }, { filename: absolute });
+    setTimeout, clearTimeout, TextEncoder, TextDecoder, Buffer, ObservedV2: () => {}, Trace: () => {}, ...overrides }, { filename: absolute });
   return module.exports;
 }
 
@@ -1515,6 +1515,7 @@ test('real acknowledged reload compensates a conflicting disk commit through HTT
   });
 
 const testAppearance = { sheetMaterial: () => undefined, fontFamily: '', palette: {} };
+const windowInsets = () => ({ wide: false, large: false });
 const confirmEditorDismiss = exportedFunction(path.join(featureDir, 'ProfileEditor.ets'), 'confirmProfileEditorDismiss',
   'const $r = (key: string): string => key; const DialogAlignment = { Bottom: 0 }; const appAppearance = { sheetMaterial: (): undefined => undefined };');
 
@@ -1561,10 +1562,11 @@ test('saving from dirty editor dismissal keeps failed changes open and closes on
 
 test('配置批量失败在后台保留，恢复可见后只展示一次', async () => {
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
   const resources = (key) => key;
   const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
   const Page = componentControl('ProfilesPage', {
-    ListSource, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance,
+    ListSource, PageLoad, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance, windowInsets,
     setInterval: () => 1, clearInterval: () => {}
   });
   for (const count of [1, 2]) {
@@ -2198,6 +2200,31 @@ test('无详情配置错误不传空参数，中英文文案无多余末尾冒�
   }
 });
 
+test('配置卡随窗口切换列数，空状态和加载失败始终占满一行，短排序列表只在手机上自适应高度', () => {
+  const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const Page = componentControl('ProfilesPage', {
+    ListSource, PageLoad, windowInsets, qrScanSupported: () => true, appAppearance: testAppearance,
+  });
+  const page = new Page();
+  page.store = { loaded: true, loadError: '', items: [{ id: 'a' }, { id: 'b' }] };
+  assert.equal(page.profileColumns(), 1);
+  assert.equal(page.compactSort(), true);
+  page.insets.wide = true;
+  assert.equal(page.profileColumns(), 2);
+  assert.equal(page.compactSort(), false);
+  page.insets.large = true;
+  assert.equal(page.profileColumns(), 3);
+  page.store.loaded = false;
+  assert.equal(page.profileColumns(), 1);
+  page.store.loaded = true;
+  page.store.loadError = 'io';
+  assert.equal(page.profileColumns(), 1);
+  page.store.loadError = '';
+  page.store.items = [];
+  assert.equal(page.profileColumns(), 1);
+});
+
 test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失败留页与未保存放弃保护', async () => {
   const { KeyedListSource } = load(path.join(etsDir, 'components/KeyedListSource.ets'));
   const resources = (key) => key;
@@ -2286,10 +2313,13 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
 
   // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出内联放弃确认，保存中拒绝关闭。
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
   const Page = componentControl('ProfilesPage', {
     ListSource,
+    PageLoad,
     describeError,
     SETTLE_SPRING: {},
+    windowInsets,
     qrScanSupported: () => true,
     $r: resources,
     appAppearance: testAppearance,

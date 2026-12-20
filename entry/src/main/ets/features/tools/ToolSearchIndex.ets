@@ -37,6 +37,11 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       keywords: ['信任的 Wi-Fi', '信任WiFi', '按需运行', 'trusted wifi', 'on demand']
     },
     {
+      id: 'notification_speed', title: $r('app.string.run_speed'), section: $r('app.string.tools_run'),
+      route: ToolRoute.Run, icon: $r('sys.symbol.play_circle'),
+      keywords: ['网速', '实时速率', '上传', '下载', '上行', '下行', '通知栏', '实况窗', 'speed', 'upload', 'download']
+    },
+    {
       id: 'live_window', title: $r('app.string.tools_search_item_live_window'), section: $r('app.string.tools_run'),
       route: ToolRoute.Run, icon: $r('sys.symbol.play_circle'),
       keywords: ['实况窗', '通知栏', 'live window', 'notification']
@@ -80,6 +85,12 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       id: 'theme_glass', title: $r('app.string.tools_search_item_glass'), section: $r('app.string.tools_theme'),
       route: ToolRoute.Theme, icon: $r('sys.symbol.paintpalette'),
       keywords: ['沉浸光感', '导航栏', '悬浮', '材质', 'glass', 'floating bar']
+    },
+    {
+      id: 'theme_app_icon', title: $r('app.string.tools_search_item_app_icon'), section: $r('app.string.tools_theme'),
+      route: ToolRoute.Theme, icon: $r('sys.symbol.paintpalette'),
+      keywords: ['应用图标', '桌面图标', '换图标', '背景颜色', '图标背景', '色板', '原配', '跟随主题', '自选', '默认', '羊毛毡', '立体剪纸', '金边珐琅', '极简扁平', '像素风', '鬼脸版', '搞怪',
+        'app icon', 'launcher icon', 'alternate icon', 'background color', 'palette', 'match theme', 'felt', 'paper', 'enamel', 'flat', 'pixel', 'goofy']
     },
     {
       id: 'added_rules', title: $r('app.string.added_rules_title'), section: $r('app.string.tools_group_rules'),

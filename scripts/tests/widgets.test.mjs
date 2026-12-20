@@ -89,7 +89,7 @@ function dataFixture(formKit = {}) {
     '@kit.ArkData': { preferences: { async getPreferences() {
       return { get: async () => { await state.preferenceGate; return state.preference; } };
     } } },
-    '../client/Controller': controller, '../client/CoreClient': core, '../client/ControllerSocket': { ControllerSocket },
+    '../client/Controller': controller, '../client/CoreClient': core, '../shared/ControllerSocket': { ControllerSocket },
     '../components/Format': format, '../features/home/HomeRunControls': controls,
     '../client/LanAddress': { async lanNetwork() { return { address: state.address, bearer: state.bearer }; } },
     '../shared/profiles/Store': { ...profiles, async readListAsync() {
@@ -110,7 +110,8 @@ test('卡片只用运行事实显示 VPN、仅代理、暂停及待清理状态'
     [{}, 'on'], [{ listenersOpen: false }, 'on'],
     [{ sessionMode: 'proxyOnly', vpnCreated: false, tunAttached: false }, 'proxy'],
     [{ tunAttached: false }, 'failed'], [{ forward: 'preparing' }, 'busy'],
-    [{ forward: 'paused' }, 'paused'], [{ intent: 'stopped', forward: 'failed' }, 'failed']
+    [{ forward: 'paused' }, 'paused'], [{ forward: 'interrupted' }, 'failed'],
+    [{ intent: 'stopped', forward: 'failed' }, 'failed']
   ]) {
     state.status = { ...running, ...changes };
     const data = await snapshot();

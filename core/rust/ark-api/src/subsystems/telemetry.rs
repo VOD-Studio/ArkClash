@@ -1,28 +1,24 @@
-use std::{error::Error, time::Duration};
+use std::time::Duration;
 
 use ark_ctrl::{ApiError, SocketUpgrade, Utf8Bytes};
-use ark_diagnostics::{
-    Action, Feed,
-    crash::{MUNIN_REPORT_LIMIT, MuninReply},
-};
+use ark_diagnostics::{Action, Feed};
 use ark_usage::{BreakdownQuery, BreakdownResponse};
 use axum::{
     Json,
-    body::{Body, Bytes, to_bytes},
+    body::Body,
     extract::{Query, Request, State},
     http::{StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{MethodRouter, get, post},
 };
 use futures_util::stream;
-use http_body_util::LengthLimitError;
 use serde::{Deserialize, Serialize};
 use tokio::{
     task::spawn_blocking,
     time::{MissedTickBehavior, interval},
 };
 
-use super::{ApiResult, Shared, invalid, transport};
+use super::{ApiResult, Shared, invalid};
 
 pub(super) fn feed(feed: Feed) -> MethodRouter<Shared> {
     get(
@@ -40,50 +36,6 @@ pub(super) fn action(action: Action) -> MethodRouter<Shared> {
             .await
             .map(|()| StatusCode::NO_CONTENT)
     })
-}
-
-async fn report_body(request: Request) -> ApiResult<Bytes> {
-    let headers = request.headers();
-    let mut content_types = headers.get_all(header::CONTENT_TYPE).iter();
-    let json = content_types
-        .next()
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<mime::Mime>().ok())
-        .is_some_and(|value| value.essence_str() == "application/json");
-    if !json
-        || content_types.next().is_some()
-        || headers
-            .get_all(header::CONTENT_ENCODING)
-            .iter()
-            .any(|value| !value.is_empty())
-    {
-        return Err(ApiError::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "munin_invalid_content_type",
-        ));
-    }
-    to_bytes(request.into_body(), MUNIN_REPORT_LIMIT)
-        .await
-        .map_err(|error| {
-            if error.source().is_some_and(|e| e.is::<LengthLimitError>()) {
-                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "munin_report_too_large")
-            } else {
-                invalid("munin_invalid_report")
-            }
-        })
-}
-
-pub(super) async fn crash_report(
-    State(s): State<Shared>,
-    request: Request,
-) -> ApiResult<Json<MuninReply>> {
-    let bytes = report_body(request).await?;
-    let view = s.engine.view();
-    let route = (view.status.running && view.status.forward == "running").then(|| transport(&view));
-    s.munin
-        .send(route.as_ref(), bytes, &view.revision_cancel)
-        .await
-        .map(Json)
 }
 
 const INVALID_USAGE: &str = "usage_invalid_request";
@@ -211,33 +163,6 @@ mod tests {
             let error = window(&format!("/usage/breakdown?{raw}").parse().unwrap()).unwrap_err();
             assert_eq!(error.status, StatusCode::BAD_REQUEST);
             assert_eq!(error.message, INVALID_USAGE);
-        }
-    }
-
-    #[tokio::test]
-    async fn report_requires_plain_json_and_preserves_accepted_bytes() {
-        let report = |kind: &'static str, coding: &'static str, len: usize| {
-            axum::http::Request::post("/diagnostics/crash-report")
-                .header(header::CONTENT_TYPE, kind)
-                .header(header::CONTENT_ENCODING, coding)
-                .body(Body::from(vec![b' '; len]))
-                .unwrap()
-        };
-        let json = "application/json; charset=utf-8";
-        let data = report_body(report(json, "", MUNIN_REPORT_LIMIT))
-            .await
-            .unwrap();
-        assert_eq!(data.len(), MUNIN_REPORT_LIMIT);
-        let error = report_body(report(json, "", MUNIN_REPORT_LIMIT + 1))
-            .await
-            .unwrap_err();
-        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(error.message, "munin_report_too_large");
-        for request in [report("text/plain", "", 1), report(json, "gzip", 1)] {
-            assert_eq!(
-                report_body(request).await.unwrap_err().status,
-                StatusCode::UNSUPPORTED_MEDIA_TYPE
-            );
         }
     }
 }

@@ -1,10 +1,8 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
+import { DestinationSearchState, DestinationToolbar } from '../../components/ScrollDestination';
 import { Connection, connection } from '../../client/Connection';
-import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH,
-  HeaderMoreButton, headerMenuCheckMark
-} from '../../components/HeaderMenu';
-import { menuIcon } from '../../components/MenuIcon';
+import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
+import { TieredMenu, TieredOption, TieredRow } from '../../components/TieredMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import {
   HEADER_GAP, PAGE_GUTTER, TAB_HEADER_HEIGHT, TAB_TITLE_LINE_HEIGHT, TAB_TITLE_SIZE
@@ -17,6 +15,9 @@ import { ProxyGroupView } from './ProxyView';
 export struct ProxyToolbar {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require browser: ProxyBrowser;
+  @Param gutter: number = PAGE_GUTTER;
+  private compactSearch: DestinationSearchState = new DestinationSearchState();
+  private wideSearch: DestinationSearchState = new DestinationSearchState();
   @Param active: boolean = true;
   @Param motionEnabled: boolean = false;
   @Param searching: boolean = false;
@@ -25,6 +26,17 @@ export struct ProxyToolbar {
   private densities: ProxyDensity[] = ['loose', 'standard', 'compact'];
   private sorts: ProxySort[] = ['none', 'delay', 'name'];
   private icons: ProxyIconStyle[] = ['filled', 'icon', 'hidden'];
+  private menuSwitch: MenuSwitch = new MenuSwitch();
+
+  aboutToAppear(): void {
+    // 代理页签会常驻，搜索按钮不能覆盖工具二级页登记的清除动作。
+    this.wideSearch.depth = 1;
+  }
+
+  @Computed
+  get search(): DestinationSearchState {
+    return this.gutter === PAGE_GUTTER ? this.compactSearch : this.wideSearch;
+  }
 
   private densityLabel(density: ProxyDensity): ResourceStr {
     switch (density) {
@@ -89,134 +101,93 @@ export struct ProxyToolbar {
     return density === 'compact' ? $r('app.string.proxy_layout_tight') : this.densityLabel(density);
   }
 
-  private hasActions(): boolean {
-    return !this.link.coreReady || this.pinnedGroup() !== '' || this.browser.loadError || this.browser.preferenceError;
-  }
-
-  @Builder
-  private sortMenu() {
-    Menu() {
-      ForEach(this.sorts, (sort: ProxySort) => {
-        MenuItem({
-          content: this.sortLabel(sort),
-          symbolEndIcon: headerMenuCheckMark(this.browser.style.sortType === sort, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.browser.style.sortType === sort)
-          .onClick(() => this.changeSort(sort))
-      }, (sort: ProxySort): string => sort)
+  private styleRows(): TieredRow[] {
+    const style = this.browser.style;
+    const rows: TieredRow[] = [
+      {
+        key: 'sort', label: $r('app.string.proxy_sort'), icon: $r('sys.symbol.sort'),
+        value: this.sortLabel(style.sortType), selected: style.sortType,
+        options: this.sorts.map((sort: ProxySort): TieredOption => ({ key: sort, label: this.sortLabel(sort) }))
+      },
+      {
+        key: 'layout', label: $r('app.string.proxy_menu_layout'), icon: $r('sys.symbol.square_grid_2x2'),
+        value: this.layoutLabel(style.layout), selected: style.layout,
+        options: this.densities.map((density: ProxyDensity): TieredOption =>
+          ({ key: density, label: this.layoutLabel(density) }))
+      },
+      {
+        key: 'size', label: $r('app.string.proxy_menu_size'), icon: $r('sys.symbol.textformat'),
+        value: this.densityLabel(style.cardType), selected: style.cardType,
+        options: this.densities.map((density: ProxyDensity): TieredOption =>
+          ({ key: density, label: this.densityLabel(density) }))
+      },
+      {
+        key: 'icon', label: $r('app.string.proxy_menu_icon_style'), icon: $r('sys.symbol.picture'),
+        value: this.iconLabel(style.iconStyle), selected: style.iconStyle,
+        options: this.icons.map((icon: ProxyIconStyle): TieredOption => ({ key: icon, label: this.iconLabel(icon) }))
+      },
+      {
+        key: 'timeout', label: $r('app.string.proxy_hide_timeout'), icon: $r('sys.symbol.eye_slash'),
+        checked: style.hideTimeoutProxies
+      }
+    ];
+    // 按状态出现的动作单独成组放在最后。
+    let divider = true;
+    if (!this.link.coreReady) {
+      rows.push({ key: 'start', label: $r('app.string.proxy_start_core'), icon: $r('sys.symbol.play'),
+        divider: divider, disabled: !this.active || this.link.coreStarting });
+      divider = false;
     }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-  }
-
-  @Builder
-  private gridMenu() {
-    Menu() {
-      ForEach(this.densities, (density: ProxyDensity) => {
-        MenuItem({
-          content: this.layoutLabel(density),
-          symbolEndIcon: headerMenuCheckMark(this.browser.style.layout === density, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.browser.style.layout === density)
-          .onClick(() => this.changeDensity(density, false))
-      }, (density: ProxyDensity): string => density)
+    if (this.pinnedGroup() !== '') {
+      rows.push({ key: 'unpin', label: $r('app.string.proxy_clear_pin'), icon: $r('sys.symbol.pin'),
+        divider: divider, disabled: !this.active || !(this.browser.online || this.browser.offlineWritable) });
+      divider = false;
     }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-  }
-
-  @Builder
-  private cardMenu() {
-    Menu() {
-      ForEach(this.densities, (density: ProxyDensity) => {
-        MenuItem({
-          content: this.densityLabel(density),
-          symbolEndIcon: headerMenuCheckMark(this.browser.style.cardType === density, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.browser.style.cardType === density)
-          .onClick(() => this.changeDensity(density, true))
-      }, (density: ProxyDensity): string => density)
+    if (this.browser.loadError || this.browser.preferenceError) {
+      rows.push({ key: 'retry', label: $r('app.string.proxy_retry'), icon: $r('sys.symbol.arrow_clockwise'),
+        divider: divider });
     }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+    return rows;
   }
 
-  @Builder
-  private iconMenu() {
-    Menu() {
-      ForEach(this.icons, (icon: ProxyIconStyle) => {
-        MenuItem({
-          content: this.iconLabel(icon),
-          symbolEndIcon: headerMenuCheckMark(this.browser.style.iconStyle === icon, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.browser.style.iconStyle === icon)
-          .onClick(() => this.changeIcon(icon))
-      }, (icon: ProxyIconStyle): string => icon)
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-  }
-
-  // 一级：四个显示样式子菜单和一个开关；按状态出现的动作单独成组放在最后。
-  @Builder
-  private styleMenu() {
-    Menu() {
-      MenuItem({
-        content: $r('app.string.proxy_sort'), labelInfo: this.sortLabel(this.browser.style.sortType),
-        startIcon: menuIcon($r('sys.symbol.sort')), builder: this.sortMenu
-      })
-      MenuItem({
-        content: $r('app.string.proxy_menu_layout'), labelInfo: this.layoutLabel(this.browser.style.layout),
-        startIcon: menuIcon($r('sys.symbol.square_grid_2x2')), builder: this.gridMenu
-      })
-      MenuItem({
-        content: $r('app.string.proxy_menu_size'), labelInfo: this.densityLabel(this.browser.style.cardType),
-        startIcon: menuIcon($r('sys.symbol.textformat')), builder: this.cardMenu
-      })
-      MenuItem({
-        content: $r('app.string.proxy_menu_icon_style'), labelInfo: this.iconLabel(this.browser.style.iconStyle),
-        startIcon: menuIcon($r('sys.symbol.picture')), builder: this.iconMenu
-      })
-      MenuItem({
-        content: $r('app.string.proxy_hide_timeout'), startIcon: menuIcon($r('sys.symbol.eye_slash')),
-        symbolEndIcon: headerMenuCheckMark(this.browser.style.hideTimeoutProxies, this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.browser.style.hideTimeoutProxies)
-        .onClick(() => this.toggleTimeout())
-      if (this.hasActions()) {
-        MenuItemGroup() {
-          if (!this.link.coreReady) {
-            MenuItem({ content: $r('app.string.proxy_start_core'), startIcon: menuIcon($r('sys.symbol.play')) })
-              .enabled(this.active && !this.link.coreStarting)
-              .onClick(() => this.browser.startCore())
-          }
-          if (this.pinnedGroup() !== '') {
-            MenuItem({ content: $r('app.string.proxy_clear_pin'), startIcon: menuIcon($r('sys.symbol.pin')) })
-              .enabled(this.active && (this.browser.online || this.browser.offlineWritable))
-              .onClick(() => this.browser.clearPin(this.pinnedGroup()))
-          }
-          if (this.browser.loadError || this.browser.preferenceError) {
-            MenuItem({ content: $r('app.string.proxy_retry'), startIcon: menuIcon($r('sys.symbol.arrow_clockwise')) })
-              .onClick((): void => {
-                if (this.browser.preferenceError) {
-                  this.browser.retryPreferences();
-                }
-                if (this.browser.loadError) {
-                  this.browser.refresh();
-                }
-              })
-          }
-        }
+  private onStyleRow(key: string): void {
+    if (key === 'timeout') {
+      this.toggleTimeout();
+    } else if (key === 'start') {
+      this.browser.startCore();
+    } else if (key === 'unpin') {
+      this.browser.clearPin(this.pinnedGroup());
+    } else if (key === 'retry') {
+      if (this.browser.preferenceError) {
+        this.browser.retryPreferences();
+      }
+      if (this.browser.loadError) {
+        this.browser.refresh();
       }
     }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
+  }
+
+  private onStyleOption(row: string, option: string): void {
+    if (row === 'sort') {
+      this.changeSort(option as ProxySort);
+    } else if (row === 'layout') {
+      this.changeDensity(option as ProxyDensity, false);
+    } else if (row === 'size') {
+      this.changeDensity(option as ProxyDensity, true);
+    } else if (row === 'icon') {
+      this.changeIcon(option as ProxyIconStyle);
+    }
+  }
+
+  @Builder
+  private styleMenu() {
+    TieredMenu({
+      rows: this.styleRows(),
+      motionEnabled: this.motionEnabled,
+      onRow: (key: string): void => this.onStyleRow(key),
+      onOption: (row: string, option: string): void => this.onStyleOption(row, option),
+      onClose: (): void => this.menuSwitch.close()
+    })
   }
 
   @Builder
@@ -231,41 +202,47 @@ export struct ProxyToolbar {
       .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 
-  private matchCount(): number {
-    if (this.browser.query.trim() === '') {
-      return -1;
-    }
-    let count = 0;
-    this.browser.groups.forEach((group: ProxyGroupView): void => { count += group.nodes.length; });
-    return count;
+  @Builder
+  private searchHeader() {
+    HeaderSearch({
+      dest: this.search,
+      trailingGap: HEADER_GAP,
+      title: (): void => this.titleText(),
+      open: this.searching,
+      query: this.browser.query,
+      placeholder: $r('app.string.proxy_search'),
+      searchLabel: $r('app.string.proxy_search'),
+      clearLabel: $r('app.string.header_search_clear'),
+      closeLabel: $r('app.string.header_search_close'),
+      motionEnabled: this.motionEnabled,
+      onOpen: (): void => this.onSearch(true),
+      onClose: (): void => this.onSearch(false),
+      onQuery: (query: string): void => this.browser.setQuery(query)
+    })
+  }
+
+  @Builder
+  private moreAction() {
+    HeaderMoreButton({
+      menu: (): void => this.styleMenu(),
+      label: $r('app.string.proxy_style'),
+      motionEnabled: this.motionEnabled,
+      menuSwitch: this.menuSwitch,
+      bareMenu: true
+    })
   }
 
   build() {
-    Row({ space: HEADER_GAP }) {
-      // 搜索圆键原地向左伸展成搜索框，盖住标题；标题栏高度和下面的列表都不动。
-      HeaderSearch({
-        title: (): void => this.titleText(),
-        open: this.searching,
-        query: this.browser.query,
-        placeholder: $r('app.string.proxy_search'),
-        searchLabel: $r('app.string.proxy_search'),
-        clearLabel: $r('app.string.header_search_clear'),
-        closeLabel: $r('app.string.header_search_close'),
-        matchCount: this.matchCount(),
-        motionEnabled: this.motionEnabled,
-        onOpen: (): void => this.onSearch(true),
-        onClose: (): void => this.onSearch(false),
-        onQuery: (query: string): void => this.browser.setQuery(query)
-      })
-        .layoutWeight(1)
-      HeaderMoreButton({
-        menu: (): void => this.styleMenu(),
-        label: $r('app.string.proxy_style'),
-        motionEnabled: this.motionEnabled
+    Row() {
+      DestinationToolbar({
+        heading: (): void => this.searchHeader(),
+        actions: (): void => this.moreAction(),
+        search: this.search, leadingPadding: 0, trailingPadding: 0,
+        motionEnabled: this.active && this.motionEnabled
       })
     }
     .width('100%')
     .height(TAB_HEADER_HEIGHT)
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
+    .padding({ left: this.gutter, right: this.gutter })
   }
 }

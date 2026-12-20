@@ -901,6 +901,14 @@
       "value": "Node shown after connecting"
     },
     {
+      "name": "dash_core_starting",
+      "value": "Starting core"
+    },
+    {
+      "name": "dash_loading_node",
+      "value": "Loading node"
+    },
+    {
       "name": "err_http",
       "value": "The server returned %s"
     },
@@ -1737,6 +1745,10 @@
       "value": "VPN cleanup is unconfirmed. Retry stopping."
     },
     {
+      "name": "dash_vpn_interrupted",
+      "value": "VPN connection interrupted. Stop and reconnect."
+    },
+    {
       "name": "proxy_node_not_addressable",
       "value": "This duplicate name cannot be selected individually"
     },
@@ -2239,10 +2251,6 @@
     {
       "name": "diagnostics_paused",
       "value": "Auto-follow paused"
-    },
-    {
-      "name": "diagnostics_gap",
-      "value": "%d interruptions · %d merged events · %d evicted records"
     },
     {
       "name": "diagnostics_details",
@@ -5333,10 +5341,6 @@
       "value": "Runtime config"
     },
     {
-      "name": "profile_preview_loading",
-      "value": "Building runtime configuration…"
-    },
-    {
       "name": "profile_preview_host_unavailable",
       "value": "Proxy host is not ready. Start the core to build the runtime configuration."
     },
@@ -5641,6 +5645,18 @@
       "value": "Connect on launch"
     },
     {
+      "name": "run_speed",
+      "value": "Live speed in notifications"
+    },
+    {
+      "name": "run_speed_hint",
+      "value": "Update upload and download speeds every second while the screen is on. Uses the Download Live View when active."
+    },
+    {
+      "name": "run_speed_permission",
+      "value": "Allow notifications to show live speeds"
+    },
+    {
       "name": "run_proxy_alert",
       "value": "Proxy alerts"
     },
@@ -5802,7 +5818,7 @@
     },
     {
       "name": "run_permission_notification_hint",
-      "value": "For proxy alerts and progress notifications"
+      "value": "For live speeds, proxy alerts, and download progress"
     },
     {
       "name": "run_permission_location",
@@ -6035,14 +6051,6 @@
     {
       "name": "proxy_rule_switched",
       "value": "Switched to rule mode"
-    },
-    {
-      "name": "proxy_offline_title",
-      "value": "Not connected"
-    },
-    {
-      "name": "proxy_offline_hint",
-      "value": "Saved now, applied on connect"
     },
     {
       "name": "proxy_no_profile_hint",
@@ -7877,12 +7885,76 @@
       "value": "Cloud backup found"
     },
     {
+      "name": "backup_cloud_found_title",
+      "value": "Cloud backup found"
+    },
+    {
+      "name": "backup_cloud_checking",
+      "value": "Checking Cloud Space…"
+    },
+    {
+      "name": "backup_cloud_check",
+      "value": "Check"
+    },
+    {
       "name": "backup_cloud_sync_now",
       "value": "Sync now"
     },
     {
       "name": "backup_cloud_restore",
       "value": "Restore from Cloud Space"
+    },
+    {
+      "name": "backup_cloud_restore_now",
+      "value": "Restore now"
+    },
+    {
+      "name": "backup_cloud_restoring",
+      "value": "Restoring…"
+    },
+    {
+      "name": "backup_cloud_archive_label",
+      "value": "Huawei Cloud Space archive"
+    },
+    {
+      "name": "backup_cloud_archive_updated",
+      "value": "Backed up %s"
+    },
+    {
+      "name": "backup_cloud_location_cloud",
+      "value": "Cloud"
+    },
+    {
+      "name": "backup_cloud_location_cached",
+      "value": "Cached"
+    },
+    {
+      "name": "backup_cloud_prompt_title",
+      "value": "Cloud Space backup found"
+    },
+    {
+      "name": "backup_cloud_prompt_subtitle",
+      "value": "A previous Huawei Cloud Space backup is ready to restore"
+    },
+    {
+      "name": "backup_cloud_prompt_later",
+      "value": "Not now"
+    },
+    {
+      "name": "backup_cloud_overwrite_title",
+      "value": "Overwrite cloud backup"
+    },
+    {
+      "name": "backup_cloud_overwrite_hint",
+      "value": "A cloud backup already exists. Syncing now will replace it with local data."
+    },
+    {
+      "name": "backup_cloud_overwrite_detail",
+      "value": "Cloud backup from %1$s · %2$s"
+    },
+    {
+      "name": "backup_cloud_overwrite_confirm",
+      "value": "Overwrite"
     },
     {
       "name": "backup_cloud_open_failed",
@@ -8184,38 +8256,7 @@
       "name": "about_oss_components",
       "value": "Open-source libraries"
     },
-    {
-      "name": "about_crash_toggle",
-      "value": "Automatically Send Crash Reports"
-    },
-    {
-      "name": "about_crash_summary",
-      "value": "Help diagnose crashes and freezes"
-    },
-    {
-      "name": "about_crash_consent",
-      "value": "Send crash reports?"
-    },
-    {
-      "name": "about_crash_consent_hint",
-      "value": "Reports cover crashes and freezes that occur after you turn this on."
-    },
-    {
-      "name": "about_crash_payload",
-      "value": "Munin receives details such as the time and type of failure, app and system versions, and stack frames."
-    },
-    {
-      "name": "about_crash_privacy",
-      "value": "Subscriptions, proxy details, and raw logs stay on this device. Turning this off deletes unsent reports."
-    },
-    {
-      "name": "about_crash_allow",
-      "value": "Agree and Turn On"
-    },
-    {
-      "name": "about_crash_save_failed",
-      "value": "Couldn’t save your crash reporting preference. Try again."
-    },
+
     {
       "name": "about_disclaimer",
       "value": "Disclaimer"
@@ -8475,6 +8516,254 @@
     {
       "name": "profile_detail_kind_rule",
       "value": "Rule"
+    },
+    {
+      "name": "theme_app_icon",
+      "value": "App Icon"
+    },
+    {
+      "name": "theme_app_icon_subtitle",
+      "value": "Mix and match icon styles and background colors"
+    },
+    {
+      "name": "theme_app_icon_style_section",
+      "value": "Icon style"
+    },
+    {
+      "name": "theme_app_icon_bg_section",
+      "value": "Background color"
+    },
+    {
+      "name": "theme_app_icon_bg_original",
+      "value": "Original"
+    },
+    {
+      "name": "theme_app_icon_bg_original_full",
+      "value": "Original background"
+    },
+    {
+      "name": "theme_app_icon_mode_original",
+      "value": "Original"
+    },
+    {
+      "name": "theme_app_icon_mode_theme",
+      "value": "Theme"
+    },
+    {
+      "name": "theme_app_icon_mode_custom",
+      "value": "Custom"
+    },
+    {
+      "name": "theme_app_icon_mode_original_hint",
+      "value": "Keep each style's signature background and texture"
+    },
+    {
+      "name": "theme_app_icon_mode_theme_hint",
+      "value": "Syncs with accent color, color style, and dark mode"
+    },
+    {
+      "name": "theme_app_icon_mode_theme_matched",
+      "value": "Matched: %s"
+    },
+    {
+      "name": "theme_app_icon_group_classic",
+      "value": "Classic"
+    },
+    {
+      "name": "theme_app_icon_group_mist",
+      "value": "Mist"
+    },
+    {
+      "name": "theme_app_icon_group_night",
+      "value": "Night"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_01",
+      "value": "Classic Blue"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_02",
+      "value": "Lagoon Teal"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_03",
+      "value": "Turquoise"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_04",
+      "value": "Iris Purple"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_05",
+      "value": "Rose Pink"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_06",
+      "value": "Coral Red"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_07",
+      "value": "Amber"
+    },
+    {
+      "name": "theme_app_icon_bg_classic_08",
+      "value": "Graphite"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_01",
+      "value": "Sky Blue"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_02",
+      "value": "Mint Teal"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_03",
+      "value": "Sage Green"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_04",
+      "value": "Lilac"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_05",
+      "value": "Sakura Pink"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_06",
+      "value": "Peach"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_07",
+      "value": "Cream Yellow"
+    },
+    {
+      "name": "theme_app_icon_bg_mist_08",
+      "value": "Dusty Blue"
+    },
+    {
+      "name": "theme_app_icon_bg_night_01",
+      "value": "Deep Sea"
+    },
+    {
+      "name": "theme_app_icon_bg_night_02",
+      "value": "Abyss Teal"
+    },
+    {
+      "name": "theme_app_icon_bg_night_03",
+      "value": "Pine Dark"
+    },
+    {
+      "name": "theme_app_icon_bg_night_04",
+      "value": "Nebula Purple"
+    },
+    {
+      "name": "theme_app_icon_bg_night_05",
+      "value": "Mulberry"
+    },
+    {
+      "name": "theme_app_icon_bg_night_06",
+      "value": "Wine Red"
+    },
+    {
+      "name": "theme_app_icon_bg_night_07",
+      "value": "Chestnut"
+    },
+    {
+      "name": "theme_app_icon_bg_night_08",
+      "value": "Midnight"
+    },
+    {
+      "name": "theme_app_icon_active",
+      "value": "Active"
+    },
+    {
+      "name": "theme_app_icon_applying",
+      "value": "Applying…"
+    },
+    {
+      "name": "theme_app_icon_switched",
+      "value": "App icon switched to %s"
+    },
+    {
+      "name": "theme_app_icon_unsupported",
+      "value": "App icon switching is unavailable in this environment"
+    },
+    {
+      "name": "theme_app_icon_theme_conflict",
+      "value": "Could not switch icon: overridden by a custom theme or app clone"
+    },
+    {
+      "name": "theme_app_icon_failed",
+      "value": "Could not switch app icon. Try again later."
+    },
+    {
+      "name": "theme_app_icon_default",
+      "value": "Default"
+    },
+    {
+      "name": "theme_app_icon_default_desc",
+      "value": "Classic glossy finish"
+    },
+    {
+      "name": "theme_app_icon_felt",
+      "value": "Felt"
+    },
+    {
+      "name": "theme_app_icon_felt_desc",
+      "value": "Soft needle-felted wool"
+    },
+    {
+      "name": "theme_app_icon_paper",
+      "value": "Paper Cut"
+    },
+    {
+      "name": "theme_app_icon_paper_desc",
+      "value": "Layered paper relief"
+    },
+    {
+      "name": "theme_app_icon_enamel",
+      "value": "Enamel"
+    },
+    {
+      "name": "theme_app_icon_enamel_desc",
+      "value": "Gilded enamel badge"
+    },
+    {
+      "name": "theme_app_icon_flat",
+      "value": "Flat"
+    },
+    {
+      "name": "theme_app_icon_flat_desc",
+      "value": "Clean modern geometry"
+    },
+    {
+      "name": "theme_app_icon_pixel",
+      "value": "Pixel"
+    },
+    {
+      "name": "theme_app_icon_pixel_desc",
+      "value": "Retro 8-bit sprites"
+    },
+    {
+      "name": "theme_app_icon_goofy",
+      "value": "Goofy"
+    },
+    {
+      "name": "theme_app_icon_goofy_desc",
+      "value": "Playful cheeky edition"
+    },
+    {
+      "name": "tools_search_item_app_icon",
+      "value": "App Icon"
+    },
+    {
+      "name": "page_loading",
+      "value": "Loading"
+    },
+    {
+      "name": "page_loading_slow",
+      "value": "Still loading. The core is slow to respond"
     }
   ]
 }
