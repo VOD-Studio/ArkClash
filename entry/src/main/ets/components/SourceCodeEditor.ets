@@ -17,13 +17,12 @@ import { appearanceHex } from './AppearancePalette';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
 import { formatBytes } from './Format';
-import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, headerMenuCheckMark, headerMenuOptions
-} from './HeaderMenu';
-import { menuIcon } from './MenuIcon';
+import { MenuSwitch, headerMenuOptions } from './HeaderMenu';
+import { uiResourceText } from './ResourceText';
 import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from './SheetParts';
 import { SourceCodeWebView, SourceCodeWebViewController } from './SourceCodeWebView';
 import { SymbolIcon } from './SymbolIcon';
+import { TieredMenu, TieredOption, TieredRow } from './TieredMenu';
 import { PAGE_GUTTER } from './Theme';
 import { activeSectionForLine, extractYamlSections, utf8ByteLength, YamlSection } from './YamlSourceModel';
 import {
@@ -38,12 +37,96 @@ const SEARCH_DEBOUNCE_MS = 140;
 
 let editorSearchSeq = 0;
 
-interface EditorToolbarBtn {
+export interface SourceEditorExtraAction {
+  key: string;
   icon: Resource;
   label: Resource;
-  available: boolean;
-  active?: boolean;
-  invoke: () => void;
+  available?: boolean;
+}
+
+/**
+ * 编辑器工具条内嵌圆形按钮（36vp）：
+ * 不挂 systemMaterial，不切 .enabled(false/true)，独立按 @Param 局部刷新，
+ * 避免 API 26 沉浸材质按钮初始化置灰残留以及点击邻钮时闪烁。
+ */
+@ComponentV2
+struct EditorToolButton {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require icon: Resource;
+  @Param @Require label: Resource;
+  @Param available: boolean = true;
+  @Param active: boolean = false;
+  @Param motionEnabled: boolean = true;
+  @Event onPress: () => void = (): void => {};
+
+  build() {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      SymbolIcon({
+        symbol: this.icon,
+        iconSize: 18,
+        iconColor: this.active ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+      })
+        .opacity(this.available ? 1 : 0.32)
+    }
+    .width(36)
+    .height(36)
+    .padding(0)
+    .borderRadius(18)
+    .backgroundColor(this.active ? this.appStyle.palette.brandSoft : Color.Transparent)
+    .stateEffect(this.available)
+    .hitTestBehavior(this.available ? HitTestMode.Default : HitTestMode.None)
+    .clickEffect(pressEffect(this.motionEnabled && this.available))
+    .accessibilityText(uiResourceText(this.getUIContext(), this.label))
+    .onClick((): void => {
+      if (this.available) {
+        this.onPress();
+      }
+    })
+  }
+}
+
+@Builder
+function emptyEditorMenu() {}
+
+/** 编辑器工具条内嵌「更多」菜单按钮：与 EditorToolButton 同风格、无 systemMaterial 闪烁。 */
+@ComponentV2
+struct EditorMoreButton {
+  @BuilderParam menu: () => void = emptyEditorMenu;
+  @Param @Require menuSwitch: MenuSwitch;
+  @Param available: boolean = true;
+  @Param motionEnabled: boolean = true;
+  @Local private menuOpen: boolean = false;
+
+  build() {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Stack() {
+        AppGlyph({ name: 'more', iconSize: 18 })
+          .opacity(this.available ? 1 : 0.32)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
+    }
+    .width(36)
+    .height(36)
+    .padding(0)
+    .borderRadius(18)
+    .clip(true)
+    .backgroundColor(Color.Transparent)
+    .stateEffect(this.available)
+    .hitTestBehavior(this.available ? HitTestMode.Default : HitTestMode.None)
+    .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.action_more')))
+    .onClick((): void => {
+      if (this.available) {
+        this.menuSwitch.shown = true;
+      }
+    })
+    .bindMenu(this.menuSwitch.shown, this.menu, headerMenuOptions(this.motionEnabled, {
+      bare: true,
+      onOpenChange: (open: boolean): void => { this.menuOpen = open; },
+      onDisappear: (): void => { this.menuSwitch.shown = false; }
+    }))
+  }
 }
 
 interface SourceCodeEditorHost {
@@ -101,9 +184,13 @@ export struct SourceCodeEditor {
   @Param editorEnabled: boolean = true;
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
+  @Param showMeta: boolean = true;
+  @Param extraActions: SourceEditorExtraAction[] = [];
   @Param controller: SourceCodeEditorController | undefined = undefined;
   @Event onDirtyChange: (dirty: boolean) => void = (_dirty: boolean): void => {};
   @Event onReadyChange: (ready: boolean) => void = (_ready: boolean): void => {};
+  @Event onExtraAction: (key: string) => void = (_key: string): void => {};
+  @Event onMetaChange: (lines: number, bytes: number) => void = (_lines: number, _bytes: number): void => {};
 
   @Local private useEmbedded: boolean = false;
   @Local private embeddedWant: Want | undefined = undefined;
@@ -123,6 +210,7 @@ export struct SourceCodeEditor {
   @Local private showLineNumbers: boolean = true;
 
   @Local private searchOpen: boolean = false;
+  private readonly editorMenu: MenuSwitch = new MenuSwitch();
   @Local private replaceOpen: boolean = false;
   @Local private searchQuery: string = '';
   @Local private appliedQuery: string = '';
@@ -174,6 +262,7 @@ export struct SourceCodeEditor {
   private seedInitialMeta(text: string): void {
     this.byteSize = utf8ByteLength(text);
     this.lineCount = text === '' ? 0 : text.split('\n').length;
+    this.onMetaChange(this.lineCount, this.byteSize);
     if (this.language === 'yaml') {
       this.sections = extractYamlSections(text);
       this.activeSectionIndex = this.sections.length > 0 && this.sections[0].lineIndex === 0 ? 0 : -1;
@@ -383,6 +472,7 @@ export struct SourceCodeEditor {
     if (!this.mounted) { return; }
     this.lineCount = lines;
     this.byteSize = bytes;
+    this.onMetaChange(lines, bytes);
     if (this.language === 'yaml') {
       try {
         const parsed = JSON.parse(sectionsJson) as YamlSection[];
@@ -696,139 +786,160 @@ export struct SourceCodeEditor {
     return `${this.matchCurrent + 1}/${this.matchTotal}${suffix}`;
   }
 
-  @Builder
-  ToolBtn($$: EditorToolbarBtn) {
-    Button({ type: ButtonType.Circle }) {
-      SymbolIcon({
-        symbol: $$.icon,
-        iconSize: 18,
-        iconColor: $$.active === true ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
-      })
+  private editorFontOptions(): TieredOption[] {
+    return [
+      { key: '0', label: $r('app.string.script_font_standard') },
+      { key: '1', label: $r('app.string.script_font_large') },
+      { key: '2', label: $r('app.string.script_font_extra_large') }
+    ];
+  }
+
+  private editorMenuRows(): TieredRow[] {
+    const rows: TieredRow[] = [];
+    if (this.language !== 'rules') {
+      rows.push({ key: 'complete', label: $r('app.string.script_complete'), icon: $r('sys.symbol.list_bullet') });
     }
-    .width(36)
-    .height(36)
-    .padding(0)
-    .borderRadius(18)
-    .buttonStyle(ButtonStyleMode.NORMAL)
-    .systemMaterial(this.appStyle.headerMaterial())
-    .backgroundColor($$.active === true ?
-      this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
-    .accessibilityText($$.label)
-    .enabled($$.available)
-    .onClick((): void => $$.invoke())
+    const fontOptions = this.editorFontOptions();
+    rows.push(
+      { key: 'selectAll', label: $r('app.string.added_rules_select_all'), icon: $r('sys.symbol.checkmark_circle') },
+      { key: 'copySel', label: $r('app.string.script_copy_selection'), icon: $r('sys.symbol.rectangle_on_rectangle') },
+      { key: 'copyAll', label: $r('app.string.yaml_copy_all'), icon: $r('sys.symbol.rectangle_on_rectangle') },
+      { key: 'wrap', label: $r('app.string.script_editor_wrap'), icon: $r('sys.symbol.doc_text'), checked: this.wrapLines },
+      {
+        key: 'numbers', label: $r('app.string.source_viewer_line_numbers'), icon: $r('sys.symbol.list_bullet'),
+        checked: this.showLineNumbers
+      },
+      {
+        key: 'font', label: $r('app.string.script_editor_font'), icon: $r('sys.symbol.textformat'),
+        value: fontOptions[this.fontIndex]?.label ?? $r('app.string.script_font_standard'),
+        selected: `${this.fontIndex}`, divider: true, options: fontOptions
+      }
+    );
+    return rows;
+  }
+
+  private onEditorMenuRow(key: string): void {
+    if (key === 'complete') {
+      this.command('complete');
+    } else if (key === 'selectAll') {
+      this.command('selectAll');
+    } else if (key === 'copySel') {
+      this.copyText(false);
+    } else if (key === 'copyAll') {
+      this.copyText(true);
+    } else if (key === 'wrap') {
+      this.wrapLines = !this.wrapLines;
+      this.savePreferences();
+    } else if (key === 'numbers') {
+      this.showLineNumbers = !this.showLineNumbers;
+      this.savePreferences();
+    }
+  }
+
+  private onEditorMenuOption(row: string, option: string): void {
+    if (row !== 'font') { return; }
+    const next = Number(option);
+    if (Number.isInteger(next) && next >= 0 && next < 3 && next !== this.fontIndex) {
+      this.fontIndex = next;
+      this.savePreferences();
+    }
   }
 
   @Builder
   EditorMenu() {
-    Menu() {
-      if (this.language !== 'rules') {
-        MenuItem({ content: $r('app.string.script_complete'), startIcon: menuIcon($r('sys.symbol.list_bullet')) })
-          .onClick((): void => this.command('complete'))
-      }
-      MenuItem({ content: $r('app.string.added_rules_select_all'), startIcon: menuIcon($r('sys.symbol.checkmark_circle')) })
-        .onClick((): void => this.command('selectAll'))
-      MenuItem({ content: $r('app.string.script_copy_selection'), startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')) })
-        .onClick((): void => { this.copyText(false); })
-      MenuItem({ content: $r('app.string.yaml_copy_all'), startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')) })
-        .onClick((): void => { this.copyText(true); })
-      MenuItem({
-        content: $r('app.string.script_editor_wrap'),
-        startIcon: menuIcon($r('sys.symbol.doc_text')),
-        symbolEndIcon: headerMenuCheckMark(this.wrapLines, this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.wrapLines)
-        .onClick((): void => { this.wrapLines = !this.wrapLines; this.savePreferences(); })
-      MenuItem({
-        content: $r('app.string.source_viewer_line_numbers'),
-        startIcon: menuIcon($r('sys.symbol.list_bullet')),
-        symbolEndIcon: headerMenuCheckMark(this.showLineNumbers, this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.showLineNumbers)
-        .onClick((): void => { this.showLineNumbers = !this.showLineNumbers; this.savePreferences(); })
-      MenuItemGroup({ header: $r('app.string.script_editor_font') }) {
-        MenuItem({
-          content: $r('app.string.script_font_standard'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 0, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 0)
-          .onClick((): void => { this.fontIndex = 0; this.savePreferences(); })
-        MenuItem({
-          content: $r('app.string.script_font_large'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 1, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 1)
-          .onClick((): void => { this.fontIndex = 1; this.savePreferences(); })
-        MenuItem({
-          content: $r('app.string.script_font_extra_large'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 2, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 2)
-          .onClick((): void => { this.fontIndex = 2; this.savePreferences(); })
-      }
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+    TieredMenu({
+      rows: this.editorMenuRows(),
+      motionEnabled: !this.reduceMotion,
+      onRow: (key: string): void => this.onEditorMenuRow(key),
+      onOption: (row: string, option: string): void => this.onEditorMenuOption(row, option),
+      onClose: (): void => this.editorMenu.close()
+    })
   }
 
   @Builder
   ActionBar() {
-    Row({ space: 6 }) {
-      this.ToolBtn({
-        icon: $r('sys.symbol.undo'),
-        label: $r('app.string.script_undo'),
-        available: this.ready && this.undoEnabled && this.editorEnabled,
-        invoke: (): void => this.command('undo')
-      })
-      this.ToolBtn({
-        icon: $r('sys.symbol.redo'),
-        label: $r('app.string.script_redo'),
-        available: this.ready && this.redoEnabled && this.editorEnabled,
-        invoke: (): void => this.command('redo')
-      })
-      if (this.language !== 'rules') {
-        this.ToolBtn({
-          icon: $r('sys.symbol.list_bullet'),
-          label: $r('app.string.script_complete'),
+    Row() {
+      Row({ space: 4 }) {
+        EditorToolButton({
+          icon: $r('sys.symbol.undo'),
+          label: $r('app.string.script_undo'),
+          available: this.ready && this.undoEnabled && this.editorEnabled,
+          motionEnabled: !this.reduceMotion,
+          onPress: (): void => this.command('undo')
+        })
+        EditorToolButton({
+          icon: $r('sys.symbol.redo'),
+          label: $r('app.string.script_redo'),
+          available: this.ready && this.redoEnabled && this.editorEnabled,
+          motionEnabled: !this.reduceMotion,
+          onPress: (): void => this.command('redo')
+        })
+        if (this.language !== 'rules') {
+          EditorToolButton({
+            icon: $r('sys.symbol.list_bullet'),
+            label: $r('app.string.script_complete'),
+            available: this.ready && this.editorEnabled,
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => this.command('complete')
+          })
+        }
+
+        if (this.extraActions.length > 0) {
+          Row()
+            .width(0.5)
+            .height(18)
+            .backgroundColor(this.appStyle.palette.divider)
+            .margin({ left: 4, right: 4 })
+          ForEach(this.extraActions, (action: SourceEditorExtraAction) => {
+            EditorToolButton({
+              icon: action.icon,
+              label: action.label,
+              available: this.editorEnabled && action.available !== false,
+              motionEnabled: !this.reduceMotion,
+              onPress: (): void => this.onExtraAction(action.key)
+            })
+          }, (action: SourceEditorExtraAction): string => action.key)
+        }
+
+        if (this.showMeta) {
+          Text($r('app.string.source_viewer_meta', `${this.lineCount}`, formatBytes(this.byteSize)))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .fontFeature('"tnum" on')
+            .fontColor($r('sys.color.font_secondary'))
+            .textAlign(TextAlign.Center)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        } else {
+          Blank().layoutWeight(1)
+        }
+
+        EditorToolButton({
+          icon: $r('sys.symbol.magnifyingglass'),
+          label: $r('app.string.source_viewer_search_action'),
           available: this.ready && this.editorEnabled,
-          invoke: (): void => this.command('complete')
+          active: this.searchOpen,
+          motionEnabled: !this.reduceMotion,
+          onPress: (): void => this.toggleSearch()
+        })
+
+        EditorMoreButton({
+          menu: (): void => this.EditorMenu(),
+          menuSwitch: this.editorMenu,
+          available: this.ready && this.editorEnabled,
+          motionEnabled: !this.reduceMotion
         })
       }
-
-      Text($r('app.string.source_viewer_meta', `${this.lineCount}`, formatBytes(this.byteSize)))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(12)
-        .fontFeature('"tnum" on')
-        .fontColor($r('sys.color.font_secondary'))
-        .textAlign(TextAlign.Center)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-
-      this.ToolBtn({
-        icon: $r('sys.symbol.magnifyingglass'),
-        label: $r('app.string.source_viewer_search_action'),
-        available: this.ready && this.editorEnabled,
-        active: this.searchOpen,
-        invoke: (): void => this.toggleSearch()
-      })
-
-      Button({ type: ButtonType.Circle }) {
-        AppGlyph({ name: 'more', iconSize: 18 })
-      }
-      .width(36)
-      .height(36)
-      .padding(0)
-      .borderRadius(18)
-      .buttonStyle(ButtonStyleMode.NORMAL)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .backgroundColor($r('sys.color.comp_background_tertiary'))
-      .accessibilityText($r('app.string.action_more'))
-      .enabled(this.ready && this.editorEnabled)
-      .bindMenu((): void => this.EditorMenu(), headerMenuOptions(!this.reduceMotion))
+      .width('100%')
+      .height(44)
+      .padding({ left: 6, right: 6 })
+      .borderRadius(16)
+      .backgroundColor(this.appStyle.palette.cardBackground)
+      .border({ width: 0.5, color: this.appStyle.palette.divider })
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 8 })
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
   }
 
   @Builder
@@ -991,38 +1102,47 @@ export struct SourceCodeEditor {
 
   @Builder
   OutlineBar() {
-    List({ space: 6, scroller: this.outlineScroller }) {
-      ForEach(this.sections, (section: YamlSection, index: number) => {
-        ListItem() {
-          Button({ type: ButtonType.Capsule, stateEffect: true }) {
-            Text(section.key)
-              .fontFamily('monospace')
-              .fontSize(12)
-              .fontWeight(600)
-              .fontColor(this.activeSectionIndex === index ?
-                this.appStyle.palette.onBrand : $r('sys.color.font_secondary'))
-              .maxLines(1)
+    Row() {
+      List({ space: 6, scroller: this.outlineScroller }) {
+        ForEach(this.sections, (section: YamlSection, index: number) => {
+          ListItem() {
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Text(section.key)
+                .fontFamily('monospace')
+                .fontSize(12)
+                .fontWeight(600)
+                .fontColor(this.activeSectionIndex === index ?
+                  this.appStyle.palette.onBrand : $r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+            .height(30)
+            .padding({ left: 11, right: 11 })
+            .backgroundColor(this.activeSectionIndex === index ?
+              this.appStyle.palette.brand : this.appStyle.palette.cardBackground)
+            .clickEffect(pressEffect(!this.reduceMotion && this.ready))
+            .opacity(this.ready ? 1 : 0.45)
+            .stateEffect(this.ready)
+            .hitTestBehavior(this.ready ? HitTestMode.Default : HitTestMode.None)
+            .onClick((): void => {
+              if (this.ready) {
+                this.jumpToSection(index);
+              }
+            })
           }
-          .height(30)
-          .padding({ left: 11, right: 11 })
-          .backgroundColor(this.activeSectionIndex === index ?
-            this.appStyle.palette.brand : this.appStyle.palette.cardBackground)
-          .clickEffect(pressEffect(!this.reduceMotion))
-          .enabled(this.ready)
-          .onClick((): void => { this.jumpToSection(index); })
-        }
-      }, (section: YamlSection, index: number): string => `${index}:${section.key}`)
+        }, (section: YamlSection, index: number): string => `${index}:${section.key}`)
+      }
+      .listDirection(Axis.Horizontal)
+      .scrollBar(BarState.Off)
+      .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(16) })
+      .width('100%')
+      .height(32)
+      .onAppear((): void => { this.outlineAppeared = true; })
+      .onDisAppear((): void => { this.outlineAppeared = false; })
     }
-    .listDirection(Axis.Horizontal)
-    .scrollBar(BarState.Off)
-    .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(20) })
-    .contentStartOffset(PAGE_GUTTER)
-    .contentEndOffset(PAGE_GUTTER)
     .width('100%')
-    .height(32)
+    .height(34)
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER })
     .margin({ bottom: 10 })
-    .onAppear((): void => { this.outlineAppeared = true; })
-    .onDisAppear((): void => { this.outlineAppeared = false; })
   }
 
   build() {

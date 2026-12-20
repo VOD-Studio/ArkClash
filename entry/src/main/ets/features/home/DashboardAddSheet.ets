@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
+import { SHEET_CONTENT_GAP, SHEET_HEADER_TOP_PLAIN } from '../../components/ScrollSheet';
 import { uiResourceText } from '../../components/ResourceText';
 import { dashboardCardGlyph, dashboardCardTitle } from './DashboardLayout';
 
@@ -49,9 +50,8 @@ export struct DashboardAddSheet {
     .padding(0)
     .borderRadius(22)
     .backgroundColor(this.appStyle.palette.tileBackground)
-    .enabled(!this.busy)
     .accessibilityText(uiResourceText(this.getUIContext(), dashboardCardTitle(id)))
-    .onClick((): void => { this.onAdd(id); })
+    .onClick((): void => { if (!this.busy) { this.onAdd(id); } })
   }
 
   build() {
@@ -62,7 +62,7 @@ export struct DashboardAddSheet {
         .lineHeight(26)
         .fontWeight(600)
         .width('100%')
-        .padding({ left: 16, right: 16, top: 24, bottom: 8 })
+        .padding({ left: 16, right: 16, top: SHEET_HEADER_TOP_PLAIN, bottom: SHEET_CONTENT_GAP })
       if (this.cards.length === 0) {
         Text($r('app.string.dash_all_added'))
           .fontFamily(this.appStyle.fontFamily)

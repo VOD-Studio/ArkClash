@@ -18,6 +18,7 @@ interface DashboardExitDetailField {
 export struct DashboardExitDetails {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
+  @Param scroller: Scroller = new Scroller();
   @Event onRefresh: () => void = (): void => {};
   @Local probe: ExitIpProbe = exitIpProbe;
   @Local settings: DashboardSettings = dashboardSettings;
@@ -126,7 +127,7 @@ export struct DashboardExitDetails {
 
   build() {
     Column() {
-      Scroll() {
+      Scroll(this.scroller) {
         Column({ space: 16 }) {
           Column({ space: 16 }) {
             Column({ space: 6 }) {
@@ -173,8 +174,10 @@ export struct DashboardExitDetails {
               content: this.probe.result?.asn || '—',
               loading: this.probe.result === undefined && this.probe.busy })
             this.DetailField({ label: $r('app.string.dash_ip_type'),
-              content: exitIpTypeLabel(this.probe.quality, false),
-              loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
+              content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
+                exitIpTypeLabel(this.probe.quality, false),
+              loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
+              retry: this.probe.qualityFailed })
             this.DetailField({ label: $r('app.string.dash_ip_quality'),
               content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
                 exitIpQualityLabel(this.probe.quality, false),
@@ -201,7 +204,7 @@ export struct DashboardExitDetails {
                 .lineHeight(20)
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.settings.hideIp })
-                .enabled(this.visible && !this.settings.saving && !this.settings.hasDraft)
+                .enabled(this.visible)
                 .onChange((hidden: boolean): void => { this.toggleHide(hidden); })
             }
             .width('100%')
@@ -219,6 +222,7 @@ export struct DashboardExitDetails {
       .width('100%')
       .layoutWeight(1)
       .align(Alignment.TopStart)
+      .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
       Button($r('app.string.dash_copy_ip'))
         .fontFamily(this.appStyle.fontFamily)

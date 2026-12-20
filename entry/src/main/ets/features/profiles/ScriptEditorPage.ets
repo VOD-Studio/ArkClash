@@ -4,12 +4,13 @@ import { applyConfigScript } from '../../shared/profiles/ScriptApply';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ScrollDestination } from '../../components/ScrollDestination';
-import { PrimaryButton, SecondaryButton, SheetTitleBar } from '../../components/SheetParts';
+import { showConfirmSheet } from '../../components/ActionSheet';
+import { PrimaryButton, SheetTitleBar } from '../../components/SheetParts';
 import { SourceCodeEditor, SourceCodeEditorController } from '../../components/SourceCodeEditor';
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
-import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
+import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ConfigScript, readConfigScripts, saveConfigScript, SCRIPT_TEMPLATE } from '../../shared/profiles/Scripts';
-import { configScriptError } from './ScriptMessages';
+import { configScriptApplyError, configScriptError } from './ScriptMessages';
 
 @ComponentV2
 export struct ScriptEditorPage {
@@ -27,7 +28,6 @@ export struct ScriptEditorPage {
   @Local private saving: boolean = false;
   @Local private dirty: boolean = false;
   @Local private nameShown: boolean = false;
-  @Local private closeShown: boolean = false;
   @Local private failure: ResourceStr = '';
   @Local private reduceMotion: boolean = false;
   private initialSource: string = '';
@@ -64,7 +64,7 @@ export struct ScriptEditorPage {
       this.scriptName = this.record?.name ?? '';
       if (this.mounted) { this.loaded = true; }
     } catch (error) {
-      if (this.mounted) { this.failure = configScriptError(error as Object); this.loadFailed = true; }
+      if (this.mounted) { this.failure = configScriptError(this.getUIContext(), error as Object); this.loadFailed = true; }
     }
   }
 
@@ -88,6 +88,7 @@ export struct ScriptEditorPage {
     if (this.scriptName.trim() === '') { this.editName(true); return; }
     this.saving = true;
     this.failure = '';
+    const uiContext = this.getUIContext();
     try {
       const source = await this.editorController.readText();
       const store = await saveConfigScript(this.context.filesDir, this.record, this.scriptName, source,
@@ -99,13 +100,13 @@ export struct ScriptEditorPage {
             feedback = $r('app.string.script_applied');
           }
         } catch (error) {
-          feedback = $r('app.string.script_saved_apply_error', configScriptError(error as Object));
+          feedback = configScriptApplyError(uiContext, error as Object);
         }
       }
       this.toast(feedback);
       this.close();
     } catch (error) {
-      this.failure = configScriptError(error as Object);
+      this.failure = configScriptError(uiContext, error as Object);
       this.toast(this.failure);
     } finally { this.saving = false; }
   }
@@ -117,7 +118,26 @@ export struct ScriptEditorPage {
   private requestBack(): boolean {
     if (this.approvedClose) { return false; }
     if (this.saving) { return true; }
-    if (this.hasDraft()) { this.closeShown = true; return true; }
+    if (this.hasDraft()) {
+      let choice: 'save' | 'discard' | undefined = undefined;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.profile_unsaved_title'),
+        message: $r('app.string.profile_unsaved_message'),
+        actions: [
+          { label: $r('app.string.action_save'), role: 'primary', action: (): void => { choice = 'save'; } },
+          { label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { choice = 'discard'; } }
+        ],
+        cancelLabel: $r('app.string.profile_keep_editing'),
+        onDidDisappear: (): void => {
+          if (choice === 'discard') {
+            this.close();
+          } else if (choice === 'save') {
+            this.save();
+          }
+        }
+      });
+      return true;
+    }
     return false;
   }
 
@@ -182,37 +202,6 @@ export struct ScriptEditorPage {
     })
   }
 
-  @Builder
-  CloseSheet() {
-    Column({ space: 14 }) {
-      SheetTitleBar({
-        heading: $r('app.string.profile_unsaved_title'),
-        subheading: $r('app.string.profile_unsaved_message'),
-        onClose: (): void => {
-          this.saveAfterName = false;
-          this.closeShown = false;
-        }
-      })
-      Row({ space: 10 }) {
-        SecondaryButton({
-          label: $r('app.string.profile_discard'),
-          danger: true,
-          onPress: (): void => { this.closeShown = false; this.close(); }
-        }).layoutWeight(1)
-        PrimaryButton({
-          label: $r('app.string.action_save'),
-          onPress: (): void => {
-            this.saveAfterName = true;
-            this.closeShown = false;
-          }
-        }).layoutWeight(1)
-      }
-      .width('100%')
-      .margin({ top: 4 })
-    }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
-  }
 
   build() {
     ScrollDestination({
@@ -250,21 +239,16 @@ export struct ScriptEditorPage {
             }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
           }
         }.width('100%').height('100%')
-        .bindSheet($$this.nameShown, this.NameSheet(), {
+        .bindSheet($$this.nameShown, this.NameSheet(), adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
-          preferType: SheetType.BOTTOM, showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
+          showClose: false, keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { this.saveAfterName = false; action.dismiss(); },
           onDisappear: (): void => {
             if (this.saveAfterName && this.scriptName !== '') { this.saveAfterName = false; this.save(); }
           }
-        })
+        }))
       }.width('100%').height('100%')
-      .bindSheet($$this.closeShown, this.CloseSheet(), {
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.FIT_CONTENT,
-        preferType: SheetType.BOTTOM, showClose: false, systemMaterial: this.appStyle.sheetMaterial(),
-        onDisappear: (): void => { if (this.saveAfterName) { this.saveAfterName = false; this.save(); } }
-      })
     }
   }
 }

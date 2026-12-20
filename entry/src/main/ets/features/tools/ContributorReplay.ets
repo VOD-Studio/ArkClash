@@ -7,6 +7,7 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 import { WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { ContributorAvatar } from './ContributorAvatar';
 import { ContributorAvatarStore, contributorAvatars } from './ContributorAvatars';
+import { ReplayLayout } from './ContributorLayout';
 import {
   ContributorPerson, ContributorsBundle, buildContributorPeople, contributorTotals
 } from './ContributorsData';
@@ -193,8 +194,7 @@ export struct ContributorReplay {
   private readActive: boolean = false;
   private touchDownX: number = 0;
   private touchDownY: number = 0;
-  @Local private canvasWidth: number = 0;
-  @Local private canvasHeight: number = 0;
+  @Local private replayLayout: ReplayLayout = new ReplayLayout(0, 0, false, 0, 0);
   @Local private touched: boolean = false;
   @Local private sheetOffset: number = SHEET_HIDDEN_OFFSET;
   @Local private shownIndex: number = -1;
@@ -210,19 +210,28 @@ export struct ContributorReplay {
   private cachedTotalIssues: number = 0;
   private frameAnimator: AnimatorResult | undefined = undefined;
   private syncRunning: boolean = false;
+  private waitingForSound: boolean = false;
   private lastFrameNs: number = 0;
   private lastTouchMs: number = 0;
   private alive: boolean = false;
   private nodeController: ReplayNodeController = new ReplayNodeController((width: number, height: number): void => {
-    const scene = this.scene;
-    if (scene === undefined) {
-      return;
-    }
-    this.canvasWidth = width;
-    this.canvasHeight = height;
-    const density = this.getUIContext().vp2px(1);
-    scene.resize(width, height, density > 0 ? density : 1);
+    this.layoutReplay(width, height);
   });
+
+  private layoutReplay(width: number, height: number): void {
+    const ui = this.getUIContext();
+    this.replayLayout = new ReplayLayout(width, height, this.insets.wide,
+      ui.px2vp(this.insets.top), ui.px2vp(this.insets.bottom));
+    this.scene?.resize(this.replayLayout, ui.vp2px(1));
+  }
+
+  @Monitor('insets.wide', 'insets.top', 'insets.bottom')
+  onReplayInsetsChanged(): void {
+    if (this.replayLayout.width > 0 && this.alive) {
+      this.layoutReplay(this.replayLayout.width, this.replayLayout.height);
+      this.nodeController.invalidate();
+    }
+  }
 
   aboutToAppear(): void {
     this.alive = true;
@@ -250,7 +259,7 @@ export struct ContributorReplay {
       if (entry.person.key === this.focusKey) {
         focus = entry.index;
       }
-      this.personDoneAt[i] = entry.arriveAt + 800;
+      this.personDoneAt[i] = entry.arriveAt;
       sumCommits += entry.person.codeCount;
       sumIssues += entry.person.issueCount;
       this.cumCommits[i] = sumCommits;
@@ -272,6 +281,10 @@ export struct ContributorReplay {
     }
     this.syncState(0, true);
     this.initFrameAnimator();
+    if (soundPreferred && startAt === 0 && !this.reduceMotion) {
+      // 从头带声播放时先等开场音效解码完再起帧循环，避免首段和弦与第一位登场音被跳过。
+      this.waitingForSound = true;
+    }
     this.updateFrameLoop();
     if (soundPreferred) {
       this.enableSound(false);
@@ -280,6 +293,7 @@ export struct ContributorReplay {
 
   aboutToDisappear(): void {
     this.alive = false;
+    this.waitingForSound = false;
     this.disarmRead();
     this.mounted = false;
     this.releaseFrameAnimator();
@@ -342,7 +356,7 @@ export struct ContributorReplay {
     if (animator === undefined || scene === undefined) {
       return;
     }
-    const shouldRun = this.alive && this.foreground && scene.needsAnimation();
+    const shouldRun = this.alive && this.foreground && !this.waitingForSound && scene.needsAnimation();
     if (shouldRun && !this.syncRunning) {
       this.lastFrameNs = 0;
       this.syncRunning = true;
@@ -427,9 +441,8 @@ export struct ContributorReplay {
     // 铺底和弦每 3.2 秒换一次，拼完后再延 3 秒；之后不再响（省电）
     if (scene.playing && !scene.scrubbing && scene.elapsed < model.endAt + 3000) {
       const slot = Math.floor(scene.elapsed / 3200);
-      if (slot !== this.bedSlot) {
+      if (slot !== this.bedSlot && this.sound.bed(slot)) {
         this.bedSlot = slot;
-        this.sound.bed(slot);
       }
     }
     this.sound.setRustle(scene.rustleLevel());
@@ -437,15 +450,25 @@ export struct ContributorReplay {
 
   private async enableSound(confirm: boolean): Promise<void> {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    // 先把开关亮起来，资源读完之前的触发点自然跳过
     this.soundOn = true;
     this.bedSlot = -1;
-    if (await this.sound.prepare(context)) {
-      if (confirm && this.soundOn) {
-        this.sound.blip();
+    try {
+      const ready = await this.sound.prepare(context);
+      if (!this.alive) {
+        return;
       }
-    } else {
-      this.soundOn = false;
+      if (ready) {
+        if (confirm && this.soundOn) {
+          this.sound.blip();
+        }
+      } else {
+        this.soundOn = false;
+      }
+    } finally {
+      if (this.waitingForSound) {
+        this.waitingForSound = false;
+        this.updateFrameLoop();
+      }
     }
   }
 
@@ -454,6 +477,10 @@ export struct ContributorReplay {
       this.soundOn = false;
       soundPreferred = false;
       this.sound.hush();
+      if (this.waitingForSound) {
+        this.waitingForSound = false;
+        this.updateFrameLoop();
+      }
       return;
     }
     soundPreferred = true;
@@ -639,6 +666,7 @@ export struct ContributorReplay {
       return;
     }
     const before = scene.elapsed;
+    this.waitingForSound = false;
     scene.playing = false;
     scene.seek(value);
     this.scrubSound(before, value);
@@ -661,7 +689,7 @@ export struct ContributorReplay {
       return;
     }
     for (const entry of model.people) {
-      const at = entry.arriveAt + 800;
+      const at = entry.arriveAt;
       if ((from < at) !== (to < at)) {
         this.lastScrubTickAt = now;
         this.sound.scrubTick(entry.index, this.panOf(entry));
@@ -676,6 +704,7 @@ export struct ContributorReplay {
     if (scene === undefined || model === undefined) {
       return;
     }
+    this.waitingForSound = false;
     if (scene.elapsed >= model.endAt) {
       scene.restart();
       this.bedSlot = -1;
@@ -775,7 +804,7 @@ export struct ContributorReplay {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .opacity(this.selectedIndex >= 0 ? 0 : 1)
-    .animation({ duration: 250, curve: Curve.EaseOut })
+    .animation({ duration: this.reduceMotion ? 0 : 250, curve: Curve.EaseOut })
   }
 
   @Builder
@@ -869,12 +898,13 @@ export struct ContributorReplay {
     .scrollBar(BarState.Off)
     .width('100%')
     .height(76)
-    .contentStartOffset(20)
-    .contentEndOffset(20)
+    .contentStartOffset(this.insets.wide ? 12 : 20)
+    .contentEndOffset(this.insets.wide ? 12 : 20)
     .alignListItem(ListItemAlign.Center)
     .opacity(this.phase === 2 && this.selectedIndex < 0 ? 1 : 0)
     .hitTestBehavior(this.phase === 2 && this.selectedIndex < 0 ? HitTestMode.Default : HitTestMode.None)
-    .animation({ duration: 300, curve: Curve.EaseOut })
+    .animation({ duration: this.reduceMotion ? 0 : 300, curve: Curve.EaseOut })
+    .margin({ bottom: this.insets.wide ? 8 : 0 })
   }
 
   @Builder
@@ -1164,7 +1194,8 @@ export struct ContributorReplay {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: 24, right: 84, top: this.getUIContext().px2vp(this.insets.top) + 12 })
+      .padding({ left: this.insets.wide ? 32 : 24, right: this.insets.wide ? 160 : 84,
+        top: this.replayLayout.headerTop })
       .hitTestBehavior(HitTestMode.None)
 
       Row({ space: 8 }) {
@@ -1174,7 +1205,7 @@ export struct ContributorReplay {
       }
       .width('100%')
       .justifyContent(FlexAlign.End)
-      .padding({ right: 16, top: this.getUIContext().px2vp(this.insets.top) + 4 })
+      .padding({ right: this.insets.wide ? 24 : 16, top: this.getUIContext().px2vp(this.insets.top) + 4 })
 
       Column() {
         this.AvatarStrip()
@@ -1187,6 +1218,7 @@ export struct ContributorReplay {
           .height(24)
           .width('100%')
           .padding({ left: 24, right: 24 })
+          .margin({ bottom: this.insets.wide ? 18 : 0 })
           .maxLines(1)
           .opacity(this.selectedIndex >= 0 ? 0 : 1)
         Column() {
@@ -1205,17 +1237,19 @@ export struct ContributorReplay {
         .hitTestBehavior(this.selectedIndex >= 0 ? HitTestMode.None : HitTestMode.Default)
       }
       .width('100%')
-      .alignSelf(ItemAlign.Start)
-      .position({ x: 0, y: '100%' })
-      .translate({ y: -(this.getUIContext().px2vp(this.insets.bottom) + 168) })
+      .constraintSize({ maxWidth: this.insets.wide ? 784 : '100%' })
+      .position({ x: '50%', y: '100%' })
+      .markAnchor({ x: '50%', y: '100%' })
+      .translate({ y: -this.replayLayout.controlsBottom })
 
       Column() {
         this.DetailSheet()
       }
       .width('100%')
+      .constraintSize({ maxWidth: this.insets.wide ? 432 : '100%' })
       .padding({ left: 16, right: 16, bottom: this.getUIContext().px2vp(this.insets.bottom) + 16 })
-      .position({ x: 0, y: '100%' })
-      .translate({ y: this.selectedIndex >= 0 ? -this.sheetBottomHeight() : 0 })
+      .position({ x: '50%', y: '100%' })
+      .markAnchor({ x: '50%', y: '100%' })
       .hitTestBehavior(this.selectedIndex >= 0 ? HitTestMode.Default : HitTestMode.None)
     }
     .width('100%')
@@ -1224,10 +1258,5 @@ export struct ContributorReplay {
       this.mounted = true;
       this.syncState(this.lastFrameNs * 1e-6, false);
     })
-  }
-
-  // 详情卡的占位高度：内容 + 内边距，用来把它从屏幕底边外推进来
-  private sheetBottomHeight(): number {
-    return 288 + this.getUIContext().px2vp(this.insets.bottom) + 16;
   }
 }

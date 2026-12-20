@@ -1,16 +1,18 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { ScrollControls } from '../../components/ScrollControls';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { checkProxyFilter } from '../../client/ProxyFilterValidation';
-import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
+import { ObjectActionSheet, SheetActionItem, SheetObjectHeader, showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
+import { PageLoad } from '../../components/PageLoad';
 import { KeyedListSource } from '../../components/KeyedListSource';
-import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton, SheetTitleBar } from '../../components/SheetParts';
+import { HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
   ProxyFilterPreset, ProxyFilterSnapshot, readProxyFilters, searchProxyFilters
@@ -46,13 +48,13 @@ export struct ProxyFiltersPage {
   @Local private lastId: string = '';
   @Local private sheetShown: boolean = false;
   @Local private deleting: boolean = false;
-  @Local private discardRequested: boolean = false;
   @Local private editing: ProxyFilterPreset | undefined = undefined;
   @Local private labelDraft: string = '';
   @Local private expressionDraft: string = '';
   @Local private issue: ResourceStr = '';
   @Local private actionPreset?: ProxyFilterPreset;
   @Local private actionSheetShown: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
 
   private snapshot: ProxyFilterSnapshot = cachedProxyFilters ?? { revision: '', presets: [] };
   private shown: boolean = false;
@@ -61,7 +63,13 @@ export struct ProxyFiltersPage {
   aboutToAppear(): void {
     if (cachedProxyFilters !== undefined) {
       this.publish(cachedProxyFilters);
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private context(): common.UIAbilityContext {
@@ -72,6 +80,7 @@ export struct ProxyFiltersPage {
     const silent = cachedProxyFilters !== undefined;
     if (!silent) {
       this.loading = true;
+      this.pageLoad.begin();
     }
     try {
       this.publish(await readProxyFilters(this.context().filesDir));
@@ -82,6 +91,7 @@ export struct ProxyFiltersPage {
       }
     } finally {
       this.loading = false;
+      this.pageLoad.end(!this.loadFailed && this.visibleIds.length > 0, this.foreground);
     }
   }
 
@@ -133,7 +143,6 @@ export struct ProxyFiltersPage {
     this.expressionDraft = preset?.expression ?? '';
     this.deleting = false;
     this.issue = '';
-    this.discardRequested = false;
     this.sheetShown = true;
   }
 
@@ -141,7 +150,14 @@ export struct ProxyFiltersPage {
     if (this.saving) { return; }
     if (!this.deleting && (this.labelDraft !== (this.editing?.label ?? '') ||
       this.expressionDraft !== (this.editing?.expression ?? ''))) {
-      this.discardRequested = !this.discardRequested;
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.added_rules_unsaved'),
+        actions: [{ label: $r('app.string.added_rules_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.added_rules_resume'),
+        onDidDisappear: (): void => { if (discard) { dismiss(); } }
+      });
       return;
     }
     dismiss();
@@ -218,7 +234,6 @@ export struct ProxyFiltersPage {
       this.publish(await commitProxyFilters(this.context().filesDir, this.snapshot.revision, presets));
       this.sheetShown = false;
       if (this.count === 0) { this.managing = false; }
-      this.toast($r('app.string.proxy_filter_saved'));
     } catch (error) {
       this.refreshRows();
       const reason = (error as Error).message;
@@ -275,7 +290,6 @@ export struct ProxyFiltersPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleIds.length : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loadFailed && !this.loading,
@@ -341,15 +355,15 @@ export struct ProxyFiltersPage {
   @Builder
   Content() {
     ScrollControls({ controls: (): void => this.FilterControls() }) {
-      if (this.loading) {
-        Column() { LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand) }
-          .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
-      } else if (this.loadFailed || this.visibleIds.length === 0) {
-        EmptyState({ icon: $r('sys.symbol.line_3_horizontal'),
-          title: this.loadFailed ? $r('app.string.proxy_filter_error') :
-            this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.proxy_filter_empty'),
-          actionLabel: this.loadFailed ? $r('app.string.dns_override_retry') : '',
-          onAction: (): void => { this.load(); } }).layoutWeight(1)
+      // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地换成空状态。
+      if (this.pageLoad.holding || (!this.loadFailed && this.visibleIds.length === 0)) {
+        EmptyState({ kind: this.pageLoad.holding ? this.pageLoad.kind : this.query.trim() !== '' ? 'noMatch' : 'empty',
+          motion: this.foreground,
+          title: this.query.trim() !== '' ? $r('app.string.diagnostics_no_matches') : $r('app.string.proxy_filter_empty')
+        }).layoutWeight(1)
+      } else if (this.loadFailed) {
+        EmptyState({ kind: 'failed', motion: this.foreground, title: $r('app.string.proxy_filter_error'),
+          actionLabel: $r('app.string.dns_override_retry'), onAction: (): void => { this.load(); } }).layoutWeight(1)
       } else {
         this.FilterList()
       }
@@ -391,44 +405,27 @@ export struct ProxyFiltersPage {
           Text(this.issue).fontSize(14).fontColor($r('app.color.status_error')).width('100%')
         }
       }
-      if (this.discardRequested && !this.deleting) {
-        Text($r('app.string.added_rules_unsaved'))
-          .fontSize(14).fontColor($r('sys.color.font_secondary')).width('100%')
-        Row({ space: 10 }) {
-          SecondaryButton({
-            label: $r('app.string.added_rules_resume'),
-            onPress: (): void => { this.discardRequested = false; }
-          }).layoutWeight(1)
+      Row({ space: 10 }) {
+        SecondaryButton({
+          label: $r('app.string.action_cancel'),
+          onPress: (): void => { if (!this.saving) { this.closeSheet((): void => { this.sheetShown = false; }); } }
+        }).layoutWeight(1)
+        if (this.deleting) {
           PrimaryButton({
-            label: $r('app.string.added_rules_discard'),
+            label: $r('app.string.action_delete'),
+            busyLabel: $r('app.string.action_delete'),
             danger: true,
-            onPress: (): void => { this.sheetShown = false; }
+            busy: this.saving,
+            onPress: (): void => { this.deleteSelected(); }
           }).layoutWeight(1)
-        }.width('100%')
-      } else {
-        Row({ space: 10 }) {
-          SecondaryButton({
-            label: $r('app.string.action_cancel'),
-            available: !this.saving,
-            onPress: (): void => this.closeSheet((): void => { this.sheetShown = false; })
+        } else {
+          PrimaryButton({
+            label: $r('app.string.action_save'),
+            busy: this.saving,
+            onPress: (): void => { this.saveEditor(); }
           }).layoutWeight(1)
-          if (this.deleting) {
-            PrimaryButton({
-              label: $r('app.string.action_delete'),
-              busyLabel: $r('app.string.action_delete'),
-              danger: true,
-              busy: this.saving,
-              onPress: (): void => { this.deleteSelected(); }
-            }).layoutWeight(1)
-          } else {
-            PrimaryButton({
-              label: $r('app.string.action_save'),
-              busy: this.saving,
-              onPress: (): void => { this.saveEditor(); }
-            }).layoutWeight(1)
-          }
-        }.width('100%')
-      }
+        }
+      }.width('100%')
     }
     .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 20, bottom: 24 })
@@ -492,21 +489,21 @@ export struct ProxyFiltersPage {
     }) {
       Stack() {
         this.Content()
-        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, {
+        Column().bindSheet($$this.actionSheetShown, this.RowActionSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           backgroundColor: this.appStyle.palette.pageBackground
-        })
+        }))
       }
         .width('100%').height('100%')
-        .bindSheet($$this.sheetShown, this.SheetBody, {
+        .bindSheet($$this.sheetShown, this.SheetBody, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+          height: SheetSize.FIT_CONTENT, showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => this.closeSheet((): void => action.dismiss())
-        })
+        }))
     }
   }
 }
@@ -520,11 +517,14 @@ struct ProxyFilterHeaderButton {
   @Event onPress: () => void = (): void => {};
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      SymbolIcon({ symbol: this.icon, iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-    }
-    .attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-    .accessibilityText(this.label).enabled(this.available).onClick((): void => this.onPress())
+    SheetIconButton({
+      icon: this.icon,
+      iconSize: HEADER_ICON_SIZE,
+      iconColor: $r('sys.color.font_primary'),
+      label: this.label,
+      available: this.available,
+      onPress: (): void => this.onPress()
+    })
   }
 }
 

@@ -1,34 +1,155 @@
 import { accessibility } from '@kit.AccessibilityKit';
-import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
+import { SymbolIcon } from './SymbolIcon';
 import { HEADER_ACTION, HEADER_ICON_SIZE } from './Theme';
 
 export const HEADER_MENU_WIDTH = 236;
-export const HEADER_SUB_MENU_WIDTH = HEADER_MENU_WIDTH + 20;
+export const VALUE_MENU_WIDTH = 188;
 export const HEADER_MENU_RADIUS = 20;
 export const HEADER_MENU_FONT: Font = { size: 15, weight: FontWeight.Normal };
-export const HEADER_MENU_SUB_MODE: SubMenuExpandingMode = SubMenuExpandingMode.STACK_EXPAND;
+
 const HEADER_MENU_TARGET_SPACE = 8;
+const VALUE_MENU_TARGET_SPACE = 6;
 
-@Builder
-function emptyHeaderMenu() {}
+export interface MenuAnchorOptions {
+  placement?: Placement;
+  targetSpace?: number;
+  centerX?: string | number;
+  centerY?: string | number;
+  onOpenChange?: (open: boolean) => void;
+  onDisappear?: () => void;
+  // 内容自己画面板（TieredMenu）时为 true：系统背板透明、不模糊
+  bare?: boolean;
+}
 
-// 标题栏与行内「⋯」下拉共用定位与动效：锚定按钮右下角并保留系统原生弹出/收起弹簧过渡，
-// 减弱动态时退回无动画。
-export function headerMenuOptions(motionEnabled: boolean = true): MenuOptions {
-  if (motionEnabled) {
-    return {
-      placement: Placement.BottomRight,
-      targetSpace: LengthMetrics.vp(HEADER_MENU_TARGET_SPACE)
-    };
+const MENU_REOPEN_GUARD_MS = 320;
+
+/** 由宿主按钮持有、菜单内容也能关掉的 bindMenu 开关（自定义内容里的点击不会自动关菜单，且防锚点收起点击立刻重弹）。 */
+@ObservedV2
+export class MenuSwitch {
+  @Trace shown: boolean = false;
+  private closing: boolean = false;
+  private closedAt: number = 0;
+
+  open(): void {
+    if (this.shown || this.closing || Date.now() - this.closedAt < MENU_REOPEN_GUARD_MS) {
+      return;
+    }
+    this.shown = true;
   }
-  return {
-    placement: Placement.BottomRight,
-    targetSpace: LengthMetrics.vp(HEADER_MENU_TARGET_SPACE),
-    transition: TransitionEffect.IDENTITY
+
+  toggle(): void {
+    if (this.shown) {
+      this.close();
+    } else {
+      this.open();
+    }
+  }
+
+  close(): void {
+    if (this.shown) {
+      this.closing = true;
+      this.closedAt = Date.now();
+      this.shown = false;
+    }
+  }
+
+  markClosing(): void {
+    this.closing = true;
+    this.closedAt = Date.now();
+    this.shown = false;
+  }
+
+  markClosed(): void {
+    this.closing = false;
+    this.closedAt = Date.now();
+    this.shown = false;
+  }
+}
+
+function resolveMotion(motionEnabled?: boolean): boolean {
+  if (motionEnabled !== undefined) {
+    return motionEnabled;
+  }
+  try {
+    return !accessibility.isAnimationReduceEnabledSync();
+  } catch (_error) {
+    return true;
+  }
+}
+
+/** 标题栏与行内下拉菜单共用定位与过渡；锚点在 aboutToDisappear 即刻松开，与收回动画同步。 */
+export function headerMenuOptions(motionEnabled?: boolean, options?: MenuAnchorOptions): MenuOptions {
+  const motion = resolveMotion(motionEnabled);
+  const space = options?.targetSpace ?? HEADER_MENU_TARGET_SPACE;
+  const placement = options?.placement ?? Placement.BottomRight;
+  const result: MenuOptions = {
+    placement: placement,
+    targetSpace: LengthMetrics.vp(space),
+    // MenuOptions.transition 作用在外层 MenuWrapper 上，按百分比缩放会在居中抽屉或行内偏离锚点按钮；
+    // 常规态留空走系统原生过渡（精确锚定被点按钮），减弱动态时直接关闭动效。
+    transition: motion ? undefined : TransitionEffect.IDENTITY,
+    onWillAppear: (): void => { options?.onOpenChange?.(true); },
+    aboutToDisappear: (): void => { options?.onOpenChange?.(false); },
+    onDisappear: (): void => {
+      options?.onOpenChange?.(false);
+      options?.onDisappear?.();
+    }
   };
+  if (options?.bare === true) {
+    // API 26 菜单默认带系统沉浸材质，会在整块内容范围画白底和阴影，透明背板要连材质一起关掉。
+    result.backgroundColor = Color.Transparent;
+    result.backgroundBlurStyle = BlurStyle.NONE;
+    result.systemMaterial = uiMaterial.Material.empty;
+  }
+  return result;
+}
+
+/** 值下拉菜单参数：锚定胶囊下方 6vp、右缘对齐。 */
+export function valueMenuOptions(motionEnabled?: boolean, options?: MenuAnchorOptions): MenuOptions {
+  return headerMenuOptions(motionEnabled, {
+    placement: options?.placement ?? Placement.BottomRight,
+    targetSpace: options?.targetSpace ?? VALUE_MENU_TARGET_SPACE,
+    centerX: options?.centerX ?? '90%',
+    centerY: options?.centerY,
+    onOpenChange: options?.onOpenChange,
+    onDisappear: options?.onDisappear,
+    bare: options?.bare
+  });
+}
+
+/**
+ * 长按跟随菜单共用参数：保留 IMAGE 预览缩放与触觉反馈。
+ * 不设自定义 transition：它作用在「预览图 + 菜单」整个外层上，按外层顶边缩放会让卡片缩小后从上方飞下来；
+ * 系统默认动效让菜单从抬起的卡片边上长出。`bare` 为 true 时背板透明，面板由 TieredMenu 画。
+ */
+export function contextMenuOptions(motionEnabled?: boolean, extra?: ContextMenuOptions,
+  previewRadius?: Length, bare: boolean = false): ContextMenuOptions {
+  const motion = resolveMotion(motionEnabled);
+  const merged: ContextMenuOptions = {
+    preview: extra?.preview ?? MenuPreviewMode.IMAGE,
+    previewBorderRadius: extra?.previewBorderRadius ?? previewRadius,
+    previewAnimationOptions: extra?.previewAnimationOptions ?? (motion ? { scale: [0.965, 1.015] } : undefined),
+    hapticFeedbackMode: extra?.hapticFeedbackMode ?? HapticFeedbackMode.ENABLED,
+    backgroundColor: bare ? Color.Transparent : extra?.backgroundColor,
+    backgroundBlurStyle: bare ? BlurStyle.NONE : extra?.backgroundBlurStyle,
+    systemMaterial: bare ? uiMaterial.Material.empty : extra?.systemMaterial,
+    placement: extra?.placement,
+    offset: extra?.offset,
+    borderRadius: extra?.borderRadius,
+    onWillAppear: extra?.onWillAppear,
+    onDidAppear: extra?.onDidAppear,
+    onWillDisappear: extra?.onWillDisappear,
+    onDidDisappear: extra?.onDidDisappear,
+    aboutToAppear: extra?.aboutToAppear,
+    aboutToDisappear: extra?.aboutToDisappear,
+    onAppear: extra?.onAppear,
+    onDisappear: extra?.onDisappear
+  };
+  return merged;
 }
 
 // 选中标记统一放在右侧，主题色实心圆勾，不混用系统左侧选中图标或纯文本勾号。
@@ -41,7 +162,10 @@ export function headerMenuCheckMark(on: boolean, brandColor: ResourceColor): Sym
     .fontColor([brandColor]);
 }
 
-// 全应用统一的标题栏 / 工具栏「⋯」更多菜单按钮；展开期间保持按钮可见，不隐去锚点。
+@Builder
+function emptyHeaderMenu() {}
+
+// 全应用统一的标题栏 / 工具栏「⋯」更多菜单按钮；展开期间保持按钮可见与按下底色。
 @ComponentV2
 export struct HeaderMoreButton {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -51,6 +175,11 @@ export struct HeaderMoreButton {
   @Param busy: boolean = false;
   @Param motionEnabled: boolean | undefined = undefined;
   @Param inspectorId: string = '';
+  @Event onMenuDisappear: () => void = (): void => {};
+  // 自定义菜单内容（TieredMenu）要自己关菜单时由页面传入同一个开关；不传则按钮自用。
+  @Param menuSwitch: MenuSwitch = new MenuSwitch();
+  @Param bareMenu: boolean = false;
+  @Local private menuOpen: boolean = false;
   @Local private systemReduceMotion: boolean = false;
   private readonly reduceMotionChanged = (enabled: boolean): void => { this.systemReduceMotion = enabled; };
 
@@ -68,18 +197,154 @@ export struct HeaderMoreButton {
   }
 
   build() {
-    Button({ type: ButtonType.Circle }) {
-      if (this.busy) {
-        LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
-      } else {
-        AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
+    // 菜单关闭时原生按钮会重置背景，材质留在外层，内层单独承载常态底色与按压反馈。
+    Stack() {
+      Button({ type: ButtonType.Circle }) {
+        Stack() {
+          if (this.busy) {
+            LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
+          } else {
+            AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
+              .opacity(this.available ? 1 : 0.38)
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
       }
+      .attributeModifier(HEADER_ACTION)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
+      .accessibilityText(uiResourceText(this.getUIContext(), this.label))
+      .id(this.inspectorId)
+      .stateEffect(this.available && !this.busy)
+      .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
+      .onClick((): void => {
+        if (this.available && !this.busy) {
+          this.menuSwitch.toggle();
+        }
+      })
+      .bindMenu(this.menuSwitch.shown, this.menu, headerMenuOptions(this.effectiveMotion(), {
+        bare: this.bareMenu,
+        onOpenChange: (open: boolean): void => {
+          this.menuOpen = open;
+          if (!open) {
+            this.menuSwitch.markClosing();
+          }
+        },
+        onDisappear: (): void => {
+          this.menuSwitch.markClosed();
+          this.onMenuDisappear();
+        }
+      }))
     }
-    .attributeModifier(HEADER_ACTION)
+    .borderRadius(20)
+    .clip(true)
+    .clickEffect(this.effectiveMotion() ? { level: ClickEffectLevel.LIGHT, scale: 0.92 } : undefined)
     .systemMaterial(this.appStyle.headerMaterial())
+  }
+}
+
+/** 标题栏带下拉菜单的圆形操作按钮（如「+」），菜单展开期间保持按下底色。 */
+@ComponentV2
+export struct HeaderMenuActionButton {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @BuilderParam menu: () => void = emptyHeaderMenu;
+  @Param @Require icon: Resource;
+  @Param iconSize: number = HEADER_ICON_SIZE;
+  @Param label: ResourceStr = '';
+  @Param available: boolean = true;
+  @Param busy: boolean = false;
+  @Param busySize: number = HEADER_ICON_SIZE;
+  @Param motionEnabled: boolean | undefined = undefined;
+  @Event onMenuDisappear: () => void = (): void => {};
+  @Local private menuOpen: boolean = false;
+  @Local private systemReduceMotion: boolean = false;
+  private readonly reduceMotionChanged = (enabled: boolean): void => { this.systemReduceMotion = enabled; };
+
+  aboutToAppear(): void {
+    this.systemReduceMotion = accessibility.isAnimationReduceEnabledSync();
+    accessibility.onAnimationReduceStateChange(this.reduceMotionChanged);
+  }
+
+  aboutToDisappear(): void {
+    accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
+  }
+
+  private effectiveMotion(): boolean {
+    return this.motionEnabled !== undefined ? this.motionEnabled : !this.systemReduceMotion;
+  }
+
+  build() {
+    Stack() {
+      Button({ type: ButtonType.Circle }) {
+        Stack() {
+          if (this.busy) {
+            LoadingProgress().width(this.busySize).height(this.busySize).color(this.appStyle.palette.brand)
+          } else {
+            SymbolIcon({ symbol: this.icon, iconSize: this.iconSize, iconColor: $r('sys.color.font_primary') })
+              .opacity(this.available ? 1 : 0.38)
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
+      }
+      .attributeModifier(HEADER_ACTION)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
+      .accessibilityText(uiResourceText(this.getUIContext(), this.label))
+      .stateEffect(this.available && !this.busy)
+      .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
+      .bindMenu(this.menu, headerMenuOptions(this.effectiveMotion(), {
+        onOpenChange: (open: boolean): void => { this.menuOpen = open; },
+        onDisappear: (): void => { this.onMenuDisappear(); }
+      }))
+    }
+    .borderRadius(20)
+    .clip(true)
+    .clickEffect(this.effectiveMotion() ? { level: ClickEffectLevel.LIGHT, scale: 0.92 } : undefined)
+    .systemMaterial(this.appStyle.headerMaterial())
+  }
+}
+
+/** 列表行内「⋯」更多菜单按钮，菜单展开期间保持按下底色并复用统一过渡。 */
+@ComponentV2
+export struct InlineMoreButton {
+  @BuilderParam menu: () => void = emptyHeaderMenu;
+  @Param iconSize: number = 20;
+  @Param label: ResourceStr = $r('app.string.action_more');
+  @Param available: boolean = true;
+  @Param motionEnabled: boolean | undefined = undefined;
+  @Event onMenuDisappear: () => void = (): void => {};
+  @Local private menuOpen: boolean = false;
+  @Local private systemReduceMotion: boolean = false;
+  private readonly reduceMotionChanged = (enabled: boolean): void => { this.systemReduceMotion = enabled; };
+
+  aboutToAppear(): void {
+    this.systemReduceMotion = accessibility.isAnimationReduceEnabledSync();
+    accessibility.onAnimationReduceStateChange(this.reduceMotionChanged);
+  }
+
+  aboutToDisappear(): void {
+    accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
+  }
+
+  private effectiveMotion(): boolean {
+    return this.motionEnabled !== undefined ? this.motionEnabled : !this.systemReduceMotion;
+  }
+
+  build() {
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      SymbolIcon({ symbol: $r('sys.symbol.ellipsis_circle'), iconSize: this.iconSize,
+        iconColor: $r('sys.color.font_secondary') })
+    }
+    .width(40)
+    .height(40)
+    .backgroundColor(this.menuOpen ? $r('sys.color.interactive_pressed') : Color.Transparent)
     .accessibilityText(uiResourceText(this.getUIContext(), this.label))
-    .id(this.inspectorId)
     .enabled(this.available)
-    .bindMenu(this.menu, headerMenuOptions(this.effectiveMotion()))
+    .bindMenu(this.menu, headerMenuOptions(this.effectiveMotion(), {
+      onOpenChange: (open: boolean): void => { this.menuOpen = open; },
+      onDisappear: (): void => { this.onMenuDisappear(); }
+    }))
   }
 }

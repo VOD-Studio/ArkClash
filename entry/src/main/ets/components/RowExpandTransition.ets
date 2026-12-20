@@ -111,7 +111,13 @@ const DESTINATION_TITLE_BAR_HEIGHT = 56;
 const DESTINATION_TITLE_LEFT = PAGE_GUTTER + HEADER_ACTION_SIZE + 12;
 const ROW_TITLE_INSET = 16 + 24 + 14;
 const ROW_TITLE_SIZE = 16;
-const EXPANDED_TITLE_SCALE = COMPACT_TITLE_SIZE / ROW_TITLE_SIZE; // 20 / 16 = 1.25
+
+export interface RowExpandStyle {
+  titleLeft: number;
+  titleCenterY: number;
+  titleSize: number;
+  background: ResourceColor;
+}
 
 // 超时兜底略长于最慢转场，防止极端掉帧或系统取消回调丢失导致栈锁死。
 export const ROW_EXPAND_TIMEOUT_MS = 1200;
@@ -224,9 +230,20 @@ export class RowExpandController {
     }
   }
 
+  /**
+   * 展开动画铺满屏幕后立刻归还 proxy，让 Navigation 在正文淡入阶段即可响应返回，
+   * 覆盖层继续留在顶层完成淡出；若用户中途返回，beginClose 会递增 token 接管该覆盖层。
+   */
+  releaseOpenProxy(token: number): void {
+    if (token !== this.token) {
+      return;
+    }
+    this.releaseProxy();
+  }
+
   /** Navigation.onTransitionEnd 兜底清理：若本次代次已超时或被系统中断，立刻复位可见性与覆盖层。 */
   onSystemEnd(token: number): void {
-    if (token !== this.token) {
+    if (token !== this.token || this.proxy === undefined) {
       return;
     }
     this.proxy = undefined;
@@ -270,6 +287,7 @@ export struct RowExpandLayer {
   @Param @Require controller: RowExpandController;
   /** 状态栏避让高度（vp），用于把展开态行标题对齐到二级页标题栏（topInset + 56vp）。 */
   @Param topInset: number = 0;
+  @Param sourceStyle: RowExpandStyle | undefined = undefined;
   @BuilderParam ghost: () => void = this.noGhost;
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private frameX: number = 0;
@@ -320,11 +338,15 @@ export struct RowExpandLayer {
   private noGhost(): void {}
 
   private expandedGhostY(rowHeight: number): number {
-    return this.topInset + (DESTINATION_TITLE_BAR_HEIGHT - rowHeight) / 2;
+    return this.topInset + DESTINATION_TITLE_BAR_HEIGHT / 2 - (this.sourceStyle?.titleCenterY ?? rowHeight / 2);
   }
 
   private expandedTitleShiftX(rowX: number): number {
-    return DESTINATION_TITLE_LEFT - (rowX + ROW_TITLE_INSET);
+    return DESTINATION_TITLE_LEFT - (rowX + (this.sourceStyle?.titleLeft ?? ROW_TITLE_INSET));
+  }
+
+  private expandedTitleScale(): number {
+    return COMPACT_TITLE_SIZE / (this.sourceStyle?.titleSize ?? ROW_TITLE_SIZE);
   }
 
   aboutToAppear(): void {
@@ -336,6 +358,10 @@ export struct RowExpandLayer {
     }
     this.ghostW = rect.width;
     this.ghostH = rect.height;
+    if (rect.hostWidth > 0 && rect.hostHeight > 0) {
+      this.hostW = rect.hostWidth;
+      this.hostH = rect.hostHeight;
+    }
     if (this.controller.mode === 'open') {
       this.frameX = rect.x;
       this.frameY = rect.y;
@@ -367,7 +393,7 @@ export struct RowExpandLayer {
       this.ghostY = this.expandedGhostY(rect.height);
       this.controller.accessoryAlpha = 0;
       this.controller.titleAlpha = 0;
-      this.controller.titleScale = EXPANDED_TITLE_SCALE;
+      this.controller.titleScale = this.expandedTitleScale();
       this.controller.titleShiftX = this.expandedTitleShiftX(rect.x);
       this.expandingPhase = false;
     }
@@ -377,6 +403,19 @@ export struct RowExpandLayer {
     this.mounted = false;
     this.expandingPhase = false;
     this.controller.detachLayer(this.callbacks);
+  }
+
+  private startIfReady(): void {
+    const rect = this.controller.rect;
+    const token = this.controller.token;
+    if (rect === undefined || token === this.startedToken || this.hostW <= 0 || this.hostH <= 0) {
+      return;
+    }
+    if (this.controller.mode === 'open') {
+      this.runOpen(rect, this.controller.destId, token, true);
+    } else if (this.controller.mode === 'close') {
+      this.runClose(rect, this.controller.destId, token, false);
+    }
   }
 
   private runOpen(rect: RowExpandRect, destId: string, token: number, initialMount: boolean): void {
@@ -430,6 +469,8 @@ export struct RowExpandLayer {
           this.pageAlpha = 1;
           destinationMask.hiddenRouteId = '';
         });
+        // Navigation 在自定义转场 finishTransition 前会吞掉目标页点击，外框铺满后立刻归还 proxy。
+        this.controller.releaseOpenProxy(token);
         ui.animateTo({
           duration: OPEN_CONTENT_IN_MS,
           curve: Curve.EaseOut,
@@ -453,7 +494,7 @@ export struct RowExpandLayer {
       this.radiusBottom = 0;
       this.ghostX = targetGhostX;
       this.ghostY = targetGhostY;
-      this.controller.titleScale = EXPANDED_TITLE_SCALE;
+      this.controller.titleScale = this.expandedTitleScale();
       this.controller.titleShiftX = targetShiftX;
     });
   }
@@ -480,7 +521,7 @@ export struct RowExpandLayer {
       this.ghostX = rect.x;
       this.ghostY = this.expandedGhostY(rect.height);
       this.controller.accessoryAlpha = 0;
-      this.controller.titleScale = EXPANDED_TITLE_SCALE;
+      this.controller.titleScale = this.expandedTitleScale();
       this.controller.titleShiftX = this.expandedTitleShiftX(rect.x);
     });
     // 返回键与正文随 pageAlpha 淡出；同时把影子标题接力到 1，确保标题从标题栏无缝跟回原行。
@@ -513,7 +554,7 @@ export struct RowExpandLayer {
         this.ghostY = this.expandedGhostY(rect.height);
         this.controller.accessoryAlpha = 0;
         this.controller.titleAlpha = 1;
-        this.controller.titleScale = EXPANDED_TITLE_SCALE;
+        this.controller.titleScale = this.expandedTitleScale();
         this.controller.titleShiftX = this.expandedTitleShiftX(rect.x);
       });
     } else {
@@ -562,13 +603,15 @@ export struct RowExpandLayer {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor(this.appStyle.palette.cardBackground)
+          .backgroundColor(this.sourceStyle?.background ?? this.appStyle.palette.cardBackground)
           .opacity(this.cardAlpha)
+          .hitTestBehavior(HitTestMode.None)
         Column()
           .width('100%')
           .height('100%')
           .backgroundColor(this.appStyle.palette.pageBackground)
           .opacity(this.pageAlpha)
+          .hitTestBehavior(HitTestMode.None)
         Column() {
           this.ghost()
         }
@@ -588,12 +631,16 @@ export struct RowExpandLayer {
         bottomRight: this.radiusBottom
       })
       .clip(true)
+      .hitTestBehavior(HitTestMode.None)
     }
     .width('100%')
     .height('100%')
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
     .expandSafeArea([SafeAreaType.KEYBOARD])
-    .hitTestBehavior(this.controller.blockTouch ? HitTestMode.Default : HitTestMode.None)
+    .hitTestBehavior(this.controller.blockTouch ? HitTestMode.Block : HitTestMode.None)
+    .onAppear((): void => {
+      this.startIfReady();
+    })
     .onAreaChange((_old: Area, area: Area): void => {
       const w = Number(area.width);
       const h = Number(area.height);
@@ -602,16 +649,7 @@ export struct RowExpandLayer {
       }
       this.hostW = w;
       this.hostH = h;
-      const rect = this.controller.rect;
-      const token = this.controller.token;
-      if (rect === undefined || token === this.startedToken) {
-        return;
-      }
-      if (this.controller.mode === 'open') {
-        this.runOpen(rect, this.controller.destId, token, true);
-      } else if (this.controller.mode === 'close') {
-        this.runClose(rect, this.controller.destId, token, false);
-      }
+      this.startIfReady();
     })
   }
 }

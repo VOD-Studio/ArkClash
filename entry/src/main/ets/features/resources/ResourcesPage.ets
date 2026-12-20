@@ -1,3 +1,5 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -322,12 +324,11 @@ export struct ResourcesPage {
     const generation = this.generation;
     let discard = false;
     this.actionOpen = true;
-    this.getUIContext().showActionSheet({
-      title: $r('app.string.geo_unsaved_title'), message: $r('app.string.geo_unsaved_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [{ title: $r('app.string.geo_discard'), action: (): void => { discard = true; } }],
-      confirm: { value: $r('app.string.geo_keep_editing'), defaultFocus: true, action: (): void => {} },
-      onWillDismiss: (action: DismissDialogAction): void => action.dismiss(),
+    showConfirmSheet(this.getUIContext(), {
+      title: $r('app.string.geo_unsaved_title'),
+      message: $r('app.string.geo_unsaved_message'),
+      actions: [{ label: $r('app.string.geo_discard'), role: 'danger', action: (): void => { discard = true; } }],
+      cancelLabel: $r('app.string.geo_keep_editing'),
       onDidDisappear: (): void => {
         this.actionOpen = false;
         if (discard && this.isCurrent(generation)) { dismiss(); }
@@ -407,11 +408,11 @@ export struct ResourcesPage {
     const generation = this.generation;
     let reset = false;
     this.actionOpen = true;
-    this.getUIContext().showActionSheet({
-      title: $r('app.string.geo_reset_settings'), message: $r('app.string.geo_reset_message'),
-      alignment: DialogAlignment.Bottom, systemMaterial: this.appStyle.sheetMaterial(), autoCancel: true,
-      sheets: [{ title: $r('app.string.geo_reset_settings'), action: (): void => { reset = true; } }],
-      confirm: { value: $r('app.string.action_cancel'), defaultFocus: true, action: (): void => {} },
+    showConfirmSheet(this.getUIContext(), {
+      title: $r('app.string.geo_reset_settings'),
+      message: $r('app.string.geo_reset_message'),
+      actions: [{ label: $r('app.string.geo_reset_settings'), role: 'danger', action: (): void => { reset = true; } }],
+      cancelLabel: $r('app.string.action_cancel'),
       onDidDisappear: (): void => {
         this.actionOpen = false;
         if (reset && this.isCurrent(generation)) { this.resetSettings(); }
@@ -772,10 +773,6 @@ export struct ResourcesPage {
         (this.providers.loaded && (this.providers.error !== '' || this.scopedProviderItems().length === 0)));
   }
 
-  private scopedProviderIcon(): Resource {
-    return this.scope === 'proxy' ? $r('sys.symbol.connection') : $r('sys.symbol.list_bullet');
-  }
-
   @Builder
   private RuntimeProvidersSection() {
     if (!this.providers.ready) {
@@ -893,7 +890,6 @@ export struct ResourcesPage {
       Column() {
         if (this.scopedProviderPlaceholder()) {
           EmptyState({
-            icon: this.scopedProviderIcon(),
             kind: this.providers.ready && this.providers.error !== '' ? 'failed' : 'empty',
             title: !this.providers.ready ? $r('app.string.provider_not_ready_title') :
               this.providers.error !== '' ? providerErrorText(this.providers.error) : this.scopedEmptyTitle(),
@@ -997,32 +993,32 @@ export struct ResourcesPage {
           .align(Alignment.Top)
           .clipContent(ContentClipMode.SAFE_AREA)
         }
-        Column().bindSheet($$this.editing, this.EditorSheet, {
+        Column().bindSheet($$this.editing, this.EditorSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
           onWillDismiss: (action: DismissSheetAction): void => this.dismissEditor((): void => action.dismiss()),
           onDisappear: (): void => { this.draft = undefined; this.presentFailures(); }
-        })
-        Column().bindSheet($$this.failuresShown, this.FailureSheet, {
+        }))
+        Column().bindSheet($$this.failuresShown, this.FailureSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.MEDIUM, systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.failures = []; }
-        })
-        Column().bindSheet($$this.providerMenuShown, this.ProviderActionSheet, {
+        }))
+        Column().bindSheet($$this.providerMenuShown, this.ProviderActionSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.providerMenuTarget?.name ?? '' },
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.finishProviderMenu(); }
-        })
-        Column().bindSheet($$this.geoMenuShown, this.GeoActionSheet, {
+        }))
+        Column().bindSheet($$this.geoMenuShown, this.GeoActionSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           title: { title: this.geoMenuTarget?.id.toUpperCase() ?? '' },
-          height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
           onDisappear: (): void => { this.finishGeoMenu(); }
-        })
+        }))
       }
       .width('100%')
       .height('100%')

@@ -4,25 +4,25 @@ import { connection } from '../../client/Connection';
 import { fetchProfilePreview, isPreviewHostUnavailable, ProfilePreviewGuard, RuntimeProfilePreview }
   from '../../client/ProfilePreview';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { DestinationTitle } from '../../components/DestinationTitle';
-import { ScrollDestination } from '../../components/ScrollDestination';
+import { IllustratedEmpty } from '../../components/IllustratedEmpty';
+import { PageLoad } from '../../components/PageLoad';
 import { SourceCodeViewer } from '../../components/SourceCodeViewer';
-import { SymbolIcon } from '../../components/SymbolIcon';
-import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { PAGE_GUTTER } from '../../components/Theme';
 import { configScriptError } from './ScriptMessages';
 
 @ComponentV2
-export struct ProfileRuntimePreviewPage {
+export struct ProfileRuntimePreviewSheet {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param @Require profileId: string;
   @Param profileName: string = '';
-  @Param foreground: boolean = true;
+  @Event onClose: () => void = (): void => {};
   @Local private loading: boolean = true;
   @Local private startingCore: boolean = false;
   @Local private hostUnavailable: boolean = false;
   @Local private failureText: ResourceStr = '';
   @Local private preview: RuntimeProfilePreview | undefined = undefined;
   @Local private reduceMotion: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   private mounted: boolean = false;
   private guard: ProfilePreviewGuard = new ProfilePreviewGuard();
   private context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -41,6 +41,7 @@ export struct ProfileRuntimePreviewPage {
     this.mounted = false;
     accessibility.offAnimationReduceStateChange(this.reductionListener);
     this.guard.cancel();
+    this.pageLoad.dispose();
   }
 
   @Monitor('profileId')
@@ -54,6 +55,7 @@ export struct ProfileRuntimePreviewPage {
     const target = this.profileId;
     const token = this.guard.begin(target);
     this.loading = true;
+    this.pageLoad.begin();
     this.hostUnavailable = false;
     this.failureText = '';
     try {
@@ -66,11 +68,12 @@ export struct ProfileRuntimePreviewPage {
       if (isPreviewHostUnavailable(error as Object)) {
         this.hostUnavailable = true;
       } else {
-        this.failureText = configScriptError(error as Object);
+        this.failureText = configScriptError(this.getUIContext(), error as Object);
       }
     } finally {
       if (this.mounted && this.guard.accepts(token, target)) {
         this.loading = false;
+        this.pageLoad.end(this.preview !== undefined, !this.reduceMotion);
       }
     }
   }
@@ -79,6 +82,7 @@ export struct ProfileRuntimePreviewPage {
     if (this.startingCore || this.loading) { return; }
     const target = this.profileId;
     this.startingCore = true;
+    this.pageLoad.begin();
     try {
       await connection.ensureReady(this.context);
     } catch (_error) {
@@ -104,64 +108,53 @@ export struct ProfileRuntimePreviewPage {
       $r('app.string.profile_preview_version_unsaved');
   }
 
-  @Builder
-  HeaderTitle() {
-    DestinationTitle({ titleText: this.profileName !== '' ? this.profileName : $r('app.string.profile_runtime_preview') })
+  private showingStateBody(): boolean {
+    return this.pageLoad.holding || this.hostUnavailable || this.failureText !== '' || this.preview === undefined;
   }
 
   @Builder
-  HeaderMenus() {
-    Row({ space: HEADER_GAP }) {
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-      }.attributeModifier(HEADER_ACTION).systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_retry'))
-        .enabled(!this.loading && !this.startingCore)
-        .onClick((): void => { this.load(); })
-    }.height('100%').padding({ right: PAGE_GUTTER })
+  RuntimeStateBody() {
+    // 运行时配置是一整块文本，不知道长什么样，用整页加载（浣熊张望）而不是骨架。
+    if (this.pageLoad.holding) {
+      Column() {
+        IllustratedEmpty({ kind: this.pageLoad.kind, motion: !this.reduceMotion, heading: '' })
+      }.width('100%').layoutWeight(1)
+    } else if (this.hostUnavailable) {
+      Column({ space: 16 }) {
+        Text($r('app.string.profile_preview_host_unavailable')).fontFamily(this.appStyle.fontFamily)
+          .fontSize(15).lineHeight(22).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
+        Row({ space: 12 }) {
+          Button($r('app.string.profile_preview_start_core')).height(44)
+            .onClick((): void => { this.startCoreAndRetry(); })
+          Button($r('app.string.action_retry'), { buttonStyle: ButtonStyleMode.NORMAL }).height(44)
+            .onClick((): void => { this.load(); })
+        }
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
+    } else if (this.failureText !== '') {
+      Column({ space: 16 }) {
+        Text(this.failureText).fontFamily(this.appStyle.fontFamily)
+          .fontSize(15).lineHeight(22).fontColor($r('app.color.status_error')).textAlign(TextAlign.Center)
+        Button($r('app.string.action_retry')).height(44).onClick((): void => { this.load(); })
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
+    }
   }
 
   build() {
-    ScrollDestination({
-      heading: (): void => this.HeaderTitle(),
-      actions: (): void => this.HeaderMenus()
-    }) {
-      Column() {
-        if (this.loading || this.startingCore) {
-          Column({ space: 12 }) {
-            LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand)
-            Text($r('app.string.profile_preview_loading')).fontFamily(this.appStyle.fontFamily)
-              .fontSize(14).fontColor($r('sys.color.font_secondary'))
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-        } else if (this.hostUnavailable) {
-          Column({ space: 16 }) {
-            Text($r('app.string.profile_preview_host_unavailable')).fontFamily(this.appStyle.fontFamily)
-              .fontSize(15).lineHeight(22).fontColor($r('sys.color.font_secondary')).textAlign(TextAlign.Center)
-            Row({ space: 12 }) {
-              Button($r('app.string.profile_preview_start_core')).height(44)
-                .onClick((): void => { this.startCoreAndRetry(); })
-              Button($r('app.string.action_retry'), { buttonStyle: ButtonStyleMode.NORMAL }).height(44)
-                .onClick((): void => { this.load(); })
-            }
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
-        } else if (this.failureText !== '') {
-          Column({ space: 16 }) {
-            Text(this.failureText).fontFamily(this.appStyle.fontFamily)
-              .fontSize(15).lineHeight(22).fontColor($r('app.color.status_error')).textAlign(TextAlign.Center)
-            Button($r('app.string.action_retry')).height(44).onClick((): void => { this.load(); })
-          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(PAGE_GUTTER)
-        } else if (this.preview !== undefined) {
-          SourceCodeViewer({
-            sourceText: this.preview.yaml,
-            subtitleText: this.versionSummary(this.preview),
-            mode: 'yaml',
-            showHeader: false,
-            noticeText: this.preview.applied ? '' : $r('app.string.profile_preview_not_applied'),
-            noticeTone: 'warning',
-            reduceMotion: this.reduceMotion
-          })
-        }
-      }.width('100%').height('100%')
-    }
+    SourceCodeViewer({
+      titleText: $r('app.string.profile_runtime_preview'),
+      subtitleText: this.profileName,
+      sourceText: this.preview?.yaml ?? '',
+      mode: 'yaml',
+      showRefresh: true,
+      refreshing: this.loading || this.startingCore,
+      metaBannerText: this.preview !== undefined ? this.versionSummary(this.preview) : '',
+      noticeText: this.preview !== undefined && !this.preview.applied ? $r('app.string.profile_preview_not_applied') : '',
+      noticeTone: this.preview !== undefined && !this.preview.applied ? 'warning' : 'neutral',
+      hasCustomBody: this.showingStateBody(),
+      customBody: (): void => this.RuntimeStateBody(),
+      reduceMotion: this.reduceMotion,
+      onRefresh: (): void => { this.load(); },
+      onClose: (): void => this.onClose()
+    })
   }
 }

@@ -3,7 +3,7 @@ import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { FLOATING_BAR_INSET, HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_ICON_SIZE, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
 import { DestinationMaskState, destinationMask } from './RowExpandTransition';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
@@ -47,14 +47,29 @@ export class DestinationSearchState {
 
 export const destinationSearch: DestinationSearchState = new DestinationSearchState();
 
+// 切换左栏条目也要经过当前编辑页的返回保护。
+export class ToolDetailStack extends NavPathStack {
+  guard?: () => boolean;
+}
+
+// 分栏根详情页首帧 build() 早于 onReady()，提前登记待打开的根页以在首帧即隐藏返回键，避免闪出后再消失。
+let pendingToolRootRoute: string = '';
+
+export function markPendingToolRoot(route: string): void {
+  pendingToolRootRoute = route;
+}
+
 @ComponentV2
-struct DestinationToolbar {
+export struct DestinationToolbar {
+  @Param leadingPadding: number = PAGE_GUTTER + HEADER_ACTION_SIZE;
+  @Param trailingPadding: number = PAGE_GUTTER;
+  @Param motionEnabled: boolean = true;
   @BuilderParam heading: () => void = emptyActions;
   @BuilderParam actions: () => void = emptyActions;
   @Local private appStyle: AppearanceState = appAppearance;
   // 标题栏挂上之后才启用出入场过渡：首帧的操作键直接显示，不跟着 190ms 延迟淡入，比搜索键晚出现。
   @Local private motionReady: boolean = false;
-  private search: DestinationSearchState = destinationSearch;
+  @Param search: DestinationSearchState = destinationSearch;
 
   build() {
     Row() {
@@ -80,18 +95,18 @@ struct DestinationToolbar {
         }
         .height('100%')
         // 与原来的操作键一样，右边留出页面边距，✕ 才会落在 ⋯ 原来的位置。
-        .padding({ right: PAGE_GUTTER })
+        .padding({ right: this.trailingPadding })
         // ✕ 先藏在搜索框右端，再鼓出来滑到原位，像从框里分裂出去。
-        .transition(this.motionReady ? TransitionEffect.asymmetric(SPLIT_IN, SPLIT_OUT) : TransitionEffect.IDENTITY)
+        .transition(this.motionEnabled && this.motionReady ? TransitionEffect.asymmetric(SPLIT_IN, SPLIT_OUT) : TransitionEffect.IDENTITY)
       } else {
         // 其余操作键先快速淡掉，不和 ✕ 叠在一起；收起时最后淡回。
         Row() { this.actions() }
           .height('100%')
-          .transition(this.motionReady ? ACTIONS_TRANSITION : TransitionEffect.IDENTITY)
+          .transition(this.motionEnabled && this.motionReady ? ACTIONS_TRANSITION : TransitionEffect.IDENTITY)
       }
     }
     .width('100%').height('100%')
-    .padding({ left: PAGE_GUTTER + HEADER_ACTION_SIZE })
+    .padding({ left: this.leadingPadding })
     .hitTestBehavior(HitTestMode.Transparent)
     .onAppear((): void => { this.motionReady = true; })
   }
@@ -109,6 +124,10 @@ export struct ScrollDestination {
   @Local private insets: WindowInsets = windowInsets();
   @Local private titleAreaHeight: number = 0;
   @Local private destId: string = '';
+  @Local private inTools: boolean = false;
+  @Local private isRootInTools: boolean = false;
+  private tools?: ToolDetailStack;
+  private readonly backGuard: () => boolean = (): boolean => this.handleBack();
   @Local private routeName: string = '';
   private search: DestinationSearchState = destinationSearch;
   private transitionMask: DestinationMaskState = destinationMask;
@@ -126,16 +145,42 @@ export struct ScrollDestination {
 
   aboutToAppear(): void {
     this.search.depth++;
+    const nav = this.queryNavigationInfo();
+    if (nav !== undefined && nav.pathStack instanceof ToolDetailStack) {
+      this.tools = nav.pathStack;
+      this.inTools = true;
+      this.isRootInTools = nav.pathStack.size() <= 1;
+    } else if (pendingToolRootRoute !== '') {
+      // queryNavigationInfo 在首帧挂载前可能尚未就绪，先按待切换的分栏根页隐藏返回键；onReady 会覆写为真实栈状态。
+      this.inTools = true;
+      this.isRootInTools = true;
+    }
+    pendingToolRootRoute = '';
+  }
+
+  private releaseGuard(): void {
+    if (this.tools?.guard === this.backGuard) { this.tools.guard = undefined; }
   }
 
   aboutToDisappear(): void {
+    this.releaseGuard();
     this.search.depth--;
     if (this.search.depth <= 0) { this.search.active = false; }
   }
 
+  // 宽屏分栏（Split）下工具页左侧列表常驻，右栏根详情页无需返回按钮；压入下一层子页或收窄为单栏时再显示。
+  private hideBack(): boolean {
+    return this.inTools && this.insets.wide && this.isRootInTools;
+  }
+
   @Builder
   Toolbar() {
-    DestinationToolbar({ heading: this.heading, actions: this.actions })
+    // 隐藏返回键时，扣除 DestinationTitle 内置的 12vp 返回间距，使标题左缘与下方卡片（PAGE_GUTTER）对齐。
+    DestinationToolbar({
+      leadingPadding: this.hideBack() ? PAGE_GUTTER - 12 : PAGE_GUTTER + HEADER_ACTION_SIZE,
+      heading: this.heading,
+      actions: this.actions
+    })
       .onSizeChange((_previous: SizeOptions, next: SizeOptions): void => {
         const height = Number(next.height);
         if (height > 0) { this.titleAreaHeight = height; }
@@ -149,7 +194,8 @@ export struct ScrollDestination {
         // HDS 自定义标题区的实测高度已经包含状态栏。首帧先按单行标题预留。
         .safeAreaPadding({
           top: this.titleAreaHeight || this.getUIContext().px2vp(this.insets.top) + DEFAULT_TITLE_HEIGHT,
-          bottom: this.getUIContext().px2vp(this.insets.bottom)
+          bottom: this.inTools && this.insets.wide && this.appStyle.floating ?
+            FLOATING_BAR_INSET : this.getUIContext().px2vp(this.insets.bottom)
         })
     }
     .titleBar({
@@ -159,16 +205,34 @@ export struct ScrollDestination {
       content: { stackBuilderContent: { builder: (): void => this.Toolbar(), updated: true } }
     })
     .titleMode(HdsNavDestinationTitleMode.MINI)
-    .hideBackButton(false)
+    .hideBackButton(this.hideBack())
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
     .backgroundColor(this.appStyle.palette.pageBackground)
     .opacity(this.hiddenByTransition() ? 0 : 1)
     .onReady((ctx: NavDestinationContext): void => {
       this.destId = ctx.navDestinationId ?? '';
       this.routeName = ctx.pathInfo.name;
+      if (ctx.pathStack instanceof ToolDetailStack) {
+        this.tools = ctx.pathStack;
+        this.inTools = true;
+        this.isRootInTools = ctx.pathStack.size() <= 1;
+      } else {
+        this.tools = undefined;
+        this.inTools = false;
+        this.isRootInTools = false;
+      }
     })
-    .onShown((reason: VisibilityChangeReason): void => this.pageShown(reason))
-    .onHidden((reason: VisibilityChangeReason): void => this.pageHidden(reason))
+    .onShown((reason: VisibilityChangeReason): void => {
+      if (this.tools !== undefined) {
+        this.tools.guard = this.backGuard;
+        this.isRootInTools = this.tools.size() <= 1;
+      }
+      this.pageShown(reason);
+    })
+    .onHidden((reason: VisibilityChangeReason): void => {
+      this.releaseGuard();
+      this.pageHidden(reason);
+    })
     .onBackPressed((): boolean => this.handleBack())
   }
 }

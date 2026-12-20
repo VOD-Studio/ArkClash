@@ -1,6 +1,8 @@
 import { curves } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
-import { HEADER_ACTION } from './Theme';
+import { DelayedBusy } from './DelayedBusy';
+import { uiResourceText } from './ResourceText';
+import { HEADER_ACTION, HEADER_ACTION_SIZE } from './Theme';
 import { SymbolIcon } from './SymbolIcon';
 
 // 抽屉、空状态共用的视觉部件和动效参数，版式与取值见 docs/agents/ui-patterns.md。
@@ -43,6 +45,54 @@ export function pressEffect(motion: boolean): ClickEffect | null {
   return motion ? PRESS_EFFECT : null;
 }
 
+/**
+ * 抽屉顶栏统一圆形图标按钮（40vp）：
+ * 材质挂在恒定的外层容器，可用态改用 stateEffect + hitTestBehavior + 图标透明度控制，
+ * 避免 API 26 沉浸材质按钮经 .enabled(false→true) 后卡在置灰态或点击邻钮时闪烁。
+ */
+@ComponentV2
+export struct SheetIconButton {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require icon: Resource;
+  @Param iconSize: number = 20;
+  @Param iconColor: ResourceColor = $r('sys.color.icon_primary');
+  @Param label: ResourceStr = '';
+  @Param available: boolean = true;
+  @Param active: boolean = false;
+  @Param busy: boolean = false;
+  @Param motionEnabled: boolean = true;
+  @Event onPress: () => void = (): void => {};
+
+  build() {
+    Stack() {
+      Button({ type: ButtonType.Circle }) {
+        if (this.busy) {
+          LoadingProgress().width(this.iconSize).height(this.iconSize).color(this.appStyle.palette.brand)
+        } else {
+          SymbolIcon({ symbol: this.icon, iconSize: this.iconSize, iconColor: this.iconColor })
+            .opacity(this.available ? 1 : 0.38)
+        }
+      }
+      .attributeModifier(HEADER_ACTION)
+      .backgroundColor(this.active ? this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
+      .stateEffect(this.available && !this.busy)
+      .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
+      .accessibilityText(uiResourceText(this.getUIContext(), this.label))
+      .onClick((): void => {
+        if (this.available && !this.busy) {
+          this.onPress();
+        }
+      })
+    }
+    .width(HEADER_ACTION_SIZE)
+    .height(HEADER_ACTION_SIZE)
+    .borderRadius(HEADER_ACTION_SIZE / 2)
+    .clip(true)
+    .clickEffect(this.motionEnabled && this.available && !this.busy ? { level: ClickEffectLevel.LIGHT, scale: 0.92 } : undefined)
+    .systemMaterial(this.appStyle.headerMaterial())
+  }
+}
+
 /** 极简抽屉标题栏：标题与可选副标题在左，圆形关闭按钮在右，不放彩色图标底块。 */
 @ComponentV2
 export struct SheetTitleBar {
@@ -52,6 +102,20 @@ export struct SheetTitleBar {
   @Param closable: boolean = true;
   @Param showClose: boolean = true;
   @Event onClose: () => void = (): void => {};
+  private lockClose: DelayedBusy = new DelayedBusy();
+
+  aboutToAppear(): void {
+    this.lockClose.sync(!this.closable);
+  }
+
+  aboutToDisappear(): void {
+    this.lockClose.reset();
+  }
+
+  @Monitor('closable')
+  onClosableChange(): void {
+    this.lockClose.sync(!this.closable);
+  }
 
   build() {
     Row({ space: 12 }) {
@@ -78,14 +142,12 @@ export struct SheetTitleBar {
       .alignItems(HorizontalAlign.Start)
 
       if (this.showClose) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_close'))
-        .enabled(this.closable)
-        .onClick((): void => this.onClose())
+        SheetIconButton({
+          icon: $r('sys.symbol.xmark'),
+          label: $r('app.string.action_close'),
+          available: !this.lockClose.visible,
+          onPress: (): void => { if (this.closable) { this.onClose(); } }
+        })
       }
     }
     .width('100%')
@@ -215,14 +277,12 @@ export struct SheetHeader {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.action_close'))
-      .enabled(this.closable)
-      .onClick((): void => this.onClose())
+      SheetIconButton({
+        icon: $r('sys.symbol.xmark'),
+        label: $r('app.string.action_close'),
+        available: this.closable,
+        onPress: (): void => this.onClose()
+      })
     }
     .width('100%')
   }
@@ -241,6 +301,20 @@ export struct PrimaryButton {
   @Param busy: boolean = false;
   @Param available: boolean = true;
   @Event onPress: () => void = (): void => {};
+  private indicator: DelayedBusy = new DelayedBusy();
+
+  aboutToAppear(): void {
+    this.indicator.sync(this.busy);
+  }
+
+  aboutToDisappear(): void {
+    this.indicator.reset();
+  }
+
+  @Monitor('busy')
+  onBusyChange(): void {
+    this.indicator.sync(this.busy);
+  }
 
   private ink(): ResourceColor {
     return this.danger ? $r('app.color.status_error') : this.appStyle.palette.onBrand;
@@ -249,10 +323,10 @@ export struct PrimaryButton {
   build() {
     Button({ type: ButtonType.Capsule, stateEffect: true }) {
       Row({ space: 8 }) {
-        if (this.busy) {
+        if (this.indicator.visible) {
           LoadingProgress().width(20).height(20).color(this.ink())
         }
-        Text(this.busy ? this.busyLabel : this.label)
+        Text(this.indicator.visible ? this.busyLabel : this.label)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
           .fontWeight(600)

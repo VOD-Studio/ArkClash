@@ -83,24 +83,24 @@ const kits = {
   } }
 };
 
-function load(file, selectedSource, overrides = {}) {
+function load(file, selectedSource, overrides = {}, cache = true) {
   const absolute = path.resolve(file);
   const key = `${absolute}:${selectedSource ?? ''}`;
-  if (modules.has(key)) { return modules.get(key).exports; }
+  if (cache && modules.has(key)) { return modules.get(key).exports; }
   const source = selectedSource ?? fs.readFileSync(absolute, 'utf8');
   const compiled = ts.transpileModule(source, {
     fileName: absolute.replace(/\.ets$/, '.ts'),
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;
   const module = { exports: {} };
-  modules.set(key, module);
+  if (cache) { modules.set(key, module); }
   const localRequire = (name) => {
     if (kits[name]) { return kits[name]; }
     if (name === 'yaml') { return require(path.resolve(scriptDir, '../../entry/oh_modules/yaml/dist/index.js')); }
     return load(path.resolve(path.dirname(absolute), `${name}.ets`));
   };
   vm.runInNewContext(compiled, { module, exports: module.exports, require: localRequire, console, URL,
-    setTimeout, clearTimeout, TextEncoder, TextDecoder, Buffer, ...overrides }, { filename: absolute });
+    setTimeout, clearTimeout, TextEncoder, TextDecoder, Buffer, ObservedV2: () => {}, Trace: () => {}, ...overrides }, { filename: absolute });
   return module.exports;
 }
 
@@ -127,7 +127,7 @@ function componentControl(name, overrides = {}) {
     const decorators = ts.getDecorators(member) ?? [];
     return text.slice(decorators.at(-1)?.end ?? member.getStart(ast), member.end);
   }).join('\n');
-  return load(file, `export class ${name} {\n${members}\n}`, overrides)[name];
+  return load(file, `export class ${name} {\n${members}\n}`, overrides, false)[name];
 }
 
 const store = load(path.join(etsDir, 'shared/profiles/Store.ets'));
@@ -1521,22 +1521,22 @@ test('real acknowledged reload compensates a conflicting disk commit through HTT
   });
 
 const testAppearance = { sheetMaterial: () => undefined, fontFamily: '', palette: {} };
+const windowInsets = () => ({ wide: false, large: false });
 const confirmEditorDismiss = exportedFunction(path.join(featureDir, 'ProfileEditor.ets'), 'confirmProfileEditorDismiss',
-  'const $r = (key: string): string => key; const DialogAlignment = { Bottom: 0 }; const appAppearance = { sheetMaterial: (): undefined => undefined };');
+  'const $r = (key: string): string => key; const showConfirmSheet = (ctx: { showConfirm?: (options: unknown) => void }, options: unknown): void => { ctx.showConfirm?.(options); };');
 
 test('dirty editor dismissal keeps the draft on cancellation and discards only after the chosen sheet closes', () => {
   let panel;
   let dismissed = 0;
   let saved = 0;
-  const context = { showActionSheet: (options) => { panel = options; } };
+  const context = { showConfirm: (options) => { panel = options; } };
   const draft = { saving: false, dirty: () => true, save: async () => { saved++; return true; } };
   confirmEditorDismiss(context, draft, () => { dismissed++; });
-  panel.onWillDismiss({ dismiss() {} });
   panel.onDidDisappear();
   assert.equal(dismissed, 0);
   assert.equal(saved, 0);
   confirmEditorDismiss(context, draft, () => { dismissed++; });
-  panel.sheets.find((item) => item.title === 'app.string.profile_discard').action();
+  panel.actions.find((item) => item.label === 'app.string.profile_discard').action();
   assert.equal(dismissed, 0);
   panel.onDidDisappear();
   assert.equal(dismissed, 1);
@@ -1548,11 +1548,11 @@ test('saving from dirty editor dismissal keeps failed changes open and closes on
   let dismissed = 0;
   let saved = 0;
   let success = false;
-  const context = { showActionSheet: (options) => { panel = options; } };
+  const context = { showConfirm: (options) => { panel = options; } };
   const draft = { saving: false, dirty: () => true, save: async () => { saved++; return success; } };
   const chooseSave = async () => {
     confirmEditorDismiss(context, draft, () => { dismissed++; });
-    panel.sheets.find((item) => item.title === 'app.string.action_save').action();
+    panel.actions.find((item) => item.label === 'app.string.action_save').action();
     panel.onDidDisappear();
     await flushProfileCallbacks();
   };
@@ -1567,10 +1567,12 @@ test('saving from dirty editor dismissal keeps failed changes open and closes on
 
 test('配置批量失败在后台保留，恢复可见后只展示一次', async () => {
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
   const resources = (key) => key;
   const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
   const Page = componentControl('ProfilesPage', {
-    ListSource, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance,
+    ListSource, PageLoad, uiResourceText, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance, windowInsets,
     setInterval: () => 1, clearInterval: () => {}
   });
   for (const count of [1, 2]) {
@@ -2204,6 +2206,32 @@ test('无详情配置错误不传空参数，中英文文案无多余末尾冒�
   }
 });
 
+test('配置卡随窗口切换列数，空状态和加载失败始终占满一行，短排序列表只在手机上自适应高度', () => {
+  const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  const Page = componentControl('ProfilesPage', {
+    ListSource, PageLoad, uiResourceText, windowInsets, qrScanSupported: () => true, appAppearance: testAppearance,
+  });
+  const page = new Page();
+  page.store = { loaded: true, loadError: '', items: [{ id: 'a' }, { id: 'b' }] };
+  assert.equal(page.profileColumns(), 1);
+  assert.equal(page.compactSort(), true);
+  page.insets.wide = true;
+  assert.equal(page.profileColumns(), 2);
+  assert.equal(page.compactSort(), false);
+  page.insets.large = true;
+  assert.equal(page.profileColumns(), 3);
+  page.store.loaded = false;
+  assert.equal(page.profileColumns(), 1);
+  page.store.loaded = true;
+  page.store.loadError = 'io';
+  assert.equal(page.profileColumns(), 1);
+  page.store.loadError = '';
+  page.store.items = [];
+  assert.equal(page.profileColumns(), 1);
+});
+
 test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失败留页与未保存放弃保护', async () => {
   const { KeyedListSource } = load(path.join(etsDir, 'components/KeyedListSource.ets'));
   const resources = (key) => key;
@@ -2249,7 +2277,6 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   };
   sheet.onDirtyChange = (dirty) => dirtyEvents.push(dirty);
   sheet.onSavingChange = (saving) => savingEvents.push(saving);
-  sheet.onResume = () => { resumed++; sheet.discardRequested = false; };
   sheet.onSaved = () => { saved++; };
 
   let listenerEvents = 0;
@@ -2262,10 +2289,8 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.equal(sheet.dirty, false);
 
   // 拖拽后通过 moveQuietly 同步，不触达数据源监听器，顺序与脏态正确更新。
-  sheet.discardRequested = true;
   sheet.move(0, 2);
   assert.equal(listenerEvents, 0);
-  assert.equal(resumed, 1);
   assert.equal(sheet.dirty, true);
   assert.deepEqual(sheet.rows.values().map((row) => row.key), ['p2', 'p3', 'p1']);
 
@@ -2290,19 +2315,27 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.deepEqual(savingEvents, [true, false, true, false]);
   assert.deepEqual(dirtyEvents, [true, false, true, false]);
 
-  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出内联放弃确认，保存中拒绝关闭。
+  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出居中放弃确认弹窗，保存中拒绝关闭。
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  let confirmDialog;
   const Page = componentControl('ProfilesPage', {
     ListSource,
+    PageLoad,
+    uiResourceText,
     describeError,
     SETTLE_SPRING: {},
+    windowInsets,
     qrScanSupported: () => true,
+    showConfirmSheet: (_ctx, options) => { confirmDialog = options; },
     $r: resources,
     appAppearance: testAppearance,
     setInterval: () => 1,
     clearInterval: () => {},
   });
   const page = new Page();
+  page.getUIContext = () => ({});
   page.reduceMotion = true;
   let dismissed = 0;
   page.sortDirty = false;
@@ -2311,12 +2344,17 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   page.sortDirty = true;
   page.requestSortDismiss(() => { dismissed++; });
   assert.equal(dismissed, 1);
-  assert.equal(page.sortDiscardRequested, true);
+  assert.ok(confirmDialog !== undefined);
+  confirmDialog.actions.find((item) => item.label === 'app.string.profile_discard').action();
+  confirmDialog.onDidDisappear();
+  assert.equal(dismissed, 2);
+  assert.equal(page.sortDirty, false);
+  confirmDialog = undefined;
+  page.sortDirty = true;
   page.sortSaving = true;
-  page.sortDiscardRequested = false;
   page.requestSortDismiss(() => { dismissed++; });
-  assert.equal(dismissed, 1);
-  assert.equal(page.sortDiscardRequested, false);
+  assert.equal(dismissed, 2);
+  assert.equal(confirmDialog, undefined);
 });
 
 test('analyzeText 统计顶层规则数与 proxy/rule providers 数量', () => {
@@ -2344,4 +2382,119 @@ test('analyzeText 统计顶层规则数与 proxy/rule providers 数量', () => {
   assert.equal(summary.rules, 3);
   assert.equal(summary.ruleProviders, 2);
   assert.equal(summary.proxyProviders, 1);
+});
+
+test('配置页失败提示先解析嵌套错误资源为纯文本再传入 %s 占位符', async () => {
+  const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
+  const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  const makeResource = (key, ...params) => ({ id: -1, params: [key, ...params] });
+  const zhStrings = new Map(
+    JSON.parse(fs.readFileSync(path.resolve(scriptDir, '../../entry/src/main/resources/zh_CN/element/string.json'), 'utf8'))
+      .string.map((entry) => [entry.name, entry.value])
+  );
+  const formatTemplate = (name, ...args) => {
+    let text = zhStrings.get(name);
+    assert.ok(text !== undefined, `missing string resource: ${name}`);
+    for (const arg of args) {
+      assert.equal(typeof arg, 'string', `${name} received non-string format argument`);
+    }
+    text = text.replace(/%([1-9])\$s/g, (_, idx) => String(args[Number(idx) - 1]));
+    let cursor = 0;
+    return text.replace(/%s/g, () => String(args[cursor++]));
+  };
+  const resourceManager = {
+    getStringByNameSync: (name, ...args) => formatTemplate(name, ...args),
+    getStringSync: () => { throw new Error('unexpected numeric id lookup'); }
+  };
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: makeResource }, false);
+  const Page = componentControl('ProfilesPage', {
+    ListSource,
+    PageLoad,
+    uiResourceText,
+    describeError,
+    qrScanSupported: () => true,
+    $r: makeResource,
+    appAppearance: testAppearance,
+    windowInsets,
+    setInterval: () => 1,
+    clearInterval: () => {},
+  });
+  const toasts = [];
+  const uiContext = {
+    getHostContext: () => ({ resourceManager, config: { language: 'zh_CN' } }),
+    getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) })
+  };
+  const page = new Page();
+  page.getUIContext = () => uiContext;
+  page.store = {
+    applyError: '',
+    importLocal: async () => 'http:502',
+    select: async () => 'network',
+    update: async () => 'invalid_yaml:12:4',
+    updateAll: async () => ({ failures: [{ id: 'p1', name: '订阅A', error: 'timeout' }] }),
+  };
+  page.clockVisible(true);
+
+  await page.importLocal();
+  await page.select({ id: 'p1' });
+  await page.update({ id: 'p1' });
+  await page.updateAll();
+
+  assert.equal(toasts.length, 4);
+  const rendered = toasts.map((res) => uiResourceText(uiContext, res));
+  assert.equal(rendered[0], '导入失败：服务器返回 502');
+  assert.equal(rendered[1], '切换失败：网络错误');
+  assert.equal(rendered[2], '下载失败：YAML 语法错误（第 12 行，第 4 列）');
+  assert.equal(rendered[3], '订阅A 更新失败：下载超时，请检查网络后重试。');
+  for (const text of rendered) {
+    assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
+  }
+});
+
+test('脚本错误位置与已保存应用失败提示不嵌套 Resource 且无字面 %s', () => {
+  const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
+  const makeResource = (key, ...params) => ({ id: -1, params: [key, ...params] });
+  const zhStrings = new Map(
+    JSON.parse(fs.readFileSync(path.resolve(scriptDir, '../../entry/src/main/resources/zh_CN/element/string.json'), 'utf8'))
+      .string.map((entry) => [entry.name, entry.value])
+  );
+  const formatTemplate = (name, ...args) => {
+    let text = zhStrings.get(name);
+    assert.ok(text !== undefined, `missing string resource: ${name}`);
+    for (const arg of args) {
+      assert.equal(typeof arg, 'string', `${name} received non-string format argument`);
+    }
+    text = text.replace(/%([1-9])\$s/g, (_, idx) => String(args[Number(idx) - 1]));
+    let cursor = 0;
+    return text.replace(/%s/g, () => String(args[cursor++]));
+  };
+  const resourceManager = {
+    getStringByNameSync: (name, ...args) => formatTemplate(name, ...args),
+    getStringSync: () => { throw new Error('unexpected numeric id lookup'); }
+  };
+  const uiContext = { getHostContext: () => ({ resourceManager, config: { language: 'zh_CN' } }) };
+  const scriptMessagesPath = path.join(featureDir, 'ScriptMessages.ets');
+  const scriptMessagesSource = fs.readFileSync(scriptMessagesPath, 'utf8')
+    .replace("import { describeError } from './ProfileErrors';", '');
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: makeResource }, false);
+  const { configScriptError, configScriptApplyError } = load(
+    scriptMessagesPath,
+    scriptMessagesSource,
+    { $r: makeResource, describeError },
+    false
+  );
+
+  const posText = uiResourceText(uiContext, configScriptError(uiContext, new Error('script_syntax:12:5')));
+  const applyPosText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('script_syntax:12:5')));
+  const applyHttpText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('http:502')));
+  const applyYamlText = uiResourceText(uiContext, configScriptApplyError(uiContext, new Error('invalid_yaml:8:3')));
+
+  assert.equal(posText, 'JavaScript 语法错误（第 12 行，第 5 列）');
+  assert.equal(applyPosText, '已保存，应用失败：JavaScript 语法错误（第 12 行，第 5 列）');
+  assert.equal(applyHttpText, '已保存，应用失败：服务器返回 502');
+  assert.equal(applyYamlText, '已保存，应用失败：YAML 语法错误（第 8 行，第 3 列）');
+  for (const text of [posText, applyPosText, applyHttpText, applyYamlText]) {
+    assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
+  }
 });

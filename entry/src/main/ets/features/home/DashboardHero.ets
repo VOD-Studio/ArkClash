@@ -13,6 +13,7 @@ import { getSharedProxyDelay, proxyDelayState, ProxyDelayState } from '../../cli
 import { traffic, Traffic } from '../../client/Traffic';
 import { generalTestUrl } from '../../shared/GeneralSettings';
 import { dashboardRateValue, dashboardTraffic, DashboardTrafficValue } from './DashboardFormat';
+import { dashboardDelayFill, dashboardDelayInk } from './DashboardGroupRow';
 import { MaskPower } from './DashboardHeroColors';
 import { connectionPower, dashboardLink, DashboardLink } from './DashboardLink';
 import { PulseDots } from '../../components/PulseDots';
@@ -24,7 +25,8 @@ import { MASK_VIEW_HEIGHT, MASK_VIEW_WIDTH } from './DashboardMaskPaths';
 import { NODE_BADGE, NODE_BADGE_VIEW } from '../../components/LeafShape';
 import { HeroScrollState, PARALLAX_SHRINK, parallaxProgress, parallaxShift } from './DashboardParallax';
 import {
-  homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage, homeRuntimeAppearsStarted, homeShouldStopRuntime
+  homeForwardInterrupted, homeHasPendingCleanup, homeRunActionLabel, homeRunFailureMessage,
+  homeRuntimeAppearsStarted, homeShouldStopRuntime
 } from './HomeRunControls';
 
 // 设计稿 390 宽画板里眼罩宽 304、左右各让 27，速率列与两只眼睛对齐。
@@ -345,6 +347,10 @@ export struct DashboardHero {
       this.conn.vpnCreated, this.conn.hostState);
   }
 
+  private interrupted(): boolean {
+    return homeForwardInterrupted(this.conn.forward, this.conn.hostState);
+  }
+
   private shouldStop(): boolean {
     return homeShouldStopRuntime(this.conn.intent, this.conn.forward, this.conn.listenersOpen, this.conn.tunAttached,
       this.conn.vpnCreated, this.conn.hostState);
@@ -352,7 +358,8 @@ export struct DashboardHero {
 
   private canToggle(): boolean {
     return this.interactive && (this.profileReady || this.shouldStop()) &&
-      this.conn.state !== ConnectionState.Disconnecting;
+      this.conn.state !== ConnectionState.Disconnecting &&
+      !(this.conn.coreStarting && !this.conn.busy && !this.shouldStop());
   }
 
   private showError(message: ResourceStr): void {
@@ -385,15 +392,21 @@ export struct DashboardHero {
       return;
     }
     this.showError(homeRunFailureMessage(this.conn.error, this.cleanupPending(),
-      $r('app.string.dash_vpn_connect_failed')));
+      $r('app.string.dash_vpn_connect_failed'), this.interrupted()));
   }
 
   private statusText(): ResourceStr {
+    if (this.conn.coreStarting && !this.conn.busy) {
+      return $r('app.string.dash_core_starting');
+    }
     if (this.conn.hostState === 'unknown' && !this.conn.busy) {
       return $r('app.string.dash_runtime_unknown');
     }
     if (this.cleanupPending() && this.conn.state !== ConnectionState.Disconnecting) {
       return $r('app.string.dash_cleanup_required');
+    }
+    if (this.interrupted() && this.conn.state !== ConnectionState.Disconnecting) {
+      return $r('app.string.dash_vpn_interrupted');
     }
     if (this.conn.forward === 'paused') {
       return $r('app.string.dash_paused');
@@ -411,7 +424,10 @@ export struct DashboardHero {
   }
 
   private statusColor(): ResourceColor {
-    if (this.cleanupPending() || (this.conn.hostState === 'unknown' && !this.conn.busy)) {
+    if (this.conn.coreStarting && !this.conn.busy) {
+      return this.appStyle.palette.brand;
+    }
+    if (this.cleanupPending() || this.interrupted() || (this.conn.hostState === 'unknown' && !this.conn.busy)) {
       return $r('app.color.warning');
     }
     if (this.conn.connected) {
@@ -422,7 +438,7 @@ export struct DashboardHero {
 
   private statusTap(): void {
     if (!this.interactive) { return; }
-    if ((this.cleanupPending() || this.conn.hostState === 'unknown') &&
+    if ((this.cleanupPending() || this.interrupted() || this.conn.hostState === 'unknown') &&
       this.conn.state !== ConnectionState.Disconnecting) {
       this.toggleRun();
     }
@@ -435,6 +451,12 @@ export struct DashboardHero {
     }
     if (this.group !== undefined && this.group.node !== '') {
       return this.group.node;
+    }
+    if (!this.profileLoaded || this.conn.coreStarting) {
+      return $r('app.string.dash_loading_node');
+    }
+    if (!this.conn.coreReady && this.conn.mode !== 'direct') {
+      return $r('app.string.proxy_core_idle');
     }
     return this.conn.mode === 'direct' ? $r('app.string.mode_direct') : $r('app.string.node_after_connect');
   }
@@ -465,7 +487,7 @@ export struct DashboardHero {
   }
 
   private openNodes(): void {
-    if (this.interactive && this.profileReady && this.conn.mode !== 'direct') {
+    if (this.interactive && this.profileReady && !this.conn.coreStarting && this.conn.mode !== 'direct') {
       this.onOpenNodes(this.group?.group ?? '');
     }
   }
@@ -479,10 +501,24 @@ export struct DashboardHero {
     this.onTestLatency(this.group.group);
   }
 
-  // 连接后以实测出口为准；未连接、直连或还没测到时用节点名里的地区。
+  // 内核启动中、连接中或刚连上等待代理出口探测时显示加载态，不沿用未连接时的直连地区（如 CN）。
+  private badgeLoading(): boolean {
+    if (this.conn.coreStarting || this.conn.state === ConnectionState.Connecting || this.conn.forward === 'preparing') {
+      return true;
+    }
+    if (this.conn.connected && this.conn.mode !== 'direct') {
+      const hasRoutedResult = this.probe.result?.routed === true;
+      if (!hasRoutedResult && (!this.link.connected || !this.probe.routed || this.probe.busy || !this.probe.failed)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 连接后仅以已走代理的实测出口为准；未连接、直连或还没测到时用节点名里的地区。
   private countryCode(): string {
-    const measured = this.conn.connected && this.conn.mode !== 'direct' ?
-      (this.probe.result?.countryCode ?? '').toUpperCase() : '';
+    const measured = this.conn.connected && this.conn.mode !== 'direct' && this.probe.result?.routed === true ?
+      this.probe.result.countryCode.toUpperCase() : '';
     return measured !== '' ? measured : nodeRegionCode(this.group?.node ?? '');
   }
 
@@ -503,7 +539,12 @@ export struct DashboardHero {
       .viewPort({ x: '0px', y: '0px', width: `${NODE_BADGE_VIEW}px`, height: `${NODE_BADGE_VIEW}px` })
       .width(52)
       .height(52)
-      if (this.countryCode() === '') {
+      if (this.badgeLoading()) {
+        LoadingProgress()
+          .width(22)
+          .height(22)
+          .color(this.appStyle.palette.brand)
+      } else if (this.countryCode() === '') {
         AppGlyph({ name: 'proxies', iconSize: 22,
           iconColor: this.conn.connected ? this.appStyle.palette.brand : $r('sys.color.font_secondary') })
       } else {
@@ -541,8 +582,7 @@ export struct DashboardHero {
         .width(6)
         .height(6)
         .borderRadius(3)
-        .backgroundColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') :
-          (this.conn.connected ? $r('app.color.status_connected') : $r('sys.color.font_tertiary')))
+        .backgroundColor(dashboardDelayInk(this.group?.delay ?? 0))
         .animation({ duration: this.motionEnabled ? 250 : 0, curve: Curve.EaseOut })
       if (this.latencyTesting) {
         PulseDots({ motionEnabled: this.ambientActive })
@@ -552,11 +592,11 @@ export struct DashboardHero {
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13.5)
             .fontWeight(600)
-            .fontColor((this.group?.delay ?? 0) < 0 ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+            .fontColor(dashboardDelayInk(this.group?.delay ?? 0))
           Span((this.group?.delay ?? 0) > 0 ? ' ms' : '')
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(10.5)
-            .fontColor($r('sys.color.font_tertiary'))
+            .fontColor(dashboardDelayInk(this.group?.delay ?? 0))
         }
         .lineHeight(18)
         .height(18)
@@ -569,7 +609,7 @@ export struct DashboardHero {
     .padding({ left: 9, right: 10 })
     .justifyContent(FlexAlign.Center)
     .borderRadius(13)
-    .backgroundColor(this.appStyle.palette.track)
+    .backgroundColor(dashboardDelayFill(this.group?.delay ?? 0, this.appStyle.palette.track))
     .accessibilityGroup(true)
     .accessibilityText(this.conn.connected ? $r('app.string.dash_latency') : $r('app.string.dash_last_latency'))
     .onClick((): void => { this.testLatency(); })
@@ -609,7 +649,7 @@ export struct DashboardHero {
           }
           .flexShrink(1)
           AppGlyph({ name: 'chevronDown', iconSize: 16, iconColor: $r('sys.color.font_tertiary') })
-            .visibility(this.profileReady ? Visibility.Visible : Visibility.Hidden)
+            .visibility(this.profileReady && !this.conn.coreStarting ? Visibility.Visible : Visibility.Hidden)
         }
         // 给定整行宽度，长节点名才会让出箭头的位置。
         .width('100%')
@@ -696,7 +736,7 @@ export struct DashboardHero {
       .height(this.maskWidth() * MASK_VIEW_HEIGHT / MASK_VIEW_WIDTH)
       .justifyContent(FlexAlign.Center)
       .margin({ top: 18 })
-      .opacity(this.shown ? 1 : 0)
+      .opacity(this.shown ? (this.conn.coreStarting && !this.conn.busy ? 0.6 : 1) : 0)
       .scale({ x: this.shown ? 1 : ENTER_MASK_SCALE, y: this.shown ? 1 : ENTER_MASK_SCALE })
       .animation(this.enterMotion(700, 120, ENTER_MASK_CURVE))
       Row() {

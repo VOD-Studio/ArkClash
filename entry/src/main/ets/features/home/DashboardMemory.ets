@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
@@ -5,6 +6,7 @@ import { memoryStats, MemoryStats, uiMemoryStats, UiMemoryStats } from '../../cl
 import { dashboardTraffic } from './DashboardFormat';
 import { AppGlyph } from '../../components/AppGlyph';
 import { LabeledValue } from '../../components/Labels';
+import { ScrollSheet } from '../../components/ScrollSheet';
 import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
 
@@ -19,6 +21,7 @@ export struct DashboardMemory {
   @Local core: MemoryStats = memoryStats;
   @Local ui: UiMemoryStats = uiMemoryStats;
   @Local details: boolean = false;
+  private detailScroller: Scroller = new Scroller();
   // 只把格式化后确实发生可见变化的派生值提交到卡片树，避免切页和 5 秒轮询空转重建。
   @Local private staleState: boolean = false;
   @Local private appAmount: string = '—';
@@ -124,7 +127,15 @@ export struct DashboardMemory {
 
   @Builder
   Details() {
-    DashboardMemoryDetails({ conn: this.conn, core: this.core, ui: this.ui, stale: this.staleState })
+    ScrollSheet({
+      heading: $r('app.string.card_memory'),
+      showClose: true,
+      scroller: this.detailScroller,
+      onClose: (): void => { this.details = false; }
+    }) {
+      DashboardMemoryDetails({ conn: this.conn, core: this.core, ui: this.ui, stale: this.staleState,
+        scroller: this.detailScroller })
+    }
   }
 
   build() {
@@ -163,11 +174,10 @@ export struct DashboardMemory {
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
-    .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.card_memory') },
+    .bindSheet($$this.details, this.Details, adaptiveSheet({
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      systemMaterial: this.appStyle.sheetMaterial(), showClose: true
-    })
+      systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false
+    }))
   }
 }
 
@@ -179,6 +189,7 @@ struct DashboardMemoryDetails {
   @Param @Require core: MemoryStats;
   @Param @Require ui: UiMemoryStats;
   @Param stale: boolean = false;
+  @Param scroller: Scroller = new Scroller();
 
   private usePss(): boolean {
     return !this.conn.coreReady || !this.core.received || this.core.corePssSwapBytes > 0;
@@ -198,7 +209,7 @@ struct DashboardMemoryDetails {
   }
 
   build() {
-    Scroll() {
+    Scroll(this.scroller) {
       Column({ space: 16 }) {
         Column({ space: 8 }) {
           if (this.usePss()) {
@@ -211,7 +222,7 @@ struct DashboardMemoryDetails {
             .width('100%')
         }
         .width('100%')
-        .padding({ left: 5, right: 5, top: 8 })
+        .padding({ left: 5, right: 5 })
         Column({ space: 12 }) {
           Text($r('app.string.dash_memory_app'))
             .fontFamily(this.appStyle.fontFamily)
@@ -280,6 +291,7 @@ struct DashboardMemoryDetails {
     .width('100%')
     .height('100%')
     .align(Alignment.TopStart)
+    .clipContent(ContentClipMode.SAFE_AREA)
     .scrollBar(BarState.Off)
   }
 }

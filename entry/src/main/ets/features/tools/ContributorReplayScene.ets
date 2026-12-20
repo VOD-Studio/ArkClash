@@ -2,10 +2,11 @@ import { common2D, drawing } from '@kit.ArkGraphics2D';
 import { LengthMetricsUnit } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import {
-  CENTER_Y_RATIO, DESIGN_WIDTH, FLY_MS, ICON_SCALE, REGION_COLORS, REGION_TINT, ReplayModel, ReplayPerson, ReplayTile,
+  FLY_MS, ICON_SCALE, REGION_COLORS, REGION_TINT, ReplayModel, ReplayPerson, ReplayTile,
   TILE_FLIGHT_MS
 } from './ContributorReplayModel';
 import { contributorInitial } from './ContributorsData';
+import { ReplayLayout } from './ContributorLayout';
 
 const TAU = Math.PI * 2;
 // 单个方块预合成图的边长与透明留边（px）：留边配合 SrcRectConstraint.FAST 避免纹理采样渗色。
@@ -152,6 +153,7 @@ export class ReplayScene {
   private width: number = 0;
   private height: number = 0;
   private unit: number = 1;
+  private stageCenterY: number = 0;
   private density: number = 1;
   private fontFamily: string = '';
   private clock: number = 0;
@@ -161,7 +163,6 @@ export class ReplayScene {
   // 人物扁平数组，避免逐帧解引用对象。
   private readonly personCount: number;
   private readonly personArriveAt: Float64Array;
-  private readonly personArriveDoneAt: Float64Array;
   private readonly personFirstLaunchAt: Float64Array;
   private readonly personLeaveAt: Float64Array;
   private readonly personAngle: Float64Array;
@@ -295,7 +296,6 @@ export class ReplayScene {
     const people = model.people.length;
     this.personCount = people;
     this.personArriveAt = new Float64Array(people);
-    this.personArriveDoneAt = new Float64Array(people);
     this.personFirstLaunchAt = new Float64Array(people);
     this.personFirstLaunchAt.fill(Number.POSITIVE_INFINITY);
     this.personLeaveAt = new Float64Array(people);
@@ -313,7 +313,6 @@ export class ReplayScene {
     for (let i = 0; i < people; i++) {
       const entry: ReplayPerson = model.people[i];
       this.personArriveAt[i] = entry.arriveAt;
-      this.personArriveDoneAt[i] = entry.arriveAt + FLY_MS;
       this.personAngle[i] = entry.angle;
       this.personRadiusX[i] = entry.radiusX;
       this.personRadiusY[i] = entry.radiusY;
@@ -837,13 +836,11 @@ export class ReplayScene {
     this.sourceAvatars = [];
   }
 
-  resize(width: number, height: number, density: number = this.density): void {
-    if (width <= 0 || height <= 0) {
-      return;
-    }
-    this.width = width;
-    this.height = height;
-    this.unit = width / DESIGN_WIDTH;
+  resize(layout: ReplayLayout, density: number): void {
+    this.width = layout.width;
+    this.height = layout.height;
+    this.unit = layout.unit;
+    this.stageCenterY = layout.centerY;
     if (density > 0) {
       this.density = density;
     }
@@ -915,7 +912,7 @@ export class ReplayScene {
     }
     this.landedSeen = landed;
     let arrived = 0;
-    while (arrived < this.personCount && ms >= this.personArriveDoneAt[arrived]) {
+    while (arrived < this.personCount && ms >= this.personArriveAt[arrived]) {
       arrived++;
     }
     this.arriveCursor = arrived;
@@ -1053,8 +1050,9 @@ export class ReplayScene {
 
   private collectCues(from: number, to: number, out: ReplayCueEvent[]): void {
     const model = this.model;
-    while (this.arriveCursor < this.personCount && to >= this.personArriveDoneAt[this.arriveCursor]) {
-      if (from < this.personArriveDoneAt[this.arriveCursor]) {
+    // 头像从 arriveAt 开始弹出（ease-out 前半段就已完全显现），音效对齐弹出时刻而非 800ms 后的落位收尾。
+    while (this.arriveCursor < this.personCount && to >= this.personArriveAt[this.arriveCursor]) {
+      if (from < this.personArriveAt[this.arriveCursor]) {
         out.push({ kind: ReplayCue.Arrive, personIndex: this.arriveCursor, count: 0 });
       }
       this.arriveCursor++;
@@ -1080,7 +1078,7 @@ export class ReplayScene {
   }
 
   private iconCenterY(): number {
-    return this.height * CENTER_Y_RATIO - 100 * this.unit * this.camera;
+    return this.stageCenterY - 100 * this.unit * this.camera;
   }
 
   private viewUnit(): number {

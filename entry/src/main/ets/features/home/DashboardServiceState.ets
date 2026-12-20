@@ -8,6 +8,8 @@ const RESULT_TTL_MS = 60000;
 export class DashboardServiceState {
   @Trace results: Record<string, ServiceResult> = {};
   @Trace busy: boolean = false;
+  // 仅点击顶部「全部检测」时置位，让顶部按钮进入 loading 并可取消；单项点击与自动补测只在对应行显示 loading。
+  @Trace bulkBusy: boolean = false;
   @Trace busyIds: string[] = [];
   @Trace failed: boolean = false;
   private generation: number = 0;
@@ -16,6 +18,8 @@ export class DashboardServiceState {
   private routed: boolean = false;
   private visible: boolean = false;
   private task?: ServiceCheckTask;
+  private batchBusyIds: Set<string> = new Set<string>();
+  private singleTasks: Map<string, ServiceCheckTask> = new Map<string, ServiceCheckTask>();
   private watchedIds: string[] = [];
   private attempted: Set<string> = new Set<string>();
   private automaticPaused: boolean = false;
@@ -29,7 +33,7 @@ export class DashboardServiceState {
       this.abort();
       this.results = {};
       this.failed = false;
-    } else if (targetsChanged && this.busyIds.some((id: string): boolean => !ids.includes(id))) {
+    } else if (visible && targetsChanged && this.busyIds.some((id: string): boolean => !ids.includes(id))) {
       this.abort();
     }
     if (routeChanged || entering) {
@@ -46,9 +50,10 @@ export class DashboardServiceState {
     this.routed = routed;
     this.visible = visible;
     this.watchedIds = ids;
-    if (!visible) {
+    // 离页不中断已有的一次性检测，避免切页再切回重新加载；仅在断开/路由变更时中止，且离页后不新起检测。
+    if (!routed) {
       this.abort();
-    } else {
+    } else if (visible) {
       this.startPending();
     }
   }
@@ -60,18 +65,58 @@ export class DashboardServiceState {
 
   suspend(): void {
     this.visible = false;
-    this.abort();
+    if (!this.routed) {
+      this.abort();
+    }
+  }
+
+  private syncBusyState(): void {
+    const active = this.task !== undefined || this.singleTasks.size > 0;
+    if (this.busy !== active) {
+      this.busy = active;
+    }
+    const nextIds: string[] = [];
+    for (const id of this.batchBusyIds) {
+      nextIds.push(id);
+    }
+    for (const id of this.singleTasks.keys()) {
+      if (!nextIds.includes(id)) {
+        nextIds.push(id);
+      }
+    }
+    // 没有进行中的检测时不换数组：换成新的空数组也会让读它的服务格全部重算，断开那一帧白白多出约 4ms。
+    if (nextIds.length === 0) {
+      if (this.busyIds.length > 0) {
+        this.busyIds = [];
+      }
+      return;
+    }
+    if (nextIds.length !== this.busyIds.length ||
+      nextIds.some((id: string, index: number): boolean => id !== this.busyIds[index])) {
+      this.busyIds = nextIds;
+    }
   }
 
   private abort(): void {
     this.generation++;
     this.task?.cancel();
     this.task = undefined;
-    this.busy = false;
-    // 没有进行中的检测时不换数组：换成新的空数组也会让读它的服务格全部重算，断开那一帧白白多出约 4ms。
-    if (this.busyIds.length > 0) {
-      this.busyIds = [];
+    this.batchBusyIds.clear();
+    for (const task of this.singleTasks.values()) {
+      task.cancel();
     }
+    this.singleTasks.clear();
+    this.bulkBusy = false;
+    this.syncBusyState();
+  }
+
+  private publishResult(result: ServiceResult): void {
+    const merged: Record<string, ServiceResult> = {};
+    for (const id of Object.keys(this.results)) {
+      merged[id] = this.results[id];
+    }
+    merged[result.id] = result;
+    this.results = merged;
   }
 
   private startPending(): void {
@@ -88,12 +133,62 @@ export class DashboardServiceState {
       }
     }
     if (pending.length > 0) {
-      this.run(pending);
+      this.run(pending, false);
     }
   }
 
-  async run(ids: string[]): Promise<void> {
-    if (!this.visible || this.busy) {
+  async runSingle(id: string): Promise<void> {
+    if (!this.visible || this.bulkBusy || this.singleTasks.has(id) || this.batchBusyIds.has(id)) {
+      return;
+    }
+    const info = serviceInfo(id);
+    if (info === undefined) {
+      return;
+    }
+    this.attempted.add(id);
+    const generation = this.generation;
+    const task = new ServiceCheckTask();
+    this.singleTasks.set(id, task);
+    this.failed = false;
+    this.syncBusyState();
+    try {
+      await task.run(this.filesDir, [{ id: id, url: info.url }], this.route, this.routed, (result: ServiceResult): void => {
+        if (generation !== this.generation || this.singleTasks.get(id) !== task) {
+          return;
+        }
+        this.publishResult(result);
+      });
+    } catch (e) {
+      if (generation === this.generation && this.singleTasks.get(id) === task) {
+        this.failed = true;
+        if (e instanceof RoutedProbeError && e.reason === 'routeChanged') {
+          this.results = {};
+        }
+      }
+    } finally {
+      if (generation === this.generation && this.singleTasks.get(id) === task) {
+        this.singleTasks.delete(id);
+        this.syncBusyState();
+        if (!this.busy) {
+          this.startPending();
+        }
+      }
+    }
+  }
+
+  async run(ids: string[], bulk: boolean = true): Promise<void> {
+    if (!this.visible) {
+      return;
+    }
+    if (bulk) {
+      if (this.bulkBusy) {
+        return;
+      }
+      // 发起全量检测前取消尚未完成的单项/自动任务，避免双路抢占探测槽位。
+      if (this.busy) {
+        this.abort();
+      }
+    } else if (this.busy) {
       return;
     }
     const targets: ServiceTarget[] = [];
@@ -110,23 +205,21 @@ export class DashboardServiceState {
     const generation = ++this.generation;
     const task = new ServiceCheckTask();
     this.task = task;
-    this.busy = true;
+    this.bulkBusy = bulk;
     this.failed = false;
-    this.busyIds = targets.map((target: ServiceTarget): string => target.id);
+    this.batchBusyIds.clear();
+    for (const target of targets) {
+      this.batchBusyIds.add(target.id);
+    }
+    this.syncBusyState();
     try {
       await task.run(this.filesDir, targets, this.route, this.routed, (result: ServiceResult): void => {
-        if (generation !== this.generation || !this.visible) {
+        if (generation !== this.generation) {
           return;
         }
-        const merged: Record<string, ServiceResult> = {};
-        for (const id of Object.keys(this.results)) {
-          merged[id] = this.results[id];
-        }
-        merged[result.id] = result;
-        this.results = merged;
-        if (this.busyIds.includes(result.id)) {
-          this.busyIds = this.busyIds.filter((id: string): boolean => id !== result.id);
-        }
+        this.publishResult(result);
+        this.batchBusyIds.delete(result.id);
+        this.syncBusyState();
       });
     } catch (e) {
       if (generation === this.generation) {
@@ -141,10 +234,9 @@ export class DashboardServiceState {
     } finally {
       if (generation === this.generation) {
         this.task = undefined;
-        this.busy = false;
-        if (this.busyIds.length > 0) {
-          this.busyIds = [];
-        }
+        this.bulkBusy = false;
+        this.batchBusyIds.clear();
+        this.syncBusyState();
         this.startPending();
       }
     }

@@ -206,6 +206,40 @@ async function toolsCase(run) {
   finally { await h.cleanup(); }
 }
 
+async function contributorLayoutCase(run) {
+  const h = createToolsHarness({ '@kit.ArkTS': {} });
+  try { run(h.load('features/tools/ContributorLayout.ets')); }
+  finally { await h.cleanup(); }
+}
+
+test('贡献者合影第八人起用最右一席显示余数，贡献最多的人仍在中央', () => contributorLayoutCase(({ ContributorPhoto }) => {
+  const people = Array.from({ length: 8 }, (_, i) => ({ key: `${i}`, codeCount: i, issueCount: i === 0 ? 9 : 0 }));
+  const full = new ContributorPhoto(people.slice(0, 7));
+  assert.equal(full.extraCount, 0);
+  assert.deepEqual(full.items.map(item => item.person.key), ['2', '4', '6', '0', '5', '3', '1']);
+  const overflow = new ContributorPhoto(people);
+  assert.deepEqual(overflow.items.map(item => item.person.key), ['3', '5', '7', '0', '6', '4']);
+  assert.equal(overflow.extraCount, 2);
+  const sizes = [...overflow.items.map(item => item.size), overflow.outerSize];
+  assert.deepEqual(sizes, sizes.slice().reverse());
+  assert.equal(overflow.width, full.width);
+  assert.equal(people[1].key, '1');
+}));
+
+test('贡献回顾在横屏和矮自由窗口避开标题及头像条，折回手机沿用原画布', () => contributorLayoutCase(({ ReplayLayout }) => {
+  for (const [w, hgt] of [[712, 798], [1137, 711], [736, 1120], [760, 524]]) {
+    const layout = new ReplayLayout(w, hgt, true, 36, 24);
+    const iconRadius = 150 * layout.unit;
+    assert.ok(layout.centerY - iconRadius > layout.headerTop + 80);
+    assert.ok(layout.centerY + iconRadius < hgt - layout.controlsBottom - 186);
+    assert.ok(390 * layout.unit <= w - 48);
+  }
+  const phone = new ReplayLayout(390, 844, false, 36, 24);
+  assert.equal(phone.centerY, 388);
+  assert.equal(phone.unit, 1);
+  assert.equal(phone.controlsBottom, 32);
+}));
+
 export function toolConnection(id, options = {}) {
   return { id, start: '2026-01-01T00:00:00.000000001Z',
   chains: ['Exit', 'Main'], providerChains: [], rule: 'Domain', rulePayload: 'example',
@@ -682,6 +716,84 @@ test('离页销毁释放连接与DNS界面侧记录缓存，重进后可重新�
   assert.deepEqual(dnsIds(dns.store), ['d2']);
 }));
 
+test('分栏替换或重叠实例销毁时，旧页不能关闭或清空新页的连接与DNS诊断流', async () => toolsCase(async h => {
+  const { ConnectionRecordsStore, DnsRecordsStore } = h.load('features/tools/RecordStores.ets');
+
+  const connStore = h.track(new ConnectionRecordsStore());
+  connStore.setConnection(true, 'boot-a', 1, true);
+  connStore.setVisible(true, 'connections-1');
+  await connStore.load(h.context, 'live', true);
+  await h.flush();
+  const firstConnSocket = h.sockets.at(-1);
+  firstConnSocket.open();
+  firstConnSocket.emit(toolFrame('connections', 'snapshot', 1, {
+    sessionId: 'conn-1', live: [toolConnection('c1')]
+  }));
+  assert.equal(connStore.synced, true);
+
+  // 模拟分栏 replacePath：旧页先 onHidden，新页 onShown 建流，随后旧页 aboutToDisappear。
+  let animCalls = 0;
+  connStore.source.registerDataChangeListener({ onDatasetChange() {} });
+  connStore.setVisible(false, 'connections-1');
+  connStore.setListAnimation(apply => { animCalls++; apply(); }, 'connections-2');
+  connStore.setVisible(true, 'connections-2');
+  await connStore.load(h.context, 'recent', true);
+  await h.flush();
+  const secondConnSocket = h.sockets.at(-1);
+  secondConnSocket.open();
+  secondConnSocket.emit(toolFrame('connections', 'snapshot', 1, {
+    sessionId: 'conn-2', recent: [toolConnection('r1')]
+  }));
+  assert.equal(connStore.synced, true);
+  assert.equal(connStore.visible, true);
+
+  connStore.setListAnimation(undefined, 'connections-1');
+  connStore.setVisible(false, 'connections-1');
+  connStore.releaseRecords('connections-1');
+  assert.equal(connStore.visible, true);
+  assert.equal(connStore.synced, true);
+  assert.equal(connStore.streamState, 'open');
+  assert.equal(secondConnSocket.closed, false);
+  assert.equal(connStore.totalRecords, 1);
+
+  secondConnSocket.emit(toolFrame('connections', 'delta', 2, {
+    sessionId: 'conn-2', opened: [toolConnection('r2')]
+  }));
+  assert.equal(animCalls, 1);
+  assert.equal(connStore.totalRecords, 2);
+
+  // 最后一个持有者销毁后仍应释放流和界面缓存。
+  connStore.setVisible(false, 'connections-2');
+  connStore.releaseRecords('connections-2');
+  assert.equal(connStore.visible, false);
+  assert.equal(connStore.streamState, 'closed');
+  assert.equal(connStore.totalRecords, 0);
+
+  // DNS 重叠切换：新页先进入，旧页后隐藏并销毁，新页流保持打开。
+  const dnsStore = h.track(new DnsRecordsStore());
+  dnsStore.setConnection(true, 'boot-a', 1, true);
+  dnsStore.setVisible(true, 'dns-1');
+  await dnsStore.load(h.context);
+  await h.flush();
+  const dnsSocket = h.sockets.at(-1);
+  dnsSocket.open();
+  dnsSocket.emit(toolFrame('dns', 'snapshot', 1, { sessionId: 'dns-1', records: [toolDns('d1')] }));
+
+  dnsStore.setVisible(true, 'dns-2');
+  dnsStore.setVisible(false, 'dns-1');
+  dnsStore.releaseRecords('dns-1');
+  assert.equal(dnsStore.visible, true);
+  assert.equal(dnsStore.synced, true);
+  assert.equal(dnsSocket.closed, false);
+  assert.deepEqual(dnsIds(dnsStore), ['d1']);
+
+  dnsStore.setVisible(false, 'dns-2');
+  dnsStore.releaseRecords('dns-2');
+  assert.equal(dnsStore.visible, false);
+  assert.equal(dnsStore.streamState, 'closed');
+  assert.equal(dnsStore.totalRecords, 0);
+}));
+
 test('DNS断流拒绝动作和seq缺口，隐藏或新代次的旧HTTP响应不能回放通知', async () => toolsCase(async h => {
   const { store, socket } = await onlineTools(h, 'dns');
   socket.emit(toolFrame('dns', 'delta', 2, { added: [toolDns('seen')] }));
@@ -777,7 +889,7 @@ test('DNS偏好失败不阻塞流；列宽保存失败回滚和retry，迟到loa
 }));
 
 test('ControllerSocket握手状态、旧代次回调、五次有界重试与无第三参兼容', async () => toolsCase(async h => {
-  const { ControllerSocket } = h.load('client/ControllerSocket.ets');
+  const { ControllerSocket } = h.load('shared/ControllerSocket.ets');
   const states = [];
   const messages = [];
   const stream = h.track(new ControllerSocket('/fixture', text => messages.push(text), state => states.push(state)));
@@ -822,7 +934,7 @@ test('ControllerSocket握手状态、旧代次回调、五次有界重试与无�
 }));
 
 test('ControllerSocket隐藏取消pending runtime和connect失败重连，消息重置重试预算', async () => toolsCase(async h => {
-  const { ControllerSocket } = h.load('client/ControllerSocket.ets');
+  const { ControllerSocket } = h.load('shared/ControllerSocket.ets');
   const gate = deferredTools();
   h.controls.runtimeGate = gate.promise;
   const states = [];
@@ -859,7 +971,7 @@ test('ControllerSocket隐藏取消pending runtime和connect失败重连，消息
 }));
 
 test('捕获流只有当前socket的ready确认才会恢复有界重试预算', async () => toolsCase(async h => {
-  const { ControllerSocket } = h.load('client/ControllerSocket.ets');
+  const { ControllerSocket } = h.load('shared/ControllerSocket.ets');
   const stream = h.track(new ControllerSocket('/fixture-capture', () => {}, undefined, 'ready'));
   stream.start(h.context.filesDir);
   await h.flush();

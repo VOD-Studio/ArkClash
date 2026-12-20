@@ -1,3 +1,4 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -5,12 +6,15 @@ import { HdsNavigationMenuItemOptions } from '@kit.UIDesignKit';
 import { qrScanSupported, readProfileQrPhoto, scanProfileQr } from '../../client/ProfileQrScanner';
 import { EmptyState } from '../../components/EmptyState';
 import { ListSource } from '../../components/ListSource';
+import { uiResourceText } from '../../components/ResourceText';
+import { PageLoad } from '../../components/PageLoad';
 import {
   PrimaryButton, SecondaryButton, SETTLE_SPRING, SheetOptionCard, SheetOptionItem, SheetTitleBar
 } from '../../components/SheetParts';
 import { TabPage } from '../../components/TabPage';
 import { INTERACTIVE_FRAME_RATE } from '../../components/Motion';
-import { PAGE_GUTTER } from '../../components/Theme';
+import { FLOATING_BAR_INSET, PAGE_GUTTER, TAB_HEADER_HEIGHT } from '../../components/Theme';
+import { adaptiveSheet, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { errorString } from '../../shared/profiles/Errors';
 import { confirmCustomDismiss, CustomProfileDraft } from './CustomProfileDraft';
 import { CustomProfileEditor } from './CustomProfileEditor';
@@ -23,6 +27,7 @@ import { ProfileImportSheet } from './ProfileImportSheet';
 import { ProfileQrShare } from './ProfileQrShare';
 import { ProfileBatchResult, ProfileItem, ProfileStore } from './Profiles';
 import { ProfileResults } from './ProfileResults';
+import { ProfileRuntimePreviewSheet } from './ProfileRuntimePreviewSheet';
 import { ProfileSortSheet } from './ProfileSortSheet';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -30,11 +35,12 @@ type ProfileAddChoice = 'file' | 'link' | 'custom' | 'camera' | 'photo';
 
 @ComponentV2
 export struct ProfilesPage {
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private appStyle: AppearanceState = appAppearance;
+  @Local private insets: WindowInsets = windowInsets();
   @Param @Require store: ProfileStore;
   @Param @Require scroller: Scroller;
   @Event onExtension: (profile: string) => void = (_profile: string): void => {};
-  @Event onRuntimePreview: (profile: string, name: string) => void = (_profile: string, _name: string): void => {};
   @Event onScrollDirection: (down: boolean) => void = (): void => {};
   @Param topInset: number = 0;
   @Param visible: boolean = true;
@@ -54,13 +60,13 @@ export struct ProfilesPage {
   @Local sortShown: boolean = false;
   @Local private sortDirty: boolean = false;
   @Local private sortSaving: boolean = false;
-  @Local private sortDiscardRequested: boolean = false;
   @Local resultShown: boolean = false;
   @Local result: ProfileBatchResult | undefined = undefined;
   @Local removeShown: boolean = false;
   @Local removeItem: ProfileItem | undefined = undefined;
   @Local removing: boolean = false;
-  @Local profileColumns: number = 1;
+  @Local private previewShown: boolean = false;
+  @Local private previewItem: ProfileItem | undefined = undefined;
   @Local currentTime: number = Date.now();
   private rows: ListSource<ProfileItem> = new ListSource<ProfileItem>();
   private clockTimer: number = -1;
@@ -86,7 +92,7 @@ export struct ProfilesPage {
     this.consumeApplyError();
   }
 
-  aboutToDisappear(): void { this.mounted = false; this.clockVisible(false); }
+  aboutToDisappear(): void { this.mounted = false; this.clockVisible(false); this.pageLoad.dispose(); }
 
   @Monitor('visible')
   onVisibilityChange(): void { this.clockVisible(this.clockInView); }
@@ -94,6 +100,18 @@ export struct ProfilesPage {
   aboutToAppear(): void {
     this.mounted = true;
     this.rows.replace(this.store.items);
+    if (!this.store.loaded) {
+      this.pageLoad.begin();
+    }
+  }
+
+  @Monitor('store.loaded')
+  onLoadedChanged(): void {
+    if (!this.store.loaded) {
+      this.pageLoad.begin();
+    } else {
+      this.pageLoad.end(this.store.loadError === '' && this.store.items.length > 0, !this.reduceMotion && this.visible);
+    }
   }
 
   @Monitor('store.items')
@@ -122,7 +140,8 @@ export struct ProfilesPage {
     this.reportedApplyError = this.pendingResultError;
     if (result.failures.length === 1) {
       const failure = result.failures[0];
-      this.toast($r('app.string.profile_update_failed', failure.name, describeError(failure.error)));
+      this.toast($r('app.string.profile_update_failed', failure.name,
+        uiResourceText(this.getUIContext(), describeError(failure.error))));
     } else {
       this.resultShown = true;
     }
@@ -167,7 +186,6 @@ export struct ProfilesPage {
         action: (): void => {
           this.sortDirty = false;
           this.sortSaving = false;
-          this.sortDiscardRequested = false;
           this.sortShown = true;
         } } });
     }
@@ -222,7 +240,8 @@ export struct ProfilesPage {
     try {
       const failure = await this.store.importLocal();
       this.reportResult(failure, undefined,
-        failure === undefined ? undefined : $r('app.string.import_failed', describeError(failure)));
+        failure === undefined ? undefined : $r('app.string.import_failed',
+          uiResourceText(this.getUIContext(), describeError(failure))));
     } finally { this.activeActions--; this.consumeApplyError(); }
   }
   private async select(item: ProfileItem): Promise<void> {
@@ -230,7 +249,8 @@ export struct ProfilesPage {
     try {
       const failure = await this.store.select(item.id);
       this.reportResult(failure, undefined,
-        failure === undefined ? undefined : $r('app.string.profile_switch_failed', describeError(failure)));
+        failure === undefined ? undefined : $r('app.string.profile_switch_failed',
+          uiResourceText(this.getUIContext(), describeError(failure))));
     } finally { this.activeActions--; this.consumeApplyError(); }
   }
   private async update(item: ProfileItem): Promise<void> {
@@ -238,7 +258,8 @@ export struct ProfilesPage {
     try {
       const failure = await this.store.update(item.id);
       this.reportResult(failure, $r('app.string.profile_updated_toast'),
-        failure === undefined ? undefined : $r('app.string.download_failed', describeError(failure)));
+        failure === undefined ? undefined : $r('app.string.download_failed',
+          uiResourceText(this.getUIContext(), describeError(failure))));
     } finally { this.activeActions--; this.consumeApplyError(); }
   }
   private async updateAll(): Promise<void> {
@@ -316,39 +337,69 @@ export struct ProfilesPage {
     }
   }
 
+  private profileColumns(): number {
+    if (!this.listScrollable()) { return 1; }
+    return this.insets.large ? 3 : this.insets.wide ? 2 : 1;
+  }
+
+  private listScrollable(): boolean {
+    return this.store.loaded && this.store.loadError === '' && this.store.items.length > 0;
+  }
+
+  private emptyBottomInset(): number {
+    return this.appStyle.floating ? FLOATING_BAR_INSET : 16;
+  }
+
+  private compactSort(): boolean {
+    return !this.insets.wide && this.store.items.length <= 6;
+  }
+
   @Builder
   Content() {
     TabPage({ title: $r('app.string.tab_profiles'), topInset: this.topInset, scroller: this.scroller,
-      listMode: true, listSpacing: 8, listLanes: this.profileColumns, listGutter: 8,
+      listMode: true, listSpacing: 8, listLanes: this.profileColumns(), listGutter: 8,
+      scrollable: this.listScrollable(),
+      gutter: this.insets.wide ? 24 : PAGE_GUTTER,
       menus: this.headerMenus, onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
       content: (): void => this.ProfileList() })
   }
 
   @Builder
   ProfileList() {
-      if (!this.store.loaded) {
-        ListItem() { LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand) }
+      // 整页加载和空列表在同一个分支：读完没有配置时同一只浣熊原地扒住文件夹，「添加」随后浮现。
+      if (this.pageLoad.holding || (this.store.loaded && this.store.loadError === '' && this.store.items.length === 0)) {
+        ListItem() {
+          Column() {
+            EmptyState({ kind: this.pageLoad.holding ? this.pageLoad.kind : 'empty',
+              motion: !this.reduceMotion && this.visible,
+              title: $r('app.string.home_no_profile'),
+              hint: $r('app.string.home_no_profile_hint'), actionLabel: $r('app.string.action_add'),
+              actionIcon: $r('sys.symbol.plus'),
+              onAction: (): void => this.showAddMenu() })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ top: this.topInset + TAB_HEADER_HEIGHT, bottom: this.emptyBottomInset() })
+        }
       } else if (this.store.loadError !== '') {
         ListItem() {
           Column({ space: 12 }) {
-            Text($r('app.string.profile_load_error', describeError(this.store.loadError)))
+            Text($r('app.string.profile_load_error',
+              uiResourceText(this.getUIContext(), describeError(this.store.loadError))))
               .fontFamily(this.appStyle.fontFamily)
               .fontColor($r('app.color.status_error'))
             Button($r('app.string.action_update')).fontFamily(this.appStyle.fontFamily).onClick((): void => this.store.retryLoad())
-          }.width('100%').padding(16)
-        }
-      } else if (this.store.items.length === 0) {
-        ListItem() {
-          Column() {
-            EmptyState({ icon: $r('sys.symbol.doc_text'), title: $r('app.string.home_no_profile'),
-              hint: $r('app.string.home_no_profile_hint'), actionLabel: $r('app.string.action_add'),
-              onAction: (): void => this.showAddMenu() })
-          }.width('100%')
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding({ left: 16, right: 16, top: this.topInset + TAB_HEADER_HEIGHT, bottom: this.emptyBottomInset() })
         }
       } else {
         LazyForEach(this.rows, (item: ProfileItem) => {
           ListItem() {
             ProfileCard({ item: item, selected: this.store.selectedId() === item.id, currentTime: this.currentTime,
+              motion: !this.reduceMotion,
               applying: this.store.pending === item.id, running: this.store.coreReady && this.store.running === item.id,
               removable: this.store.canRemove(item.id), onSelect: (): void => { this.select(item); },
               onEdit: (): void => this.openEdit(item), onRemove: (): void => this.confirmRemove(item),
@@ -357,8 +408,7 @@ export struct ProfilesPage {
               onUpdate: (): void => { this.update(item); },
               extensionAvailable: item.type !== 'custom',
               onExtension: (): void => this.onExtension(item.id),
-              runtimePreviewAvailable: true,
-              onRuntimePreview: (): void => this.onRuntimePreview(item.id, item.name),
+              onRuntimePreview: (): void => { this.previewItem = item; this.previewShown = true; },
               onDetails: (): void => { this.detailItem = item; this.detailShown = true; } })
           }
         }, (item: ProfileItem): string => item.id)
@@ -420,24 +470,24 @@ export struct ProfilesPage {
     }, onBusy: (busy: boolean): void => { this.adding = busy; },
       onClose: (): void => { if (!this.adding) { this.addShown = false; } } })
   }
-  private settleSort(apply: () => void): void {
-    if (!this.reduceMotion) {
-      this.getUIContext().animateTo({
-        curve: SETTLE_SPRING, expectedFrameRateRange: INTERACTIVE_FRAME_RATE
-      }, apply);
-    } else {
-      apply();
-    }
-  }
-
   private requestSortDismiss(dismiss: () => void): void {
     if (this.sortSaving) {
       return;
     }
     if (this.sortDirty) {
-      if (!this.sortDiscardRequested) {
-        this.settleSort((): void => { this.sortDiscardRequested = true; });
-      }
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.profile_unsaved_message'),
+        actions: [{ label: $r('app.string.profile_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.profile_keep_editing'),
+        onDidDisappear: (): void => {
+          if (discard) {
+            this.sortDirty = false;
+            dismiss();
+          }
+        }
+      });
       return;
     }
     dismiss();
@@ -448,24 +498,12 @@ export struct ProfilesPage {
     ProfileSortSheet({
       store: this.store,
       motion: !this.reduceMotion,
-      compact: this.store.items.length <= 6,
-      discardRequested: this.sortDiscardRequested,
+      compact: this.compactSort(),
       onDirtyChange: (dirty: boolean): void => { this.sortDirty = dirty; },
       onSavingChange: (saving: boolean): void => { this.sortSaving = saving; },
-      onResume: (): void => {
-        if (this.sortDiscardRequested) {
-          this.settleSort((): void => { this.sortDiscardRequested = false; });
-        }
-      },
-      onDiscard: (): void => {
-        this.sortDirty = false;
-        this.sortDiscardRequested = false;
-        this.sortShown = false;
-      },
       onSaved: (): void => {
         this.sortDirty = false;
         this.sortSaving = false;
-        this.sortDiscardRequested = false;
         this.sortShown = false;
       },
       onCancel: (): void => this.requestSortDismiss((): void => { this.sortShown = false; })
@@ -481,17 +519,19 @@ export struct ProfilesPage {
   DetailSheet() {
     if (this.detailItem !== undefined) {
       ProfileDetails({ store: this.store, item: this.detailItem,
-        runtimePreviewAvailable: true,
-        onRuntimePreview: (): void => {
+        onEdit: (): void => {
           const item = this.detailItem;
           this.detailShown = false;
-          if (item !== undefined) { this.onRuntimePreview(item.id, item.name); }
-        },
-        onEdit: (): void => {
-        const item = this.detailItem;
-        this.detailShown = false;
-        if (item !== undefined) { this.openEdit(item); }
-      } })
+          if (item !== undefined) { this.openEdit(item); }
+        } })
+    }
+  }
+
+  @Builder
+  RuntimePreview() {
+    if (this.previewItem !== undefined) {
+      ProfileRuntimePreviewSheet({ profileId: this.previewItem.id, profileName: this.previewItem.name,
+        onClose: (): void => { this.previewShown = false; } })
     }
   }
 
@@ -508,7 +548,7 @@ export struct ProfilesPage {
           Column() {
           Column() { this.Content() }
             .width('100%').height('100%')
-            .bindSheet($$this.editShown, this.EditSheet(), {
+            .bindSheet($$this.editShown, this.EditSheet(), adaptiveSheet({
               scrollSizeMode: ScrollSizeMode.CONTINUOUS,
               height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
               keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
@@ -517,69 +557,70 @@ export struct ProfilesPage {
                   confirmCustomDismiss(this.getUIContext(), this.customDraft, (): void => action.dismiss());
                 } else { confirmProfileEditorDismiss(this.getUIContext(), this.draft, (): void => action.dismiss()); }
               },
-              onDisappear: (): void => { this.draft = undefined; this.customDraft = undefined; } })
+              onDisappear: (): void => { this.draft = undefined; this.customDraft = undefined; } }))
           }
           .width('100%').height('100%')
-          .bindSheet($$this.detailShown, this.DetailSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_details_title') },
-            height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
+          .bindSheet($$this.detailShown, this.DetailSheet(), adaptiveSheet({ scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.profile_details_title') },
+            height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: true }, false))
         }
         .width('100%').height('100%')
-        .bindSheet($$this.sortShown, this.SortSheet(), {
+        .bindSheet($$this.sortShown, this.SortSheet(), adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: this.store.items.length <= 6 ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
-          preferType: SheetType.BOTTOM,
+          height: this.compactSort() ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
           systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
           onWillDismiss: (action: DismissSheetAction): void => this.requestSortDismiss((): void => action.dismiss()),
           onDisappear: (): void => {
             this.sortDirty = false;
             this.sortSaving = false;
-            this.sortDiscardRequested = false;
           }
-        })
+        }, true))
       }
       .width('100%').height('100%')
-      .bindSheet($$this.resultShown, this.ResultSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.action_update_all') },
-        height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true })
+      .bindSheet($$this.resultShown, this.ResultSheet(), adaptiveSheet({ scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: $r('app.string.action_update_all') },
+        height: SheetSize.FIT_CONTENT, systemMaterial: this.appStyle.sheetMaterial(), showClose: true }))
     }
     .width('100%').height('100%')
-    .onSizeChange((_previous: SizeOptions, next: SizeOptions): void => {
-      this.profileColumns = Math.max(1, Math.min(3, Math.floor((Number(next.width ?? 0) - 32 + 8) / (300 + 8))));
-    })
     .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number): void => this.clockVisible(visible && ratio > 0))
-    .bindSheet($$this.addShown, this.AddSheet(), {
+    .bindSheet($$this.addShown, this.AddSheet(), adaptiveSheet({
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
       onDisappear: (): void => { this.addSource = ''; },
-      onWillDismiss: (action: DismissSheetAction): void => { if (!this.adding) { action.dismiss(); } } })
+      onWillDismiss: (action: DismissSheetAction): void => { if (!this.adding) { action.dismiss(); } } }, false))
   }
 
   build() {
     Column() {
-      Column() {
+      Stack() {
         Column() { this.PageSheets() }
           .width('100%').height('100%')
-          .bindSheet($$this.qrShareShown, this.ShareSheet(), {
+          .bindSheet($$this.qrShareShown, this.ShareSheet(), adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.profile_qr_share') }, height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: true,
             onDisappear: (): void => { this.qrShareSource = ''; }
-          })
+          }))
+        Column().bindSheet($$this.previewShown, this.RuntimePreview(), adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          onDisappear: (): void => { this.previewItem = undefined; }
+        }))
       }
       .width('100%').height('100%')
-      .bindSheet($$this.addMenuShown, this.AddMenu(), {
+      .bindSheet($$this.addMenuShown, this.AddMenu(), adaptiveSheet({
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+        height: SheetSize.FIT_CONTENT,
         systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
         onDisappear: (): void => this.finishAddMenu()
-      })
+      }))
     }
     .width('100%').height('100%')
-    .bindSheet($$this.removeShown, this.RemoveSheet(), {
+    .bindSheet($$this.removeShown, this.RemoveSheet(), adaptiveSheet({
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+      height: SheetSize.FIT_CONTENT,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false, enableOutsideInteractive: false,
       onWillDismiss: (action: DismissSheetAction): void => { if (!this.removing) { action.dismiss(); } },
       onDisappear: (): void => { if (!this.removeShown) { this.removeItem = undefined; } }
-    })
+    }))
   }
 }

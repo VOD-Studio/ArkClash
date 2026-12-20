@@ -791,7 +791,7 @@ struct ConnectionRecordLine {
     })
     .overlay(this.pressLight())
     .scale(this.cardScale())
-    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
+    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.4, 0.7) })
     .onClick((): void => this.open())
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.pop()))
   }
@@ -1045,7 +1045,7 @@ struct DnsRecordLine {
     })
     .overlay(this.pressLight())
     .scale(this.cardScale())
-    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.3, 0.8) })
+    .animation(this.reduceMotion ? { duration: 0 } : { curve: curves.springMotion(0.4, 0.7) })
     .onClick((): void => this.open())
     .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.pop()))
   }
@@ -1103,6 +1103,7 @@ export struct ConnectionRecordList {
   @Param @Require store: ConnectionRecordsStore;
   @Param active: boolean = false;
   @Param reduceMotion: boolean = true;
+  @Param outerControlsVisible: boolean = false;
   @Event onOpen: (id: string) => void = () => {};
   @Event onActions: (row: ConnectionRecordView) => void = () => {};
   @Event onProxy: (name: string) => void = () => {};
@@ -1207,7 +1208,7 @@ export struct ConnectionRecordList {
   }
 
   build() {
-    ScrollControls({ controls: (): void => this.TableHeader() }) {
+    ScrollControls({ controls: (): void => this.TableHeader(), extendTop: !this.outerControlsVisible }) {
       Stack({ alignContent: Alignment.Top }) {
         List({ scroller: this.viewport.scroller, space: this.rowSpacing }) {
           LazyForEach(this.store.source, (row: ConnectionListRow) => {
@@ -1227,7 +1228,7 @@ export struct ConnectionRecordList {
         .height('100%')
         .padding({ left: this.layout.gutter, right: this.layout.gutter })
         .cachedCount(this.layout.tableMode ? TABLE_CACHE_ROWS : 2, true)
-        .contentStartOffset(8)
+        .contentStartOffset(12)
         .contentEndOffset(16)
         .clipContent(ContentClipMode.SAFE_AREA)
         .maintainVisibleContentPosition(!this.store.following && this.store.feed === 'recent')
@@ -1302,6 +1303,7 @@ export struct DnsRecordList {
   @Param @Require store: DnsRecordsStore;
   @Param active: boolean = false;
   @Param reduceMotion: boolean = true;
+  @Param outerControlsVisible: boolean = false;
   @Event onOpen: (id: string) => void = () => {};
   @Event onActions: (record: DiagnosticDnsRecord) => void = () => {};
   private layout: RecordTableLayout = new RecordTableLayout();
@@ -1366,7 +1368,7 @@ export struct DnsRecordList {
   }
 
   build() {
-    ScrollControls({ controls: (): void => this.TableHeader() }) {
+    ScrollControls({ controls: (): void => this.TableHeader(), extendTop: !this.outerControlsVisible }) {
       List({ scroller: this.viewport.scroller, space: this.rowSpacing }) {
         LazyForEach(this.store.source, (row: DnsListRow) => {
           ListItem() {
@@ -1383,7 +1385,7 @@ export struct DnsRecordList {
       .layoutWeight(1)
       .padding({ left: this.layout.gutter, right: this.layout.gutter })
       .cachedCount(this.layout.tableMode ? TABLE_CACHE_ROWS : 2, true)
-      .contentStartOffset(8)
+      .contentStartOffset(12)
       .clipContent(ContentClipMode.SAFE_AREA)
       .maintainVisibleContentPosition(!this.store.following)
       .edgeEffect(EdgeEffect.Spring)

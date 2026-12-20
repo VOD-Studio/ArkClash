@@ -26,6 +26,7 @@ const hostBinding = { binds: [], releases: 0, listener: undefined,
   async release() { this.releases++; } };
 // 后台保持只暴露是否持有长时任务；任务申请由真机验证。
 const keep = { running: false, wanted: false, restore() {}, foreground() {}, pressureDelayMs() { return 0; },
+  setTunnelConnected(connected) { this.connected = connected; },
   syncs: [], sync(wanted) { this.wanted = wanted; this.syncs.push(wanted); } };
 // 落盘事件日志的替身：只记录调用，断言关键事件是否写出。
 const eventLog = { events: [], initEventLog() {}, async flushEventLog() {}, newEventRun: () => 'run.fixture',
@@ -102,10 +103,30 @@ const kits = {
   './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
   './Controller': {}
 };
+let nextRealmTimer = 1;
+const realmTimeouts = new Map();
+function fireRealmTimeouts() {
+  const entries = [...realmTimeouts.entries()];
+  realmTimeouts.clear();
+  for (const [, entry] of entries) {
+    state.now += entry.milliseconds;
+    entry.callback();
+  }
+}
 const module = { exports: {} };
 const realm = vm.createContext({
   Date: Clock, Uint8Array, Promise, Error, JSON, Number, Math,
-  setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
+  setTimeout(callback, milliseconds) {
+    const id = nextRealmTimer++;
+    if (milliseconds >= 5000) {
+      realmTimeouts.set(id, { callback, milliseconds });
+      return id;
+    }
+    state.now += milliseconds;
+    queueMicrotask(callback);
+    return id;
+  },
+  clearTimeout(id) { realmTimeouts.delete(id); },
   require(name) { assert.ok(name in kits, `unexpected module ${name}`); return kits[name]; },
   module, exports: module.exports
 });
@@ -126,7 +147,17 @@ function loadConsumer(relative, bindings, modules = new Map()) {
     Date: Clock, Promise, Error, JSON, Number, Math, Set, Map,
     canIUse: () => false,
     $r: key => key,
-    setTimeout(callback, milliseconds) { state.now += milliseconds; queueMicrotask(callback); },
+    setTimeout(callback, milliseconds) {
+      const id = nextRealmTimer++;
+      if (milliseconds >= 5000 && relative.endsWith('CoreClient.ets')) {
+        realmTimeouts.set(id, { callback, milliseconds });
+        return id;
+      }
+      state.now += milliseconds;
+      queueMicrotask(callback);
+      return id;
+    },
+    clearTimeout(id) { realmTimeouts.delete(id); },
     require(name) {
       if (name in bindings) { return bindings[name]; }
       if (name === '@kit.PerformanceAnalysisKit') { return { hilog: { info() {}, warn() {}, error() {} } }; }
@@ -180,11 +211,12 @@ const connectionBindings = {
   '../shared/GeoResources': geoSettings
 };
 const { Connection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
-  ...connectionBindings, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } }
+  ...connectionBindings, '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } }
 });
 const runControls = loadConsumer('../../entry/src/main/ets/features/home/HomeRunControls.ets', {});
 
 beforeEach(() => {
+  realmTimeouts.clear();
   eventLog.events.length = 0;
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
@@ -454,9 +486,9 @@ test('订阅在异步读盘期间停止后不会打开迟到WebSocket', async ()
   let release;
   const storage = new Promise(resolve => { release = resolve; });
   let opened = 0;
-  const { ControllerSocket } = loadConsumer('../../entry/src/main/ets/client/ControllerSocket.ets', {
+  const { ControllerSocket } = loadConsumer('../../entry/src/main/ets/shared/ControllerSocket.ets', {
     '@kit.NetworkKit': { webSocket: { createWebSocket() { opened++; return {}; } } },
-    '../shared/Runtime': { readRuntime: async () => { await storage; return state.runtime; } }
+    './Runtime': { readRuntime: async () => { await storage; return state.runtime; } }
   });
   const socket = new ControllerSocket('/traffic', () => {});
   socket.start(context.filesDir);
@@ -757,7 +789,7 @@ function runtimeConsumers() {
   const { Connection: ConsumerConnection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
     '@kit.AbilityKit': {}, '@kit.BasicServicesKit': {}, '@kit.NetworkKit': {}, '../shared/EventLog': eventLog,
     '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
-    './Controller': {}, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
+    './Controller': {}, '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
     './CoreClient': client, './Proxies': { flushProxySelections: async () => {} },
     './Traffic': { traffic: { reset() {} } }, '../shared/Runtime': runtime,
     './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
@@ -1023,6 +1055,7 @@ test('诊断捕获绑定已挂载的UI接收端和认证boot，不随前后台�
   const captures = [];
   const { Connection: CaptureConnection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
     ...connectionBindings,
+    './Runtime': connectionBindings['../shared/Runtime'],
     '@kit.NetworkKit': {
       connection: { createNetConnection: () => ({ on() {}, register(done) { done(); }, unregister() {} }) },
       webSocket: { createWebSocket() {
@@ -1283,7 +1316,7 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
         }
       }
     },
-    './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } }
+    '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } }
   });
   const connection = new NetConnection();
   const settle = async () => {
@@ -1450,7 +1483,7 @@ test('未开启打开应用时连接：划掉应用或重启留下的历史连�
     } },
     '../shared/EventLog': eventLog,
     '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
-    './Controller': {}, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
+    './Controller': {}, '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
     './CoreClient': firstSession.client, './Proxies': { flushProxySelections: async () => {} },
     './Traffic': { traffic: { reset() {} } }, '../shared/Runtime': firstSession.runtime,
     './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
@@ -1551,7 +1584,7 @@ test('recheck 等待 hostInterrupted 期间并发重连时，过期复核结果�
     } },
     '../shared/EventLog': eventLog,
     '@kit.ArkData': { preferences: { getPreferencesSync: () => prefs } },
-    './Controller': {}, './ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
+    './Controller': {}, '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
     './CoreClient': gatedClient, './Proxies': { flushProxySelections: async () => {} },
     './Traffic': { traffic: { reset() {} } }, '../shared/Runtime': session.runtime,
     './VpnHostBinding': { vpnHostBinding: hostBinding }, './BackgroundKeep': { backgroundKeep: keep },
@@ -1654,6 +1687,39 @@ test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 
   state.status = ready;
   await connection.connect(context);
   assert.equal(connection.connected, true);
+});
+
+test('转发中断态不提示清理未确认，清除旧错误并正常经宿主断开而不强杀扩展', async () => {
+  const connection = new Connection();
+  connection.restore(context);
+  state.active = true;
+  state.status = {
+    ...ready, intent: 'started', forward: 'running', tunAttached: true, vpnCreated: true, listenersOpen: true
+  };
+  await connection.recheck(context);
+  assert.equal(connection.connected, true);
+  connection.error = '旧提示';
+  const prevFailureId = connection.backgroundConnectFailureId;
+
+  state.status = {
+    ...ready, revision: ready.revision + 1, intent: 'started', forward: 'interrupted',
+    tunAttached: true, vpnCreated: true, listenersOpen: true, startedAt: 0
+  };
+  await connection.recheck(context);
+  assert.equal(connection.forward, 'interrupted');
+  assert.equal(connection.connected, false);
+  assert.equal(connection.error, '');
+  assert.equal(connection.backgroundConnectFailureId, prevFailureId + 1);
+  assert.equal(runControls.homeForwardInterrupted(connection.forward, connection.hostState), true);
+  assert.equal(runControls.homeHasPendingCleanup(connection.forward, connection.listenersOpen,
+    connection.tunAttached, connection.vpnCreated, connection.hostState), false);
+  assert.equal(runControls.homeRunFailureMessage(connection.error, false, 'app.string.dash_vpn_connect_failed', true),
+    'app.string.dash_vpn_interrupted');
+
+  await connection.disconnect(context);
+  assert.equal(state.stopped, 0);
+  assert.equal(connection.hostState, 'running');
+  assert.equal(connection.forward, 'stopped');
 });
 
 test('启动阶段标记只对同一 secret 有效，清除后读不到', async () => {
@@ -1850,5 +1916,45 @@ test('用户主动启动遇到连不上的残留宿主时先停掉再启动，�
   assert.ok(names.indexOf('host_recover_stop') < names.indexOf('host_stopped'), names.join(','));
   assert.ok(names.includes('core_ready'), names.join(','));
   assert.equal(state.runtime.attempt, 'run.fixture', 'the attempt id must reach runtime.json for VPN and core');
+});
+
+test('系统启动回调挂起超时后释放等待，并仅清理同 secret 的晚到扩展实例', async () => {
+  let releaseLate;
+  state.startGate = new Promise(resolve => { releaseLate = resolve; });
+  state.stopCleans = true;
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+
+  const warming = connection.ensureReady(context, true);
+  while (state.started === 0) await Promise.resolve();
+  assert.equal(realmTimeouts.size, 1);
+  assert.equal([...realmTimeouts.values()][0].milliseconds, 15000);
+
+  const rechecking = connection.recheck(context);
+  fireRealmTimeouts();
+  await assert.rejects(warming, /代理启动超时/);
+  assert.equal(await rechecking, false);
+  assert.equal(connection.hostState, 'stopped');
+  assert.equal(connection.offlineWritable, true);
+  assert.ok(eventLog.events.some(event => event.name === 'extension_start_failed' && event.kv?.timeout === true));
+
+  // 晚到成功仍属于本次超时 secret：触发清理。
+  releaseLate();
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  assert.equal(state.stopped, 1);
+
+  // 手动启动使用 30s 超时；若 secret 已换代，晚到成功不得误停新宿主。
+  let releaseStale;
+  state.startGate = new Promise(resolve => { releaseStale = resolve; });
+  const manual = core.startCore(context, 'rule', undefined, () => true, true);
+  while (state.started === 1) await Promise.resolve();
+  assert.equal([...realmTimeouts.values()][0].milliseconds, 30000);
+  fireRealmTimeouts();
+  await assert.rejects(manual, /代理启动超时/);
+  state.runtime = { secret: 'newer-session', stack: 'gvisor', mode: 'rule' };
+  releaseStale();
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  assert.equal(state.stopped, 1);
 });
 

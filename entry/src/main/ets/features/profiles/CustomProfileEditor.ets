@@ -1,4 +1,6 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ListSource } from '../../components/ListSource';
 import { PAGE_GUTTER } from '../../components/Theme';
@@ -433,11 +435,10 @@ export struct CustomProfileEditor {
 
   private confirm(message: ResourceStr, action: () => void): void {
     let accepted = false;
-    this.getUIContext().showActionSheet({
-      title: '', message: message, alignment: DialogAlignment.Bottom, systemMaterial: this.style.sheetMaterial(),
-      sheets: [{ title: $r('app.string.custom_continue'), action: (): void => { accepted = true; } }],
-      confirm: { value: $r('app.string.action_cancel'), defaultFocus: true, action: (): void => {} },
-      onWillDismiss: (event: DismissDialogAction): void => event.dismiss(),
+    showConfirmSheet(this.getUIContext(), {
+      message: message,
+      actions: [{ label: $r('app.string.custom_continue'), role: 'danger', action: (): void => { accepted = true; } }],
+      cancelLabel: $r('app.string.action_cancel'),
       onDidDisappear: (): void => { if (accepted && this.active) { action(); } }
     });
   }
@@ -848,8 +849,8 @@ export struct CustomProfileEditor {
         }
       }
     }.width('100%').height('100%')
-      .bindSheet($$this.choiceOpen, this.ChoicesSheet(), { scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.choiceTitle },
+      .bindSheet($$this.choiceOpen, this.ChoicesSheet(), adaptiveSheet({ scrollSizeMode: ScrollSizeMode.CONTINUOUS, title: { title: this.choiceTitle },
         height: SheetSize.LARGE, systemMaterial: this.style.sheetMaterial(), showClose: true,
-        onDisappear: (): void => this.choose() })
+        onDisappear: (): void => this.choose() }))
   }
 }

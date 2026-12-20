@@ -7,7 +7,8 @@ import { dashboardLink, DashboardLink } from './DashboardLink';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { ServiceSlot, serviceInfo } from './Services';
-import { AppGlyph } from '../../components/AppGlyph';
+import { SHEET_CARD_RADIUS } from '../../components/SheetParts';
+import { SymbolIcon } from '../../components/SymbolIcon';
 
 export function serviceAvailabilityLabel(status: ServiceAvailability): ResourceStr {
   switch (status) {
@@ -41,7 +42,7 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
     return $r('app.string.dash_probe_busy');
   }
   if (result.controlStatus > 0 || result.failure === 'controller' || result.failure === 'invalidResponse') {
-    return result.failure === 'timeout' ? $r('app.string.dash_probe_timeout') : $r('app.string.dash_probe_failed');
+    return result.failure === 'timeout' ? $r('app.string.dash_service_timeout') : $r('app.string.dash_service_failed');
   }
   switch (result.reachability) {
     case 'reachable': return $r('app.string.dash_service_reachable', result.delay);
@@ -133,7 +134,7 @@ export struct DashboardServiceRow {
   }
 
   private canRun(): boolean {
-    return !this.state.busy && !this.conn.busy && !this.conn.modePending;
+    return !this.state.bulkBusy && !this.checking() && !this.conn.busy && !this.conn.modePending;
   }
 
   private saving(): boolean {
@@ -165,10 +166,8 @@ export struct DashboardServiceRow {
   private statusLabel(): ResourceStr {
     if (this.off()) { return $r('app.string.dash_service_untested'); }
     const result = this.result();
-    // 已有结果时刷新保留旧读数，只用低透明度示意进行中，不先清空再填。
-    const initialChecking = this.checking() && result === undefined;
-    return this.state.failed && result === undefined && !initialChecking ?
-      $r('app.string.dash_probe_failed') : serviceConnectivityLabel(result, initialChecking);
+    return this.state.failed && result === undefined && !this.checking() ?
+      $r('app.string.dash_service_failed') : serviceConnectivityLabel(result, this.checking());
   }
 
   private statusColor(): ResourceColor {
@@ -237,10 +236,15 @@ export struct DashboardServiceRow {
           .enabled(!(this.slot()?.visible ?? false) || this.canDisable())
           .accessibilityText(this.accessibleName())
           .onChange((visible: boolean): void => { this.onToggle(visible); })
-        AppGlyph({ name: 'sort', iconSize: 18, iconColor: $r('sys.color.font_tertiary') })
+        SymbolIcon({
+          symbol: $r('sys.symbol.line_3_horizontal'),
+          iconSize: 18,
+          iconColor: $r('sys.color.icon_tertiary')
+        })
+          .margin({ right: 4 })
       } else {
         Stack({ alignContent: Alignment.End }) {
-          if (this.checking() && this.result() === undefined) {
+          if (!this.off() && this.checking()) {
             LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
           } else {
             Text(this.statusLabel())
@@ -250,7 +254,6 @@ export struct DashboardServiceRow {
               .fontWeight(500)
               .fontFeature('"tnum" on')
               .fontColor(this.statusColor())
-              .opacity(!this.off() && this.checking() && this.result() !== undefined ? 0.55 : 1)
               .textAlign(TextAlign.End)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -275,7 +278,7 @@ export struct DashboardServiceRow {
       }
       .width('100%')
       .padding(0)
-      .borderRadius(16)
+      .borderRadius(SHEET_CARD_RADIUS)
       // 检测期间不用 enabled(false)：系统会把整行内容调淡，改为禁点按保持清晰显示。
       .stateEffect(this.canRun() && serviceInfo(this.slotId) !== undefined)
       .hitTestBehavior(this.canRun() && serviceInfo(this.slotId) !== undefined ? HitTestMode.Default : HitTestMode.None)

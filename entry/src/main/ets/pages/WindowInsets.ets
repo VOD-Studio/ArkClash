@@ -42,6 +42,25 @@ export function observeWindowInsets(win: window.Window): () => void {
     });
   };
 
+  const onWindowSizeChange = (size: window.Size): void => {
+    if (detached) { return; }
+    // loadContent 之前及内外屏切换瞬间窗口状态可能暂不可用，需捕获 801 / 1300002。
+    try {
+      const info = win.getWindowDensityInfo();
+      const density = info.customDensity > 0 ? info.customDensity : info.systemDensity;
+      if (density > 0) { insets.resize(size.width / density, size.height / density); }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'read window density failed: %{public}s', JSON.stringify(e));
+    }
+  };
+  const readWindowSize = (): void => {
+    if (detached) { return; }
+    try {
+      onWindowSizeChange(win.getWindowProperties().windowRect);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'read window size failed: %{public}s', JSON.stringify(e));
+    }
+  };
   const onAvoidAreaChange = (): void => { readAvoidAreas(); };
   const onWindowStatusChange = (): void => { readAvoidAreas(); };
   const onKeyboardHeightChange = (height: number): void => {
@@ -56,6 +75,13 @@ export function observeWindowInsets(win: window.Window): () => void {
     freeWindow = false;
   }
   applyFreeWindow(freeWindow);
+  try {
+    readWindowSize();
+    win.on('windowSizeChange', onWindowSizeChange);
+    win.on('systemDensityChange', readWindowSize);
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'window size unavailable: %{public}s', JSON.stringify(e));
+  }
 
   try {
     win.on('avoidAreaChange', onAvoidAreaChange);
@@ -83,5 +109,7 @@ export function observeWindowInsets(win: window.Window): () => void {
     try { win.off('freeWindowModeChange', applyFreeWindow); } catch (_e) {}
     try { win.off('windowStatusChange', onWindowStatusChange); } catch (_e) {}
     try { win.off('keyboardHeightChange', onKeyboardHeightChange); } catch (_e) {}
+    try { win.off('windowSizeChange', onWindowSizeChange); } catch (_e) {}
+    try { win.off('systemDensityChange', readWindowSize); } catch (_e) {}
   };
 }

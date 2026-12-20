@@ -4,17 +4,15 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { formatBytes } from './Format';
-import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton, headerMenuCheckMark
-} from './HeaderMenu';
-import { ListSource } from './ListSource';
-import { menuIcon } from './MenuIcon';
-import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from './SheetParts';
+import { HeaderMoreButton, MenuSwitch } from './HeaderMenu';
+import { INTERACTIVE_FRAME_RATE } from './Motion';
+import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS, SheetIconButton } from './SheetParts';
 import { SymbolIcon } from './SymbolIcon';
-import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER } from './Theme';
+import { TieredMenu, TieredOption, TieredRow } from './TieredMenu';
+import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_GAP, PAGE_GUTTER, SHEET_HEADER_TOP } from './Theme';
 import {
-  activeSectionForLine, findYamlMatches, parseYamlSourceDocument, YamlSearchMatch, YamlSection, YamlSourceLine,
-  YamlSourceMode
+  activeSectionForLine, findYamlMatches, parseYamlSourceDocument, YamlSearchMatch, YamlSection, YamlSourceDocument,
+  YamlSourceLine, YamlSourceMode
 } from './YamlSourceModel';
 import {
   SOURCE_DEFAULT_FONT_INDEX, SOURCE_FONT_SIZES, SOURCE_LINE_HEIGHTS, SOURCE_PREFS_NAME, YamlStyledRenderer
@@ -24,8 +22,20 @@ const COPY_RESET_MS = 1600;
 const SEARCH_DEBOUNCE_MS = 140;
 const SEARCH_MATCH_LIMIT = 5000;
 const SCROLL_TOP_THRESHOLD = 40;
+const JUMP_ANIMATION_LINES = 6;
 const UNWRAPPED_MAX_WIDTH = 3600;
 const UNWRAPPED_MAX_CHARS = 260;
+const FONT_OPTIONS: TieredOption[] = [
+  { key: '0', label: $r('app.string.script_font_standard') },
+  { key: '1', label: $r('app.string.script_font_large') },
+  { key: '2', label: $r('app.string.script_font_extra_large') }
+];
+
+interface SourceLineJump {
+  near: number;
+  target: number;
+  align: ScrollAlign;
+}
 
 const SHEET_NESTED_SCROLL: NestedScrollOptions = {
   scrollForward: NestedScrollMode.PARENT_FIRST,
@@ -34,7 +44,9 @@ const SHEET_NESTED_SCROLL: NestedScrollOptions = {
 
 let sourceViewerSearchSeq = 0;
 
-@ReusableV2
+@Builder
+function emptyViewerBody() {}
+
 @ComponentV2
 struct SourceCodeLineRow {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -47,10 +59,9 @@ struct SourceCodeLineRow {
   @Param gutterWidth: number = 42;
   @Param wrapLines: boolean = true;
   @Param searchQuery: string = '';
-  @Param activeMatchLine: number = -1;
   @Param activeMatchOffset: number = -1;
   @Param selected: boolean = false;
-  @Param isDark: boolean = false;
+  @Param fastScroll: boolean = false;
   @Event onSelectLine: (lineIndex: number) => void = (_lineIndex: number): void => {};
   @Event onCopyLine: (line: YamlSourceLine) => void = (_line: YamlSourceLine): void => {};
 
@@ -59,31 +70,22 @@ struct SourceCodeLineRow {
   private appliedSig: string = '';
   private longPressed: boolean = false;
 
-  aboutToReuse(): void {
-    this.longPressed = false;
-    this.applyStyledText();
-  }
-
-  aboutToRecycle(): void {
-    this.longPressed = false;
-  }
-
-  @Monitor('line', 'styleRevision', 'searchQuery', 'activeMatchLine', 'activeMatchOffset')
+  @Monitor('line', 'styleRevision', 'searchQuery', 'activeMatchOffset', 'fastScroll')
   onContentChanged(): void {
     this.applyStyledText();
   }
 
   private applyStyledText(): void {
     if (!this.textMounted) { return; }
-    const matchCol = this.activeMatchLine === this.line.index ? this.activeMatchOffset : -1;
-    const sig = `${this.styleRevision}:${this.line.index}:${matchCol}:${this.searchQuery}`;
+    const sig = `${this.styleRevision}:${this.line.index}:${this.activeMatchOffset}:${this.searchQuery}`;
     if (sig === this.appliedSig) { return; }
-    this.appliedSig = sig;
-    this.textController.setStyledString(this.renderer.styledLine(this.line, this.searchQuery, matchCol));
+    const defer = this.fastScroll && this.searchQuery === '';
+    this.appliedSig = defer ? '' : sig;
+    this.textController.setStyledString(this.renderer.styledLine(this.line, this.searchQuery, this.activeMatchOffset, defer));
   }
 
   private isHighlighted(): boolean {
-    return this.selected || this.activeMatchLine === this.line.index;
+    return this.selected || this.activeMatchOffset >= 0;
   }
 
   build() {
@@ -147,17 +149,23 @@ export struct SourceCodeViewer {
   @Param subtitleText: ResourceStr = '';
   @Param @Require sourceText: string;
   @Param mode: YamlSourceMode = 'yaml';
-  @Param showHeader: boolean = true;
+  @Param showRefresh: boolean = false;
+  @Param refreshing: boolean = false;
+  @Param showClose: boolean = true;
+  @Param metaBannerText: ResourceStr = '';
   @Param noticeText: ResourceStr = '';
   @Param noticeTone: 'neutral' | 'warning' = 'neutral';
+  @Param hasCustomBody: boolean = false;
   @Param reduceMotion: boolean = false;
+  @BuilderParam customBody: () => void = emptyViewerBody;
+  @Event onRefresh: () => void = (): void => {};
   @Event onClose: () => void = (): void => {};
 
-  @Local private sections: YamlSection[] = [];
-  @Local private lineCount: number = 0;
-  @Local private byteSize: number = 0;
-  @Local private maxLineLength: number = 0;
-  @Local private digitCount: number = 2;
+  @Local private document: YamlSourceDocument = parseYamlSourceDocument('');
+  @Local private fastScroll: boolean = false;
+  private firstVisible: number = 0;
+  private lastVisible: number = 0;
+  private pendingJump?: SourceLineJump;
   @Local private viewportWidth: number = 0;
   @Local private activeSectionIndex: number = -1;
   @Local private selectedLine: number = -1;
@@ -172,12 +180,12 @@ export struct SourceCodeViewer {
   @Local private showLineNumbers: boolean = true;
   @Local private wrapLines: boolean = true;
   @Local private fontIndex: number = SOURCE_DEFAULT_FONT_INDEX;
+  private readonly viewerMenu: MenuSwitch = new MenuSwitch();
   @Local private styleRevision: number = 0;
   @Local private copiedAll: boolean = false;
   @Local private copyTick: number = 0;
   @Local private showScrollTop: boolean = false;
 
-  private readonly lineSource: ListSource<YamlSourceLine> = new ListSource<YamlSourceLine>();
   private readonly renderer: YamlStyledRenderer = new YamlStyledRenderer();
   private readonly listScroller: Scroller = new Scroller();
   private readonly hScroller: Scroller = new Scroller();
@@ -253,17 +261,16 @@ export struct SourceCodeViewer {
 
   private parseDocument(): void {
     const doc = parseYamlSourceDocument(this.sourceText, this.mode);
-    this.sections = doc.sections;
-    this.lineCount = doc.lines.length;
-    this.byteSize = doc.byteSize;
-    this.maxLineLength = doc.maxLineLength;
-    this.digitCount = doc.digitCount;
+    this.pendingJump = undefined;
+    this.fastScroll = false;
+    this.firstVisible = 0;
+    this.lastVisible = 0;
+    this.document = doc;
     this.selectedLine = -1;
     this.activeSectionIndex = doc.sections.length > 0 && doc.sections[0].lineIndex === 0 ? 0 : -1;
     this.showScrollTop = false;
     this.renderer.clearCache();
     this.styleRevision++;
-    this.lineSource.replace(doc.lines);
   }
 
   private async loadPreferences(): Promise<void> {
@@ -301,13 +308,13 @@ export struct SourceCodeViewer {
 
   private gutterWidth(): number {
     const charWidth = Math.max(7, (this.currentFontSize() - 2) * 0.65);
-    return Math.round(this.digitCount * charWidth + 20);
+    return Math.round(this.document.digitCount * charWidth + 20);
   }
 
   private unwrappedListWidth(): number {
     const base = this.viewportWidth > 0 ? this.viewportWidth : 320;
     const gutter = this.showLineNumbers ? this.gutterWidth() : 0;
-    const estimated = gutter + Math.min(this.maxLineLength, UNWRAPPED_MAX_CHARS) * this.currentFontSize() * 0.64 + 36;
+    const estimated = gutter + Math.min(this.document.maxLineLength, UNWRAPPED_MAX_CHARS) * this.currentFontSize() * 0.64 + 36;
     return Math.max(base, Math.min(UNWRAPPED_MAX_WIDTH, Math.ceil(estimated)));
   }
 
@@ -340,7 +347,7 @@ export struct SourceCodeViewer {
       this.activeMatchIndex = -1;
       return;
     }
-    const result = findYamlMatches(this.lineSource.values(), lower, SEARCH_MATCH_LIMIT);
+    const result = findYamlMatches(this.document.lines, lower, SEARCH_MATCH_LIMIT);
     this.matches = result.matches;
     this.matchesTruncated = result.truncated;
     if (result.matches.length > 0) {
@@ -360,13 +367,23 @@ export struct SourceCodeViewer {
   }
 
   private scrollToLine(lineIndex: number, align: ScrollAlign): void {
-    if (!this.listAppeared || lineIndex < 0 || lineIndex >= this.lineCount) { return; }
+    if (!this.listAppeared || lineIndex < 0 || lineIndex >= this.document.lines.length) { return; }
+    this.pendingJump = undefined;
+    this.fastScroll = false;
+    // 平滑滚动会排版沿途所有行。远跳先直接定位，目标附近进入视口后只动画最后几行。
+    const edge = Math.max(this.firstVisible, Math.min(this.lastVisible, lineIndex));
+    if (!this.reduceMotion && Math.abs(lineIndex - edge) > JUMP_ANIMATION_LINES) {
+      const near = lineIndex + (lineIndex < edge ? JUMP_ANIMATION_LINES : -JUMP_ANIMATION_LINES);
+      this.pendingJump = { near: near, target: lineIndex, align: align };
+      this.listScroller.scrollToIndex(near, false, align);
+      return;
+    }
     this.listScroller.scrollToIndex(lineIndex, !this.reduceMotion, align);
   }
 
   private jumpToSection(sectionIndex: number): void {
-    if (sectionIndex < 0 || sectionIndex >= this.sections.length) { return; }
-    const target = this.sections[sectionIndex];
+    if (sectionIndex < 0 || sectionIndex >= this.document.sections.length) { return; }
+    const target = this.document.sections[sectionIndex];
     this.activeSectionIndex = sectionIndex;
     this.selectedLine = target.lineIndex;
     this.scrollToLine(target.lineIndex, ScrollAlign.START);
@@ -451,18 +468,9 @@ export struct SourceCodeViewer {
     }
   }
 
-  private activeMatchLineIndex(): number {
-    if (this.activeMatchIndex < 0 || this.activeMatchIndex >= this.matches.length) {
-      return -1;
-    }
-    return this.matches[this.activeMatchIndex].lineIndex;
-  }
-
-  private activeMatchColumn(): number {
-    if (this.activeMatchIndex < 0 || this.activeMatchIndex >= this.matches.length) {
-      return -1;
-    }
-    return this.matches[this.activeMatchIndex].start;
+  @Computed
+  get activeMatch(): YamlSearchMatch | undefined {
+    return this.activeMatchIndex < 0 ? undefined : this.matches[this.activeMatchIndex];
   }
 
   private matchCountSummary(): ResourceStr {
@@ -473,12 +481,33 @@ export struct SourceCodeViewer {
     return `${this.activeMatchIndex + 1}/${this.matches.length}${suffix}`;
   }
 
-  private handleScrollIndex(firstIndex: number): void {
-    const nextSection = activeSectionForLine(this.sections, firstIndex);
+  private handleScrollMotion(offset: number, source: ScrollSource): void {
+    if (source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT) {
+      this.pendingJump = undefined;
+    } else if (source !== ScrollSource.FLING && source !== ScrollSource.SCROLL_BAR_FLING) {
+      return;
+    }
+    if (!this.fastScroll && this.pendingJump === undefined && Math.abs(offset) >= this.currentLineHeight() * 2) {
+      this.fastScroll = true;
+    }
+  }
+
+  private handleScrollIndex(firstIndex: number, lastIndex: number): void {
+    if (!this.listAppeared) { return; }
+    this.firstVisible = firstIndex;
+    this.lastVisible = lastIndex;
+    const jump = this.pendingJump;
+    if (jump !== undefined && firstIndex <= jump.near && jump.near <= lastIndex) {
+      this.pendingJump = undefined;
+      this.listScroller.scrollToIndex(jump.target, !this.reduceMotion, jump.align);
+    }
+    const nextSection = activeSectionForLine(this.document.sections, firstIndex);
     if (nextSection !== this.activeSectionIndex) {
+      const nearby = Math.abs(nextSection - this.activeSectionIndex) <= 1;
       this.activeSectionIndex = nextSection;
       if (nextSection >= 0 && this.outlineAppeared) {
-        this.outlineScroller.scrollToIndex(nextSection, !this.reduceMotion, ScrollAlign.AUTO);
+        const smooth = nearby && !this.reduceMotion && !this.fastScroll && jump === undefined;
+        this.outlineScroller.scrollToIndex(nextSection, smooth, ScrollAlign.AUTO);
       }
     }
     const needTopButton = firstIndex > SCROLL_TOP_THRESHOLD;
@@ -486,201 +515,226 @@ export struct SourceCodeViewer {
       if (this.reduceMotion) {
         this.showScrollTop = needTopButton;
       } else {
-        this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseOut }, (): void => {
+        this.getUIContext().animateTo({
+          duration: 150, curve: Curve.EaseOut, expectedFrameRateRange: INTERACTIVE_FRAME_RATE
+        }, (): void => {
           this.showScrollTop = needTopButton;
         });
       }
     }
   }
 
+  private viewerMenuRows(): TieredRow[] {
+    return [
+      {
+        key: 'copy', label: $r('app.string.yaml_copy_all'), icon: $r('sys.symbol.rectangle_on_rectangle'),
+        disabled: this.document.lines.length === 0
+      },
+      {
+        key: 'wrap', label: $r('app.string.script_editor_wrap'), icon: $r('sys.symbol.doc_text'),
+        checked: this.wrapLines
+      },
+      {
+        key: 'numbers', label: $r('app.string.source_viewer_line_numbers'), icon: $r('sys.symbol.list_bullet'),
+        checked: this.showLineNumbers
+      },
+      {
+        key: 'font', label: $r('app.string.script_editor_font'), icon: $r('sys.symbol.textformat'),
+        value: FONT_OPTIONS[this.fontIndex]?.label ?? $r('app.string.script_font_standard'),
+        selected: `${this.fontIndex}`, divider: true, options: FONT_OPTIONS
+      }
+    ];
+  }
+
+  private onViewerMenuRow(key: string): void {
+    if (key === 'copy') {
+      this.copyFullSource();
+    } else if (key === 'wrap') {
+      this.toggleWrapLines();
+    } else if (key === 'numbers') {
+      this.showLineNumbers = !this.showLineNumbers;
+      this.savePreferences();
+    }
+  }
+
+  private onViewerMenuOption(row: string, option: string): void {
+    if (row !== 'font') { return; }
+    const next = Number(option);
+    if (Number.isInteger(next) && next >= 0 && next < FONT_OPTIONS.length && next !== this.fontIndex) {
+      this.fontIndex = next;
+      this.savePreferences();
+    }
+  }
+
   @Builder
   ViewerMenu() {
-    Menu() {
-      MenuItem({ content: $r('app.string.yaml_copy_all'), startIcon: menuIcon($r('sys.symbol.rectangle_on_rectangle')) })
-        .enabled(this.lineCount > 0)
-        .onClick((): void => { this.copyFullSource(); })
-      MenuItem({
-        content: $r('app.string.script_editor_wrap'),
-        startIcon: menuIcon($r('sys.symbol.doc_text')),
-        symbolEndIcon: headerMenuCheckMark(this.wrapLines, this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.wrapLines)
-        .onClick((): void => { this.toggleWrapLines(); })
-      MenuItem({
-        content: $r('app.string.source_viewer_line_numbers'),
-        startIcon: menuIcon($r('sys.symbol.list_bullet')),
-        symbolEndIcon: headerMenuCheckMark(this.showLineNumbers, this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.showLineNumbers)
-        .onClick((): void => {
-          this.showLineNumbers = !this.showLineNumbers;
-          this.savePreferences();
-        })
-      MenuItemGroup({ header: $r('app.string.script_editor_font') }) {
-        MenuItem({
-          content: $r('app.string.script_font_standard'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 0, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 0)
-          .onClick((): void => { this.fontIndex = 0; this.savePreferences(); })
-        MenuItem({
-          content: $r('app.string.script_font_large'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 1, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 1)
-          .onClick((): void => { this.fontIndex = 1; this.savePreferences(); })
-        MenuItem({
-          content: $r('app.string.script_font_extra_large'),
-          symbolEndIcon: headerMenuCheckMark(this.fontIndex === 2, this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.fontIndex === 2)
-          .onClick((): void => { this.fontIndex = 2; this.savePreferences(); })
-      }
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+    TieredMenu({
+      rows: this.viewerMenuRows(),
+      motionEnabled: !this.reduceMotion,
+      onRow: (key: string): void => this.onViewerMenuRow(key),
+      onOption: (row: string, option: string): void => this.onViewerMenuOption(row, option),
+      onClose: (): void => this.viewerMenu.close()
+    })
+  }
+
+  private hasSourceContent(): boolean {
+    return !this.hasCustomBody && this.document.lines.length > 0;
+  }
+
+  private showHeaderMeta(): boolean {
+    return this.hasSourceContent() && this.metaBannerText === '';
   }
 
   @Builder
   ViewerHeader() {
     Row({ space: 12 }) {
-      Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.doc_plaintext'), iconSize: 22, iconColor: this.appStyle.palette.brand })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(14)
-      .backgroundColor(this.appStyle.palette.profileExpiryTonal)
-
       Column({ space: 2 }) {
         Text(this.titleText)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(18)
-          .lineHeight(24)
+          .fontSize(COMPACT_TITLE_SIZE)
+          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
           .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text($r('app.string.source_viewer_meta', `${this.lineCount}`, formatBytes(this.byteSize)))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.subtitleText !== '' || this.showHeaderMeta()) {
+          Row({ space: 5 }) {
+            if (this.subtitleText !== '') {
+              Text(this.subtitleText)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+            }
+            if (this.subtitleText !== '' && this.showHeaderMeta()) {
+              Text('·')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_tertiary'))
+                .flexShrink(0)
+            }
+            if (this.showHeaderMeta()) {
+              Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontFeature('"tnum" on')
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .flexShrink(0)
+            }
+          }
+          .width('100%')
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
       Row({ space: HEADER_GAP }) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({
-            symbol: $r('sys.symbol.magnifyingglass'),
-            iconSize: 20,
-            iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+        if (this.showRefresh) {
+          SheetIconButton({
+            icon: $r('sys.symbol.arrow_clockwise'),
+            label: $r('app.string.action_retry'),
+            available: !this.refreshing,
+            busy: this.refreshing,
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.onRefresh(); }
           })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .backgroundColor(this.searchOpen ?
-          this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
-        .accessibilityText($r('app.string.source_viewer_search_action'))
-        .enabled(this.lineCount > 0)
-        .onClick((): void => { this.toggleSearch(); })
+
+        SheetIconButton({
+          icon: $r('sys.symbol.magnifyingglass'),
+          iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary'),
+          label: $r('app.string.source_viewer_search_action'),
+          available: this.hasSourceContent(),
+          active: this.searchOpen,
+          motionEnabled: !this.reduceMotion,
+          onPress: (): void => { this.toggleSearch(); }
+        })
 
         HeaderMoreButton({
           menu: (): void => this.ViewerMenu(),
-          motionEnabled: !this.reduceMotion
+          available: this.hasSourceContent(),
+          motionEnabled: !this.reduceMotion,
+          menuSwitch: this.viewerMenu,
+          bareMenu: true
         })
 
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_close'))
-        .onClick((): void => { this.onClose(); })
-      }
-    }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 18, bottom: 10 })
-  }
-
-  @Builder
-  EmbeddedHeader() {
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        if (this.subtitleText !== '') {
-          Text(this.subtitleText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(18)
-            .fontWeight(500)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        Text($r('app.string.source_viewer_meta', `${this.lineCount}`, formatBytes(this.byteSize)))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Row({ space: HEADER_GAP }) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({
-            symbol: $r('sys.symbol.magnifyingglass'),
-            iconSize: 20,
-            iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+        if (this.showClose) {
+          SheetIconButton({
+            icon: $r('sys.symbol.xmark'),
+            label: $r('app.string.action_close'),
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.onClose(); }
           })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .backgroundColor(this.searchOpen ?
-          this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
-        .accessibilityText($r('app.string.source_viewer_search_action'))
-        .enabled(this.lineCount > 0)
-        .onClick((): void => { this.toggleSearch(); })
-
-        HeaderMoreButton({
-          menu: (): void => this.ViewerMenu(),
-          motionEnabled: !this.reduceMotion
-        })
       }
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 10 })
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: SHEET_HEADER_TOP, bottom: 10 })
   }
 
   @Builder
-  NoticeBanner() {
+  InfoBanner() {
     Row({ space: 8 }) {
       SymbolIcon({
-        symbol: $r('sys.symbol.exclamationmark_triangle'),
+        symbol: this.noticeText !== '' && this.noticeTone === 'warning' ?
+          $r('sys.symbol.exclamationmark_triangle') : $r('sys.symbol.info_circle'),
         iconSize: 16,
-        iconColor: this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary')
+        iconColor: this.noticeText !== '' && this.noticeTone === 'warning' ?
+          $r('app.color.warning') : $r('sys.color.font_secondary')
       })
-      Text(this.noticeText)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(12.5)
-        .lineHeight(18)
-        .fontColor(this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-        .layoutWeight(1)
+      Column({ space: 2 }) {
+        if (this.metaBannerText !== '') {
+          Row({ space: 8 }) {
+            Text(this.metaBannerText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .lineHeight(18)
+              .fontWeight(500)
+              .fontFeature('"tnum" on')
+              .fontColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
+                $r('app.color.warning') : $r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            if (this.hasSourceContent()) {
+              Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .lineHeight(18)
+                .fontFeature('"tnum" on')
+                .fontColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
+                  $r('app.color.warning') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+          }
+          .width('100%')
+        }
+        if (this.noticeText !== '') {
+          Text(this.noticeText)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(17)
+            .fontColor(this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(VerticalAlign.Top)
+    .alignItems(this.metaBannerText !== '' && this.noticeText !== '' ? VerticalAlign.Top : VerticalAlign.Center)
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .borderRadius(14)
-    .backgroundColor(this.noticeTone === 'warning' ?
+    .backgroundColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
       $r('app.color.warning_soft') : this.appStyle.palette.cardBackground)
+    .border(this.noticeText !== '' && this.noticeTone === 'warning' ?
+      undefined : { width: 0.5, color: this.appStyle.palette.divider })
   }
 
   @Builder
@@ -782,9 +836,9 @@ export struct SourceCodeViewer {
   @Builder
   OutlineAndCopyBar() {
     Row({ space: 8 }) {
-      if (this.sections.length > 0) {
+      if (this.document.sections.length > 0) {
         List({ space: 6, scroller: this.outlineScroller }) {
-          ForEach(this.sections, (section: YamlSection, index: number) => {
+          ForEach(this.document.sections, (section: YamlSection, index: number) => {
             ListItem() {
               Button({ type: ButtonType.Capsule, stateEffect: true }) {
                 Text(section.key)
@@ -833,10 +887,16 @@ export struct SourceCodeViewer {
       .padding({ left: 12, right: 12 })
       .backgroundColor(this.copiedAll ?
         this.appStyle.palette.profileExpiryTonal : this.appStyle.palette.cardBackground)
-      .clickEffect(pressEffect(!this.reduceMotion))
-      .enabled(this.lineCount > 0)
+      .clickEffect(pressEffect(!this.reduceMotion && this.document.lines.length > 0))
+      .opacity(this.document.lines.length > 0 ? 1 : 0.38)
+      .stateEffect(this.document.lines.length > 0)
+      .hitTestBehavior(this.document.lines.length > 0 ? HitTestMode.Default : HitTestMode.None)
       .accessibilityText($r('app.string.yaml_copy_all'))
-      .onClick((): void => { this.copyFullSource(); })
+      .onClick((): void => {
+        if (this.document.lines.length > 0) {
+          this.copyFullSource();
+        }
+      })
     }
     .width('100%')
     .height(34)
@@ -846,33 +906,36 @@ export struct SourceCodeViewer {
 
   build() {
     Column() {
-      if (this.showHeader) {
-        this.ViewerHeader()
+      this.ViewerHeader()
+
+      if (this.hasCustomBody) {
+        Column() {
+          this.customBody()
+        }
+        .width('100%')
+        .layoutWeight(1)
       } else {
-        this.EmbeddedHeader()
-      }
-
-      if (this.noticeText !== '') {
-        Column() {
-          this.NoticeBanner()
+        if (this.metaBannerText !== '' || this.noticeText !== '') {
+          Column() {
+            this.InfoBanner()
+          }
+          .width('100%')
+          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
         }
-        .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
-      }
 
-      if (this.searchOpen) {
-        Column() {
-          this.SearchBar()
+        if (this.searchOpen) {
+          Column() {
+            this.SearchBar()
+          }
+          .width('100%')
+          .transition(sectionTransition(!this.reduceMotion))
         }
-        .width('100%')
-        .transition(sectionTransition(!this.reduceMotion))
-      }
 
-      this.OutlineAndCopyBar()
+        this.OutlineAndCopyBar()
 
       Column() {
         Column() {
-          if (this.lineCount === 0) {
+          if (this.document.lines.length === 0) {
             Column({ space: 12 }) {
               Stack() {
                 SymbolIcon({
@@ -897,10 +960,10 @@ export struct SourceCodeViewer {
             Stack({ alignContent: Alignment.BottomEnd }) {
               Scroll(this.hScroller) {
                 List({ scroller: this.listScroller }) {
-                  LazyForEach(this.lineSource, (line: YamlSourceLine) => {
+                  Repeat<YamlSourceLine>(this.document.lines).each((item: RepeatItem<YamlSourceLine>) => {
                     ListItem() {
                       SourceCodeLineRow({
-                        line: line,
+                        line: item.item,
                         renderer: this.renderer,
                         styleRevision: this.styleRevision,
                         codeFontSize: this.currentFontSize(),
@@ -909,10 +972,9 @@ export struct SourceCodeViewer {
                         gutterWidth: this.gutterWidth(),
                         wrapLines: this.wrapLines,
                         searchQuery: this.appliedQuery,
-                        activeMatchLine: this.activeMatchLineIndex(),
-                        activeMatchOffset: this.activeMatchColumn(),
-                        selected: this.selectedLine === line.index,
-                        isDark: this.appStyle.isDark,
+                        activeMatchOffset: this.activeMatch?.lineIndex === item.item.index ? this.activeMatch.start : -1,
+                        selected: this.selectedLine === item.item.index,
+                        fastScroll: this.fastScroll,
                         onSelectLine: (idx: number): void => {
                           this.selectedLine = this.selectedLine === idx ? -1 : idx;
                         },
@@ -922,19 +984,30 @@ export struct SourceCodeViewer {
                       })
                     }
                     .width('100%')
-                  }, (line: YamlSourceLine): string => `${line.index}`)
+                  })
+                    .key((line: YamlSourceLine): string => line.numberText)
+                    .virtualScroll()
                 }
                 .width(this.wrapLines ? '100%' : this.unwrappedListWidth())
                 .height('100%')
-                .cachedCount(16)
+                .cachedCount(6)
                 .contentStartOffset(6)
                 .contentEndOffset(20)
                 .scrollBar(BarState.Auto)
                 .edgeEffect(EdgeEffect.Spring)
                 .nestedScroll(SHEET_NESTED_SCROLL)
                 .onAppear((): void => { this.listAppeared = true; })
-                .onDisAppear((): void => { this.listAppeared = false; })
-                .onScrollIndex((start: number): void => { this.handleScrollIndex(start); })
+                .onDisAppear((): void => {
+                  this.listAppeared = false;
+                  this.pendingJump = undefined;
+                })
+                .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
+                  this.handleScrollMotion(offset, source);
+                })
+                .onScrollStop((): void => {
+                  if (this.fastScroll) { this.fastScroll = false; }
+                })
+                .onScrollIndex((start: number, end: number): void => { this.handleScrollIndex(start, end); })
               }
               .width('100%')
               .height('100%')
@@ -945,15 +1018,17 @@ export struct SourceCodeViewer {
               .onDisAppear((): void => { this.hScrollerAppeared = false; })
 
               if (this.showScrollTop) {
-                Button({ type: ButtonType.Circle }) {
-                  SymbolIcon({ symbol: $r('sys.symbol.arrow_up'), iconSize: 18, iconColor: $r('sys.color.font_primary') })
+                Column() {
+                  SheetIconButton({
+                    icon: $r('sys.symbol.arrow_up'),
+                    iconSize: 18,
+                    label: $r('app.string.source_viewer_scroll_top'),
+                    motionEnabled: !this.reduceMotion,
+                    onPress: (): void => { this.scrollToLine(0, ScrollAlign.START); }
+                  })
                 }
-                .attributeModifier(HEADER_ACTION)
-                .systemMaterial(this.appStyle.headerMaterial())
                 .margin({ right: 12, bottom: 12 })
-                .accessibilityText($r('app.string.source_viewer_scroll_top'))
                 .transition(this.reduceMotion ? TransitionEffect.IDENTITY : TransitionEffect.OPACITY)
-                .onClick((): void => { this.scrollToLine(0, ScrollAlign.START); })
               }
             }
             .width('100%')
@@ -976,6 +1051,7 @@ export struct SourceCodeViewer {
       .width('100%')
       .layoutWeight(1)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 16 })
+      }
     }
     .width('100%')
     .height('100%')

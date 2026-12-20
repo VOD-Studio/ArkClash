@@ -2,10 +2,10 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import {
-  ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition, SHEET_CARD_RADIUS
+  ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, sectionTransition, SHEET_CARD_RADIUS, SheetIconButton
 } from '../../components/SheetParts';
 import { SymbolIcon } from '../../components/SymbolIcon';
-import { HEADER_ACTION, PAGE_GUTTER } from '../../components/Theme';
+import { PAGE_GUTTER } from '../../components/Theme';
 import { hostOf } from '../../shared/profiles/Download';
 import { describeError } from './ProfileErrors';
 import { ProfileItem, ProfileStore } from './Profiles';
@@ -49,11 +49,8 @@ export struct ProfileSortSheet {
   @Param @Require store: ProfileStore;
   @Param motion: boolean = true;
   @Param compact: boolean = false;
-  @Param discardRequested: boolean = false;
   @Event onDirtyChange: (dirty: boolean) => void = (_dirty: boolean): void => {};
   @Event onSavingChange: (saving: boolean) => void = (_saving: boolean): void => {};
-  @Event onResume: () => void = (): void => {};
-  @Event onDiscard: () => void = (): void => {};
   @Event onSaved: () => void = (): void => {};
   @Event onCancel: () => void = (): void => {};
   @Local private entered: boolean = false;
@@ -99,9 +96,6 @@ export struct ProfileSortSheet {
     this.rows.moveQuietly(from, to);
     if (this.issue !== '') {
       this.issue = '';
-    }
-    if (this.discardRequested) {
-      this.onResume();
     }
     this.syncDirty();
   }
@@ -155,51 +149,25 @@ export struct ProfileSortSheet {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      Button({ type: ButtonType.Circle }) {
-        SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-      }
-      .attributeModifier(HEADER_ACTION)
-      .systemMaterial(this.appStyle.headerMaterial())
-      .accessibilityText($r('app.string.action_close'))
-      .enabled(!this.saving)
-      .onClick((): void => this.onCancel())
+      SheetIconButton({
+        icon: $r('sys.symbol.xmark'),
+        label: $r('app.string.action_close'),
+        available: !this.saving,
+        onPress: (): void => this.onCancel()
+      })
     }
     .width('100%')
   }
 
   @Builder
   Actions() {
-    // 两套操作叠在同一格里交替出现，避免切换时先撑出两份高度。
-    Stack({ alignContent: Alignment.Bottom }) {
-      if (this.discardRequested) {
-        Column({ space: 12 }) {
-          NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: $r('app.string.profile_unsaved_message') })
-          Row({ space: 10 }) {
-            SecondaryButton({ label: $r('app.string.profile_keep_editing'), onPress: (): void => this.onResume() })
-              .layoutWeight(1)
-            SecondaryButton({
-              label: $r('app.string.profile_discard'),
-              danger: true,
-              onPress: (): void => this.onDiscard()
-            })
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      } else {
-        Column() {
-          PrimaryButton({
-            label: $r('app.string.action_save'),
-            busy: this.saving,
-            available: this.dirty,
-            onPress: (): void => { this.save(); }
-          })
-        }
-        .width('100%')
-        .transition(sectionTransition(this.motion))
-      }
+    Column() {
+      PrimaryButton({
+        label: $r('app.string.action_save'),
+        busy: this.saving,
+        available: this.dirty,
+        onPress: (): void => { this.save(); }
+      })
     }
     .width('100%')
   }
@@ -249,26 +217,15 @@ export struct ProfileSortSheet {
       .translate({ y: this.entered ? 0 : ENTER_OFFSET })
       .animation(enterMotion(this.motion, 0))
 
-      if (this.compact) {
-        Column() {
-          this.SortList()
-        }
-        .width('100%')
-        .clip(false)
-        .opacity(this.entered ? 1 : 0)
-        .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-        .animation(enterMotion(this.motion, 1))
-      } else {
-        Column() {
-          this.SortList()
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .clip(false)
-        .opacity(this.entered ? 1 : 0)
-        .translate({ y: this.entered ? 0 : ENTER_OFFSET })
-        .animation(enterMotion(this.motion, 1))
+      Column() {
+        this.SortList()
       }
+      .width('100%')
+      .layoutWeight(this.compact ? 0 : 1)
+      .clip(false)
+      .opacity(this.entered ? 1 : 0)
+      .translate({ y: this.entered ? 0 : ENTER_OFFSET })
+      .animation(enterMotion(this.motion, 1))
 
       if (this.issue !== '') {
         Column() {

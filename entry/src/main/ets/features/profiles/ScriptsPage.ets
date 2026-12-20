@@ -1,11 +1,14 @@
+import { showConfirmSheet } from '../../components/ActionSheet';
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { common } from '@kit.AbilityKit';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMoreButton
+  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_WIDTH, HeaderMenuActionButton, HeaderMoreButton
 } from '../../components/HeaderMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { PageLoad } from '../../components/PageLoad';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { SETTLE_SPRING } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_ICON_SIZE, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
@@ -15,7 +18,7 @@ import { ConfigScript, ConfigScriptsSnapshot, emptyConfigScripts, readConfigScri
   readScriptText, removeConfigScript, reorderConfigScripts, saveConfigScript } from '../../shared/profiles/Scripts';
 import { readListAsync } from '../../shared/profiles/Store';
 import { pickDocumentFile, documentFileName } from '../../client/DocumentPicker';
-import { configScriptError } from './ScriptMessages';
+import { configScriptApplyError, configScriptError } from './ScriptMessages';
 import { ScriptDeleteSheet } from './ScriptDeleteSheet';
 import { ScriptRow } from './ScriptRow';
 import { ScriptsEmpty } from './ScriptsEmpty';
@@ -52,6 +55,7 @@ export struct ScriptsPage {
   @Local private snapshot: ConfigScriptsSnapshot = cachedConfigScripts ?? emptyConfigScripts();
   @Local private loading: boolean = cachedConfigScripts === undefined;
   @Local private loadFailed: boolean = false;
+  @Local private pageLoad: PageLoad = new PageLoad();
   @Local private busy: boolean = false;
   @Local private sorting: boolean = false;
   @Local private searchShown: boolean = false;
@@ -67,7 +71,6 @@ export struct ScriptsPage {
   @Local private urlDraft?: ScriptUrlDraft;
   @Local private urlScript?: ConfigScript;
   @Local private urlIssue: ResourceStr = '';
-  @Local private discardRequested: boolean = false;
   @Local private deleteShown: boolean = false;
   @Local private toDelete?: ConfigScript;
   @Local private affected: string = '';
@@ -80,7 +83,13 @@ export struct ScriptsPage {
   aboutToAppear(): void {
     if (cachedConfigScripts !== undefined) {
       this.accept(cachedConfigScripts);
+    } else {
+      this.pageLoad.begin();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pageLoad.dispose();
   }
 
   private toast(message: ResourceStr): void {
@@ -147,15 +156,27 @@ export struct ScriptsPage {
   }
 
   private async refresh(): Promise<void> {
-    const read = ++this.readId;
+    let read = ++this.readId;
     const silent = cachedConfigScripts !== undefined;
     this.loadFailed = false;
+    if (!silent) {
+      this.pageLoad.begin();
+    }
     try {
       const store = await readConfigScripts(this.context.filesDir);
-      if (read === this.readId) { this.accept(store, true); }
+      if (read === this.readId) {
+        // accept 会递增 readId 以淘汰旧并发读，需同步接过当前 readId，避免 finally 跳过结束加载态。
+        this.accept(store, true);
+        read = this.readId;
+      }
     } catch (error) {
       if (read === this.readId && !silent) { this.loadFailed = true; }
-    } finally { this.loading = false; }
+    } finally {
+      if (read === this.readId) {
+        this.loading = false;
+        this.pageLoad.end(!this.loadFailed && this.count > 0, this.animated());
+      }
+    }
   }
 
   private retry(): void {
@@ -173,13 +194,14 @@ export struct ScriptsPage {
   private async importFile(): Promise<void> {
     if (this.busy) { return; }
     this.busy = true;
+    const uiContext = this.getUIContext();
     try {
       const uri = await pickDocumentFile(this.context);
       if (uri === undefined) { return; }
       const source = await readScriptText(uri);
       this.accept(await saveConfigScript(this.context.filesDir, undefined, documentFileName(uri), source, '', true), true);
       this.toast($r('app.string.script_saved'));
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
     finally { this.busy = false; }
   }
 
@@ -189,14 +211,20 @@ export struct ScriptsPage {
     this.urlScript = item;
     this.urlDraft = new ScriptUrlDraft(item?.url ?? '');
     this.urlIssue = '';
-    this.discardRequested = false;
     this.urlShown = true;
   }
 
   private requestCloseUrl(dismiss: () => void): void {
     if (this.busy) { return; }
     if (this.urlDraft?.dirty() === true) {
-      this.settle((): void => { this.discardRequested = true; });
+      let discard = false;
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.custom_discard_title'),
+        message: $r('app.string.added_rules_unsaved'),
+        actions: [{ label: $r('app.string.added_rules_discard'), role: 'danger', action: (): void => { discard = true; } }],
+        cancelLabel: $r('app.string.added_rules_resume'),
+        onDidDisappear: (): void => { if (discard) { dismiss(); } }
+      });
     } else {
       dismiss();
     }
@@ -207,6 +235,7 @@ export struct ScriptsPage {
     this.busy = true;
     this.activeScript = item?.id ?? '';
     this.urlIssue = '';
+    const uiContext = this.getUIContext();
     try {
       const store = await fetchConfigScript(this.context, url.trim(), item);
       this.accept(store, true);
@@ -215,16 +244,17 @@ export struct ScriptsPage {
         try {
           const applied = await applyConfigScript(this.context.filesDir, store, '', item.id);
           this.toast(applied ? $r('app.string.script_applied') : $r('app.string.script_synced'));
-        } catch (error) { this.toast($r('app.string.script_saved_apply_error', configScriptError(error as Object))); }
+        } catch (error) { this.toast(configScriptApplyError(uiContext, error as Object)); }
       } else { this.toast($r('app.string.script_saved')); }
     } catch (error) {
-      if (this.urlShown) { this.urlIssue = configScriptError(error as Object); }
-      else { this.toast(configScriptError(error as Object)); }
+      if (this.urlShown) { this.urlIssue = configScriptError(uiContext, error as Object); }
+      else { this.toast(configScriptError(uiContext, error as Object)); }
     } finally { this.busy = false; this.activeScript = ''; }
   }
 
   private async openDelete(item: ConfigScript): Promise<void> {
     if (this.busy) { return; }
+    const uiContext = this.getUIContext();
     try {
       // 打开时取一次快照：哪些配置还在用这个脚本。
       const store = await readConfigScripts(this.context.filesDir);
@@ -233,18 +263,19 @@ export struct ScriptsPage {
         binding.profile === profile.id && binding.scriptId === item.id)).map((profile): string => profile.name).join('、');
       this.toDelete = item;
       this.deleteShown = true;
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
   }
 
   private async remove(): Promise<void> {
     const item = this.toDelete;
     if (item === undefined || this.busy) { return; }
     this.busy = true;
+    const uiContext = this.getUIContext();
     try {
       this.accept(await removeConfigScript(this.context.filesDir, item), true);
       this.deleteShown = false;
       this.toast($r('app.string.script_deleted'));
-    } catch (error) { this.toast(configScriptError(error as Object)); }
+    } catch (error) { this.toast(configScriptError(uiContext, error as Object)); }
     finally { this.busy = false; }
   }
 
@@ -257,11 +288,12 @@ export struct ScriptsPage {
     this.firstId = order[0]?.key ?? '';
     this.lastId = order[order.length - 1]?.key ?? '';
     this.busy = true;
+    const uiContext = this.getUIContext();
     try { this.accept(await reorderConfigScripts(this.context.filesDir, scripts[from], scripts[to]), true); }
     catch (error) {
       // 没存上就按原顺序挪回去。
       this.accept(this.snapshot, true);
-      this.toast(configScriptError(error as Object));
+      this.toast(configScriptError(uiContext, error as Object));
     }
     finally { this.busy = false; }
   }
@@ -287,7 +319,6 @@ export struct ScriptsPage {
       searchLabel: $r('app.string.diagnostics_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.query.trim() !== '' ? this.visibleCount : -1,
       leadingGap: HEADER_GAP,
       trailingGap: HEADER_GAP,
       available: !this.loading && !this.loadFailed && !this.sorting,
@@ -336,6 +367,9 @@ export struct ScriptsPage {
         startIcon: menuIcon($r('sys.symbol.folder')) })
         .onClick((): void => { this.importFile(); })
     }
+    .font(HEADER_MENU_FONT)
+    .width(HEADER_MENU_WIDTH)
+    .radius(HEADER_MENU_RADIUS)
   }
 
   @Builder
@@ -351,18 +385,14 @@ export struct ScriptsPage {
         .enabled(!this.busy)
         .onClick((): void => this.settle((): void => { this.sorting = false; }))
       } else {
-        Button({ type: ButtonType.Circle }) {
-          if (this.busy && this.activeScript === '') {
-            LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-          } else {
-            SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-          }
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_add'))
-        .enabled(!this.busy && !this.loading && !this.loadFailed)
-        .bindMenu(this.AddMenu)
+        HeaderMenuActionButton({
+          menu: (): void => this.AddMenu(),
+          icon: $r('sys.symbol.plus'),
+          label: $r('app.string.action_add'),
+          available: !this.busy && !this.loading && !this.loadFailed,
+          busy: this.busy && this.activeScript === '',
+          busySize: 20
+        })
         if (this.hasMoreActions()) {
           HeaderMoreButton({
             menu: (): void => this.MoreMenu(),
@@ -406,28 +436,22 @@ export struct ScriptsPage {
 
   @Builder
   Content() {
-    if (this.loading) {
+    // 整页加载和空列表在同一个分支：读完为空时同一只浣熊原地扒住文件夹，按钮随后浮现。
+    if (this.pageLoad.holding || (!this.loadFailed && this.count === 0)) {
       Column() {
-        LoadingProgress().width(32).height(32).color(this.appStyle.palette.brand)
+        ScriptsEmpty({ kind: this.pageLoad.holding ? this.pageLoad.kind : 'empty',
+          motion: !this.reduceMotion && this.foreground, available: !this.busy,
+          onCreate: (): void => this.createScript(), onImportUrl: (): void => this.openUrl(),
+          onImportFile: (): void => { this.importFile(); } })
       }
       .width('100%')
       .height('100%')
-      .justifyContent(FlexAlign.Center)
       .transition(this.reduceMotion ? TransitionEffect.IDENTITY : CONTENT_FADE)
     } else if (this.loadFailed) {
-      // 读取失败和空列表分成两支：重试后变成空列表时占位重新入场，插画从头展开。
+      // 读取失败单独一支：重试时换回加载分支，浣熊重新入场。
       Column() {
         ScriptsEmpty({ kind: 'failed', motion: !this.reduceMotion && this.foreground, available: !this.busy,
           onRetry: (): void => this.retry() })
-      }
-      .width('100%')
-      .height('100%')
-      .transition(this.reduceMotion ? TransitionEffect.IDENTITY : CONTENT_FADE)
-    } else if (this.count === 0) {
-      Column() {
-        ScriptsEmpty({ kind: 'empty', motion: !this.reduceMotion && this.foreground, available: !this.busy,
-          onCreate: (): void => this.createScript(), onImportUrl: (): void => this.openUrl(),
-          onImportFile: (): void => { this.importFile(); } })
       }
       .width('100%')
       .height('100%')
@@ -445,11 +469,9 @@ export struct ScriptsPage {
     if (this.urlDraft !== undefined) {
       ScriptUrlSheet({
         draft: this.urlDraft, scriptName: this.urlScript?.name ?? '', busy: this.busy, issue: this.urlIssue,
-        discardRequested: this.discardRequested, motion: !this.reduceMotion,
+        motion: !this.reduceMotion,
         onSubmit: (): void => { this.sync(this.urlDraft?.text ?? '', this.urlScript); },
         onClose: (): void => this.requestCloseUrl((): void => { this.urlShown = false; }),
-        onResume: (): void => this.settle((): void => { this.discardRequested = false; }),
-        onDiscard: (): void => { this.urlShown = false; },
         onChange: (): void => { this.urlIssue = ''; }
       })
     }
@@ -487,21 +509,21 @@ export struct ScriptsPage {
         this.Content()
         Column()
           // 两个抽屉的标题区由内容自己绘制，不用系统标题和关闭按钮，高度跟随内容。
-          .bindSheet($$this.urlShown, this.UrlSheet, {
+          .bindSheet($$this.urlShown, this.UrlSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             // 键盘弹起时整个抽屉抬到键盘上方并压缩高度，主按钮滚动可达，不被键盘挡住。
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => this.requestCloseUrl((): void => action.dismiss())
-          })
+          }))
         Column()
-          .bindSheet($$this.deleteShown, this.DeleteSheet, {
+          .bindSheet($$this.deleteShown, this.DeleteSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM,
+            height: SheetSize.FIT_CONTENT,
             systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.busy) { action.dismiss(); } }
-          })
+          }))
       }
       .width('100%').height('100%')
     }

@@ -27,6 +27,12 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - API 26 x86_64 模拟器通过 `make core-smoke ABI=x86_64`：加载前 4 线程、加载后 16 线程，42,002 次 API 调用，耗时 55.871 ms。该数字仅为原生冒烟耗时，不代表启动或网络性能。
 - `make run ABI=x86_64` 因未配置签名而未能安装。ARM64 真机启动、TUN 与代理转发尚未验证；冷启动、8 小时待机耗电、新连接延迟及 24 小时稳定性均无本轮测量值，需签名后在同一真机、同一配置下与升级前版本及同类客户端对比。
 
+### Go 1.27.5 升级复查（2026-12-18）
+
+- ARM64 与 x86_64 原有补丁无需修改；两种架构均通过 `make core`（`libclash.so` 与 `libarkstore_impl.so` 仅保留 `R_AARCH64_TLSDESC` / `R_X86_64_TLSDESC`，无静态 TLS 重定位）与 `make hap`。反汇编确认 ARM64 两段读 `TPIDR_EL0` 辅助函数开头均为 `sub sp, sp, #32`，x86_64 辅助函数保存标志位与非目标寄存器且无静态 `%fs` 偏移访问。
+- `CORE_LINUX_FD=1 make test TESTS=core`、CI 同口径 `CORE_RACE=1` 核心回归、`make lint`（缺少 shellcheck、actionlint 跳过）与 `make lint CHECKS=vuln`（升级漏洞依赖后 0 漏洞）全部通过。
+- ARM64 真机（Pura 70 Ultra，`HBP-AL00`，API 26）安装签名调试包通过启动、开启「追加系统 DNS」触发解析、VPN/TUN 建连与浏览器代理站点 TCP/UDP 转发验收，VPN 进程全程未重启（Total PSS 约 153 MiB，无 `cppcrash`）。本机仅连接 ARM64 模拟器，未执行 `x86_64` 模拟器 `core-smoke`；冷启动、8 小时待机耗电、新连接延迟与 24 小时稳定性未另行采集。
+
 ## 2. 内核自己的流量绕回 VPN
 
 - **现象**：DNS 查询超时、连接不断增加，VPN 进程内存迅速超过 1 GiB。一次真机快照里有 20,284 条指向默认 DoT 上游 853 端口的 TUN 连接、40,695 个 goroutine；GC 仍在运行。
@@ -81,7 +87,7 @@ ARM64 的运行问题已在真机（Pura 70 Ultra，API 26）上验证；x86_64 
 - `scripts/core/patches/mihomo/tun-fd.patch` 给 Linux `sing_tun.tunNew` 加 `F_DUPFD_CLOEXEC`；平台只关闭原件，Go listener 只关闭副本。固定版本的外部 fd 分支直接包装文件，没有包装后返回错误的路径。
 - `scripts/core/patches/mihomo/mixed-listener.patch` 分别返回混合代理监听的绑定错误和清理错误。升级 mihomo 后复查 TCP 成功、UDP 失败时的清理及 `GetPorts` 快照，并覆盖占用端口时 TUN 继续转发的用例（[ADR-0058](../adr/0058-mixed-port-conflict-does-not-block-vpn.md)）。
 - stack 在 Start 前登记到 listener，构造失败走已有 Close 回滚。不能在 `sing_tun.New` 外层出错后再盲目 close；Close 出错后保留不确定性，不能重试关闭可能已被复用的 fd。
-- `tun-health.patch` 只包装本次挂载的设备。升级时复查外部 fd 仍返回 `*tun.NativeTun`，Mips 在无 VNET 头时仍走 `Read/Write`，gVisor 仍经 `NewEndpoint` 的 `DeliverNetworkPacket`、`WritePackets` 和 `WritePacket`。队列监测用非阻塞副本等可读，不消费数据、不改原件标志；平台不支持时只保留写失败检测。真机验收需分别检查两种栈的空闲、持续下载、切网和主动断开，确认没有误报「VPN 本地转发停滞」或「无法监测 VPN 读取队列」。
+- `tun-health.patch` 只包装本次挂载的设备。升级时复查外部 fd 仍返回 `*tun.NativeTun`，Mips 在无 VNET 头时仍走 `Read/Write`，gVisor 仍经 `NewEndpoint` 的 `DeliverNetworkPacket`、`WritePackets` 和 `WritePacket`。队列监测用独立 `poll`（配取消管道）在副本上等可读，不消费数据、不改原件标志，也不把 TUN 副本再挂进 Go 全局 `epoll`（避免在鸿蒙内核上因同文件描述二次 `EPOLL_CTL_ADD/DEL` 破坏 Mips `os.File` 的 `EPOLLET` 读唤醒）；平台不支持时只保留写失败检测。真机验收需分别检查两种栈的空闲、持续下载、切网和主动断开，确认没有误报「VPN 本地转发停滞」或「无法监测 VPN 读取队列」。
 - `CORE_LINUX_FD=1 make test TESTS=core` 在 macOS 上交叉编译后用本机 Docker（默认 `alpine:latest`，可设 `CORE_LINUX_IMAGE`）验证原 fd、副本、构造回滚与复用；Linux 主机直接执行。未配置此项的 macOS 回归会明确跳过 Linux fd 用例。
 - 升级 mihomo/sing-tun 后复查外部 fd 分支、stack 启动回滚及一次性关闭；Linux 容器通过不能替代手机 TUN 成功转发和至少 20 轮连断的 fd/线程验收。无 TUN 预热和驻留边界见 [ADR-0017](../adr/0017-core-ready-without-vpn.md)。
 

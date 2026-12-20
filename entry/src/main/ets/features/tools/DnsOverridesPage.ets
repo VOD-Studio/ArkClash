@@ -7,15 +7,17 @@ import {
 import { cloneGeneralSettings, GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
+import { DelayedBusy } from '../../components/DelayedBusy';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListRow } from '../../components/ListRow';
+import { ValueDropdownOption, ValueDropdownRow } from '../../components/ValueDropdown';
 import { uiResourceText } from '../../components/ResourceText';
 import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
-import { sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
+import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -106,6 +108,16 @@ export struct DnsOverridesPage {
   @Local private editorError: ResourceStr = '';
   private pendingEditor?: DnsOverrideField;
   private shown: boolean = false;
+  private savingIndicator: DelayedBusy = new DelayedBusy();
+
+  aboutToDisappear(): void {
+    this.savingIndicator.reset();
+  }
+
+  @Monitor('saving')
+  onSavingChange(): void {
+    this.savingIndicator.sync(this.saving);
+  }
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -233,7 +245,6 @@ export struct DnsOverridesPage {
       const saved = await saveDnsOverrides(this.context(), previous.revision, entries, nextEnabled);
       cachedDnsOverrides = saved;
       this.settings = saved;
-      this.toast($r('app.string.dns_override_saved'));
       return true;
     } catch (error) {
       this.settings = previous;
@@ -329,7 +340,6 @@ export struct DnsOverridesPage {
       draft.hosts = parsed;
       await this.general.save(this.context(), draft);
       this.hostsSheetOpen = false;
-      this.toast($r('app.string.dns_hosts_saved'));
     } catch (_error) {
       this.hostsError = $r('app.string.dns_hosts_invalid');
     } finally {
@@ -394,7 +404,6 @@ export struct DnsOverridesPage {
       if (this.totalAvailable() === 0) {
         this.pickerShown = false;
       }
-      this.toast($r('app.string.dns_override_saved'));
     } catch (error) {
       this.settings = previous;
       const failure = error as Error;
@@ -486,7 +495,7 @@ export struct DnsOverridesPage {
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
         .accessibilityText($r('app.string.dns_override_add'))
-        .enabled(!this.saving && this.totalAvailable() > 0)
+        .enabled(this.totalAvailable() > 0)
         .onClick((): void => { this.openPicker(); })
       }
       .height('100%')
@@ -504,7 +513,7 @@ export struct DnsOverridesPage {
   SettingRow(field: DnsOverrideField) {
     Row() {
       Button({ type: ButtonType.Circle }) {
-        if (this.savingKey === field.key) {
+        if (this.savingIndicator.visible && this.savingKey === field.key) {
           LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
         } else {
           SymbolIcon({ symbol: $r('sys.symbol.minus'), iconSize: 16, iconColor: $r('app.color.status_error') })
@@ -527,6 +536,17 @@ export struct DnsOverridesPage {
           .selectedColor(this.appStyle.palette.brand)
           .onChange((checked: boolean): void => { this.commit(field, checked); })
           .margin({ right: 16 })
+      } else if (field.kind === 'choice' && field.choices.length <= 8) {
+        ValueDropdownRow({
+          title: field.label,
+          options: field.choices.map((choice: string): ValueDropdownOption => ({ key: choice, label: choice })),
+          selectedKey: typeof this.entry(field.key) === 'string' ? this.entry(field.key) as string :
+            String(field.initial),
+          busy: this.savingKey === field.key,
+          motionEnabled: !this.reduceMotion,
+          onSelect: (choice: string): void => { this.commit(field, choice); }
+        })
+          .layoutWeight(1)
       } else {
         ListRow({ title: field.label, value: this.summary(field), onTap: (): void => this.openEditor(field) })
           .layoutWeight(1)
@@ -635,7 +655,7 @@ export struct DnsOverridesPage {
         .nestedScroll(SHEET_NESTED_SCROLL)
       } else {
         EmptyState({
-          icon: $r('sys.symbol.magnifyingglass'),
+          kind: 'noMatch',
           title: $r('app.string.diagnostics_no_matches')
         })
         .layoutWeight(1)
@@ -668,7 +688,6 @@ export struct DnsOverridesPage {
                 trailingIcon: this.draft === choice ? $r('sys.symbol.checkmark') : undefined,
                 onTap: (): void => { if (this.field !== undefined) { this.commit(this.field, choice); } }
               })
-                .enabled(!this.saving)
             }, (choice: string): string => choice)
           }
           .width('100%')
@@ -707,13 +726,11 @@ export struct DnsOverridesPage {
           Row({ space: 10 }) {
             SecondaryButton({
               label: $r('app.string.action_cancel'),
-              available: !this.saving,
-              onPress: (): void => { this.editorShown = false; }
+              onPress: (): void => { if (!this.saving) { this.editorShown = false; } }
             }).layoutWeight(1)
             PrimaryButton({
               label: $r('app.string.action_save'),
               busy: this.saving,
-              available: !this.saving,
               onPress: (): void => this.saveEditor()
             }).layoutWeight(1)
           }
@@ -957,7 +974,7 @@ export struct DnsOverridesPage {
           .constraintSize({ minHeight: 44 })
           .backgroundColor(this.appStyle.palette.brand)
           .fontColor(this.appStyle.palette.onBrand)
-          .enabled(!this.saving && this.serverDraft.trim() !== '')
+          .enabled(this.serverDraft.trim() !== '')
           .onClick((): void => { this.submitServer(); })
       }
       .width('100%')
@@ -985,7 +1002,6 @@ export struct DnsOverridesPage {
           .padding({ left: 18, right: 18 })
           .backgroundColor(this.appStyle.palette.brand)
           .fontColor(this.appStyle.palette.onBrand)
-          .enabled(!this.saving)
           .onClick((): void => { this.saveHosts(); })
       }
       .width('100%')
@@ -1027,7 +1043,7 @@ export struct DnsOverridesPage {
       LoadingProgress().width(36).height(36).color(this.appStyle.palette.brand)
     } else if (this.loadFailed) {
       EmptyState({
-        icon: $r('sys.symbol.connection'), title: $r('app.string.dns_override_load_failed'),
+        kind: 'failed', title: $r('app.string.dns_override_load_failed'),
         actionLabel: $r('app.string.dns_override_retry'), onAction: (): void => { this.load(); }
       })
     } else {
@@ -1087,39 +1103,39 @@ export struct DnsOverridesPage {
       Stack() {
         this.Content()
         Column()
-          .bindSheet($$this.pickerShown, this.Picker, {
+          .bindSheet($$this.pickerShown, this.Picker, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             title: { title: $r('app.string.dns_override_add') }, height: SheetSize.LARGE,
-            preferType: SheetType.BOTTOM, showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
+            showClose: true, systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } },
             onDisappear: (): void => this.openPendingEditor()
-          })
+          }))
         Column()
-          .bindSheet($$this.editorShown, this.Editor, {
+          .bindSheet($$this.editorShown, this.Editor, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: this.field?.kind === 'list' || this.field?.kind === 'policy' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
-            preferType: SheetType.BOTTOM, showClose: false,
+            showClose: false,
             keyboardAvoidMode: this.field?.kind === 'text' || this.field?.kind === 'number' ?
               SheetKeyboardAvoidMode.NONE : SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
             systemMaterial: this.appStyle.sheetMaterial(),
             onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
-          })
+          }))
         Column()
-          .bindSheet($$this.serverSheetOpen, this.AddServerSheet, {
+          .bindSheet($$this.serverSheetOpen, this.AddServerSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.FIT_CONTENT, preferType: SheetType.BOTTOM, showClose: false,
+            height: SheetSize.FIT_CONTENT, showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.NONE,
             systemMaterial: this.appStyle.sheetMaterial(),
             backgroundColor: this.appStyle.palette.cardBackground
-          })
+          }))
         Column()
-          .bindSheet($$this.hostsSheetOpen, this.HostsSheet, {
+          .bindSheet($$this.hostsSheetOpen, this.HostsSheet, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-            height: SheetSize.LARGE, preferType: SheetType.BOTTOM, showClose: false,
+            height: SheetSize.LARGE, showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
             systemMaterial: this.appStyle.sheetMaterial(),
             backgroundColor: this.appStyle.palette.cardBackground
-          })
+          }))
       }
       .width('100%')
       .height('100%')
@@ -1164,6 +1180,11 @@ struct DnsOverridePickerRow {
   @Param busy: boolean = false;
   @Param interactive: boolean = true;
   @Event onPick: () => void = (): void => {};
+  private indicator: DelayedBusy = new DelayedBusy();
+
+  aboutToAppear(): void { this.indicator.sync(this.busy); }
+  aboutToDisappear(): void { this.indicator.reset(); }
+  @Monitor('busy') onBusyChange(): void { this.indicator.sync(this.busy); }
 
   build() {
     Row({ space: 12 }) {
@@ -1193,7 +1214,7 @@ struct DnsOverridePickerRow {
         .borderRadius(8)
         .backgroundColor(this.appStyle.palette.surfaceBlock)
 
-      if (this.busy) {
+      if (this.indicator.visible) {
         LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
       } else if (this.field.kind === 'toggle') {
         Stack() {

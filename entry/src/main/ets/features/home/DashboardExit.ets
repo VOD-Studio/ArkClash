@@ -1,7 +1,9 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { connection, Connection } from '../../client/Connection';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { DASHBOARD_CARD } from '../../components/Theme';
+import { ScrollSheet } from '../../components/ScrollSheet';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
@@ -22,6 +24,7 @@ export struct DashboardExit {
   @Local settings: DashboardSettings = dashboardSettings;
   @Local probe: ExitIpProbe = exitIpProbe;
   @Local details: boolean = false;
+  private detailScroller: Scroller = new Scroller();
   private appeared: boolean = false;
   private refreshGeneration: number = 0;
 
@@ -90,7 +93,15 @@ export struct DashboardExit {
 
   @Builder
   Details() {
-    DashboardExitDetails({ visible: this.visible && this.details, onRefresh: (): void => { this.refresh(); } })
+    ScrollSheet({
+      heading: $r('app.string.dash_exit_details'),
+      showClose: true,
+      scroller: this.detailScroller,
+      onClose: (): void => { this.details = false; }
+    }) {
+      DashboardExitDetails({ visible: this.visible && this.details, scroller: this.detailScroller,
+        onRefresh: (): void => { this.refresh(); } })
+    }
   }
 
   private loadingExit(): boolean {
@@ -183,7 +194,8 @@ export struct DashboardExit {
       // 始终保留类型与质量行占位，避免加载与连接切换引起卡片高度跳动。
       Stack({ alignContent: Alignment.TopStart }) {
         DashboardIpQuality({ quality: this.probe.quality,
-          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy) })
+          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
+          failed: this.probe.qualityFailed })
       }
       .width('100%')
       .height(22)
@@ -194,10 +206,9 @@ export struct DashboardExit {
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
     .accessibilityDescription($r('app.string.dash_exit_hint'))
-    .bindSheet($$this.details, this.Details, {
-      title: { title: $r('app.string.dash_exit_details') },
+    .bindSheet($$this.details, this.Details, adaptiveSheet({
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      systemMaterial: this.appStyle.sheetMaterial(), showClose: true
-    })
+      systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false
+    }))
   }
 }

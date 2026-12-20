@@ -1,7 +1,228 @@
+import { accessibility } from '@kit.AccessibilityKit';
+import { ComponentContent, promptAction, UIContext } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { uiResourceText } from './ResourceText';
 import { PAGE_GUTTER } from './Theme';
 import { SymbolIcon } from './SymbolIcon';
+
+export type ConfirmSheetActionRole = 'primary' | 'danger' | 'normal';
+
+export interface ConfirmSheetAction {
+  label: ResourceStr;
+  role?: ConfirmSheetActionRole;
+  action: () => void;
+}
+
+export interface ConfirmSheetOptions {
+  title?: ResourceStr;
+  message?: ResourceStr;
+  actions: ConfirmSheetAction[];
+  cancelLabel: ResourceStr;
+  onCancel?: () => void;
+  onDidDisappear?: () => void;
+}
+
+interface ConfirmDialogParams {
+  title: ResourceStr;
+  message: ResourceStr;
+  actions: ConfirmSheetAction[];
+  cancelLabel: ResourceStr;
+  onSelect: (item: ConfirmSheetAction) => void;
+  onCancel: () => void;
+}
+
+@ComponentV2
+struct ConfirmActionDialog {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require params: ConfirmDialogParams;
+
+  private buttonBg(role: ConfirmSheetActionRole | undefined): ResourceColor {
+    if (role === 'primary') {
+      return this.appStyle.palette.brand;
+    }
+    if (role === 'danger') {
+      return $r('app.color.error_soft');
+    }
+    return $r('sys.color.comp_background_tertiary');
+  }
+
+  private buttonFg(role: ConfirmSheetActionRole | undefined): ResourceColor {
+    if (role === 'primary') {
+      return Color.White;
+    }
+    if (role === 'danger') {
+      return $r('app.color.status_error');
+    }
+    return $r('sys.color.font_primary');
+  }
+
+  private buttonWeight(role: ConfirmSheetActionRole | undefined): FontWeight {
+    return role === 'primary' || role === 'danger' ? FontWeight.Bold : FontWeight.Medium;
+  }
+
+  @Builder
+  private ActionPill(item: ConfirmSheetAction) {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Text(item.label)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontWeight(this.buttonWeight(item.role))
+        .fontColor(this.buttonFg(item.role))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .height(48)
+    .backgroundColor(this.buttonBg(item.role))
+    .onClick((): void => { this.params.onSelect(item); })
+  }
+
+  @Builder
+  private CancelPill() {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Text(this.params.cancelLabel)
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .height(48)
+    .backgroundColor($r('sys.color.comp_background_tertiary'))
+    .onClick((): void => { this.params.onCancel(); })
+  }
+
+  build() {
+    Column() {
+      if (this.params.title !== '') {
+        Text(this.params.title)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(20)
+          .lineHeight(26)
+          .fontWeight(600)
+          .fontColor($r('sys.color.font_primary'))
+          .textAlign(TextAlign.Center)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      if (this.params.message !== '') {
+        Text(this.params.message)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(20)
+          .fontColor($r('sys.color.font_secondary'))
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .margin({ top: this.params.title !== '' ? 8 : 0 })
+      }
+      if (this.params.actions.length === 1) {
+        Row({ space: 10 }) {
+          Column() { this.CancelPill() }.layoutWeight(1)
+          Column() { this.ActionPill(this.params.actions[0]) }.layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ top: 22 })
+      } else {
+        Column({ space: 10 }) {
+            ForEach(this.params.actions, (item: ConfirmSheetAction): void => {
+              this.ActionPill(item)
+            }, (_item: ConfirmSheetAction, index: number): string => index.toString())
+          this.CancelPill()
+        }
+        .width('100%')
+        .margin({ top: 20 })
+      }
+    }
+    .width('88%')
+    .constraintSize({ maxWidth: 340 })
+    .padding({ left: 22, right: 22, top: 24, bottom: 20 })
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(28)
+    .shadow(ShadowStyle.OUTER_DEFAULT_LG)
+    .systemMaterial(this.appStyle.sheetMaterial())
+  }
+}
+
+@Builder
+function buildConfirmDialog(params: ConfirmDialogParams) {
+  ConfirmActionDialog({ params: params })
+}
+
+/**
+ * 居中确认弹窗：用于未保存修改离开确认与破坏性操作确认，规避 API 26 showActionSheet 无图标行高异常且避免使用底部抽屉。
+ */
+export function showConfirmSheet(context: UIContext, options: ConfirmSheetOptions): void {
+  let settled = false;
+  let closed = false;
+  let content: ComponentContent<ConfirmDialogParams> | undefined = undefined;
+  const close = (): void => {
+    if (closed || content === undefined) {
+      return;
+    }
+    closed = true;
+    context.getPromptAction().closeCustomDialog(content).catch((): void => {});
+  };
+  const params: ConfirmDialogParams = {
+    title: options.title ?? '',
+    message: options.message ?? '',
+    actions: options.actions,
+    cancelLabel: options.cancelLabel,
+    onSelect: (item: ConfirmSheetAction): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      item.action();
+      close();
+    },
+    onCancel: (): void => {
+      if (!settled) {
+        settled = true;
+        options.onCancel?.();
+      }
+      close();
+    }
+  };
+  let reduceMotion = false;
+  try {
+    reduceMotion = accessibility.isAnimationReduceEnabledSync();
+  } catch (_error) {
+    reduceMotion = false;
+  }
+  content = new ComponentContent<ConfirmDialogParams>(context, wrapBuilder(buildConfirmDialog), params);
+  // BaseDialogOptions.transition 会连整屏蒙层一起缩放位移，导致四周露白边；常规态留空走系统原生弹窗与全屏淡入蒙层，减弱动态仅关闭动效。
+  const dialogOptions: promptAction.BaseDialogOptions = {
+    alignment: DialogAlignment.Center,
+    offset: { dx: 0, dy: 0 },
+    autoCancel: true,
+    isModal: true,
+    dialogTransition: reduceMotion ? TransitionEffect.IDENTITY : undefined,
+    maskTransition: reduceMotion ? TransitionEffect.IDENTITY : undefined,
+    onWillDismiss: (action: DismissDialogAction): void => { action.dismiss(); },
+    onDidDisappear: (): void => {
+      closed = true;
+      if (!settled) {
+        settled = true;
+        options.onCancel?.();
+      }
+      options.onDidDisappear?.();
+      content?.dispose();
+      content = undefined;
+    }
+  };
+  context.getPromptAction().openCustomDialog(content, dialogOptions).catch((): void => {
+    if (!settled) {
+      settled = true;
+      options.onCancel?.();
+    }
+    options.onDidDisappear?.();
+    content?.dispose();
+    content = undefined;
+  });
+}
 
 export interface SheetActionItem {
   key: string;

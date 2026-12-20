@@ -398,6 +398,19 @@ test('VPN宿主预热不创建系统VPN，历史连接意图也不自动接管',
 
 const drainNetwork = () => new Promise(resolve => setImmediate(resolve));
 
+test('普通网速通知命令只接受当前隧道，断开后拒绝迟到请求', async t => {
+  const f = fixture(t);
+  await f.warm();
+  await connect(f);
+  const { bootId, startedAt } = f.snapshot();
+  const speed = change => f.command('vpn/speed', { bootId, startedAt, enabled: false, ...change }).result;
+  assert.equal((await speed({ bootId: 'old' })).status, 409);
+  assert.equal((await speed({ startedAt: startedAt - 1 })).status, 409);
+  assert.equal((await speed({})).status, 200);
+  assert.equal((await f.request('disconnect', 'speed-stop').result).status, 200);
+  assert.equal((await speed({ enabled: true })).status, 409);
+});
+
 test('节点异常提醒丢弃旧宿主和乱序消息，发布期间恢复只撤回本条通知', async t => {
   const f = fixture(t);
   await f.warm();
@@ -481,7 +494,7 @@ test('转发故障遇到其他 VPN、网络未知和用户主动停止时不抢�
     await drainNetwork();
     assert.equal(f.count('create'), 1);
     assert.equal(f.count('destroy'), 0);
-    assert.equal(f.snapshot().forward, 'failed');
+    assert.equal(f.snapshot().forward, 'interrupted');
     assert.equal((await f.request('disconnect', 'stop').result).status, 200);
     assertWarm(f);
   }
@@ -509,7 +522,7 @@ test('隧道意外消失时复用宿主、当前配置和原始网络设置，�
   f.network.observers.at(-1).emit('netAvailable');
   await loseTunnel(f);
   assert.equal(f.count('create'), 2);
-  assert.equal(f.snapshot().forward, 'failed');
+  assert.equal(f.snapshot().forward, 'interrupted');
   assert.ok(f.events().some(event => event.ev === 'recover_limited'));
   await f.request('disconnect', 'manual-stop').result;
   assertWarm(f);
@@ -608,7 +621,7 @@ test('隧道空闲不轮询，其他 VPN 接管后保留停止入口而不自动
   assertConnected(f);
   f.fireTimers(1500);
   await drainNetwork();
-  assert.equal(f.snapshot().forward, 'failed');
+  assert.equal(f.snapshot().forward, 'interrupted');
   assert.equal(f.snapshot().startedAt, 0);
   assert.equal(f.snapshot().tunAttached, true);
   assert.equal(f.count('destroy'), 0);

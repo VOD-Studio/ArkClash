@@ -1,3 +1,4 @@
+import { adaptiveSheet } from '../../components/WindowInsets';
 import { ScrollControls } from '../../components/ScrollControls';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { accessibility } from '@kit.AccessibilityKit';
@@ -6,14 +7,13 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import {
-  HEADER_MENU_FONT, HEADER_MENU_RADIUS, HEADER_MENU_SUB_MODE, HEADER_MENU_WIDTH, HEADER_SUB_MENU_WIDTH,
-  HeaderMoreButton, headerMenuCheckMark
-} from '../../components/HeaderMenu';
+import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
+import { TieredMenu, TieredRow } from '../../components/TieredMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
+import { ScrollSheet } from '../../components/ScrollSheet';
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { ConnectionRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
@@ -24,16 +24,20 @@ import { recordErrorText } from './RecordLabels';
 import { ConnectionRecordList, RECORD_LIST_ANIMATION, recordListTransition } from './RecordList';
 import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
 import { LatestPill } from './LatestPill';
-import { menuIcon } from '../../components/MenuIcon';
+
+let connectionPageOwnerSeq: number = 0;
 
 @ComponentV2
 export struct ConnectionsPage {
+  private readonly owner: string = `connections-${++connectionPageOwnerSeq}`;
   @Local private appStyle: AppearanceState = appAppearance;
   @Param foreground: boolean = true;
   @Param initialFeed: RequestFeed = 'live';
   @Param initialQuery: string = '';
+  @Param inSheet: boolean = false;
   @Event onAddRule: (target: string) => void = () => {};
   @Event onRuleTest: (target: string) => void = () => {};
+  @Event onClose: () => void = () => {};
   @Local store: ConnectionRecordsStore = connectionRecords;
   @Local conn: Connection = connection;
   @Local shown: boolean = false;
@@ -52,6 +56,8 @@ export struct ConnectionsPage {
   private detailOpen: boolean = false;
   private actionOpen: boolean = false;
   private confirmationOpen: boolean = false;
+  private pendingConfirmKind: 'closeAll' | 'clearRecent' | undefined = undefined;
+  private moreMenu: MenuSwitch = new MenuSwitch();
   private runtimeBoot: string = '';
   private runtimeRevision: number = 0;
   private runtimeReady: boolean = false;
@@ -61,13 +67,17 @@ export struct ConnectionsPage {
   aboutToAppear(): void {
     this.reduceMotion = accessibility.isAnimationReduceEnabledSync();
     accessibility.onAnimationReduceStateChange(this.reduceMotionChanged);
+    if (this.inSheet) {
+      this.shown = true;
+      this.syncLifecycle();
+    }
   }
 
   aboutToDisappear(): void {
     accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
     this.shown = false;
     this.syncLifecycle();
-    this.store.releaseRecords();
+    this.store.releaseRecords(this.owner);
   }
 
   @Monitor('foreground', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision',
@@ -77,33 +87,36 @@ export struct ConnectionsPage {
     const ready = this.conn.coreReady && this.conn.hostState === 'running';
     const forwardingReady = this.conn.connected && !this.conn.busy;
     const changed = this.runtimeBoot !== this.conn.bootId || this.runtimeRevision !== this.conn.configRevision;
-    const entering = visible && !this.active;
-    if (visible !== this.active || changed || ready !== this.runtimeReady) { ++this.generation; }
+    const wasActive = this.active;
+    const entering = visible && !wasActive;
+    if (visible !== wasActive || changed || ready !== this.runtimeReady) { ++this.generation; }
     this.active = visible;
     this.runtimeReady = ready;
     if (changed) { this.runtimeBoot = this.conn.bootId; this.runtimeRevision = this.conn.configRevision; }
     if (!forwardingReady && this.confirmKind === 'closeAll') { this.confirmShown = false; }
-    if (!visible || changed) {
-      this.detailsShown = false;
-      this.actionsShown = false;
-      this.actionRecord = undefined;
-      this.confirmShown = false;
-      this.store.select('');
-      this.store.clearNotice();
-    }
     if (entering) {
       this.store.setListAnimation((apply: () => void): void => {
         if (this.active && !this.reduceMotion) {
           this.getUIContext().animateTo(RECORD_LIST_ANIMATION, apply);
         } else { apply(); }
-      });
+      }, this.owner);
     }
     if (!visible) {
-      this.store.setListAnimation();
-      this.store.setVisible(false);
+      this.store.setListAnimation(undefined, this.owner);
+      this.store.setVisible(false, this.owner);
+    }
+    if (!visible || changed) {
+      this.detailsShown = false;
+      this.actionsShown = false;
+      this.actionRecord = undefined;
+      this.confirmShown = false;
+      if (changed || (wasActive && !this.store.visible)) {
+        this.store.select('');
+        this.store.clearNotice();
+      }
     }
     this.store.setConnection(ready, this.conn.bootId, this.conn.configRevision, forwardingReady);
-    if (visible) { this.store.setVisible(true); }
+    if (visible) { this.store.setVisible(true, this.owner); }
     if (entering) { this.restore(this.generation); }
   }
 
@@ -263,6 +276,7 @@ export struct ConnectionsPage {
       alignment: DialogAlignment.Bottom,
       offset: { dx: 0, dy: -16 },
       cornerRadius: 32,
+      transition: this.reduceMotion ? TransitionEffect.IDENTITY : undefined,
       autoCancel: true,
       buttons: [
         { value: $r('app.string.diagnostics_cancel'), fontColor: this.appStyle.palette.brand, action: (): void => {} },
@@ -361,110 +375,93 @@ export struct ConnectionsPage {
 
   @Builder
   PageTitle() {
-    DestinationTitle({ titleText: this.pageTitle() })
+    if (this.inSheet) {
+      Text(this.pageTitle())
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(20)
+        .lineHeight(26)
+        .fontWeight(600)
+        .fontColor($r('sys.color.font_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+    } else {
+      DestinationTitle({ titleText: this.pageTitle() })
+    }
   }
 
-  @Builder
-  SortSubmenu() {
-    Menu() {
-      MenuItem({
-        content: $r('app.string.records_sort_speed'),
-        symbolEndIcon: headerMenuCheckMark(this.store.sort.column === '' || this.store.sort.column === 'downloadSpeed',
-          this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.store.sort.column === '' || this.store.sort.column === 'downloadSpeed')
-        .onClick((): void => { this.store.setSort({ column: '', direction: '' }); })
-      MenuItem({
-        content: $r('app.string.records_sort_start_time'),
-        symbolEndIcon: headerMenuCheckMark(this.store.sort.column === 'time', this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.store.sort.column === 'time')
-        .onClick((): void => { this.store.setSort({ column: 'time', direction: 'desc' }); })
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-  }
-
-  @Builder
-  RouteFilterSubmenu() {
-    Menu() {
-      MenuItem({
-        content: $r('app.string.records_only_all'),
-        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === '', this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.activeRouteFilter() === '')
-        .onClick((): void => { this.store.setFacetSingle('route', ''); })
-      MenuItem({
-        content: $r('app.string.records_only_proxy'),
-        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === 'proxy', this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.activeRouteFilter() === 'proxy')
-        .onClick((): void => { this.store.setFacetSingle('route', 'proxy'); })
-      MenuItem({
-        content: $r('app.string.records_only_direct'),
-        symbolEndIcon: headerMenuCheckMark(this.activeRouteFilter() === 'direct', this.appStyle.palette.brand)
-      })
-        .accessibilitySelected(this.activeRouteFilter() === 'direct')
-        .onClick((): void => { this.store.setFacetSingle('route', 'direct'); })
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_SUB_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
+  private sortKey(): string {
+    return this.store.sort.column === 'time' ? 'time' : (this.store.sort.column === 'traffic' ? 'traffic' : 'speed');
   }
 
   // 菜单内容按设计稿：连接是 排序 / 只看 / 关闭全部连接，请求是 只看失败 / 清空记录。
+  private moreRows(): TieredRow[] {
+    const rows: TieredRow[] = [];
+    if (this.isLive()) {
+      rows.push({
+        key: 'sort', label: $r('app.string.records_menu_sort'), icon: $r('sys.symbol.sort'),
+        value: this.sortLabel(), selected: this.sortKey(),
+        options: [
+          { key: 'speed', label: $r('app.string.records_sort_speed') },
+          { key: 'time', label: $r('app.string.records_sort_start_time') }
+        ]
+      });
+      rows.push({
+        key: 'route', label: $r('app.string.records_filter_only'), icon: $r('sys.symbol.slider_horizontal_2'),
+        value: this.routeFilterLabel(), selected: this.activeRouteFilter(),
+        options: [
+          { key: '', label: $r('app.string.records_only_all') },
+          { key: 'proxy', label: $r('app.string.records_only_proxy') },
+          { key: 'direct', label: $r('app.string.records_only_direct') }
+        ]
+      });
+      rows.push({
+        key: 'closeAll', label: $r('app.string.diagnostics_close_all'), icon: $r('sys.symbol.xmark'),
+        danger: true, divider: true, disabled: !this.store.canAct
+      });
+    } else {
+      rows.push({
+        key: 'failed', label: $r('app.string.records_only_failed'), icon: $r('sys.symbol.exclamationmark_circle'),
+        checked: this.isOnlyFailed()
+      });
+      rows.push({
+        key: 'clearRecent', label: $r('app.string.records_clear_requests'), icon: $r('sys.symbol.trash'),
+        danger: true, divider: true, disabled: !this.store.canClearRecent
+      });
+    }
+    return rows;
+  }
+
+  private onMoreRow(key: string): void {
+    if (key === 'failed') {
+      this.store.setFacetSingle('status', this.isOnlyFailed() ? '' : 'failed');
+    } else if (key === 'closeAll' || key === 'clearRecent') {
+      // 危险动作：等菜单完全消失（onMenuDisappear）后再弹确认框。
+      this.pendingConfirmKind = key === 'closeAll' ? 'closeAll' : 'clearRecent';
+    }
+  }
+
+  private onMoreOption(row: string, option: string): void {
+    if (row === 'sort') {
+      if (option === 'time') {
+        this.store.setSort({ column: 'time', direction: 'desc' });
+      } else {
+        this.store.setSort({ column: '', direction: '' });
+      }
+    } else if (row === 'route') {
+      this.store.setFacetSingle('route', option);
+    }
+  }
+
   @Builder
   MoreMenu() {
-    Menu() {
-      if (this.isLive()) {
-        MenuItem({
-          content: $r('app.string.records_menu_sort'),
-          labelInfo: this.sortLabel(),
-          startIcon: menuIcon($r('sys.symbol.sort')),
-          builder: this.SortSubmenu
-        })
-        MenuItem({
-          content: $r('app.string.records_filter_only'),
-          labelInfo: this.routeFilterLabel(),
-          startIcon: menuIcon($r('sys.symbol.slider_horizontal_2')),
-          builder: this.RouteFilterSubmenu
-        })
-      } else {
-        MenuItem({
-          content: $r('app.string.records_only_failed'),
-          startIcon: menuIcon($r('sys.symbol.exclamationmark_circle')),
-          symbolEndIcon: headerMenuCheckMark(this.isOnlyFailed(), this.appStyle.palette.brand)
-        })
-          .accessibilitySelected(this.isOnlyFailed())
-          .onClick((): void => {
-            this.store.setFacetSingle('status', this.isOnlyFailed() ? '' : 'failed');
-          })
-      }
-      MenuItemGroup() {
-        if (this.isLive()) {
-          MenuItem({
-            content: $r('app.string.diagnostics_close_all'),
-            startIcon: menuIcon($r('sys.symbol.xmark'), true)
-          })
-            .contentFontColor($r('app.color.status_error'))
-            .enabled(this.store.canAct)
-            .onClick((): void => { this.openConfirm('closeAll'); })
-        } else {
-          MenuItem({
-            content: $r('app.string.records_clear_requests'),
-            startIcon: menuIcon($r('sys.symbol.trash'), true)
-          })
-            .contentFontColor($r('app.color.status_error'))
-            .enabled(this.store.canClearRecent)
-            .onClick((): void => { this.openConfirm('clearRecent'); })
-        }
-      }
-    }
-    .font(HEADER_MENU_FONT)
-    .width(HEADER_MENU_WIDTH)
-    .radius(HEADER_MENU_RADIUS)
-    .subMenuExpandingMode(HEADER_MENU_SUB_MODE)
+    TieredMenu({
+      rows: this.moreRows(),
+      motionEnabled: !this.reduceMotion,
+      onRow: (key: string): void => this.onMoreRow(key),
+      onOption: (row: string, option: string): void => this.onMoreOption(row, option),
+      onClose: (): void => this.moreMenu.close()
+    })
   }
 
   @Builder
@@ -477,9 +474,8 @@ export struct ConnectionsPage {
       searchLabel: this.searchPlaceholder(),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      matchCount: this.store.query.trim() !== '' ? this.store.visibleRecords : -1,
-      leadingGap: HEADER_GAP,
-      trailingGap: HEADER_GAP,
+      leadingGap: this.inSheet ? 0 : HEADER_GAP,
+      trailingGap: this.inSheet ? 0 : HEADER_GAP,
       motionEnabled: !this.reduceMotion,
       onOpen: (): void => { this.searchShown = true; },
       onClose: (): void => { this.closeSearch(); },
@@ -494,12 +490,21 @@ export struct ConnectionsPage {
         menu: (): void => this.MoreMenu(),
         label: $r('app.string.diagnostics_more'),
         busy: this.store.actionPending,
-        motionEnabled: !this.reduceMotion
+        motionEnabled: !this.reduceMotion,
+        menuSwitch: this.moreMenu,
+        bareMenu: true,
+        onMenuDisappear: (): void => {
+          const kind = this.pendingConfirmKind;
+          this.pendingConfirmKind = undefined;
+          if (kind !== undefined) {
+            this.openConfirm(kind);
+          }
+        }
       })
     }
-    .height('100%')
+    .height(this.inSheet ? 40 : '100%')
     .alignItems(VerticalAlign.Center)
-    .padding({ right: PAGE_GUTTER })
+    .padding({ right: this.inSheet ? 0 : PAGE_GUTTER })
   }
 
   @Builder
@@ -558,11 +563,6 @@ export struct ConnectionsPage {
           .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 6 })
       }
     }
-    if (this.store.interruptions > 0 || this.store.dropped > 0 || this.store.evicted > 0) {
-      Text($r('app.string.diagnostics_gap', this.store.interruptions, this.store.dropped, this.store.evicted))
-        .fontFamily(this.appStyle.fontFamily).fontSize(12).fontColor($r('sys.color.font_secondary'))
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 6 })
-    }
     if (this.store.preferenceError !== '') {
       Row({ space: 8 }) {
         Text(recordErrorText(this.store.preferenceError)).fontFamily(this.appStyle.fontFamily).fontSize(13)
@@ -590,20 +590,24 @@ export struct ConnectionsPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  build() {
-    ScrollDestination({
-      heading: (): void => this.SearchHeading(),
-      handleBack: (): boolean => this.closeSearchOnBack(),
-      actions: (): void => this.HeaderMenus(),
-      pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.syncLifecycle(); },
-      pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.syncLifecycle(); }
-    }) {
-      ScrollControls({ controls: (): void => this.FilterControls() }) {
-        Stack() {
+  @Computed
+  private get hasStatusContent(): boolean {
+    if (this.store.preferenceError !== '') {
+      return true;
+    }
+    return this.store.visibleRecords > 0 && (!this.store.ready ||
+      this.store.error !== '' || this.store.streamState === 'failed' || this.store.streamState === 'retrying');
+  }
+
+  @Builder
+  Body() {
+    ScrollControls({ controls: (): void => this.FilterControls(), extendTop: !this.inSheet }) {
+      Stack() {
           ConnectionRecordList({
             store: this.store,
             active: this.shown && this.foreground,
             reduceMotion: this.reduceMotion,
+            outerControlsVisible: this.hasActiveFilters || this.hasStatusContent,
             onOpen: (id: string): void => { this.openDetails(id); },
             onActions: (record: ConnectionRecordView): void => { this.openRowActions(record); },
             onProxy: (name: string): void => { if (this.active) { this.store.toggleFacet('proxy', name); } }
@@ -613,7 +617,6 @@ export struct ConnectionsPage {
           if (this.store.visibleRecords === 0) {
             Scroll() {
               EmptyState({
-                icon: $r('sys.symbol.connection'),
                 kind: this.emptyKind,
                 title: this.emptyTitle,
                 hint: this.emptyHint,
@@ -651,24 +654,44 @@ export struct ConnectionsPage {
         }
         .layoutWeight(1)
         .width('100%')
-        Column().bindSheet($$this.detailsShown, this.DetailSheet, {
+        Column().bindSheet($$this.detailsShown, this.DetailSheet, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
-          preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },
           onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
-        })
-        Column().bindSheet($$this.actionsShown, this.ActionSheetContent, {
+        }))
+        Column().bindSheet($$this.actionsShown, this.ActionSheetContent, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.FIT_CONTENT,
-          preferType: SheetType.BOTTOM,
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
           onWillAppear: (): void => { this.actionOpen = true; },
           onDisappear: (): void => { this.actionOpen = false; this.actionRecord = undefined; }
-        })
+        }))
+    }
+  }
+
+  build() {
+    if (this.inSheet) {
+      ScrollSheet({
+        titleContent: (): void => { this.SearchHeading(); },
+        actions: this.searchShown || this.store.query !== '' ? undefined : (): void => { this.HeaderMenus(); },
+        showClose: true,
+        onClose: (): void => { this.onClose(); }
+      }) {
+        this.Body()
+      }
+    } else {
+      ScrollDestination({
+        heading: (): void => this.SearchHeading(),
+        handleBack: (): boolean => this.closeSearchOnBack(),
+        actions: (): void => this.HeaderMenus(),
+        pageShown: (_reason: VisibilityChangeReason): void => { this.shown = true; this.syncLifecycle(); },
+        pageHidden: (_reason: VisibilityChangeReason): void => { this.shown = false; this.syncLifecycle(); }
+      }) {
+        this.Body()
       }
     }
   }
