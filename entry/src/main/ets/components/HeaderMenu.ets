@@ -183,6 +183,7 @@ export struct HeaderMoreButton {
             LoadingProgress().width(HEADER_ICON_SIZE).height(HEADER_ICON_SIZE)
           } else {
             AppGlyph({ name: 'more', iconSize: HEADER_ICON_SIZE })
+              .opacity(this.available ? 1 : 0.38)
           }
         }
         .width('100%')
@@ -193,8 +194,13 @@ export struct HeaderMoreButton {
       .backgroundColor($r('sys.color.comp_background_tertiary'))
       .accessibilityText(uiResourceText(this.getUIContext(), this.label))
       .id(this.inspectorId)
-      .enabled(this.available)
-      .onClick((): void => { this.menuSwitch.shown = true; })
+      .stateEffect(this.available && !this.busy)
+      .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
+      .onClick((): void => {
+        if (this.available && !this.busy) {
+          this.menuSwitch.shown = true;
+        }
+      })
       .bindMenu(this.menuSwitch.shown, this.menu, headerMenuOptions(this.effectiveMotion(), {
         bare: this.bareMenu,
         onOpenChange: (open: boolean): void => { this.menuOpen = open; },
@@ -249,6 +255,7 @@ export struct HeaderMenuActionButton {
             LoadingProgress().width(this.busySize).height(this.busySize).color(this.appStyle.palette.brand)
           } else {
             SymbolIcon({ symbol: this.icon, iconSize: this.iconSize, iconColor: $r('sys.color.font_primary') })
+              .opacity(this.available ? 1 : 0.38)
           }
         }
         .width('100%')
@@ -258,7 +265,8 @@ export struct HeaderMenuActionButton {
       .attributeModifier(HEADER_ACTION)
       .backgroundColor($r('sys.color.comp_background_tertiary'))
       .accessibilityText(uiResourceText(this.getUIContext(), this.label))
-      .enabled(this.available)
+      .stateEffect(this.available && !this.busy)
+      .hitTestBehavior(this.available && !this.busy ? HitTestMode.Default : HitTestMode.None)
       .bindMenu(this.menu, headerMenuOptions(this.effectiveMotion(), {
         onOpenChange: (open: boolean): void => { this.menuOpen = open; },
         onDisappear: (): void => { this.onMenuDisappear(); }

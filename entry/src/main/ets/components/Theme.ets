@@ -13,6 +13,7 @@ export const TAB_TITLE_LINE_HEIGHT = 30;
 export const COMPACT_TITLE_SIZE = 20;
 export const COMPACT_TITLE_LINE_HEIGHT = 26;
 export const SHEET_HEADER_HEIGHT = 56;
+export const SHEET_HEADER_TOP = 16;
 export const SECTION_GAP = 12;
 export const CARD_RADIUS = 16;
 export const CARD_PADDING = 16;

@@ -2,11 +2,11 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { HdsNavigation, HdsNavigationTitleMode, TitleBarContentOptions } from '@kit.UIDesignKit';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { SymbolIcon } from './SymbolIcon';
-import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER, immersiveTitleStyle } from './Theme';
+import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER, SHEET_HEADER_TOP, immersiveTitleStyle } from './Theme';
 import { WindowInsets, windowInsets } from './WindowInsets';
 
 /** 抽屉标题栏顶距（16vp），与系统原生 bindSheet 标题栏齐平；配合 dragBar: false 避免系统在顶部 16vp 处裁切按钮与模糊层。 */
-export const SHEET_HEADER_TOP = 16;
+export { SHEET_HEADER_TOP };
 /** 兼容旧引用：统一指向 SHEET_HEADER_TOP。 */
 export const SHEET_HEADER_TOP_PLAIN = SHEET_HEADER_TOP;
 /** 抽屉标题栏底缘到首项正文的统一间距。 */

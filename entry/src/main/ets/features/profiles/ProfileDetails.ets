@@ -494,10 +494,10 @@ export struct ProfileDetails {
   @Builder
   SourcePreview() {
     SourceCodeViewer({
-      titleText: this.titleText,
+      titleText: $r('app.string.profile_source_preview'),
+      subtitleText: this.titleText,
       sourceText: this.sourceText,
       mode: 'yaml',
-      showHeader: true,
       reduceMotion: this.reduceMotion,
       onClose: (): void => { this.sourceShown = false; }
     })
@@ -776,7 +776,7 @@ export struct ProfileDetails {
     .clip(true)
     .bindSheet($$this.previewShown, this.RuntimePreview(), adaptiveSheet({
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false,
+      height: SheetSize.LARGE, systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false,
       keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE
     }))
   }
@@ -826,6 +826,7 @@ export struct ProfileDetails {
       height: SheetSize.LARGE,
       systemMaterial: this.appStyle.sheetMaterial(),
       showClose: false,
+      dragBar: false,
       keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
       onDisappear: (): void => { this.sourceText = ''; }
     }))

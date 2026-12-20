@@ -6,10 +6,10 @@ import { AppearanceState, appAppearance } from './AppearanceState';
 import { formatBytes } from './Format';
 import { HeaderMoreButton, MenuSwitch } from './HeaderMenu';
 import { INTERACTIVE_FRAME_RATE } from './Motion';
-import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS } from './SheetParts';
+import { pressEffect, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS, SheetIconButton } from './SheetParts';
 import { SymbolIcon } from './SymbolIcon';
 import { TieredMenu, TieredOption, TieredRow } from './TieredMenu';
-import { HEADER_ACTION, HEADER_GAP, PAGE_GUTTER } from './Theme';
+import { COMPACT_TITLE_LINE_HEIGHT, COMPACT_TITLE_SIZE, HEADER_GAP, PAGE_GUTTER, SHEET_HEADER_TOP } from './Theme';
 import {
   activeSectionForLine, findYamlMatches, parseYamlSourceDocument, YamlSearchMatch, YamlSection, YamlSourceDocument,
   YamlSourceLine, YamlSourceMode
@@ -43,6 +43,9 @@ const SHEET_NESTED_SCROLL: NestedScrollOptions = {
 };
 
 let sourceViewerSearchSeq = 0;
+
+@Builder
+function emptyViewerBody() {}
 
 @ComponentV2
 struct SourceCodeLineRow {
@@ -146,10 +149,16 @@ export struct SourceCodeViewer {
   @Param subtitleText: ResourceStr = '';
   @Param @Require sourceText: string;
   @Param mode: YamlSourceMode = 'yaml';
-  @Param showHeader: boolean = true;
+  @Param showRefresh: boolean = false;
+  @Param refreshing: boolean = false;
+  @Param showClose: boolean = true;
+  @Param metaBannerText: ResourceStr = '';
   @Param noticeText: ResourceStr = '';
   @Param noticeTone: 'neutral' | 'warning' = 'neutral';
+  @Param hasCustomBody: boolean = false;
   @Param reduceMotion: boolean = false;
+  @BuilderParam customBody: () => void = emptyViewerBody;
+  @Event onRefresh: () => void = (): void => {};
   @Event onClose: () => void = (): void => {};
 
   @Local private document: YamlSourceDocument = parseYamlSourceDocument('');
@@ -568,149 +577,164 @@ export struct SourceCodeViewer {
     })
   }
 
+  private hasSourceContent(): boolean {
+    return !this.hasCustomBody && this.document.lines.length > 0;
+  }
+
+  private showHeaderMeta(): boolean {
+    return this.hasSourceContent() && this.metaBannerText === '';
+  }
+
   @Builder
   ViewerHeader() {
     Row({ space: 12 }) {
-      Stack() {
-        SymbolIcon({ symbol: $r('sys.symbol.doc_plaintext'), iconSize: 22, iconColor: this.appStyle.palette.brand })
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(14)
-      .backgroundColor(this.appStyle.palette.profileExpiryTonal)
-
       Column({ space: 2 }) {
         Text(this.titleText)
           .fontFamily(this.appStyle.fontFamily)
-          .fontSize(18)
-          .lineHeight(24)
+          .fontSize(COMPACT_TITLE_SIZE)
+          .lineHeight(COMPACT_TITLE_LINE_HEIGHT)
           .fontWeight(600)
           .fontColor($r('sys.color.font_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.subtitleText !== '' || this.showHeaderMeta()) {
+          Row({ space: 5 }) {
+            if (this.subtitleText !== '') {
+              Text(this.subtitleText)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+            }
+            if (this.subtitleText !== '' && this.showHeaderMeta()) {
+              Text('·')
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontColor($r('sys.color.font_tertiary'))
+                .flexShrink(0)
+            }
+            if (this.showHeaderMeta()) {
+              Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .lineHeight(17)
+                .fontFeature('"tnum" on')
+                .fontColor($r('sys.color.font_secondary'))
+                .maxLines(1)
+                .flexShrink(0)
+            }
+          }
+          .width('100%')
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
       Row({ space: HEADER_GAP }) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({
-            symbol: $r('sys.symbol.magnifyingglass'),
-            iconSize: 20,
-            iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+        if (this.showRefresh) {
+          SheetIconButton({
+            icon: $r('sys.symbol.arrow_clockwise'),
+            label: $r('app.string.action_retry'),
+            available: !this.refreshing,
+            busy: this.refreshing,
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.onRefresh(); }
           })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .backgroundColor(this.searchOpen ?
-          this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
-        .accessibilityText($r('app.string.source_viewer_search_action'))
-        .enabled(this.document.lines.length > 0)
-        .onClick((): void => { this.toggleSearch(); })
+
+        SheetIconButton({
+          icon: $r('sys.symbol.magnifyingglass'),
+          iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary'),
+          label: $r('app.string.source_viewer_search_action'),
+          available: this.hasSourceContent(),
+          active: this.searchOpen,
+          motionEnabled: !this.reduceMotion,
+          onPress: (): void => { this.toggleSearch(); }
+        })
 
         HeaderMoreButton({
           menu: (): void => this.ViewerMenu(),
+          available: this.hasSourceContent(),
           motionEnabled: !this.reduceMotion,
           menuSwitch: this.viewerMenu,
           bareMenu: true
         })
 
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.xmark'), iconSize: 20, iconColor: $r('sys.color.icon_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.action_close'))
-        .onClick((): void => { this.onClose(); })
-      }
-    }
-    .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 18, bottom: 10 })
-  }
-
-  @Builder
-  EmbeddedHeader() {
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        if (this.subtitleText !== '') {
-          Text(this.subtitleText)
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(13)
-            .lineHeight(18)
-            .fontWeight(500)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .fontFeature('"tnum" on')
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Row({ space: HEADER_GAP }) {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({
-            symbol: $r('sys.symbol.magnifyingglass'),
-            iconSize: 20,
-            iconColor: this.searchOpen ? this.appStyle.palette.brand : $r('sys.color.icon_primary')
+        if (this.showClose) {
+          SheetIconButton({
+            icon: $r('sys.symbol.xmark'),
+            label: $r('app.string.action_close'),
+            motionEnabled: !this.reduceMotion,
+            onPress: (): void => { this.onClose(); }
           })
         }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .backgroundColor(this.searchOpen ?
-          this.appStyle.palette.brandSoft : $r('sys.color.comp_background_tertiary'))
-        .accessibilityText($r('app.string.source_viewer_search_action'))
-        .enabled(this.document.lines.length > 0)
-        .onClick((): void => { this.toggleSearch(); })
-
-        HeaderMoreButton({
-          menu: (): void => this.ViewerMenu(),
-          motionEnabled: !this.reduceMotion,
-          menuSwitch: this.viewerMenu,
-          bareMenu: true
-        })
       }
     }
     .width('100%')
-    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 6, bottom: 10 })
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: SHEET_HEADER_TOP, bottom: 10 })
   }
 
   @Builder
-  NoticeBanner() {
+  InfoBanner() {
     Row({ space: 8 }) {
       SymbolIcon({
-        symbol: $r('sys.symbol.exclamationmark_triangle'),
+        symbol: this.noticeText !== '' && this.noticeTone === 'warning' ?
+          $r('sys.symbol.exclamationmark_triangle') : $r('sys.symbol.info_circle'),
         iconSize: 16,
-        iconColor: this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary')
+        iconColor: this.noticeText !== '' && this.noticeTone === 'warning' ?
+          $r('app.color.warning') : $r('sys.color.font_secondary')
       })
-      Text(this.noticeText)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(12.5)
-        .lineHeight(18)
-        .fontColor(this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-        .layoutWeight(1)
+      Column({ space: 2 }) {
+        if (this.metaBannerText !== '') {
+          Row({ space: 8 }) {
+            Text(this.metaBannerText)
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .lineHeight(18)
+              .fontWeight(500)
+              .fontFeature('"tnum" on')
+              .fontColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
+                $r('app.color.warning') : $r('sys.color.font_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            if (this.hasSourceContent()) {
+              Text($r('app.string.source_viewer_meta', `${this.document.lines.length}`, formatBytes(this.document.byteSize)))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .lineHeight(18)
+                .fontFeature('"tnum" on')
+                .fontColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
+                  $r('app.color.warning') : $r('sys.color.font_secondary'))
+                .maxLines(1)
+            }
+          }
+          .width('100%')
+        }
+        if (this.noticeText !== '') {
+          Text(this.noticeText)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(12)
+            .lineHeight(17)
+            .fontColor(this.noticeTone === 'warning' ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(VerticalAlign.Top)
+    .alignItems(this.metaBannerText !== '' && this.noticeText !== '' ? VerticalAlign.Top : VerticalAlign.Center)
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .borderRadius(14)
-    .backgroundColor(this.noticeTone === 'warning' ?
+    .backgroundColor(this.noticeText !== '' && this.noticeTone === 'warning' ?
       $r('app.color.warning_soft') : this.appStyle.palette.cardBackground)
+    .border(this.noticeText !== '' && this.noticeTone === 'warning' ?
+      undefined : { width: 0.5, color: this.appStyle.palette.divider })
   }
 
   @Builder
@@ -863,10 +887,16 @@ export struct SourceCodeViewer {
       .padding({ left: 12, right: 12 })
       .backgroundColor(this.copiedAll ?
         this.appStyle.palette.profileExpiryTonal : this.appStyle.palette.cardBackground)
-      .clickEffect(pressEffect(!this.reduceMotion))
-      .enabled(this.document.lines.length > 0)
+      .clickEffect(pressEffect(!this.reduceMotion && this.document.lines.length > 0))
+      .opacity(this.document.lines.length > 0 ? 1 : 0.38)
+      .stateEffect(this.document.lines.length > 0)
+      .hitTestBehavior(this.document.lines.length > 0 ? HitTestMode.Default : HitTestMode.None)
       .accessibilityText($r('app.string.yaml_copy_all'))
-      .onClick((): void => { this.copyFullSource(); })
+      .onClick((): void => {
+        if (this.document.lines.length > 0) {
+          this.copyFullSource();
+        }
+      })
     }
     .width('100%')
     .height(34)
@@ -876,29 +906,32 @@ export struct SourceCodeViewer {
 
   build() {
     Column() {
-      if (this.showHeader) {
-        this.ViewerHeader()
+      this.ViewerHeader()
+
+      if (this.hasCustomBody) {
+        Column() {
+          this.customBody()
+        }
+        .width('100%')
+        .layoutWeight(1)
       } else {
-        this.EmbeddedHeader()
-      }
-
-      if (this.noticeText !== '') {
-        Column() {
-          this.NoticeBanner()
+        if (this.metaBannerText !== '' || this.noticeText !== '') {
+          Column() {
+            this.InfoBanner()
+          }
+          .width('100%')
+          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
         }
-        .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 10 })
-      }
 
-      if (this.searchOpen) {
-        Column() {
-          this.SearchBar()
+        if (this.searchOpen) {
+          Column() {
+            this.SearchBar()
+          }
+          .width('100%')
+          .transition(sectionTransition(!this.reduceMotion))
         }
-        .width('100%')
-        .transition(sectionTransition(!this.reduceMotion))
-      }
 
-      this.OutlineAndCopyBar()
+        this.OutlineAndCopyBar()
 
       Column() {
         Column() {
@@ -985,15 +1018,17 @@ export struct SourceCodeViewer {
               .onDisAppear((): void => { this.hScrollerAppeared = false; })
 
               if (this.showScrollTop) {
-                Button({ type: ButtonType.Circle }) {
-                  SymbolIcon({ symbol: $r('sys.symbol.arrow_up'), iconSize: 18, iconColor: $r('sys.color.font_primary') })
+                Column() {
+                  SheetIconButton({
+                    icon: $r('sys.symbol.arrow_up'),
+                    iconSize: 18,
+                    label: $r('app.string.source_viewer_scroll_top'),
+                    motionEnabled: !this.reduceMotion,
+                    onPress: (): void => { this.scrollToLine(0, ScrollAlign.START); }
+                  })
                 }
-                .attributeModifier(HEADER_ACTION)
-                .systemMaterial(this.appStyle.headerMaterial())
                 .margin({ right: 12, bottom: 12 })
-                .accessibilityText($r('app.string.source_viewer_scroll_top'))
                 .transition(this.reduceMotion ? TransitionEffect.IDENTITY : TransitionEffect.OPACITY)
-                .onClick((): void => { this.scrollToLine(0, ScrollAlign.START); })
               }
             }
             .width('100%')
@@ -1016,6 +1051,7 @@ export struct SourceCodeViewer {
       .width('100%')
       .layoutWeight(1)
       .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 16 })
+      }
     }
     .width('100%')
     .height('100%')
