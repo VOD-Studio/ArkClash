@@ -7,7 +7,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { confirmDialogTransition, HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
+import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
 import { TieredMenu, TieredRow } from '../../components/TieredMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -276,7 +276,7 @@ export struct ConnectionsPage {
       alignment: DialogAlignment.Bottom,
       offset: { dx: 0, dy: -16 },
       cornerRadius: 32,
-      transition: confirmDialogTransition(!this.reduceMotion),
+      transition: this.reduceMotion ? TransitionEffect.IDENTITY : undefined,
       autoCancel: true,
       buttons: [
         { value: $r('app.string.diagnostics_cancel'), fontColor: this.appStyle.palette.brand, action: (): void => {} },

@@ -1,5 +1,5 @@
 import { accessibility } from '@kit.AccessibilityKit';
-import { curves, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { AppGlyph } from './AppGlyph';
 import { uiResourceText } from './ResourceText';
@@ -119,20 +119,6 @@ export function valueMenuOptions(motionEnabled?: boolean, options?: MenuAnchorOp
     onDisappear: options?.onDisappear,
     bare: options?.bare
   });
-}
-
-/** 确认框过渡（须在菜单 onDisappear 后弹出）：从下方 20vp 与 0.92 弹簧升起，周期 0.5s、回弹 0.25。 */
-export function confirmDialogTransition(motionEnabled?: boolean): TransitionEffect {
-  if (!resolveMotion(motionEnabled)) {
-    return TransitionEffect.IDENTITY;
-  }
-  const enter = TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut })
-    .combine(TransitionEffect.translate({ y: 20 })
-      .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
-      .animation({ curve: curves.springMotion(0.5, 0.75) }));
-  const exit = TransitionEffect.OPACITY.animation({ duration: 140, curve: Curve.EaseIn })
-    .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }).animation({ duration: 140, curve: Curve.FastOutSlowIn }));
-  return TransitionEffect.asymmetric(enter, exit);
 }
 
 /**
