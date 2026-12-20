@@ -1,7 +1,9 @@
+import { UIContext } from '@kit.ArkUI';
+import { uiResourceText } from '../../components/ResourceText';
 import { errorCode, errorString } from '../../shared/profiles/Errors';
 import { describeError } from './ProfileErrors';
 
-export function configScriptError(error: Object): ResourceStr {
+export function configScriptError(context: UIContext, error: Object): ResourceStr {
   const code = (error as Error).message ?? '';
   const stage = errorCode(code);
   let message: ResourceStr;
@@ -29,5 +31,9 @@ export function configScriptError(error: Object): ResourceStr {
   }
   const match = new RegExp('^script_[a-z]+:([0-9]+):([0-9]+)$').exec(code);
   if (match === null) { return message; }
-  return $r('app.string.script_err_position', message, match[1], match[2]);
+  return $r('app.string.script_err_position', uiResourceText(context, message), match[1], match[2]);
+}
+
+export function configScriptApplyError(context: UIContext, error: Object): ResourceStr {
+  return $r('app.string.script_saved_apply_error', uiResourceText(context, configScriptError(context, error)));
 }

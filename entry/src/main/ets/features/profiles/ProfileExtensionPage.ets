@@ -10,7 +10,7 @@ import { ListRow } from '../../components/ListRow';
 import { CARD_RADIUS, PAGE_GUTTER } from '../../components/Theme';
 import { ConfigScript, ConfigScriptBinding, ConfigScriptsSnapshot, emptyConfigScripts, ExtensionMode,
   readConfigScripts, saveScriptBinding, scriptBinding, scriptIdentity } from '../../shared/profiles/Scripts';
-import { configScriptError } from './ScriptMessages';
+import { configScriptApplyError, configScriptError } from './ScriptMessages';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 @ReusableV2
@@ -134,7 +134,8 @@ export struct ProfileExtensionPage {
       this.changed = true;
     } catch (error) {
       if (this.shown && this.foreground) {
-        this.getUIContext().getPromptAction().showToast({ message: configScriptError(error as Object) });
+        const uiContext = this.getUIContext();
+        uiContext.getPromptAction().showToast({ message: configScriptError(uiContext, error as Object) });
       }
       this.refresh();
     } finally { this.saving = false; }
@@ -143,7 +144,8 @@ export struct ProfileExtensionPage {
   private async apply(leaving: boolean): Promise<void> {
     if (this.applying || this.saving || (!leaving && (!this.pending() || this.missing()))) { return; }
     this.applying = true;
-    const prompt = this.getUIContext().getPromptAction();
+    const uiContext = this.getUIContext();
+    const prompt = uiContext.getPromptAction();
     const id = this.profileId;
     let message: ResourceStr = '';
     try {
@@ -157,7 +159,7 @@ export struct ProfileExtensionPage {
         this.openedStandardRules = false;
         if (!leaving) { message = $r('app.string.script_applied'); }
       } else if (!leaving) { message = $r('app.string.script_pending_core'); }
-    } catch (error) { message = $r('app.string.script_saved_apply_error', configScriptError(error as Object)); }
+    } catch (error) { message = configScriptApplyError(uiContext, error as Object); }
     finally {
       this.applying = false;
       if (message !== '' && this.foreground && (leaving || this.shown)) { prompt.showToast({ message: message }); }
