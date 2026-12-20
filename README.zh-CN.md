@@ -155,3 +155,13 @@ Mahoro 的系统 VPN 连接、代理转发、冷启动到可操作耗时、开�
 本项目基于 [GPL-3.0](LICENSE) 许可发布。
 
 本项目仅用于学习和研究网络技术。请遵守你所在地区的法律法规，使用本软件产生的后果由使用者自行承担。
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=VOD-Studio%2FArkClash&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=VOD-Studio/ArkClash&type=date&theme=dark&legend=bottom-right" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=VOD-Studio/ArkClash&type=date&legend=bottom-right" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=VOD-Studio/ArkClash&type=date&legend=bottom-right" />
+ </picture>
+</a>
