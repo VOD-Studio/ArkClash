@@ -25,9 +25,10 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = re.search(r'"bundleName"\s*:\s*"([\w.]+)"',
                    (ROOT / 'AppScope/app.json5').read_text()).group(1)
+EVENTS = 'dashboard_interactive|vpn_connect_click|vpn_tun_confirmed|core started without VPN'
 MARKERS = re.compile(
     r'^\s*(\d{10})\.(\d{3,9})\s+.*?/(ArkClashBench|ClashVpnAbility):\s+'
-    r'(dashboard_interactive|vpn_connect_click|vpn_tun_confirmed|core started without VPN)\s*$'
+    rf'({EVENTS})\s*$'
 )
 METRICS = (
     'first_frame_ms', 'interactive_ms', 'launch_to_core_ms', 'click_to_core_ms', 'click_to_tun_ms',
@@ -85,7 +86,8 @@ class Device:
 
     def launch(self):
         self.stop()
-        output = self.shell(f'{self.clock_path} && aa start -W -a EntryAbility -b {BUNDLE}', 'launch')
+        # API 26 上 -W 放在 -a 前会触发隐式启动，无法定位 EntryAbility。
+        output = self.shell(f'{self.clock_path} && aa start -a EntryAbility -b {BUNDLE} -W', 'launch')
         clock = re.search(r'^\s*(\d{13})\s*$', output, re.MULTILINE)
         mode = re.search(r'^\s*StartMode:\s*Cold\s*$', output, re.MULTILINE)
         frame = re.search(r'^\s*TotalTime:\s*(\d+)(?:\s*ms)?\s*$', output, re.MULTILINE)
@@ -95,9 +97,9 @@ class Device:
 
     def markers(self, since):
         markers = {}
+        # hilog 的过滤范围不限于正文，只在解析带时间戳的整行时做精确匹配。
         output = self.shell('hilog -x -t app -T ArkClashBench,ClashVpnAbility -v epoch -v msec '
-                            "-e '^(dashboard_interactive|vpn_connect_click|vpn_tun_confirmed|core started without VPN)$'",
-                            'read_markers', timeout=4)
+                            f"-e '{EVENTS}'", 'read_markers', timeout=4)
         for line in output.splitlines():
             match = MARKERS.fullmatch(line)
             if match:
