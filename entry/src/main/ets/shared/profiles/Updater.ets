@@ -1,5 +1,5 @@
 import { logEvent } from '../EventLog';
-import { DownloadInfo, hostOf } from './Download';
+import { DownloadInfo, hostOf, SUBSCRIPTION_MAX_BYTES } from './Download';
 import { errorCode, errorString, ProfileError } from './Errors';
 import {
   candidatePath, checkProfileCommit, DEFAULT_INTERVAL_HOURS, DEFAULT_INTERVAL_MINUTES, findProfile, findSubscription, intervalMinutes,
@@ -27,6 +27,7 @@ export async function downloadProfile(env: UpdateEnv, profile: string, source: s
     checkProfileCommit(eligible);
     const info = await env.downloader.download(source, candidate,
       { canceled: (): boolean => !eligible(),
+        maxBytes: SUBSCRIPTION_MAX_BYTES,
         ageSecretKey: change === undefined ? undefined :
           change.subscription?.ageSecretKey ?? change.expectedSubscription?.ageSecretKey ?? '' });
     if (change !== undefined) {

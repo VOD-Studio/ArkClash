@@ -5,7 +5,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { logEvent } from '../EventLog';
-import { errorString, ProfileError } from './Errors';
+import { errorCode, errorDetail, errorString, ProfileError } from './Errors';
 import { SubscriptionUsage } from './Store';
 
 function defaultUserAgent(coreVersion: string): string {
@@ -18,6 +18,8 @@ export const USER_AGENT = defaultUserAgent(BuildProfile.MAHORO_VERSION);
 export const DOWNLOAD_TIMEOUT_MS = 20000;
 export const CONNECT_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
 export const READ_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
+// 与 ark-subfetch::LIMIT 一致，且在 Network Kit maxLimit（100 MiB）上限内。
+export const SUBSCRIPTION_MAX_BYTES = 64 * 1024 * 1024;
 const AGE_ARMOR_HEADER = '-----BEGIN AGE ENCRYPTED FILE-----';
 const AGE_BINARY_HEADER = 'age-encryption.org/v1\n';
 // 与 ark-subfetch 的分享链接探测窗口一致。
@@ -189,6 +191,41 @@ async function writeBuffer(path: string, data: ArrayBuffer): Promise<void> {
   }
 }
 
+function directDownloadError(error: Object, expired: boolean): ProfileError {
+  if (expired) {
+    return new ProfileError('timeout');
+  }
+  const rawCode = (error as BusinessError).code;
+  const code = typeof rawCode === 'number' && Number.isInteger(rawCode) && rawCode > 0 ? rawCode : -1;
+  switch (code) {
+    case 2300028:
+      return new ProfileError('timeout');
+    case 2300005:
+    case 2300006:
+      return new ProfileError('dns');
+    case 2300035:
+    case 2300058:
+    case 2300059:
+    case 2300060:
+    case 2300077:
+      return new ProfileError('tls');
+    case 2300023:
+    case 2300063:
+      return new ProfileError('too_large', `${code}`);
+    case 2300003:
+      return new ProfileError('url_invalid');
+    default: {
+      const fallback = errorString(error);
+      const kind = errorCode(fallback);
+      const detail = errorDetail(fallback);
+      if (kind === 'network' && detail === '' && code > 0) {
+        return new ProfileError('network', `${code}`);
+      }
+      return new ProfileError(kind, detail === '' ? undefined : detail);
+    }
+  }
+}
+
 export class DirectDownloader implements Downloader {
   readonly supportsAge: boolean = false;
   private filesDir: string;
@@ -211,26 +248,35 @@ export class DirectDownloader implements Downloader {
       if (identity?.canceled() === true) {
         throw new ProfileError('canceled');
       }
+      const maxLimit = identity?.maxBytes !== undefined && Number.isFinite(identity.maxBytes) && identity.maxBytes > 0 ?
+        Math.trunc(identity.maxBytes) : undefined;
       let response: http.HttpResponse;
       try {
-        const pending: Promise<http.HttpResponse> = request.request(address.address, {
+        const options: http.HttpRequestOptions = {
           method: http.RequestMethod.GET,
           header: address.headers,
           connectTimeout: DOWNLOAD_TIMEOUT_MS,
           readTimeout: DOWNLOAD_TIMEOUT_MS,
-          expectDataType: http.HttpDataType.ARRAY_BUFFER,
-          usingProxy: identity?.bypassProxy === true || identity?.ageSecretKey !== undefined ? false : undefined,
-          maxLimit: identity?.maxBytes
-        });
+          expectDataType: http.HttpDataType.ARRAY_BUFFER
+        };
+        if (identity?.bypassProxy === true || identity?.ageSecretKey !== undefined) {
+          options.usingProxy = false;
+        }
+        if (maxLimit !== undefined) {
+          // NetStack 仅判断 HasNamedProperty，不能将 undefined 写入 maxLimit，否则会被当成 0 并触发 2300023。
+          options.maxLimit = maxLimit;
+        }
+        const pending: Promise<http.HttpResponse> = request.request(address.address, options);
         response = await Promise.race<http.HttpResponse>([pending, deadline]);
         clearTimeout(timer);
       } catch (e) {
-        const failure = expired ? 'timeout' : errorString(e as Object);
-        const code = (e as BusinessError).code;
+        const failure = directDownloadError(e as Object, expired);
+        const rawCode = (e as BusinessError).code;
         // 「要开着代理才能下载」时，系统错误码区分 DNS 解析失败、连不上、连接被重置、超时和 TLS；正文写盘只遮凭据。
         logEvent('warning', 'profile_fetch', { ms: Date.now() - begin, msg: (e as Error).message ?? '',
-          kv: { 'via': 'direct', 'error': failure, 'code': typeof code === 'number' ? code : -1 } });
-        throw new ProfileError(failure);
+          kv: { 'via': 'direct', 'error': errorCode(failure.message),
+            'code': typeof rawCode === 'number' ? rawCode : -1 } });
+        throw failure;
       }
       if (expired) {
         throw new ProfileError('timeout');
@@ -238,12 +284,19 @@ export class DirectDownloader implements Downloader {
       if (identity?.canceled() === true) {
         throw new ProfileError('canceled');
       }
-      logEvent(response.responseCode === 200 ? 'info' : 'warning', 'profile_fetch', { ms: Date.now() - begin,
-        kv: { 'via': 'direct', 'status': response.responseCode } });
       if (response.responseCode !== 200) {
+        logEvent('warning', 'profile_fetch', { ms: Date.now() - begin,
+          kv: { 'via': 'direct', 'status': response.responseCode } });
         throw new ProfileError('http', `${response.responseCode}`);
       }
       const data = response.result as ArrayBuffer;
+      if (maxLimit !== undefined && data.byteLength > maxLimit) {
+        logEvent('warning', 'profile_fetch', { ms: Date.now() - begin,
+          kv: { 'via': 'direct', 'status': response.responseCode, 'error': 'too_large' } });
+        throw new ProfileError('too_large');
+      }
+      logEvent('info', 'profile_fetch', { ms: Date.now() - begin,
+        kv: { 'via': 'direct', 'status': response.responseCode } });
       if (identity?.ageSecretKey !== undefined) {
         const header = new util.TextDecoder().decodeToString(new Uint8Array(data, 0,
           Math.min(data.byteLength, AGE_ARMOR_HEADER.length)));

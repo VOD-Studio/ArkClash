@@ -909,6 +909,10 @@
       "value": "网络错误"
     },
     {
+      "name": "err_network_code",
+      "value": "网络错误（%s）"
+    },
+    {
       "name": "err_io",
       "value": "文件读写失败"
     },
@@ -1391,6 +1395,14 @@
     {
       "name": "profile_err_tls",
       "value": "服务器证书或安全连接校验失败。"
+    },
+    {
+      "name": "profile_err_too_large",
+      "value": "响应内容过大。"
+    },
+    {
+      "name": "profile_err_too_large_code",
+      "value": "响应过大或写入失败（%s）。"
     },
     {
       "name": "profile_err_apply",

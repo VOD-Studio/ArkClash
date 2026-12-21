@@ -2,12 +2,9 @@ import { logEvent } from '../shared/EventLog';
 import { generalUserAgent } from '../shared/GeneralSettings';
 import core from 'libarkclash.so';
 import { DirectDownloader, DOWNLOAD_TIMEOUT_MS, DownloadInfo, DownloadRequestIdentity, Downloader, infoFromHeaders,
-  prepareDownloadAddress } from '../shared/profiles/Download';
+  prepareDownloadAddress, SUBSCRIPTION_MAX_BYTES } from '../shared/profiles/Download';
 import { errorString, ProfileError } from '../shared/profiles/Errors';
 import { removeProfileFile } from '../shared/profiles/Store';
-
-// 和 ark-subfetch 的下载上限一致。
-const SUBSCRIPTION_MAX_BYTES = 64 * 1024 * 1024;
 
 interface FetchRoute {
   bootId: string;

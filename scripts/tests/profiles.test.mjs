@@ -2492,3 +2492,112 @@ test('脚本错误位置与已保存应用失败提示不嵌套 Resource 且无�
     assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
   }
 });
+
+test('DirectDownloader 不向 NetStack 写入 undefined 可选属性，订阅下载对齐 64 MiB 并按系统错误码分类', async () => {
+  const { SUBSCRIPTION_MAX_BYTES } = load(path.join(etsDir, 'shared/profiles/Download.ets'));
+  const sampleYaml = 'proxies:\n  - name: HK\n    type: ss\n    server: 1.1.1.1\n    port: 443\n';
+
+  await sandbox(async (dir) => {
+    const consumer = await actualProfileConsumer(dir, { initialHost: 'stopped', profileIds: [] });
+    const adding = consumer.view.addSubscription('https://example.invalid/sub');
+    const source = await consumer.take('/sub');
+    assert.equal(source.options.maxLimit, SUBSCRIPTION_MAX_BYTES);
+    assert.equal(source.options.usingProxy, false);
+    source.respondSource(sampleYaml);
+    assert.equal(await adding, undefined);
+
+    const failing = consumer.view.addSubscription('https://example.invalid/too-large');
+    const failedSource = await consumer.take('/too-large');
+    failedSource.fail(Object.assign(new Error('Failed to write the received data to the disk or application'), { code: 2300023 }));
+    assert.equal(await failing, 'too_large:2300023');
+  });
+
+  await sandbox(async (dir) => {
+    await store.ensureProfilesDir(dir);
+    const { DirectDownloader } = load(path.join(etsDir, 'shared/profiles/Download.ets'));
+    const errors = load(path.join(etsDir, 'shared/profiles/Errors.ets'));
+    const kit = kits['@kit.NetworkKit'].http;
+    const seenOptions = [];
+    let nextHandler;
+    Object.assign(kit, {
+      RequestMethod: { GET: 'GET' },
+      HttpDataType: { ARRAY_BUFFER: 1 },
+      createHttp: () => ({
+        destroy() {},
+        async request(address, options) {
+          seenOptions.push({ address, options });
+          return await nextHandler(address, options);
+        }
+      })
+    });
+    const target = store.candidatePath(dir, 'p1');
+    const url = 'https://example.invalid/sub';
+    try {
+      const downloader = new DirectDownloader(dir);
+      nextHandler = async () => ({
+        responseCode: 200,
+        result: new TextEncoder().encode(sampleYaml).buffer,
+        header: {}
+      });
+      await downloader.download(url, target);
+      assert.equal(seenOptions.length, 1);
+      assert.equal(Object.hasOwn(seenOptions[0].options, 'maxLimit'), false);
+      assert.equal(Object.hasOwn(seenOptions[0].options, 'usingProxy'), false);
+      await fsp.unlink(target);
+
+      seenOptions.length = 0;
+      nextHandler = async () => ({
+        responseCode: 200,
+        result: new Uint8Array(64).buffer,
+        header: {}
+      });
+      await assert.rejects(
+        downloader.download(url, target, { canceled: () => false, maxBytes: 16, bypassProxy: true }),
+        (err) => err.message === 'too_large'
+      );
+      assert.equal(seenOptions[0].options.maxLimit, 16);
+      assert.equal(seenOptions[0].options.usingProxy, false);
+
+      for (const [code, message, expected] of [
+        [2300023, 'Failed to write the received data to the disk or application', 'too_large:2300023'],
+        [2300063, 'Maximum file size exceeded', 'too_large:2300063'],
+        [2300006, 'Host lookup failed', 'dns'],
+        [2300028, 'Operation timed out', 'timeout'],
+        [2300060, 'Peer certificate invalid', 'tls'],
+        [2300007, 'Failed to connect to the server', 'network:2300007'],
+      ]) {
+        nextHandler = async () => {
+          throw Object.assign(new Error(message), { code });
+        };
+        await assert.rejects(
+          downloader.download(url, target, { canceled: () => false, maxBytes: SUBSCRIPTION_MAX_BYTES }),
+          (err) => err.message === expected
+        );
+      }
+
+      assert.equal(errors.errorString(new Error('response too large')), 'too_large');
+      assert.equal(errors.errorString(new Error('too_large:2300023')), 'too_large:2300023');
+      assert.equal(errors.errorString(new Error('too_large:secret-token')), 'too_large');
+      assert.equal(errors.errorString(new Error('network:2300007')), 'network:2300007');
+      assert.equal(errors.errorString(new Error('network:https://secret.invalid/sub?token=1')), 'network');
+    } finally {
+      for (const key of Object.keys(kit)) { delete kit[key]; }
+    }
+  });
+
+  const makeResource = (key, ...params) => ({ key, params });
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: makeResource }, false);
+  assert.deepEqual(describeError('too_large'), { key: 'app.string.profile_err_too_large', params: [] });
+  assert.deepEqual(describeError('too_large:2300023'), { key: 'app.string.profile_err_too_large_code', params: ['2300023'] });
+  assert.deepEqual(describeError('network:2300007'), { key: 'app.string.err_network_code', params: ['2300007'] });
+  assert.deepEqual(describeError('network'), { key: 'app.string.err_network', params: [] });
+
+  const resourcesDir = path.resolve(etsDir, '../resources');
+  for (const locale of ['base', 'zh_CN']) {
+    const file = path.join(resourcesDir, `${locale}/element/string.json`);
+    const entries = new Map(JSON.parse(fs.readFileSync(file, 'utf8')).string.map((item) => [item.name, item.value]));
+    assert.equal(entries.get('profile_err_too_large')?.includes('%s'), false);
+    assert.equal(entries.get('profile_err_too_large_code')?.includes('%s'), true);
+    assert.equal(entries.get('err_network_code')?.includes('%s'), true);
+  }
+});
