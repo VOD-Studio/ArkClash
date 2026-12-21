@@ -13,7 +13,20 @@ export function describeError(error: string): ResourceStr {
       return $r('app.string.err_invalid_yaml');
     }
     case 'rejected': return $r('app.string.err_rejected');
-    case 'network': return $r('app.string.err_network');
+    case 'network': {
+      const detail = errorDetail(error);
+      if (new RegExp('^[1-9][0-9]{0,9}$').test(detail)) {
+        return $r('app.string.err_network_code', detail);
+      }
+      return $r('app.string.err_network');
+    }
+    case 'too_large': {
+      const detail = errorDetail(error);
+      if (new RegExp('^[1-9][0-9]{0,9}$').test(detail)) {
+        return $r('app.string.profile_err_too_large_code', detail);
+      }
+      return $r('app.string.profile_err_too_large');
+    }
     case 'io': return $r('app.string.err_io');
     case 'not_found': return $r('app.string.err_not_found');
     case 'busy': return $r('app.string.err_busy');

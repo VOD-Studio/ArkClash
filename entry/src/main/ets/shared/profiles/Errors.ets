@@ -7,12 +7,15 @@ export class ProfileError extends Error {
     } else if (code === 'invalid_yaml' && detail !== undefined &&
       new RegExp('^[1-9][0-9]*:[1-9][0-9]*$').test(detail)) {
       safeDetail = `:${detail}`;
+    } else if ((code === 'network' || code === 'too_large') && detail !== undefined &&
+      new RegExp('^[1-9][0-9]{0,9}$').test(detail)) {
+      safeDetail = `:${detail}`;
     }
     super(`${code}${safeDetail}`);
   }
 }
 
-const CODES: string[] = ['http', 'not_clash', 'invalid_yaml', 'rejected', 'network', 'io', 'not_found', 'busy',
+const CODES: string[] = ['http', 'not_clash', 'invalid_yaml', 'rejected', 'network', 'too_large', 'io', 'not_found', 'busy',
   'conflict', 'canceled', 'timeout', 'dns', 'tls', 'corrupt', 'url_invalid', 'name_empty', 'name_taken',
   'name_long', 'link_exists', 'interval_invalid', 'in_use', 'unsupported_input', 'age_required', 'apply_failed',
   'metadata_saved', 'host_unknown', 'script_empty', 'script_encoding', 'script_size', 'script_store', 'script_conflict',
@@ -37,6 +40,10 @@ export function errorString(error: Object): string {
   }
   if (lower.includes('resolve') || lower.includes('dns')) {
     return 'dns';
+  }
+  if (lower.includes('response too large') || lower.includes('maximum file size exceeded') ||
+    lower.includes('exceeds the maximum limit')) {
+    return 'too_large';
   }
   return 'network';
 }

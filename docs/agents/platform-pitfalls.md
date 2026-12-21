@@ -27,3 +27,9 @@
 - **原因**：HarmonyOS 手机形态不对第三方应用开放多进程 UI（`EmbeddedUIExtensionAbility` 与 `UIAbility` 多进程隔离主要面向平板与 2in1 设备）。
 - **做法**：`SourceCodeEditor` 通过 `abilityManager.isEmbeddedUIExtensionSupported()` 动态分流：支持设备上走 `EmbeddedComponent` + `SourceEditorExtensionAbility` 独立进程，关闭即退出进程回收 ArkWeb；手机端自动回退至同进程 `SourceCodeWebView` 并启用 `WebDestroyMode.FAST_MODE`、`deleteJavaScriptRegister`、`removeCache(true)`、`terminateRenderProcess()` 与 `trimMemoryByPressureLevel(CRITICAL)`（[ADR-0053](../adr/0053-memory-footprint-and-isolated-source-editor.md)）。
 - **复查**：升级系统或新增多进程 UI 能力时，先在手机真机核对 `isEmbeddedUIExtensionSupported()` 与实际 PID，再确认 `Runtime.ets` 的非核心进程取证逻辑覆盖新增扩展进程。
+
+## 5. Network Kit `HttpRequestOptions` 可选数值字段禁止显式赋 `undefined`
+
+- **现象**：调用 `http.createHttp().request(url, { ..., maxLimit: maybeUndefined })` 时，即使响应体远小于默认上限（如 350 KB），也会在收到首个响应体块时立即失败，hilog 报 `NETSTACK: [http_exec.cpp] response data exceeds the maximum limit` / `CURLcode result 23`，ArkTS 收到 `BusinessError 2300023`。
+- **原因**：OpenHarmony `communication_netstack` 的 `RequestContext::ParseNumberOptions` 对 `maxLimit`、`readTimeout`、`connectTimeout` 仅用 `NapiUtils::HasNamedProperty` 判键是否存在，未检查值类型是否为 `napi_number`；当自有属性值为 `undefined` 时 `GetUint32Property` 返回 `0`，`SetMaxLimit(0)` 直接把上限置为 `0`。
+- **做法**：构造 `http.HttpRequestOptions` 时，仅在值有效且已定义时按条件赋值 `options.maxLimit`、`options.usingProxy` 等可选字段，不得在对象字面量里写成 `maxLimit: optionalVar`。

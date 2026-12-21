@@ -929,6 +929,10 @@
       "value": "Network error"
     },
     {
+      "name": "err_network_code",
+      "value": "Network error (%s)"
+    },
+    {
       "name": "err_io",
       "value": "File error"
     },
@@ -1411,6 +1415,14 @@
     {
       "name": "profile_err_tls",
       "value": "Server certificate or secure connection validation failed."
+    },
+    {
+      "name": "profile_err_too_large",
+      "value": "Response is too large."
+    },
+    {
+      "name": "profile_err_too_large_code",
+      "value": "Response too large or write failed (%s)."
     },
     {
       "name": "profile_err_apply",
