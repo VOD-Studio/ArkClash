@@ -93,6 +93,7 @@ sequenceDiagram
 | Geo 数据（四类固定文件）和 `geo-<id>.json` 更新元数据 | 应用沙箱 | 在线 Mahoro 管理器；VPN 安装器只恢复缺失或升级未接管的两份内置数据 | 内核、UI（只读文件信息） |
 | `geo-settings.json`（四类 URL、自动更新与小时间隔） | 应用沙箱 | UI 串行原子保存、revision 冲突保护 | Mahoro 启动/热应用、UI |
 | `dns-overrides.json`（用户选中的全局 DNS 覆写项） | 应用沙箱 | 在线由 Mahoro 原子提交，核心确认停止时由 UI 短锁提交 | Mahoro 启动/热应用、UI |
+| `mitm-settings.json`（UI 托管的 MITM、抓包、重写、脚本与模块覆写） | 应用沙箱 | 在线由 `/arkclash/mitm/settings` 原子提交，核心确认停止时由 UI 短锁提交（[ADR-0064](adr/0064-managed-mitm-settings-and-ui.md)） | Mahoro 启动/热应用、UI |
 | `general-settings.json`（端口、认证、Hosts、订阅 UA、追加系统 DNS、连接和日志设置） | 应用沙箱 | 在线由 Mahoro 提交，核心确认停止时由 UI 短锁提交 | Mahoro、UI、VPN |
 | `added-rules.json`（全局和配置级附加规则） | 应用沙箱 | 在线由 Mahoro 原子提交，核心确认停止时由 UI 短锁提交 | Mahoro 启动/热应用、UI |
 | `rule-sets.json`、`rule-sets/`（规则集目录、源文件和编译内容） | 应用沙箱 | VPN 进程校验和提交，UI 暂存本地导入内容 | Mahoro 启动/热应用、UI |
