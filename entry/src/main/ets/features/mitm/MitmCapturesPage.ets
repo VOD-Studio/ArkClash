@@ -777,22 +777,23 @@ export struct MitmCapturesPage {
           })
 
           Column().bindSheet($$this.detailShown, this.DetailSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE,
-            detents: [SheetSize.MEDIUM, SheetSize.LARGE],
             dragBar: false,
             showClose: false,
             systemMaterial: this.appStyle.sheetMaterial()
           }, true))
 
           Column().bindSheet($$this.actionShown, this.ActionSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
             showClose: false,
             systemMaterial: this.appStyle.sheetMaterial()
           }))
 
           Column().bindSheet($$this.replayShown, this.ReplaySheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE,
-            detents: [SheetSize.LARGE],
             dragBar: false,
             showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
@@ -800,6 +801,7 @@ export struct MitmCapturesPage {
           }, true))
 
           Column().bindSheet($$this.harSheetShown, this.HarExportSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
             showClose: false,
             systemMaterial: this.appStyle.sheetMaterial(),

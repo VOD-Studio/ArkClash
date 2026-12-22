@@ -815,6 +815,7 @@ export struct MitmCaptureDetailSheet {
     ScrollSheet({
       heading: this.headingText(),
       subheading: this.subheadingText(),
+      dragBar: false,
       actions: (): void => this.HeaderActions(),
       showClose: true,
       scroller: this.scroller,
@@ -870,6 +871,7 @@ export struct MitmCaptureDetailSheet {
         .edgeEffect(EdgeEffect.Spring)
 
         Column().bindSheet($$this.viewerShown, this.FullViewerSheet, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
           dragBar: false,
           showClose: false,

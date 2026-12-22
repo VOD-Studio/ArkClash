@@ -120,6 +120,7 @@ export struct MitmCaSheet {
     ScrollSheet({
       heading: $r('app.string.mitm_ca_title'),
       subheading: this.fingerprint !== null ? `SHA-256 · ${formatShortFingerprint(this.fingerprint)}` : '',
+      dragBar: false,
       showClose: true,
       closable: !this.busy,
       scroller: this.scroller,
@@ -294,6 +295,7 @@ export struct MitmPinningSheet {
     ScrollSheet({
       heading: $r('app.string.mitm_pinning_title'),
       subheading: $r('app.string.mitm_pinning_subtitle', this.bypasses.length, this.events.length),
+      dragBar: false,
       showClose: true,
       scroller: this.scroller,
       onClose: (): void => this.onClose()

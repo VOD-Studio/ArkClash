@@ -134,6 +134,7 @@ export struct MitmReplaySheet {
     ScrollSheet({
       heading: $r('app.string.mitm_replay_title'),
       subheading: this.sourceDetail !== undefined ? `#${this.sourceDetail.id} · ${this.sourceDetail.host}` : '',
+      dragBar: false,
       showClose: true,
       closable: !this.sending,
       scroller: this.scroller,

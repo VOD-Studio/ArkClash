@@ -677,24 +677,25 @@ export struct MitmPage {
         .edgeEffect(EdgeEffect.Spring)
 
         Column().bindSheet($$this.caSheetShown, this.CaSheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: false,
           showClose: false,
-          systemMaterial: this.appStyle.sheetMaterial()
+          systemMaterial: this.appStyle.sheetMaterial(),
+          onWillDismiss: (action: DismissSheetAction): void => { if (!this.caBusy) { action.dismiss(); } }
         }))
 
         Column().bindSheet($$this.pinningSheetShown, this.PinningSheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: false,
           showClose: false,
           systemMaterial: this.appStyle.sheetMaterial()
         }))
 
         Column().bindSheet($$this.replaySheetShown, this.ReplaySheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
-          detents: [SheetSize.LARGE],
           dragBar: false,
           showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
@@ -702,15 +703,17 @@ export struct MitmPage {
         }, true))
 
         Column().bindSheet($$this.configSheetShown, this.ConfigSheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
-          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
           dragBar: false,
           showClose: false,
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
-          systemMaterial: this.appStyle.sheetMaterial()
+          systemMaterial: this.appStyle.sheetMaterial(),
+          onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
         }, true))
 
         Column().bindSheet($$this.sampleSheetShown, this.SampleSheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           height: SheetSize.LARGE,
           dragBar: false,
           showClose: false,

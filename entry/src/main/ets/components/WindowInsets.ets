@@ -43,6 +43,9 @@ export function windowInsets(): WindowInsets {
 
 /** 各入口传入新建的原生选项，保留原来的生命周期、键盘避让和关闭保护。 */
 export function adaptiveSheet(options: SheetOptions, spacious: boolean = options.height === SheetSize.LARGE): SheetOptions {
+  if (options.scrollSizeMode === undefined) {
+    options.scrollSizeMode = ScrollSizeMode.CONTINUOUS;
+  }
   const layout = windowInsets();
   if (!layout.wide) {
     options.preferType = SheetType.BOTTOM;

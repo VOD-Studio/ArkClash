@@ -471,6 +471,7 @@ export struct MitmConfigSheet {
   build() {
     ScrollSheet({
       heading: this.headingText(),
+      dragBar: false,
       showClose: true,
       closable: !this.saving,
       scroller: this.scroller,

@@ -135,6 +135,7 @@ struct MitmScriptEditorSheet {
     ScrollSheet({
       heading: this.existing !== undefined ? $r('app.string.mitm_script_edit_title') :
         $r('app.string.mitm_script_add_title'),
+      dragBar: false,
       showClose: true,
       closable: !this.saving,
       scroller: this.scroller,
@@ -367,6 +368,7 @@ struct MitmStoreEditorSheet {
     ScrollSheet({
       heading: this.existing !== undefined ? $r('app.string.mitm_store_edit_title') :
         $r('app.string.mitm_store_add_title'),
+      dragBar: false,
       showClose: true,
       closable: !this.saving,
       scroller: this.scroller,
@@ -1184,21 +1186,23 @@ export struct MitmScriptsPage {
           }
 
           Column().bindSheet($$this.scriptEditorShown, this.ScriptEditorSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE,
-            detents: [SheetSize.MEDIUM, SheetSize.LARGE],
             dragBar: false,
             showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
-            systemMaterial: this.appStyle.sheetMaterial()
+            systemMaterial: this.appStyle.sheetMaterial(),
+            onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           }, true))
 
           Column().bindSheet($$this.storeEditorShown, this.StoreEditorSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE,
-            detents: [SheetSize.MEDIUM, SheetSize.LARGE],
             dragBar: false,
             showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
-            systemMaterial: this.appStyle.sheetMaterial()
+            systemMaterial: this.appStyle.sheetMaterial(),
+            onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           }, true))
         }
         .width('100%')

@@ -218,6 +218,7 @@ struct MitmRuleEditorSheet {
       heading: this.mode === 'rewrite' ?
         (this.existingRewrite !== undefined ? $r('app.string.mitm_rw_edit_title') : $r('app.string.mitm_rw_add_title')) :
         (this.existingMapLocal !== undefined ? $r('app.string.mitm_ml_edit_title') : $r('app.string.mitm_ml_add_title')),
+      dragBar: false,
       showClose: true,
       closable: !this.saving,
       scroller: this.scroller,
@@ -1172,15 +1173,17 @@ export struct MitmRewritesPage {
           }
 
           Column().bindSheet($$this.editorShown, this.EditorSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.LARGE,
-            detents: [SheetSize.MEDIUM, SheetSize.LARGE],
             dragBar: false,
             showClose: false,
             keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
-            systemMaterial: this.appStyle.sheetMaterial()
+            systemMaterial: this.appStyle.sheetMaterial(),
+            onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
           }, true))
 
           Column().bindSheet($$this.actionShown, this.ActionSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             height: SheetSize.FIT_CONTENT,
             showClose: false,
             systemMaterial: this.appStyle.sheetMaterial()
