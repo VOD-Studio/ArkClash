@@ -13,6 +13,7 @@ use crate::{
     GeneralSettings,
     dns::{self, DnsSettings},
     general,
+    mitm::{self, MitmSettings},
     rules::{self, AddedRules, ProfileRules},
     rulesets::RuleSetCatalog,
     scripts::ProfileScript,
@@ -38,6 +39,8 @@ pub struct StartOptions {
     pub general: GeneralSettings,
     #[serde(skip)]
     pub dns: DnsSettings,
+    #[serde(skip)]
+    pub mitm: MitmSettings,
     #[serde(skip)]
     pub geo: ark_geo::Settings,
     #[serde(skip)]
@@ -222,6 +225,13 @@ impl StartOptions {
             "dns_override_io",
         )?;
         self.dns.validate()?;
+        self.mitm = read_settings(
+            &store::data_path(home, mitm::FILE_NAME),
+            MitmSettings::initial,
+            mitm::INVALID,
+            "mitm_settings_io",
+        )?;
+        self.mitm.validate(home)?;
         self.added_rules = read_settings(
             &store::data_path(home, rules::FILE_NAME),
             AddedRules::default,

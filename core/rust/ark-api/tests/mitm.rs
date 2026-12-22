@@ -497,3 +497,171 @@ rules:
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn managed_mitm_settings_hot_apply_and_ca_regeneration() {
+    timeout(Duration::from_secs(12), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join("profiles")).unwrap();
+        let profile = root.join("profiles/plain.yaml");
+        fs::write(&profile, "rules: ['MATCH,REJECT']\n").unwrap();
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal".into(),
+            profile: "plain".into(),
+            config_path: profile,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+        let boot_id = server.engine.view().status.boot_id.clone();
+
+        // 初始无托管设置，MITM 关闭且不生成 CA。
+        let initial = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(initial["enabled"], false);
+        assert!(!root.join("mitm-ca.crt").exists());
+
+        // 通过 /arkclash/mitm/settings 热启用托管 MITM、抓包与重写规则，无需修改配置 YAML。
+        http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "default",
+                "settings": {
+                    "revision": "m1",
+                    "enabled": true,
+                    "tlsEnabled": true,
+                    "hostname": ["managed.test"],
+                    "h2": true,
+                    "quicDowngrade": true,
+                    "skipCertVerify": false,
+                    "autoBypassOnPinning": true,
+                    "httpEngine": { "enabled": false, "maxBodySize": 16777216 },
+                    "capture": {
+                        "enabled": true,
+                        "recording": true,
+                        "maxEntries": 200,
+                        "maxMemory": 16777216,
+                        "maxBodySize": 262144,
+                        "maxWsFrames": 128,
+                        "includePlaintext": true,
+                        "redactHeaders": ["authorization", "cookie"]
+                    },
+                    "rewrites": [{
+                        "id": "rw-managed-1",
+                        "name": "managed reject",
+                        "tag": "ui",
+                        "enabled": true,
+                        "urlMatch": "^https://managed\\.test/ad$",
+                        "action": "reject-200"
+                    }]
+                }
+            }),
+            204,
+        )
+        .await;
+
+        assert!(root.join("mitm-settings.json").is_file());
+        let active = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(active["enabled"], true);
+        let fp1 = active["ca_fingerprint"].as_str().unwrap().to_owned();
+        assert_eq!(fp1.len(), 64);
+
+        let cap_state = http_json(
+            addr,
+            "GET /mitm/capture/state",
+            "internal",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert_eq!(cap_state["enabled"], true);
+        assert_eq!(cap_state["max_entries"], 200);
+
+        let rewrites = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
+        assert_eq!(rewrites["rules"].as_array().unwrap().len(), 1);
+        assert_eq!(rewrites["rules"][0]["id"], "rw-managed-1");
+
+        // 修订号冲突返回 409 且不影响运行态。
+        http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "stale",
+                "settings": { "revision": "m2", "enabled": false }
+            }),
+            409,
+        )
+        .await;
+
+        // 越界路径被拒绝且不破坏运行态。
+        let bad = http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "m1",
+                "settings": {
+                    "revision": "m-bad",
+                    "enabled": true,
+                    "mapLocals": [{
+                        "id": "ml-bad",
+                        "name": "leak",
+                        "enabled": true,
+                        "urlMatch": "^https://managed\\.test/",
+                        "path": "mitm-ca.key",
+                        "status": 200
+                    }]
+                }
+            }),
+            400,
+        )
+        .await;
+        assert_eq!(bad["message"], "mitm_invalid_path");
+
+        // 重新生成 Root CA 原地生效并改变指纹。
+        let rotated = http_json(
+            addr,
+            "POST /arkclash/mitm/ca/regenerate",
+            "internal",
+            json!({ "bootId": boot_id }),
+            200,
+        )
+        .await;
+        let fp2 = rotated["caFingerprint"].as_str().unwrap().to_owned();
+        assert_eq!(fp2.len(), 64);
+        assert_ne!(fp1, fp2);
+        let after_rotate = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(after_rotate["ca_fingerprint"], fp2);
+
+        // 关闭托管开关后立即恢复关闭态。
+        http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "m1",
+                "settings": { "revision": "m2", "enabled": false }
+            }),
+            204,
+        )
+        .await;
+        let disabled = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(disabled["enabled"], false);
+
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

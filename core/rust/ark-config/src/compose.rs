@@ -251,6 +251,7 @@ pub fn apply_overrides(doc: &mut Document, opts: &StartOptions) -> Result<(), &'
     doc.insert("find-process-mode".into(), "off".into());
     confine_providers(doc, &opts.home_dir, "proxy-providers", "proxies");
     confine_providers(doc, &opts.home_dir, "rule-providers", "rules");
+    mitm::apply(doc, &opts.mitm, &opts.home_dir)?;
     mitm::confine(doc, &opts.home_dir)?;
     let reserved = inbound_ports(doc, panel.port(), opts.general.ports.is_none())?;
     dns::apply(
@@ -411,6 +412,7 @@ impl Preview {
                     && current.added_rules.revision == p.added_rules.revision
                     && current.rule_sets.revision == p.rule_sets.revision))
             && current.dns.revision == p.dns.revision
+            && current.mitm.revision == p.mitm.revision
             && current.general.revision == p.general.revision
             && current.geo == p.geo
     }

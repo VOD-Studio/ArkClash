@@ -22,10 +22,11 @@ pub const REQUIRED_FILES: [&str; 7] = [
     "rule-sets.json",
 ];
 
-pub const SETTING_FILES: [&str; 6] = [
+pub const SETTING_FILES: [&str; 7] = [
     "dns-overrides.json",
     "general-settings.json",
     "geo-settings.json",
+    "mitm-settings.json",
     "dashboard.json",
     "backup-settings.json",
     "portable-preferences.json",
@@ -271,9 +272,11 @@ pub fn read_object(root: &Path, file: &str) -> StoreResult<JsonObject> {
     let input = File::open(root.join(file)).map_err(|e| StoreError::os("open", e))?;
     let limit: u64 = match file {
         "scripts.json" | "icon-sets.json" => 16 << 20,
-        "rule-sets.json" | "added-rules.json" | "dns-overrides.json" | "general-settings.json" => {
-            128 << 10
-        }
+        "rule-sets.json"
+        | "added-rules.json"
+        | "dns-overrides.json"
+        | "general-settings.json"
+        | "mitm-settings.json" => 128 << 10,
         _ => 4 << 20,
     };
     let mut data = Vec::new();

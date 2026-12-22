@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ark_config::{dns, general};
+use ark_config::{dns, general, mitm};
 use ark_ctrl::{ApiError, SETTINGS_LIMIT};
 use ark_engine::{Engine, proxies::DelayRequest};
 use axum::{
@@ -33,6 +33,8 @@ pub(super) fn router(engine: Arc<Engine>) -> Router {
         .route("/events", get(events))
         .route("/backup/apply", post(restore))
         .route("/dns/settings", post(dns_settings))
+        .route("/mitm/settings", post(mitm_settings))
+        .route("/mitm/ca/regenerate", post(mitm_regenerate_ca))
         .route("/general/settings", post(general_settings))
         .route("/rules/settings", post(added_rules))
         .route("/rule-sets", post(rule_set))
@@ -179,6 +181,32 @@ async fn dns_settings(State(engine): Host, body: Body) -> Result<StatusCode> {
         host.update_dns_overrides(req).await
     })
     .await
+}
+
+async fn mitm_settings(State(engine): Host, body: Body) -> Result<StatusCode> {
+    let req = decode(body, SETTINGS_LIMIT, mitm::INVALID).await?;
+    portable(engine, false, |host| async move {
+        host.update_mitm_settings(req).await
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BootIdRequest {
+    boot_id: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CaRegenerateResponse {
+    ca_fingerprint: String,
+}
+
+async fn mitm_regenerate_ca(State(engine): Host, body: Body) -> Result<Json<CaRegenerateResponse>> {
+    let req: BootIdRequest = decode(body, 4096, mitm::INVALID).await?;
+    let ca_fingerprint = engine.regenerate_mitm_ca(&req.boot_id).await?;
+    Ok(Json(CaRegenerateResponse { ca_fingerprint }))
 }
 
 async fn general_settings(State(engine): Host, body: Body) -> Result<StatusCode> {

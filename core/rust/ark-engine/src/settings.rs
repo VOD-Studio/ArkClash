@@ -6,6 +6,7 @@ use ark_config::{
     compose::{self, ProfileDraft},
     dns::{self, DnsSettings},
     general::{self, GeneralBaseline},
+    mitm::{self, MitmSettings},
     options::{StartOptions, stage_settings, valid_profile_id},
     panel::INTERNAL_CONTROLLER_PORT,
 };
@@ -32,6 +33,7 @@ const APPLY: &str = "profile_settings_apply_failed";
 const LISTEN: &str = "profile_settings_listen_failed";
 const MATCH_TARGET: &str = "added_rules_match_target";
 const DNS_CONFLICT: &str = "dns_override_conflict";
+const MITM_CONFLICT: &str = "mitm_settings_conflict";
 const GENERAL_CONFLICT: &str = "general_settings_conflict";
 const PORT_BUSY: &str = "general_settings_port_busy";
 const PANEL_BUSY: &str = "general_settings_controller_busy";
@@ -40,9 +42,8 @@ const BACKUP_APPLY: &str = "backup_apply";
 
 fn error(code: &'static str) -> ApiError {
     let status = match code {
-        CONFLICT | DNS_CONFLICT | GENERAL_CONFLICT | PORT_BUSY | PANEL_BUSY | SCRIPT_CONFLICT => {
-            StatusCode::CONFLICT
-        }
+        CONFLICT | DNS_CONFLICT | MITM_CONFLICT | GENERAL_CONFLICT | PORT_BUSY | PANEL_BUSY
+        | SCRIPT_CONFLICT => StatusCode::CONFLICT,
         _ => StatusCode::BAD_REQUEST,
     };
     ApiError::new(status, code)
@@ -69,6 +70,18 @@ fn dns_error(code: &'static str) -> ApiError {
         LISTEN => "dns_override_listen_failed",
         dns::PROXY_SERVERS_REQUIRED => dns::PROXY_SERVERS_REQUIRED,
         _ => "dns_override_apply_failed",
+    })
+}
+
+fn mitm_error(code: &'static str) -> ApiError {
+    error(match code {
+        CONFLICT => MITM_CONFLICT,
+        INVALID | mitm::INVALID => mitm::INVALID,
+        mitm::INVALID_PATH => mitm::INVALID_PATH,
+        IO => "mitm_settings_io",
+        "mitm_ca_load_failed" => "mitm_ca_load_failed",
+        "mitm_module_load_failed" => "mitm_module_load_failed",
+        _ => "mitm_settings_apply_failed",
     })
 }
 
@@ -125,6 +138,8 @@ async fn profile_change(
         _ if base.cancel.is_cancelled() => CONFLICT,
         compose::Error::Code(dns::PROXY_SERVERS_REQUIRED) => dns::PROXY_SERVERS_REQUIRED,
         compose::Error::Code(MATCH_TARGET) => MATCH_TARGET,
+        compose::Error::Code(mitm::INVALID_PATH) => mitm::INVALID_PATH,
+        compose::Error::Code(mitm::INVALID) => mitm::INVALID,
         _ => INVALID,
     };
     let draft = ProfileDraft::reopen(next, &base.cancel)
@@ -232,6 +247,38 @@ impl Engine {
         self.commit_change(&base, change, move || staged.persist())
             .await
             .map_err(|err| dns_error(commit_error(err)))
+    }
+
+    pub async fn update_mitm_settings(
+        self: &Arc<Self>,
+        req: SettingsRequest<MitmSettings>,
+    ) -> Result<(), ApiError> {
+        let base = self.view();
+        if !current(
+            &base,
+            &req,
+            &base.options.mitm.revision,
+            &req.settings.revision,
+        ) {
+            return Err(error(MITM_CONFLICT));
+        }
+        let options = base.options.clone();
+        let (next, staged) = blocking(move || {
+            req.settings.validate(&options.home_dir)?;
+            let path = store::data_path(&options.home_dir, mitm::FILE_NAME);
+            let staged = Staged::new(path, &req.settings)?;
+            let mut next = (*options).clone();
+            next.mitm = req.settings;
+            Ok((next, staged))
+        })
+        .await
+        .map_err(mitm_error)?;
+        let change = profile_change(&base, next, !base.options.profile.is_empty())
+            .await
+            .map_err(mitm_error)?;
+        self.commit_change(&base, change, move || staged.persist())
+            .await
+            .map_err(|err| mitm_error(commit_error(err)))
     }
 
     pub async fn update_general_settings(

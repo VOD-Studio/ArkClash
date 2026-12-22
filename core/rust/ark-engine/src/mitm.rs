@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ark_config::mitm::{check_script_path, check_validated_modules};
+use ark_ctrl::ApiError;
+use http::StatusCode;
 use mahoro_common::constant::LogLevel;
 use mahoro_core::cache::{CacheStore, EtagWithHash};
 use mahoro_core::config::{
@@ -548,6 +550,68 @@ impl Engine {
             .module_registry()
             .and_then(|reg| reg.summaries().into_iter().find(|m| m.name == name))
             .ok_or_else(|| (404, format!("module {name:?} not found")))
+    }
+
+    /// 重新生成默认沙箱 Root CA 并原地热替换到当前运行中的 `RootCaStore`，不重建 TUN。
+    pub async fn regenerate_mitm_ca(self: &Arc<Self>, boot_id: &str) -> Result<String, ApiError> {
+        let mut state = self.lifecycle.lock().await;
+        let view = self.view();
+        if !view.status.running || self.shutdown.is_cancelled() {
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "core is not running",
+            ));
+        }
+        if boot_id.is_empty() || boot_id != view.status.boot_id {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "mitm_settings_conflict",
+            ));
+        }
+        if !view.raw.mitm.ca_cert.is_empty()
+            || !view.raw.mitm.ca_key.is_empty()
+            || !view.raw.mitm.ca_p12.trim().is_empty()
+        {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "mitm_ca_custom"));
+        }
+        let home = view.options.home_dir.clone();
+        let new_ca = spawn_blocking(move || -> Result<RootCa, &'static str> {
+            let cert_path = std::path::absolute(home.join(DEFAULT_CA_CERT_FILENAME))
+                .unwrap_or_else(|_| home.join(DEFAULT_CA_CERT_FILENAME));
+            let key_path = std::path::absolute(home.join(DEFAULT_CA_KEY_FILENAME))
+                .unwrap_or_else(|_| home.join(DEFAULT_CA_KEY_FILENAME));
+            let ca = RootCa::generate().map_err(|_| "mitm_ca_generate_failed")?;
+            ca.write_to_files(&cert_path, &key_path, true)
+                .map_err(|_| "mitm_ca_write_failed")?;
+            Ok(ca)
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "mitm_ca_generate_failed"))?
+        .map_err(|code| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, code))?;
+
+        let fingerprint = new_ca.fingerprint_sha256().to_owned();
+        if let Some(active) = &state.mitm.active_ca {
+            active.store.replace(Arc::new(new_ca));
+        } else {
+            let cert_path =
+                std::path::absolute(view.options.home_dir.join(DEFAULT_CA_CERT_FILENAME))
+                    .unwrap_or_else(|_| view.options.home_dir.join(DEFAULT_CA_CERT_FILENAME));
+            let key_path = std::path::absolute(view.options.home_dir.join(DEFAULT_CA_KEY_FILENAME))
+                .unwrap_or_else(|_| view.options.home_dir.join(DEFAULT_CA_KEY_FILENAME));
+            state.mitm.active_ca = Some(ActiveCa {
+                source: CaIdentitySource::Pem {
+                    cert: PemSource::File(cert_path),
+                    key: PemSource::File(key_path),
+                },
+                store: Arc::new(RootCaStore::new(Arc::new(new_ca))),
+            });
+        }
+        emit_log(
+            LogLevel::Info,
+            "[ArkClash] MITM Root CA regenerated",
+            "[ArkClash] MITM Root CA regenerated",
+        );
+        Ok(fingerprint)
     }
 }
 
