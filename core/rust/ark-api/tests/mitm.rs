@@ -1,12 +1,17 @@
 #![cfg(not(target_env = "ohos"))]
 
-use std::{fs, net::SocketAddr, os::unix::fs::PermissionsExt, sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::PermissionsExt;
+use std::{fs, net::SocketAddr, sync::Arc, time::Duration};
 
 use ark_api::Server;
 use ark_config::options::StartOptions;
 use ark_ctrl::Commands;
+#[cfg(target_os = "linux")]
 use ark_engine::TunNetworkOptions;
+#[cfg(target_os = "linux")]
 use mahoro_common::metadata::{InboundType, Metadata, Network};
+#[cfg(target_os = "linux")]
 use mahoro_tls::{ca::build_root_store, client::TlsClient};
 use serde_json::{Value, json};
 use tokio::{
@@ -59,6 +64,7 @@ async fn http_json(
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn https_via_tunnel(server: &Server, ca_pem: &str, host: &str, path: &str) -> String {
     let roots = build_root_store(false, &[ca_pem.to_owned()]).unwrap();
     let tls = TlsClient::new_with_trust_roots(roots).unwrap();
@@ -401,6 +407,7 @@ async fn mitm_module_toggle_rebuilds_runtime_through_engine_controller() {
 #!desc=test module
 [URL Rewrite]
 ^https://mod\.test/ad$ - reject-200
+"(?i)\b\/ad\/" - reject-dict
 
 [Script]
 demo-req = type=http-request,pattern=^https://mod\.test/api$,script-path=mitm/scripts/mod.js
@@ -444,11 +451,13 @@ rules:
         assert_eq!(list.len(), 1);
         assert_eq!(list[0]["name"], "demo");
         assert_eq!(list[0]["enabled"], true);
-        assert_eq!(list[0]["rewrites"], 1);
+        assert_eq!(list[0]["rewrites"], 2);
         assert_eq!(list[0]["scripts"], 1);
 
         let rewrites_on = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
-        assert_eq!(rewrites_on["rules"].as_array().unwrap().len(), 1);
+        let rules_on = rewrites_on["rules"].as_array().unwrap();
+        assert_eq!(rules_on.len(), 2);
+        assert_eq!(rules_on[1]["pattern"], r"(?i)\b\/ad\/");
         let scripts_on = http_json(addr, "GET /mitm/scripts", "internal", Value::Null, 200).await;
         assert_eq!(scripts_on["scripts"].as_array().unwrap().len(), 1);
 
@@ -480,7 +489,7 @@ rules:
         assert_eq!(enabled["enabled"], true);
         let rewrites_back =
             http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
-        assert_eq!(rewrites_back["rules"].as_array().unwrap().len(), 1);
+        assert_eq!(rewrites_back["rules"].as_array().unwrap().len(), 2);
 
         // 未知模块返回 404。
         http_json(
