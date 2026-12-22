@@ -1,0 +1,499 @@
+#![cfg(not(target_env = "ohos"))]
+
+use std::{fs, net::SocketAddr, os::unix::fs::PermissionsExt, sync::Arc, time::Duration};
+
+use ark_api::Server;
+use ark_config::options::StartOptions;
+use ark_ctrl::Commands;
+use ark_engine::TunNetworkOptions;
+use mahoro_common::metadata::{InboundType, Metadata, Network};
+use mahoro_tls::{ca::build_root_store, client::TlsClient};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::timeout,
+};
+
+async fn http_raw(
+    addr: SocketAddr,
+    line: &str,
+    secret: &str,
+    body: Option<&str>,
+    expected: u16,
+) -> (String, Vec<u8>) {
+    let payload = body.unwrap_or_default();
+    let mut socket = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "{line} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAuthorization: Bearer {secret}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.len()
+    );
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = Vec::new();
+    socket.read_to_end(&mut reply).await.unwrap();
+    let split = reply
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("HTTP response delimiter");
+    let head = String::from_utf8(reply[..split].to_vec()).unwrap();
+    assert!(
+        head.starts_with(&format!("HTTP/1.1 {expected} ")),
+        "{line}: expected {expected}, got {head}"
+    );
+    (head, reply[split + 4..].to_vec())
+}
+
+async fn http_json(
+    addr: SocketAddr,
+    line: &str,
+    secret: &str,
+    body: Value,
+    expected: u16,
+) -> Value {
+    let serialized = (!body.is_null()).then(|| body.to_string());
+    let (_, data) = http_raw(addr, line, secret, serialized.as_deref(), expected).await;
+    if data.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&data).unwrap()
+    }
+}
+
+async fn https_via_tunnel(server: &Server, ca_pem: &str, host: &str, path: &str) -> String {
+    let roots = build_root_store(false, &[ca_pem.to_owned()]).unwrap();
+    let tls = TlsClient::new_with_trust_roots(roots).unwrap();
+    let (client_io, inbound_io) = tokio::io::duplex(64 * 1024);
+    let tunnel = server.engine.view().tunnel.clone();
+    let metadata = Metadata {
+        network: Network::Tcp,
+        inbound_type: InboundType::Tun,
+        host: host.to_owned(),
+        dst_port: 443,
+        ..Default::default()
+    };
+    let handle = tokio::spawn(async move { tunnel.handle_tcp(inbound_io, metadata).await });
+    let mut stream = tls.connect(client_io, host).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+    drop(stream);
+    let _ = handle.await;
+    response
+}
+
+#[tokio::test]
+async fn mitm_disabled_has_zero_ca_side_effects_and_panel_blocks_mitm_routes() {
+    timeout(Duration::from_secs(10), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir(root.join("profiles")).unwrap();
+        let panel_reservation = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let panel_addr = panel_reservation.local_addr().unwrap();
+        drop(panel_reservation);
+
+        let profile = root.join("profiles/plain.yaml");
+        fs::write(
+            &profile,
+            format!(
+                "external-controller: {panel_addr}\nsecret: panel-secret\nrules: ['MATCH,REJECT']\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            root.join("general-settings.json"),
+            json!({
+                "revision": "r1",
+                "delayTimeout": 5000,
+                "logLevel": "error",
+                "controllerSecret": "fallback-secret",
+                "controllerFromProfile": true
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal-secret".into(),
+            profile: "plain".into(),
+            config_path: profile,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+
+        assert!(!root.join("mitm-ca.crt").exists());
+        assert!(!root.join("mitm-ca.key").exists());
+
+        let status = http_json(
+            addr,
+            "GET /mitm/status",
+            "internal-secret",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert_eq!(status["enabled"], false);
+        http_raw(addr, "GET /mitm/ca", "internal-secret", None, 404).await;
+        let scripts = http_json(
+            addr,
+            "GET /mitm/scripts",
+            "internal-secret",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert_eq!(scripts["scripts"], json!([]));
+
+        // 外置面板即使持有效面板密钥也绝不暴露任何 /mitm/* 路由。
+        let version = http_json(panel_addr, "GET /version", "panel-secret", Value::Null, 200).await;
+        assert!(version["version"].as_str().unwrap().starts_with("mahoro-"));
+        for path in [
+            "GET /mitm/status",
+            "GET /mitm/ca",
+            "GET /mitm/captures",
+            "GET /mitm/scripts",
+            "GET /mitm/modules",
+        ] {
+            http_raw(panel_addr, path, "panel-secret", None, 404).await;
+        }
+
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn mitm_tls_intercept_rewrite_map_local_capture_script_and_reload_lifecycle() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixDatagram;
+
+    timeout(Duration::from_secs(15), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join("profiles")).unwrap();
+        fs::create_dir_all(root.join("mitm/map-local")).unwrap();
+        fs::write(
+            root.join("mitm/map-local/hello.txt"),
+            "hello-from-map-local",
+        )
+        .unwrap();
+
+        let mitm_profile = root.join("profiles/mitm.yaml");
+        let mitm_yaml = r#"
+mitm:
+  enable: true
+  hostname:
+    - mitm.test
+capture:
+  enable: true
+  recording: true
+map-local:
+  - id: ml-file
+    name: file mock
+    match: '^https://mitm\.test/local$'
+    path: mitm/map-local/hello.txt
+    content-type: text/plain
+rewrite:
+  - id: rw-ok
+    name: quick ok
+    match: '^https://mitm\.test/reject$'
+    action: reject-200
+scripts:
+  - name: kv-responder
+    type: http-request
+    match: '^https://mitm\.test/script$'
+    code: |
+      $persistentStore.write("saved-by-script", "mitm_key");
+      $done({
+        response: {
+          status: 200,
+          headers: { "Content-Type": "text/plain" },
+          body: "script:" + $persistentStore.read("mitm_key")
+        }
+      });
+rules:
+  - MATCH,REJECT
+"#;
+        fs::write(&mitm_profile, mitm_yaml).unwrap();
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal".into(),
+            profile: "mitm".into(),
+            config_path: mitm_profile.clone(),
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+
+        // 自动生成默认 Root CA，且私钥权限为 0600。
+        assert!(root.join("mitm-ca.crt").is_file());
+        let key_mode = fs::metadata(root.join("mitm-ca.key"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(key_mode, 0o600);
+
+        let status = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(status["enabled"], true);
+        let first_fp = status["ca_fingerprint"].as_str().unwrap().to_owned();
+        assert_eq!(first_fp.len(), 64);
+
+        let (_, ca_pem_bytes) = http_raw(addr, "GET /mitm/ca", "internal", None, 200).await;
+        let ca_pem = String::from_utf8(ca_pem_bytes).unwrap();
+        assert!(ca_pem.contains("-----BEGIN CERTIFICATE-----"));
+        let (_, ca_der) = http_raw(addr, "GET /mitm/ca?format=der", "internal", None, 200).await;
+        assert!(!ca_der.is_empty());
+
+        // 挂载占位 TUN 解除转发暂停，走真实 Tunnel Pre-dial TLS MITM。
+        let boot = server.engine.view();
+        let (tun, _peer) = UnixDatagram::pair().unwrap();
+        server
+            .engine
+            .update_vpn_state("started", "preparing", true)
+            .await
+            .unwrap();
+        server
+            .engine
+            .attach_tun(
+                tun.as_raw_fd(),
+                TunNetworkOptions::default(),
+                &boot.status.boot_id,
+                "mitm",
+                boot.status.config_revision,
+            )
+            .await
+            .unwrap();
+
+        let local_resp = https_via_tunnel(&server, &ca_pem, "mitm.test", "/local").await;
+        assert!(local_resp.starts_with("HTTP/1.1 200"), "{local_resp}");
+        assert!(local_resp.ends_with("hello-from-map-local"), "{local_resp}");
+
+        let script_resp = https_via_tunnel(&server, &ca_pem, "mitm.test", "/script").await;
+        assert!(script_resp.starts_with("HTTP/1.1 200"), "{script_resp}");
+        assert!(
+            script_resp.ends_with("script:saved-by-script"),
+            "{script_resp}"
+        );
+
+        let reject_resp = https_via_tunnel(&server, &ca_pem, "mitm.test", "/reject").await;
+        assert!(reject_resp.starts_with("HTTP/1.1 200"), "{reject_resp}");
+
+        // 验证重写统计、抓包、HAR 与脚本持久化存储控制器 API。
+        let rewrites = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
+        assert_eq!(rewrites["rules"].as_array().unwrap().len(), 2);
+
+        let captures = http_json(addr, "GET /mitm/captures", "internal", Value::Null, 200).await;
+        assert!(captures["entries"].as_array().unwrap().len() >= 3);
+
+        let har = http_json(addr, "GET /mitm/captures/har", "internal", Value::Null, 200).await;
+        assert_eq!(har["log"]["version"], "1.2");
+
+        let store_val = http_json(
+            addr,
+            "GET /mitm/scripts/store/mitm_key",
+            "internal",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert_eq!(store_val["value"], "saved-by-script");
+        http_json(
+            addr,
+            "PUT /mitm/scripts/store/manual",
+            "internal",
+            json!({"value": "v1"}),
+            200,
+        )
+        .await;
+        http_raw(
+            addr,
+            "DELETE /mitm/scripts/store/manual",
+            "internal",
+            None,
+            204,
+        )
+        .await;
+
+        // 越界路径热切换失败不得破坏当前运行中的 MITM。
+        let bad_profile = root.join("profiles/bad.yaml");
+        fs::write(
+            &bad_profile,
+            "map-local:\n  - {match: '.*', path: 'mitm-ca.key'}\nrules: ['MATCH,REJECT']\n",
+        )
+        .unwrap();
+        let failed = http_json(
+            addr,
+            "POST /arkclash/reload",
+            "internal",
+            json!({"path": bad_profile, "profile": "bad"}),
+            400,
+        )
+        .await;
+        assert_eq!(failed["message"], "mitm_invalid_path");
+        let still_on = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(still_on["enabled"], true);
+        assert_eq!(still_on["ca_fingerprint"], first_fp);
+
+        // 热切换到关闭 MITM 的配置后，状态关闭；再切回时复用同一张磁盘 Root CA。
+        let plain_profile = root.join("profiles/plain.yaml");
+        fs::write(&plain_profile, "rules: ['MATCH,REJECT']\n").unwrap();
+        http_json(
+            addr,
+            "POST /arkclash/reload",
+            "internal",
+            json!({"path": plain_profile, "profile": "plain"}),
+            204,
+        )
+        .await;
+        let off = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(off["enabled"], false);
+        http_raw(addr, "GET /mitm/ca", "internal", None, 404).await;
+
+        http_json(
+            addr,
+            "POST /arkclash/reload",
+            "internal",
+            json!({"path": mitm_profile, "profile": "mitm"}),
+            204,
+        )
+        .await;
+        let back_on = http_json(addr, "GET /mitm/status", "internal", Value::Null, 200).await;
+        assert_eq!(back_on["enabled"], true);
+        assert_eq!(back_on["ca_fingerprint"], first_fp);
+
+        server.engine.detach_tun().await.unwrap();
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn mitm_module_toggle_rebuilds_runtime_through_engine_controller() {
+    timeout(Duration::from_secs(10), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join("profiles")).unwrap();
+        fs::create_dir_all(root.join("mitm/modules")).unwrap();
+        fs::create_dir_all(root.join("mitm/scripts")).unwrap();
+
+        fs::write(
+            root.join("mitm/scripts/mod.js"),
+            "$done({ response: { status: 200, body: 'from-module' } });",
+        )
+        .unwrap();
+        fs::write(
+            root.join("mitm/modules/demo.sgmodule"),
+            r#"#!name=demo
+#!desc=test module
+[URL Rewrite]
+^https://mod\.test/ad$ - reject-200
+
+[Script]
+demo-req = type=http-request,pattern=^https://mod\.test/api$,script-path=mitm/scripts/mod.js
+
+[MITM]
+hostname = %APPEND% mod.test
+"#,
+        )
+        .unwrap();
+
+        let profile = root.join("profiles/mod.yaml");
+        fs::write(
+            &profile,
+            r#"
+mitm:
+  enable: true
+modules:
+  - name: demo
+    path: mitm/modules/demo.sgmodule
+rules:
+  - MATCH,REJECT
+"#,
+        )
+        .unwrap();
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal".into(),
+            profile: "mod".into(),
+            config_path: profile,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+
+        let modules = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+        let list = modules["modules"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["name"], "demo");
+        assert_eq!(list[0]["enabled"], true);
+        assert_eq!(list[0]["rewrites"], 1);
+        assert_eq!(list[0]["scripts"], 1);
+
+        let rewrites_on = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
+        assert_eq!(rewrites_on["rules"].as_array().unwrap().len(), 1);
+        let scripts_on = http_json(addr, "GET /mitm/scripts", "internal", Value::Null, 200).await;
+        assert_eq!(scripts_on["scripts"].as_array().unwrap().len(), 1);
+
+        // 通过控制器关闭模块，规则与脚本立即原子卸载。
+        let disabled = http_json(
+            addr,
+            "PATCH /mitm/modules/demo",
+            "internal",
+            json!({"enabled": false}),
+            200,
+        )
+        .await;
+        assert_eq!(disabled["enabled"], false);
+        let rewrites_off =
+            http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
+        assert_eq!(rewrites_off["rules"].as_array().unwrap().len(), 0);
+        let scripts_off = http_json(addr, "GET /mitm/scripts", "internal", Value::Null, 200).await;
+        assert_eq!(scripts_off["scripts"].as_array().unwrap().len(), 0);
+
+        // 重新启用模块后规则与脚本恢复。
+        let enabled = http_json(
+            addr,
+            "PATCH /mitm/modules/demo",
+            "internal",
+            json!({"enabled": true}),
+            200,
+        )
+        .await;
+        assert_eq!(enabled["enabled"], true);
+        let rewrites_back =
+            http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
+        assert_eq!(rewrites_back["rules"].as_array().unwrap().len(), 1);
+
+        // 未知模块返回 404。
+        http_json(
+            addr,
+            "PATCH /mitm/modules/missing",
+            "internal",
+            json!({"enabled": false}),
+            404,
+        )
+        .await;
+
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

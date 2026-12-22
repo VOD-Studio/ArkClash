@@ -24,7 +24,13 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{Status, View, controller::Panel, proxies::Proxies, tun::Tun};
+use crate::{
+    Status, View,
+    controller::Panel,
+    mitm::{MitmHost, MitmSpec},
+    proxies::Proxies,
+    tun::Tun,
+};
 
 pub struct Engine {
     pub commands: Arc<Commands>,
@@ -47,6 +53,7 @@ pub(crate) struct Resources {
     pub(crate) listeners: Option<Listeners>,
     pub(crate) panel: Option<Panel>,
     pub(crate) routes: Option<JoinHandle<()>>,
+    pub(crate) mitm: MitmHost,
     pub(crate) failure: Option<String>,
 }
 
@@ -110,10 +117,10 @@ impl Engine {
         let candidate = compose::load(opts, &shutdown)
             .await
             .map_err(|e| e.to_string())?;
-        let mut view = spawn_blocking(move || {
+        let (mut view, mitm_spec) = spawn_blocking(move || {
             let compose::Candidate {
                 options,
-                config,
+                mut config,
                 baseline,
             } = candidate;
             // Go 的 cache.db 不是 redb，升级和回退都必须留给原实现读取。
@@ -126,17 +133,21 @@ impl Engine {
                 &options.home_dir,
             )
             .map_err(|_| "invalid_yaml")?;
+            let mitm_spec = MitmSpec::take_from(&mut config);
             Proxies::restore(&tunnel, &options)?;
-            Ok::<_, &str>(View {
-                status: Status::started(),
-                options: Arc::new(options),
-                baseline: Arc::new(baseline),
-                tunnel,
-                raw: Arc::new(config.raw),
-                cancel: CancellationToken::new(),
-                forward_cancel: CancellationToken::new(),
-                revision_cancel: CancellationToken::new(),
-            })
+            Ok::<_, &str>((
+                View {
+                    status: Status::started(),
+                    options: Arc::new(options),
+                    baseline: Arc::new(baseline),
+                    tunnel,
+                    raw: Arc::new(config.raw),
+                    cancel: CancellationToken::new(),
+                    forward_cancel: CancellationToken::new(),
+                    revision_cancel: CancellationToken::new(),
+                },
+                mitm_spec,
+            ))
         })
         .await
         .map_err(|_| "core_start_failed")??;
@@ -194,6 +205,7 @@ impl Engine {
                 listeners: None,
                 panel: None,
                 routes: None,
+                mitm: MitmHost::default(),
                 failure: None,
             }),
         });
@@ -206,6 +218,27 @@ impl Engine {
             .wait()
             .await;
         view.tunnel.initialize_providers().await;
+        let prepared_mitm = match crate::mitm::prepare_mitm(
+            &view.options.home_dir,
+            &view.raw,
+            &mitm_spec,
+            state.mitm.current_ca(),
+            view.tunnel.cache().cloned(),
+            &view.tunnel,
+            &view.tunnel,
+            &this.shutdown,
+        )
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                // 释放生命周期锁后再调用 stop，避免与退出清理争同一把锁。
+                drop(state);
+                let _ = this.stop().await;
+                return Err(error);
+            }
+        };
+        state.mitm.install(&view.tunnel, prepared_mitm, false);
         this.refresh_panel(&mut state, &view).await;
         let view = this.publish(&mut state, (*view).clone());
         this.observe(&mut state, &view).await;

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["arkstore", "ark-*", "arkclash-core"]
+exclude = ["vendor/rquickjs-sys"]
 
 [workspace.package]
 edition = "2024"
@@ -25,12 +26,13 @@ ark-ruletunnel = { path = "ark-ruletunnel" }
 ark-script = { path = "ark-script" }
 ark-subfetch = { path = "ark-subfetch" }
 ark-usage = { path = "ark-usage" }
-mahoro-api = { path = "../../third_party/mahoro/crates/mahoro-api", features = ["embed"] }
+mahoro-api = { path = "../../third_party/mahoro/crates/mahoro-api", features = ["embed", "mitm-script"] }
 mahoro-common = { path = "../../third_party/mahoro/crates/mahoro-common" }
 mahoro-crypto = { path = "../../third_party/mahoro/crates/mahoro-crypto" }
-mahoro-core = { path = "../../third_party/mahoro/crates/mahoro-core", default-features = false, features = ["tun-userspace", "embed"] }
+mahoro-core = { path = "../../third_party/mahoro/crates/mahoro-core", default-features = false, features = ["tun-userspace", "embed", "mitm-script"] }
 mahoro-dns = { path = "../../third_party/mahoro/crates/mahoro-dns", features = ["embed"] }
 mahoro-inbound = { path = "../../third_party/mahoro/crates/mahoro-inbound", features = ["embed"] }
+mahoro-mitm = { path = "../../third_party/mahoro/crates/mahoro-mitm" }
 mahoro-net = { path = "../../third_party/mahoro/crates/mahoro-net", features = ["embed"] }
 mahoro-rules = { path = "../../third_party/mahoro/crates/mahoro-rules" }
 mahoro-tls = { path = "../../third_party/mahoro/crates/mahoro-tls" }
@@ -89,3 +91,5 @@ rustls-webpki = { path = "../../third_party/mahoro/vendor/rustls-webpki" }
 tokio-rustls-jls = { path = "../../third_party/mahoro/vendor/tokio-rustls-jls" }
 serde-saphyr = { path = "../../third_party/mahoro/vendor/serde-saphyr" }
 smallvec-wrapper = { path = "../../third_party/mahoro/vendor/smallvec-wrapper" }
+# 共享单一 QuickJS-NG 静态库（hidden 可见性），并补齐 OHOS 64 位预生成绑定。
+rquickjs-sys = { path = "vendor/rquickjs-sys" }

@@ -29,6 +29,7 @@ mahoro-api.workspace = true
 mahoro-common.workspace = true
 mahoro-core.workspace = true
 mahoro-inbound.workspace = true
+mahoro-mitm.workspace = true
 mahoro-outbound.workspace = true
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive", "rc"] }

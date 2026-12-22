@@ -9,6 +9,7 @@ pub mod dns;
 mod document;
 pub mod filters;
 pub mod general;
+pub mod mitm;
 pub mod options;
 pub mod panel;
 pub mod rules;

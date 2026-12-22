@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 下载 FlClash v0.9.3 使用的 QuickJS-NG 源码，Rust 包只作为固定源码归档。
+# 下载与 Mahoro rquickjs-sys 0.15.0 对齐的 QuickJS-NG 源码，由 ark-script 和 mahoro-script 共享。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-version=0.12.2
-checksum=a13ac243b86a74120814ef7e9e30ad5a2c1199b7b9963b1cf7c84e4cdc1cad99
+version=0.15.0
+checksum=a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940
 cache="$ROOT/.toolchain"
-source_dir="$cache/quickjs-hidden-v1-$version-$checksum"
+source_dir="$cache/quickjs-ng-$version-$checksum"
 if [[ ! -f "$source_dir/quickjs.c" ]]; then
   mkdir -p "$cache"
   work="$(mktemp -d "$cache/quickjs.XXXXXX")"
@@ -20,14 +20,6 @@ if [[ ! -f "$source_dir/quickjs.c" ]]; then
 import errno
 import os
 import sys
-from pathlib import Path
-
-header = Path(sys.argv[1]) / 'quickjs.h'
-text = header.read_text()
-public = '#  define JS_EXTERN __attribute__((visibility("default")))'
-if text.count(public) != 1:
-    raise SystemExit('QuickJS API 可见性声明已改变')
-header.write_text(text.replace(public, public.replace('"default"', '"hidden"')))
 
 try:
     os.rename(sys.argv[1], sys.argv[2])

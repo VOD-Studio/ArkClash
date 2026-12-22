@@ -14,6 +14,7 @@ use crate::{
     dns,
     document::raw_profile,
     general::GeneralBaseline,
+    mitm,
     options::{StartOptions, valid_profile_id},
     panel::{INTERNAL_CONTROLLER_PORT, resolve_panel},
     rules::AddedRules,
@@ -250,6 +251,7 @@ pub fn apply_overrides(doc: &mut Document, opts: &StartOptions) -> Result<(), &'
     doc.insert("find-process-mode".into(), "off".into());
     confine_providers(doc, &opts.home_dir, "proxy-providers", "proxies");
     confine_providers(doc, &opts.home_dir, "rule-providers", "rules");
+    mitm::confine(doc, &opts.home_dir)?;
     let reserved = inbound_ports(doc, panel.port(), opts.general.ports.is_none())?;
     dns::apply(
         doc,
@@ -334,6 +336,7 @@ async fn build_document(
                 "invalid_yaml"
             }
         })?;
+        mitm::check_validated_modules(&opts.home_dir, &config.modules)?;
         baseline.finalize_dns(&config.raw.dns, opts.general.append_system_dns);
         Ok(Candidate {
             options: opts,

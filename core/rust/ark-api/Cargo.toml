@@ -46,6 +46,7 @@ mahoro-dns.workspace = true
 mahoro-inbound.workspace = true
 mahoro-net.workspace = true
 mahoro-outbound.workspace = true
+mahoro-tls.workspace = true
 mahoro-transport.workspace = true
 tempfile = "3"
 tokio = { version = "1", features = ["net", "rt-multi-thread", "test-util"] }

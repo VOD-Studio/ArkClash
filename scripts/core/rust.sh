@@ -22,7 +22,7 @@ case "$1" in
     if [[ -n "${2:-}" ]]; then
       packages=(-p "$2")
       deps="$(cargo tree "${args[@]}" "${packages[@]}" --prefix none)"
-      if ! grep -q '^ark-script ' <<<"$deps"; then quickjs=0; fi
+      if ! grep -qE '^(ark-script|rquickjs-sys) ' <<<"$deps"; then quickjs=0; fi
       if ! grep -q '^easytier-proto ' <<<"$deps"; then protoc=0; fi
     fi
     ;;

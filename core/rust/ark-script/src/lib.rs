@@ -1,5 +1,8 @@
 //! 每次运行使用独立的 QuickJS 上下文，不安装系统、文件或网络模块。
 
+// 显式链接 rquickjs-sys 提供的唯一一份 QuickJS-NG 静态库，与 mahoro-script 共享符号。
+extern crate rquickjs_sys;
+
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;

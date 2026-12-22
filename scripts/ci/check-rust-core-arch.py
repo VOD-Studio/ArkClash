@@ -33,7 +33,7 @@ ALLOWED = {
     "ark-engine": {
         "ark-backup-core", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-geo", "ark-providers",
         "ark-ruletunnel", "ark-usage",
-        "mahoro-api", "mahoro-common", "mahoro-core", "mahoro-inbound", "mahoro-outbound",
+        "mahoro-api", "mahoro-common", "mahoro-core", "mahoro-inbound", "mahoro-mitm", "mahoro-outbound",
     },
     "ark-api": {
         "ark-backup-core", "ark-config", "ark-ctrl", "ark-diagnostics", "ark-engine", "ark-geo", "ark-platform",

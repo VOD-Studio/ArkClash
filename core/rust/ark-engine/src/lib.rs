@@ -1,6 +1,7 @@
 pub mod controller;
 mod engine;
 mod lifecycle;
+mod mitm;
 pub mod proxies;
 mod runtime;
 pub mod settings;

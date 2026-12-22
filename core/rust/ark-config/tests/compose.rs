@@ -290,3 +290,115 @@ fn settings_staging_is_atomic_bounded_and_does_not_serialize_runtime_secrets() {
             .is_none()
     );
 }
+
+#[test]
+fn mitm_paths_are_confined_inside_dedicated_sandbox_subdirectories() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    let opts = base(root, "p");
+
+    let mut allowed = json!({
+        "mitm": {
+            "enable": true,
+            "ca-cert": "mitm/ca.crt",
+            "ca-key": "mitm/ca.key",
+            "hostname": ["example.test"]
+        },
+        "map-local": [
+            {"match": "^https://example\\.test/a$", "path": "mitm/map-local/a.json"},
+            {"match": "^https://example\\.test/dir/", "path": "mitm/map-local"},
+            {"match": "^https://example\\.test/b$", "body": "inline"}
+        ],
+        "scripts": [
+            {"name": "local", "type": "http-request", "match": "^https://example\\.test/", "script-path": "mitm/scripts/a.js"},
+            {"name": "cached", "type": "http-request", "match": "^https://example\\.test/", "script-path": "scripts/b.js"},
+            {"name": "remote", "type": "http-request", "match": "^https://example\\.test/", "script-path": "https://cdn.example.test/s.js"}
+        ],
+        "modules": [
+            {"name": "m1", "path": "mitm/modules/a.sgmodule"},
+            {"name": "m2", "path": "modules/b.plugin"},
+            {"name": "m3", "url": "https://cdn.example.test/c.sgmodule"}
+        ]
+    });
+    apply_overrides(allowed.as_object_mut().unwrap(), &opts).unwrap();
+
+    // 默认根目录 CA 与内联 PEM / base64 均放行。
+    let mut inline = json!({
+        "mitm": {
+            "enable": true,
+            "ca-cert": "mitm-ca.crt",
+            "ca-key": "mitm-ca.key"
+        }
+    });
+    apply_overrides(inline.as_object_mut().unwrap(), &opts).unwrap();
+    let mut inline_p12 = json!({
+        "mitm": {
+            "enable": true,
+            "ca-p12": "base64:MIIBAg=="
+        }
+    });
+    apply_overrides(inline_p12.as_object_mut().unwrap(), &opts).unwrap();
+
+    for mut bad in [
+        json!({"mitm": {"enable": true, "ca-cert": "profiles/list.json", "ca-key": "mitm/ca.key"}}),
+        json!({"mitm": {"enable": true, "ca-cert": "mitm/../runtime.json", "ca-key": "mitm/ca.key"}}),
+        json!({"mitm": {"enable": true, "ca-p12": "/etc/passwd"}}),
+        json!({"map-local": [{"match": "^https://example\\.test/", "path": "runtime.json"}]}),
+        json!({"map-local": [{"match": "^https://example\\.test/", "path": "mitm-ca.key"}]}),
+        json!({"map-local": [{"match": "^https://example\\.test/", "path": "mitm/ca.key"}]}),
+        json!({"map-local": [{"match": "^https://example\\.test/", "path": "mitm/map-local/../ca.key"}]}),
+        json!({"scripts": [{"name": "s", "type": "http-request", "match": ".*", "script-path": "profiles/p.yaml"}]}),
+        json!({"modules": [{"name": "m", "path": "../outside.sgmodule"}]}),
+    ] {
+        assert_eq!(
+            apply_overrides(bad.as_object_mut().unwrap(), &opts).unwrap_err(),
+            "mitm_invalid_path",
+            "should reject {bad}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        fs::create_dir_all(root.join("mitm/map-local")).unwrap();
+        fs::write(root.join("runtime.json"), "{\"secret\":\"s\"}").unwrap();
+        symlink(
+            root.join("runtime.json"),
+            root.join("mitm/map-local/leak.json"),
+        )
+        .unwrap();
+        let mut linked = json!({
+            "map-local": [{"match": "^https://example\\.test/", "path": "mitm/map-local/leak.json"}]
+        });
+        assert_eq!(
+            apply_overrides(linked.as_object_mut().unwrap(), &opts).unwrap_err(),
+            "mitm_invalid_path"
+        );
+    }
+}
+
+#[tokio::test]
+async fn local_module_cannot_reference_script_outside_sandbox() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    fs::create_dir_all(root.join("mitm/modules")).unwrap();
+    fs::write(root.join("runtime.json"), "const secret = 1;").unwrap();
+    fs::write(
+        root.join("mitm/modules/escape.sgmodule"),
+        "#!name=escape\n[Script]\nsteal = type=http-request,pattern=^https://example\\.test/,script-path=runtime.json\n",
+    )
+    .unwrap();
+    let opts = base(root, "p");
+    fs::write(
+        &opts.config_path,
+        "modules:\n  - {name: escape, path: mitm/modules/escape.sgmodule}\nrules: ['MATCH,DIRECT']\n",
+    )
+    .unwrap();
+    let err = compose::load(opts, &CancellationToken::new())
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert_eq!(err, "mitm_invalid_path");
+}

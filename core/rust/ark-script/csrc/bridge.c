@@ -39,8 +39,8 @@ static int64_t now_ms(void) {
     return (int64_t)time.tv_sec * 1000 + time.tv_nsec / 1000000;
 }
 
-static int interrupt(JSRuntime *rt, void *opaque) {
-    (void)rt;
+static int interrupt(JSContext *ctx, void *opaque) {
+    (void)ctx;
     ScriptBudget *budget = opaque;
     if (atomic_load_explicit(&budget->cancel->canceled, memory_order_relaxed)) budget->stopped = CANCELED;
 #ifdef SCRIPT_STEP_LIMIT
@@ -78,9 +78,40 @@ static long script_position(const char *digits, char **end) {
     return number > 0 && number < 10000000 ? number : 0;
 }
 
-static void describe_error(JSContext *ctx, JSValueConst error, ScriptResult *result) {
+static JSValue capture_error_stack_getter(JSContext *ctx) {
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue ctor = JS_GetPropertyStr(ctx, global, "Error");
+    JSValue proto = JS_GetPropertyStr(ctx, ctor, "prototype");
+    JSValue getter = JS_UNDEFINED;
+    if (JS_IsObject(proto)) {
+        JSAtom atom = JS_NewAtom(ctx, "stack");
+        JSPropertyDescriptor desc;
+        if (JS_GetOwnProperty(ctx, &desc, proto, atom) > 0) {
+            if (JS_IsFunction(ctx, desc.getter)) getter = JS_DupValue(ctx, desc.getter);
+            JS_FreeValue(ctx, desc.value);
+            JS_FreeValue(ctx, desc.getter);
+            JS_FreeValue(ctx, desc.setter);
+        }
+        JS_FreeAtom(ctx, atom);
+    }
+    JS_FreeValue(ctx, proto);
+    JS_FreeValue(ctx, ctor);
+    JS_FreeValue(ctx, global);
+    return getter;
+}
+
+static void extract_location(const char *text, ScriptResult *result) {
+    const char *location = strstr(text, SCRIPT_FILE ":");
+    if (!location) return;
+    char *end = NULL;
+    result->line = (int)script_position(location + sizeof(SCRIPT_FILE), &end);
+    if (end && *end == ':') result->column = (int)script_position(end + 1, &end);
+}
+
+static void describe_error(JSContext *ctx, JSValueConst error, JSValueConst stack_getter, ScriptResult *result) {
     if (!JS_IsError(error)) return;
-    // 仅从自有数据属性提取位置。异常文本可能包含完整配置，且读取 getter 可能再次运行脚本。
+    // 仅从自有数据属性或运行前保存的原生 Error.prototype.stack getter 读取，避免执行脚本定义的 getter。
+    int has_stack = 0;
     for (int i = 0; i < 2; i++) {
         JSAtom atom = JS_NewAtom(ctx, i == 0 ? "message" : "stack");
         JSPropertyDescriptor desc;
@@ -92,17 +123,24 @@ static void describe_error(JSContext *ctx, JSValueConst error, ScriptResult *res
             if (strcmp(text, "out of memory") == 0) result->status = MEMORY;
             if (strcmp(text, "Maximum call stack size exceeded") == 0) result->status = STACK;
         } else if (text) {
-            const char *location = strstr(text, SCRIPT_FILE ":");
-            if (location) {
-                char *end = NULL;
-                result->line = (int)script_position(location + sizeof(SCRIPT_FILE), &end);
-                if (end && *end == ':') result->column = (int)script_position(end + 1, &end);
-            }
+            has_stack = 1;
+            extract_location(text, result);
         }
         if (text) JS_FreeCString(ctx, text);
         JS_FreeValue(ctx, desc.value);
         JS_FreeValue(ctx, desc.getter);
         JS_FreeValue(ctx, desc.setter);
+    }
+    if (!has_stack && JS_IsFunction(ctx, stack_getter)) {
+        JSValue stack = JS_Call(ctx, stack_getter, error, 0, NULL);
+        if (JS_IsString(stack)) {
+            const char *text = JS_ToCString(ctx, stack);
+            if (text) {
+                extract_location(text, result);
+                JS_FreeCString(ctx, text);
+            }
+        }
+        JS_FreeValue(ctx, stack);
     }
 }
 
@@ -118,8 +156,9 @@ ScriptResult script_evaluate(const char *source, size_t source_len, const char *
     JSContext *ctx = JS_NewContext(rt);
     if (!ctx) { JS_FreeRuntime(rt); return out; }
 
+    JSValue stack_getter = capture_error_stack_getter(ctx);
     JSValue entry = JS_UNDEFINED, config = JS_UNDEFINED, result = JS_UNDEFINED, json = JS_UNDEFINED;
-    if (interrupt(rt, &budget) || install_console(ctx) < 0) goto done;
+    if (interrupt(ctx, &budget) || install_console(ctx) < 0) goto done;
     out.status = COMPILE;
     JSValue compiled = JS_Eval(ctx, source, source_len, SCRIPT_FILE, JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(compiled)) goto exception;
@@ -140,7 +179,7 @@ ScriptResult script_evaluate(const char *source, size_t source_len, const char *
     JSPromiseStateEnum state = JS_PromiseState(ctx, result);
     if (state != JS_PROMISE_NOT_A_PROMISE) {
         while (state == JS_PROMISE_PENDING) {
-            if (interrupt(rt, &budget)) goto done;
+            if (interrupt(ctx, &budget)) goto done;
             JSContext *job_ctx = NULL;
             int ran = JS_ExecutePendingJob(rt, &job_ctx);
             if (ran < 0) { out.status = REJECT; goto exception; }
@@ -152,7 +191,7 @@ ScriptResult script_evaluate(const char *source, size_t source_len, const char *
         result = settled;
         if (state == JS_PROMISE_REJECTED) {
             out.status = REJECT;
-            describe_error(ctx, result, &out);
+            describe_error(ctx, result, stack_getter, &out);
             goto done;
         }
     }
@@ -173,15 +212,16 @@ ScriptResult script_evaluate(const char *source, size_t source_len, const char *
 
 exception: {
     JSValue error = JS_GetException(ctx);
-    if (!budget.stopped) describe_error(ctx, error, &out);
+    if (!budget.stopped) describe_error(ctx, error, stack_getter, &out);
     JS_FreeValue(ctx, error);
 }
 done:
-    if (interrupt(rt, &budget)) out.status = budget.stopped;
+    if (interrupt(ctx, &budget)) out.status = budget.stopped;
     JS_FreeValue(ctx, json);
     JS_FreeValue(ctx, result);
     JS_FreeValue(ctx, config);
     JS_FreeValue(ctx, entry);
+    JS_FreeValue(ctx, stack_getter);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     return out;

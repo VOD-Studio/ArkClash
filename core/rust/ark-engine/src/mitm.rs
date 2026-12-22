@@ -1,0 +1,574 @@
+//! 嵌入式 MITM、明文 HTTP Engine、抓包与脚本/模块的事务性装配和生命周期管理。
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ark_config::mitm::{check_script_path, check_validated_modules};
+use mahoro_common::constant::LogLevel;
+use mahoro_core::cache::{CacheStore, EtagWithHash};
+use mahoro_core::config::{
+    DEFAULT_HTTP_ENGINE_MAX_BODY_SIZE, RawConfig, RawMitm, ValidatedCapture, ValidatedConfig,
+    ValidatedHttpEngine, ValidatedMitm, ValidatedModule, ValidatedScriptRule, compile_mitm_rules,
+    validate_capture, validate_http_engine, validate_mitm, validate_modules, validate_scripts,
+};
+use mahoro_core::logging::emit_log;
+use mahoro_core::mitm::{
+    CaptureInterceptor, CaptureStore, HttpEngineRuntime, MitmRules, MitmRuntime,
+};
+use mahoro_core::script::{
+    LifecycleEvent, ModuleRegistry, ModuleSummary, ScriptManager, resolve_modules_and_scripts,
+};
+use mahoro_core::tunnel::Tunnel;
+use mahoro_mitm::ca::{
+    DEFAULT_CA_CERT_FILENAME, DEFAULT_CA_KEY_FILENAME, P12Source, PemSource, RootCa, RootCaStore,
+};
+use mahoro_mitm::interceptor::{Interceptor, InterceptorChain, NoopInterceptor};
+use mahoro_mitm::matcher::HostPortMatcher;
+use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
+
+use crate::Engine;
+
+/// 从已校验配置提取的 MITM 静态输入，在真正提交到新 Tunnel 之前不触发磁盘写入或网络请求。
+pub(crate) struct MitmSpec {
+    pub(crate) mitm: Option<ValidatedMitm>,
+    pub(crate) http_engine: Option<ValidatedHttpEngine>,
+    pub(crate) rules: Option<Arc<MitmRules>>,
+    pub(crate) capture: Option<ValidatedCapture>,
+    pub(crate) scripts: Vec<ValidatedScriptRule>,
+    pub(crate) modules: Vec<ValidatedModule>,
+}
+
+impl MitmSpec {
+    pub(crate) fn take_from(config: &mut ValidatedConfig) -> Self {
+        Self {
+            mitm: config.mitm.take(),
+            http_engine: config.http_engine.take(),
+            rules: config.mitm_rules.take(),
+            capture: config.capture.take(),
+            scripts: std::mem::take(&mut config.scripts),
+            modules: std::mem::take(&mut config.modules),
+        }
+    }
+
+    fn is_inactive(&self, raw: &RawConfig) -> bool {
+        !raw.mitm.enable
+            && !raw.http_engine.enable
+            && raw.rewrite.is_empty()
+            && raw.map_local.is_empty()
+            && !raw.capture.enable
+            && raw.scripts.is_empty()
+            && raw.modules.is_empty()
+            && self.mitm.is_none()
+            && self.http_engine.is_none()
+            && self.rules.is_none()
+            && self.capture.is_none()
+            && self.scripts.is_empty()
+            && self.modules.is_empty()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum CaIdentitySource {
+    Pem {
+        cert: PemSource,
+        key: PemSource,
+    },
+    P12 {
+        source: P12Source,
+        passphrase: String,
+    },
+}
+
+#[derive(Clone)]
+pub(crate) struct ActiveCa {
+    source: CaIdentitySource,
+    store: Arc<RootCaStore>,
+}
+
+struct LoadedIdentity {
+    source: CaIdentitySource,
+    ca: RootCa,
+    generated: bool,
+}
+
+impl LoadedIdentity {
+    fn load(home: &Path, raw: &RawMitm) -> Result<Self, String> {
+        if !raw.ca_p12.trim().is_empty() {
+            if !raw.ca_cert.is_empty() || !raw.ca_key.is_empty() {
+                return Err("mitm_invalid_config".into());
+            }
+            let p12 = P12Source::from_config(home, &raw.ca_p12)
+                .map_err(|_| "mitm_ca_load_failed".to_owned())?;
+            let ca = RootCa::from_p12_source(&p12, &raw.ca_passphrase)
+                .map_err(|_| "mitm_ca_load_failed".to_owned())?;
+            return Ok(Self {
+                source: CaIdentitySource::P12 {
+                    source: p12,
+                    passphrase: raw.ca_passphrase.clone(),
+                },
+                ca,
+                generated: false,
+            });
+        }
+        if raw.ca_cert.is_empty() && raw.ca_key.is_empty() {
+            let cert_path = std::path::absolute(home.join(DEFAULT_CA_CERT_FILENAME))
+                .unwrap_or_else(|_| home.join(DEFAULT_CA_CERT_FILENAME));
+            let key_path = std::path::absolute(home.join(DEFAULT_CA_KEY_FILENAME))
+                .unwrap_or_else(|_| home.join(DEFAULT_CA_KEY_FILENAME));
+            let (ca, generated) = RootCa::load_or_generate(&cert_path, &key_path)
+                .map_err(|_| "mitm_ca_load_failed".to_owned())?;
+            return Ok(Self {
+                source: CaIdentitySource::Pem {
+                    cert: PemSource::File(cert_path),
+                    key: PemSource::File(key_path),
+                },
+                ca,
+                generated,
+            });
+        }
+        let cert = PemSource::from_config(home, &raw.ca_cert)
+            .map_err(|_| "mitm_ca_load_failed".to_owned())?;
+        let key = PemSource::from_config(home, &raw.ca_key)
+            .map_err(|_| "mitm_ca_load_failed".to_owned())?;
+        let ca = RootCa::from_sources(&cert, &key).map_err(|_| "mitm_ca_load_failed".to_owned())?;
+        Ok(Self {
+            source: CaIdentitySource::Pem { cert, key },
+            ca,
+            generated: false,
+        })
+    }
+}
+
+/// 已经准备就绪、尚未激活定时任务或修改旧 Tunnel 的 MITM 运行态包。
+pub(crate) enum PreparedMitm {
+    Disabled,
+    Active(Box<PreparedActive>),
+}
+
+pub(crate) struct PreparedActive {
+    active_ca: Option<ActiveCa>,
+    ca_generated: bool,
+    mitm_runtime: Option<Arc<MitmRuntime>>,
+    http_engine_runtime: Option<Arc<HttpEngineRuntime>>,
+    rules: Option<Arc<MitmRules>>,
+    capture_store: Option<Arc<CaptureStore>>,
+    script_manager: Option<Arc<ScriptManager>>,
+    module_registry: Option<Arc<ModuleRegistry>>,
+    module_rules: Vec<String>,
+    module_hosts: BTreeMap<String, String>,
+}
+
+/// 归 Engine 生命周期锁保护，负责在热切换与关闭时回收旧的定时脚本任务与 CA 引用。
+#[derive(Default)]
+pub(crate) struct MitmHost {
+    active_ca: Option<ActiveCa>,
+    script_manager: Option<Arc<ScriptManager>>,
+}
+
+impl Drop for MitmHost {
+    fn drop(&mut self) {
+        if let Some(prev) = self.script_manager.take() {
+            prev.shutdown();
+        }
+    }
+}
+
+impl MitmHost {
+    pub(crate) fn current_ca(&self) -> Option<ActiveCa> {
+        self.active_ca.clone()
+    }
+
+    /// 在提交点把已准备好的 MITM 组件原子挂到 `tunnel`，并只在此时切换定时脚本生命周期。
+    pub(crate) fn install(
+        &mut self,
+        tunnel: &Arc<Tunnel>,
+        prepared: PreparedMitm,
+        is_reload: bool,
+    ) {
+        if let Some(prev) = self.script_manager.take() {
+            prev.shutdown();
+        }
+        match prepared {
+            PreparedMitm::Disabled => {
+                self.active_ca = None;
+                clear_tunnel(tunnel);
+            }
+            PreparedMitm::Active(bundle) => {
+                if bundle.ca_generated {
+                    emit_log(
+                        LogLevel::Info,
+                        "[ArkClash] MITM Root CA generated",
+                        "[ArkClash] MITM Root CA generated",
+                    );
+                }
+                self.active_ca = bundle.active_ca;
+                tunnel.set_mitm_runtime(bundle.mitm_runtime);
+                tunnel.set_http_engine_runtime(bundle.http_engine_runtime);
+                tunnel.set_mitm_rules(bundle.rules);
+                tunnel.set_capture_store(bundle.capture_store);
+                tunnel.replace_module_rule_lines(&bundle.module_rules);
+                tunnel.replace_module_hosts(&bundle.module_hosts);
+                tunnel.set_module_registry(bundle.module_registry);
+                tunnel.set_script_manager(bundle.script_manager.clone());
+                if let Some(mgr) = bundle.script_manager
+                    && mgr.has_scheduled_scripts()
+                {
+                    mgr.start();
+                    let event = if is_reload {
+                        LifecycleEvent::ConfigReloaded
+                    } else {
+                        LifecycleEvent::Startup
+                    };
+                    let scheduled = Arc::clone(&mgr);
+                    tokio::spawn(async move {
+                        let _ = scheduled.trigger_event(event).await;
+                    });
+                    self.script_manager = Some(mgr);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn shutdown(&mut self, tunnel: &Arc<Tunnel>) {
+        if let Some(prev) = self.script_manager.take() {
+            prev.shutdown();
+        }
+        self.active_ca = None;
+        clear_tunnel(tunnel);
+    }
+}
+
+fn clear_tunnel(tunnel: &Tunnel) {
+    tunnel.set_mitm_runtime(None);
+    tunnel.set_http_engine_runtime(None);
+    tunnel.set_mitm_rules(None);
+    tunnel.set_capture_store(None);
+    tunnel.replace_module_rule_lines(&[]);
+    tunnel.replace_module_hosts(&BTreeMap::new());
+    tunnel.set_module_registry(None);
+    tunnel.set_script_manager(None);
+}
+
+/// 准备 MITM 运行态：`fetch_tunnel` 用于拉取远程模块/脚本，`target_tunnel` 绑定运行期上游拨号。
+///
+/// 全程不修改旧 `MitmHost` 与旧 `Tunnel`，取消或出错时可直接丢弃返回值。
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn prepare_mitm(
+    home: &Path,
+    raw: &RawConfig,
+    spec: &MitmSpec,
+    existing_ca: Option<ActiveCa>,
+    cache: Option<Arc<CacheStore>>,
+    fetch_tunnel: &Arc<Tunnel>,
+    target_tunnel: &Arc<Tunnel>,
+    cancel: &CancellationToken,
+) -> Result<PreparedMitm, String> {
+    if spec.is_inactive(raw) {
+        return Ok(PreparedMitm::Disabled);
+    }
+
+    let default_max_body = spec
+        .http_engine
+        .as_ref()
+        .map_or(raw.http_engine.max_body_size, |he| he.max_body_size)
+        .max(1);
+
+    let resolved_bundle = if !spec.modules.is_empty() || !spec.scripts.is_empty() {
+        let bundle = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err("mitm_canceled".into()),
+            result = resolve_modules_and_scripts(
+                home,
+                raw,
+                &spec.modules,
+                &spec.scripts,
+                fetch_tunnel,
+                cache.as_ref(),
+            ) => result.map_err(|e| format!("mitm_module_load_failed: {e}"))?,
+        };
+        // 远程模块也可能内嵌本地 script-path，必须二次校验防止逃出脚本隔离目录。
+        for item in &bundle.scripts {
+            if item.source_label != "inline" {
+                check_script_path(home, &item.source_label).map_err(str::to_owned)?;
+            }
+        }
+        Some(bundle)
+    } else {
+        None
+    };
+
+    let rules: Option<Arc<MitmRules>> = match &resolved_bundle {
+        Some(bundle) if !spec.modules.is_empty() => compile_mitm_rules(
+            &bundle.rewrites,
+            &bundle.map_locals,
+            if raw.http_engine.enable || bundle.has_module_http_engine_hosts {
+                default_max_body
+            } else {
+                DEFAULT_HTTP_ENGINE_MAX_BODY_SIZE
+            },
+            Some(home),
+        )
+        .map_err(|e| e.to_string())?,
+        _ => match &spec.rules {
+            Some(existing) => Some(Arc::clone(existing)),
+            None => compile_mitm_rules(
+                &raw.rewrite,
+                &raw.map_local,
+                if raw.http_engine.enable {
+                    default_max_body
+                } else {
+                    DEFAULT_HTTP_ENGINE_MAX_BODY_SIZE
+                },
+                Some(home),
+            )
+            .map_err(|e| e.to_string())?,
+        },
+    };
+
+    let capture_store: Option<Arc<CaptureStore>> = if raw.capture.enable {
+        let cap_cfg = match &spec.capture {
+            Some(validated) => validated.config.clone(),
+            None => validate_capture(&raw.capture)
+                .map_err(|e| e.to_string())?
+                .map(|v| v.config)
+                .ok_or_else(|| "capture: configuration unavailable".to_owned())?,
+        };
+        Some(Arc::new(CaptureStore::new(cap_cfg)))
+    } else {
+        None
+    };
+
+    let scripts = resolved_bundle
+        .as_ref()
+        .map_or_else(Vec::new, |b| b.scripts.clone());
+    let module_registry = resolved_bundle
+        .as_ref()
+        .map(|b| Arc::clone(&b.module_registry));
+    let module_rules = resolved_bundle
+        .as_ref()
+        .map_or_else(Vec::new, |b| b.rules.clone());
+    let module_hosts = resolved_bundle
+        .as_ref()
+        .map_or_else(BTreeMap::new, |b| b.hosts.clone());
+
+    let script_manager = if scripts.is_empty() {
+        None
+    } else {
+        Some(Arc::new(ScriptManager::new(
+            raw,
+            target_tunnel,
+            cache,
+            scripts,
+        )?))
+    };
+
+    let script_interceptor: Option<Arc<dyn Interceptor>> =
+        script_manager.as_ref().and_then(|mgr| mgr.interceptor());
+
+    let interceptor: Arc<dyn Interceptor> = match (&rules, script_interceptor, &capture_store) {
+        (Some(bundle), extra, cap) => bundle.build_interceptor_full(extra, cap.clone()),
+        (None, Some(extra), Some(store)) => Arc::new(
+            InterceptorChain::new()
+                .with_interceptor(extra)
+                .with_observer(Arc::new(CaptureInterceptor::new(Arc::clone(store)))),
+        ),
+        (None, Some(extra), None) => extra,
+        (None, None, Some(store)) => Arc::new(
+            InterceptorChain::new()
+                .with_observer(Arc::new(CaptureInterceptor::new(Arc::clone(store)))),
+        ),
+        (None, None, None) => Arc::new(NoopInterceptor),
+    };
+
+    let (active_ca, ca_generated) = if raw.mitm.enable {
+        let home_buf: PathBuf = home.to_path_buf();
+        let raw_mitm = raw.mitm.clone();
+        let loaded = spawn_blocking(move || LoadedIdentity::load(&home_buf, &raw_mitm))
+            .await
+            .map_err(|_| "mitm_ca_load_failed".to_owned())??;
+        let same_existing = existing_ca.filter(|active| {
+            active.source == loaded.source
+                && active.store.current().ca.fingerprint_sha256() == loaded.ca.fingerprint_sha256()
+                && active.store.current().ca.key_pem() == loaded.ca.key_pem()
+        });
+        let active = match same_existing {
+            Some(reused) => reused,
+            None => ActiveCa {
+                source: loaded.source,
+                store: Arc::new(RootCaStore::new(Arc::new(loaded.ca))),
+            },
+        };
+        (Some(active), loaded.generated)
+    } else {
+        (None, false)
+    };
+
+    let mitm_runtime = if raw.mitm.enable {
+        let store = active_ca
+            .as_ref()
+            .map(|a| Arc::clone(&a.store))
+            .ok_or_else(|| "mitm_ca_load_failed".to_owned())?;
+        let matcher = match &resolved_bundle {
+            Some(bundle) if !spec.modules.is_empty() => Arc::new(
+                HostPortMatcher::new(&bundle.mitm_hostnames, &raw.mitm.ports)
+                    .map_err(|e| format!("mitm: {e}"))?,
+            ),
+            _ => match &spec.mitm {
+                Some(validated) => Arc::clone(&validated.matcher),
+                None => Arc::new(
+                    HostPortMatcher::new(&raw.mitm.hostname, &raw.mitm.ports)
+                        .map_err(|e| format!("mitm: {e}"))?,
+                ),
+            },
+        };
+        let runtime = Arc::new(
+            MitmRuntime::from_config(raw, matcher, store, target_tunnel, Arc::clone(&interceptor))
+                .map_err(|e| format!("mitm: {e}"))?,
+        );
+        Some(runtime)
+    } else {
+        None
+    };
+
+    let http_engine_enabled = raw.http_engine.enable
+        || resolved_bundle
+            .as_ref()
+            .is_some_and(|b| b.has_module_http_engine_hosts);
+
+    let http_engine_runtime = if http_engine_enabled {
+        let (matcher, max_body_size) = match &resolved_bundle {
+            Some(bundle) if bundle.has_module_http_engine_hosts => {
+                let matcher =
+                    HostPortMatcher::new(&bundle.http_engine_hostnames, &raw.http_engine.ports)
+                        .map_err(|e| format!("http-engine: {e}"))?;
+                (Arc::new(matcher), default_max_body)
+            }
+            _ => match &spec.http_engine {
+                Some(validated) => (Arc::clone(&validated.matcher), validated.max_body_size),
+                None => {
+                    let matcher =
+                        HostPortMatcher::new(&raw.http_engine.hostname, &raw.http_engine.ports)
+                            .map_err(|e| format!("http-engine: {e}"))?;
+                    (Arc::new(matcher), raw.http_engine.max_body_size)
+                }
+            },
+        };
+        let http_rt = match &mitm_runtime {
+            Some(rt) => HttpEngineRuntime::from_mitm_runtime(matcher, rt, max_body_size),
+            None => HttpEngineRuntime::from_config(
+                raw,
+                matcher,
+                target_tunnel,
+                interceptor,
+                max_body_size,
+            )
+            .map_err(|e| format!("http-engine: {e}"))?,
+        };
+        Some(Arc::new(http_rt))
+    } else {
+        None
+    };
+
+    Ok(PreparedMitm::Active(Box::new(PreparedActive {
+        active_ca,
+        ca_generated,
+        mitm_runtime,
+        http_engine_runtime,
+        rules,
+        capture_store,
+        script_manager,
+        module_registry,
+        module_rules,
+        module_hosts,
+    })))
+}
+
+impl Engine {
+    /// 支持 Mahoro 控制器 `PATCH`/`PUT /mitm/modules/{name}`，在引擎锁下事务性开关或刷新模块。
+    pub(crate) async fn update_mitm_module(
+        self: &Arc<Self>,
+        name: &str,
+        enabled: Option<bool>,
+        refresh: bool,
+    ) -> Result<ModuleSummary, (u16, String)> {
+        let mut state = self.lifecycle.lock().await;
+        let view = self.view();
+        if !view.status.running || self.shutdown.is_cancelled() {
+            return Err((503, "core is not running".into()));
+        }
+        let mut raw = (*view.raw).clone();
+        let Some(entry) = raw.modules.iter_mut().find(|m| m.name == name) else {
+            return Err((404, format!("module {name:?} not found")));
+        };
+        if let Some(en) = enabled {
+            entry.enabled = en;
+        }
+        let refresh_url = refresh.then(|| entry.url.clone()).flatten();
+
+        let home = view.options.home_dir.clone();
+        let cache = view.tunnel.cache().cloned();
+        if let (Some(url), Some(store)) = (&refresh_url, &cache) {
+            let _ = store.set_etag_with_hash(
+                url,
+                &EtagWithHash {
+                    etag: String::new(),
+                    hash: [0u8; 32],
+                    updated_unix_secs: 0,
+                },
+            );
+        }
+
+        let validate_raw = raw.clone();
+        let validate_home = home.clone();
+        let spec = spawn_blocking(move || validate_spec(&validate_raw, &validate_home))
+            .await
+            .map_err(|_| (500, "module validation aborted".to_owned()))??;
+
+        let prepared = prepare_mitm(
+            &home,
+            &raw,
+            &spec,
+            state.mitm.current_ca(),
+            cache,
+            &view.tunnel,
+            &view.tunnel,
+            &self.shutdown,
+        )
+        .await
+        .map_err(|e| (502, e))?;
+
+        state.mitm.install(&view.tunnel, prepared, true);
+        let mut next = (*view).clone();
+        next.raw = Arc::new(raw);
+        let published = self.publish(&mut state, next);
+        published
+            .tunnel
+            .module_registry()
+            .and_then(|reg| reg.summaries().into_iter().find(|m| m.name == name))
+            .ok_or_else(|| (404, format!("module {name:?} not found")))
+    }
+}
+
+fn validate_spec(raw: &RawConfig, home: &Path) -> Result<MitmSpec, (u16, String)> {
+    let mitm = validate_mitm(&raw.mitm, Some(home)).map_err(|e| (400, e.to_string()))?;
+    let http_engine = validate_http_engine(&raw.http_engine).map_err(|e| (400, e.to_string()))?;
+    let default_max_body = http_engine
+        .as_ref()
+        .map_or(DEFAULT_HTTP_ENGINE_MAX_BODY_SIZE, |h| h.max_body_size);
+    let rules = compile_mitm_rules(&raw.rewrite, &raw.map_local, default_max_body, Some(home))
+        .map_err(|e| (400, e.to_string()))?;
+    let capture = validate_capture(&raw.capture).map_err(|e| (400, e.to_string()))?;
+    let scripts = validate_scripts(&raw.scripts, Some(home)).map_err(|e| (400, e.to_string()))?;
+    let modules = validate_modules(&raw.modules, Some(home)).map_err(|e| (400, e.to_string()))?;
+    check_validated_modules(home, &modules).map_err(|e| (400, e.to_owned()))?;
+    Ok(MitmSpec {
+        mitm,
+        http_engine,
+        rules,
+        capture,
+        scripts,
+        modules,
+    })
+}

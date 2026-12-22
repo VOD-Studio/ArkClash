@@ -1,0 +1,30 @@
+[package]
+name = "rquickjs-sys"
+version = "0.15.0"
+edition = "2021"
+authors = ["Mees Delzenne <mees.delzenne@gmail.com>"]
+description = "QuickJS-NG bindings patched for OHOS cross-compilation and shared hidden linkage in ArkClash"
+license = "MIT"
+repository = "https://github.com/DelSkayn/rquickjs.git"
+publish = false
+
+[features]
+bindgen = []
+disable-assertions = []
+dump-atoms = []
+dump-bytecode = []
+dump-free = []
+dump-gc = []
+dump-gc-free = []
+dump-leaks = []
+dump-mem = []
+dump-objects = []
+dump-module-resolve = []
+dump-promise = []
+dump-read-object = []
+dump-shapes = []
+logging = []
+update-bindings = []
+
+[build-dependencies]
+cc = "1"

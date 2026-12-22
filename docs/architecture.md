@@ -164,11 +164,11 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 
 [构建时](ci.md#mahoro-嵌入验证)把 `arkclash-core` 作为唯一 `libclash.so` 放入 HAP。`arkstore` 只链接独立的 `ark-backup-core` 和 JSON 依赖，不引入转发、脚本或异步运行时。
 
-`arkclash-core` 拥有进程内的运行时和 C 接口，`ark-api` 持有内部控制器。`ark-engine` 统一管理配置代次、转发暂停、TUN、入站端口和外部面板。断开仅关闭转发；热切换先准备候选，能提交才发布新快照，失败恢复旧监听。外部面板不能访问 `/arkclash/`；控制器报告实际开放的端口，不把尚未启动或被跳过的端口当作可用。
+`arkclash-core` 拥有进程内的运行时和 C 接口，`ark-api` 持有内部控制器。`ark-engine` 统一管理配置代次、转发暂停、TUN、入站端口、外部面板与嵌入式 MITM/脚本模块运行时（[ADR-0063](adr/0063-embedded-mitm-and-script-runtime.md)）。断开仅关闭转发；热切换先准备候选（含远端模块/脚本与 CA 加载），能提交才发布新快照，失败恢复旧监听并保持旧 MITM 与脚本调度器不变。外部面板不能访问 `/arkclash/` 与 `/mitm/`；控制器报告实际开放的端口，不把尚未启动或被跳过的端口当作可用。
 
-Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与反向命令，`ark-proxylink` 只处理内存中的分享链接。`ark-ruleset` 限制解压窗口与展开大小，`ark-ruletunnel` 持有单次请求及响应流，取消或丢弃时释放规则连接。`ark-script` 使用 QuickJS C 桥，单并发、独立上下文，另按中断检查和 Promise 任务计步。`ark-platform` 统一接入系统库；仅在 Tailscale 设备订阅期间监听链路，按设备发布去掉 VPN 接口的地址快照。
+Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与反向命令，`ark-proxylink` 只处理内存中的分享链接。`ark-ruleset` 限制解压窗口与展开大小，`ark-ruletunnel` 持有单次请求及响应流，取消或丢弃时释放规则连接。`ark-script` 使用 QuickJS-NG C 桥并与 `mahoro-script` 共享同一份 hidden 静态库，单并发、独立上下文，另按中断检查和 Promise 任务计步。`ark-platform` 统一接入系统库；仅在 Tailscale 设备订阅期间监听链路，按设备发布去掉 VPN 接口的地址快照。
 
-`ark-config` 的运行候选和只读预览共享脚本、出站解析、附加规则与平台覆写。预览不创建隧道、不补写规则缓存，也不接收内部控制器密钥。只有新配置发布成功后才能提交暂存的设置和规则集版本。
+`ark-config` 的运行候选和只读预览共享脚本、出站解析、附加规则、平台覆写与 MITM 本地路径隔离（`mitm/`、`mitm/map-local/`、`scripts/`、`modules/`）。预览不创建隧道、不补写规则缓存，也不接收内部控制器密钥。只有新配置发布成功后才能提交暂存的设置和规则集版本。
 
 `ark-geo` 管理四类资源的下载和热替换，同一资源只允许一个在途更新，提交串行。`ark-providers` 分别订阅节点内容、订阅用量和规则集更新。`ark-probe`、`ark-subfetch` 与诊断上报复用规则拨号，规则试算不建立连接。`ark-diagnostics` 按启动和配置代次管理采集与页面流；它把连接观察分发给 `ark-usage`，即使没有页面订阅也不打断按小时记账。换代先取消旧任务，在锁外等待退出。
 

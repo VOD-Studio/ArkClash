@@ -8,21 +8,12 @@ fn main() {
     println!("cargo::rerun-if-changed={}", quickjs.display());
     println!("cargo::rerun-if-changed={}/bridge.h", source.display());
     let mut build = cc::Build::new();
-    for unit in [
-        "bridge",
-        "engine_quickjs",
-        "engine_libregexp",
-        "engine_libunicode",
-        "engine_dtoa",
-    ] {
-        let path = source.join(format!("{unit}.c"));
-        println!("cargo::rerun-if-changed={}", path.display());
-        build.file(path);
-    }
+    let bridge = source.join("bridge.c");
+    println!("cargo::rerun-if-changed={}", bridge.display());
     build
+        .file(bridge)
         .include(quickjs)
         .define("_GNU_SOURCE", None)
-        .define("QUICKJS_NG_BUILD", None)
         .define("SCRIPT_STEP_LIMIT", "1000000")
         .flag("-fvisibility=hidden")
         .opt_level(2)

@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     Engine, Resources, View,
     engine::record,
+    mitm::{MitmSpec, PreparedMitm, prepare_mitm},
     proxies::{Proxies, SelectionRequest, SelectionResult},
 };
 
@@ -181,6 +182,7 @@ impl Engine {
         let profile = matches!(change, Change::Profile(_));
         let mut next = (**old).clone();
         let mut live: Option<RuntimeUpdate> = None;
+        let mut prepared_mitm: Option<PreparedMitm> = None;
         match change {
             Change::Options(options) => next.options = options,
             Change::Mode(options, raw) => {
@@ -206,9 +208,26 @@ impl Engine {
                     return Err(error(CONFLICT));
                 }
                 let previous = old.clone();
-                next = spawn_blocking(move || prepare_reload(&previous, *candidate))
-                    .await
-                    .map_err(|_| error(APPLY))??;
+                let (candidate_view, mitm_spec) =
+                    spawn_blocking(move || prepare_reload(&previous, *candidate))
+                        .await
+                        .map_err(|_| error(APPLY))??;
+                // 远端模块/脚本抓取借用旧 Tunnel 通道，但运行期拨号绑定到新 Tunnel；
+                // 失败发生在暂停和换端口之前，不会破坏旧运行态。
+                let prepared = prepare_mitm(
+                    &candidate_view.options.home_dir,
+                    &candidate_view.raw,
+                    &mitm_spec,
+                    state.mitm.current_ca(),
+                    candidate_view.tunnel.cache().cloned(),
+                    &old.tunnel,
+                    &candidate_view.tunnel,
+                    &self.shutdown,
+                )
+                .await
+                .map_err(mitm_apply_error)?;
+                next = candidate_view;
+                prepared_mitm = Some(prepared);
             }
         }
         let port_change = state.tun.is_some() && (reload || rebind(&old.raw, &next.raw));
@@ -287,6 +306,9 @@ impl Engine {
                 pause.allow_internal();
             }
             next.tunnel.initialize_providers().await;
+            if let Some(prepared) = prepared_mitm.take() {
+                state.mitm.install(&next.tunnel, prepared, true);
+            }
             self.diagnostics
                 .end_reload(next.diagnostics(), &next.tunnel)
                 .wait()
@@ -391,11 +413,26 @@ impl Engine {
     }
 }
 
-fn prepare_reload(old: &View, candidate: Candidate) -> Result<View, ApiError> {
+fn mitm_apply_error(reason: String) -> ApiError {
+    let code = if reason == "mitm_invalid_path" {
+        "mitm_invalid_path"
+    } else if reason == "mitm_ca_load_failed" {
+        "mitm_ca_load_failed"
+    } else if reason == "mitm_canceled" {
+        "mitm_canceled"
+    } else if reason.starts_with("mitm_module_load_failed") {
+        "mitm_module_load_failed"
+    } else {
+        APPLY
+    };
+    error(code)
+}
+
+fn prepare_reload(old: &View, candidate: Candidate) -> Result<(View, MitmSpec), ApiError> {
     let Candidate {
         options,
         baseline,
-        config,
+        mut config,
     } = candidate;
     let tunnel = Tunnel::reload_validated_config_at(
         &config,
@@ -405,19 +442,23 @@ fn prepare_reload(old: &View, candidate: Candidate) -> Result<View, ApiError> {
         &options.home_dir,
     )
     .map_err(|_| error("invalid_yaml"))?;
+    let mitm_spec = MitmSpec::take_from(&mut config);
     tunnel.inherit_forwarding_status(&old.tunnel);
     tunnel.inherit_geodata_usage(&old.tunnel);
     Proxies::restore(&tunnel, &options).map_err(error)?;
     let mut status = old.status.clone();
     status.config_revision += 1;
-    Ok(View {
-        options: Arc::new(options),
-        baseline: Arc::new(baseline),
-        raw: Arc::new(config.raw),
-        tunnel,
-        status,
-        cancel: CancellationToken::new(),
-        forward_cancel: CancellationToken::new(),
-        revision_cancel: CancellationToken::new(),
-    })
+    Ok((
+        View {
+            options: Arc::new(options),
+            baseline: Arc::new(baseline),
+            raw: Arc::new(config.raw),
+            tunnel,
+            status,
+            cancel: CancellationToken::new(),
+            forward_cancel: CancellationToken::new(),
+            revision_cancel: CancellationToken::new(),
+        },
+        mitm_spec,
+    ))
 }

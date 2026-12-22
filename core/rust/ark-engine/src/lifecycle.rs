@@ -251,6 +251,7 @@ impl Engine {
         self.geo.close();
         let providers = self.providers.close();
         state.pause(&view).await;
+        state.mitm.shutdown(&view.tunnel);
         if self
             .panel(&mut state, PanelEndpoint::default())
             .await
