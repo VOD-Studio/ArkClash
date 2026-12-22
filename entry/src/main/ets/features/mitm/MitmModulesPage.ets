@@ -24,7 +24,7 @@ import { PageLoad } from '../../components/PageLoad';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { ScrollSheet } from '../../components/ScrollSheet';
 import {
-  ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, SecondaryButton, sectionTransition,
+  ENTER_OFFSET, enterMotion, NoteCard, PrimaryButton, sectionTransition,
   SETTLE_SPRING, SHEET_CARD_RADIUS, SheetIconButton
 } from '../../components/SheetParts';
 import { SymbolIcon } from '../../components/SymbolIcon';
@@ -32,22 +32,263 @@ import { CARD_RADIUS, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { mitmErrorText, mitmModuleFormatShort } from './MitmLabels';
 
-interface MitmModuleViewItem {
-  name: string;
-  format: string | null;
-  source: string;
-  isRemote: boolean;
-  isManaged: boolean;
-  enabled: boolean;
-  sha256: string | null;
-  lastUpdated: number;
-  mitmHostnames: number;
-  rewrites: number;
-  mapLocals: number;
-  scripts: number;
-  rules: number;
-  warnings: MitmModuleWarning[];
-  managedDef?: MitmManagedModule;
+/** 按模块名复用的视图模型：运行时元数据、开关与告警变化时原地刷新卡片，不打断展开状态。 */
+@ObservedV2
+class MitmModuleViewItem {
+  readonly name: string;
+  @Trace format: string | null = null;
+  @Trace source: string = '';
+  @Trace isRemote: boolean = false;
+  @Trace isManaged: boolean = false;
+  @Trace enabled: boolean = false;
+  @Trace sha256: string | null = null;
+  @Trace lastUpdated: number = 0;
+  @Trace mitmHostnames: number = 0;
+  @Trace rewrites: number = 0;
+  @Trace mapLocals: number = 0;
+  @Trace scripts: number = 0;
+  @Trace rules: number = 0;
+  @Trace warnings: MitmModuleWarning[] = [];
+  @Trace managedDef: MitmManagedModule | undefined = undefined;
+
+  constructor(name: string) {
+    this.name = name;
+  }
+}
+
+@ComponentV2
+struct MitmModuleCard {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require item: MitmModuleViewItem;
+  @Param busy: boolean = false;
+  @Param anyBusy: boolean = false;
+  @Param expanded: boolean = false;
+  @Param coreReady: boolean = false;
+  @Param reduceMotion: boolean = true;
+  @Event onToggleExpand: () => void = (): void => {};
+  @Event onLongPress: () => void = (): void => {};
+  @Event onToggle: (val: boolean) => void = (_val: boolean): void => {};
+  @Event onCopy: (text: string) => void = (_text: string): void => {};
+  @Event onRefresh: () => void = (): void => {};
+  @Event onEdit: () => void = (): void => {};
+  @Event onDelete: () => void = (): void => {};
+
+  @Builder
+  private CapabilityChip(text: ResourceStr, warn: boolean = false) {
+    Text(text)
+      .fontFamily(this.appStyle.fontFamily)
+      .fontSize(11.5)
+      .fontWeight(600)
+      .fontFeature('"tnum" on')
+      .fontColor(warn ? $r('app.color.warning') : $r('sys.color.font_secondary'))
+      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+      .borderRadius(9)
+      .backgroundColor(warn ? $r('app.color.warning_soft') : this.appStyle.palette.surfaceBlock)
+  }
+
+  build() {
+    Column() {
+      Column({ space: 10 }) {
+        Row({ space: 12 }) {
+          Stack() {
+            Text(mitmModuleFormatShort(this.item.format))
+              .fontFamily('monospace')
+              .fontSize(12)
+              .fontWeight(700)
+              .fontColor(this.item.enabled ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(12)
+          .backgroundColor(this.item.enabled ?
+            this.appStyle.palette.brandSoft : this.appStyle.palette.tileBackground)
+          .animation(this.reduceMotion ? { duration: 0 } : { curve: SETTLE_SPRING })
+
+          Column({ space: 2 }) {
+            Row({ space: 6 }) {
+              Text(this.item.name)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(16)
+                .lineHeight(22)
+                .fontWeight(600)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+              if (this.item.isManaged) {
+                Text($r('app.string.mitm_badge_managed'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(10.5)
+                  .fontWeight(600)
+                  .fontColor(this.appStyle.palette.brand)
+                  .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
+                  .borderRadius(8)
+                  .backgroundColor(this.appStyle.palette.brandSoft)
+                  .flexShrink(0)
+              }
+            }
+            .width('100%')
+
+            Text(this.item.lastUpdated > 0 ?
+              formatUpdatedAgo(this.item.lastUpdated * 1000, Date.now()) :
+              (this.item.isRemote ? $r('app.string.mitm_source_remote') : $r('app.string.mitm_source_local')))
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(12.5)
+              .fontColor($r('sys.color.font_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.busy) {
+              LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
+            } else {
+              Toggle({ type: ToggleType.Switch, isOn: this.item.enabled })
+                .selectedColor(this.appStyle.palette.brand)
+                .onChange((val: boolean): void => {
+                  if (val !== this.item.enabled) {
+                    this.onToggle(val);
+                  }
+                })
+            }
+          }
+          .width(46)
+          .height(30)
+
+          ExpandChevron({ expanded: this.expanded, reduceMotion: this.reduceMotion })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (this.item.mitmHostnames > 0 || this.item.rewrites > 0 || this.item.mapLocals > 0 || this.item.scripts > 0 ||
+          this.item.rules > 0 || this.item.warnings.length > 0) {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: { value: 6, unit: 1 }, cross: { value: 6, unit: 1 } } }) {
+            if (this.item.mitmHostnames > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_hosts', this.item.mitmHostnames))
+            }
+            if (this.item.rewrites > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_rewrites', this.item.rewrites))
+            }
+            if (this.item.mapLocals > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_maplocal', this.item.mapLocals))
+            }
+            if (this.item.scripts > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_scripts', this.item.scripts))
+            }
+            if (this.item.rules > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_rules', this.item.rules))
+            }
+            if (this.item.warnings.length > 0) {
+              this.CapabilityChip($r('app.string.mitm_cap_warnings', this.item.warnings.length), true)
+            }
+          }
+          .width('100%')
+        }
+      }
+      .width('100%')
+      .padding({ left: 16, right: 14, top: 13, bottom: 13 })
+      .onClick((): void => this.onToggleExpand())
+      .gesture(LongPressGesture({ repeat: false }).onAction((): void => this.onLongPress()))
+
+      InlineExpand({ expanded: this.expanded, reduceMotion: this.reduceMotion }) {
+        Column({ space: 10 }) {
+          Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+          Column({ space: 8 }) {
+            if (this.item.source !== '') {
+              Text(this.item.source)
+                .fontFamily('monospace')
+                .fontSize(12)
+                .fontColor($r('sys.color.font_secondary'))
+                .wordBreak(WordBreak.BREAK_ALL)
+                .onClick((): void => this.onCopy(this.item.source))
+            }
+            if (this.item.sha256 !== null && this.item.sha256 !== '') {
+              Text(`SHA-256: ${this.item.sha256.slice(0, 16)}…`)
+                .fontFamily('monospace')
+                .fontSize(11.5)
+                .fontColor($r('sys.color.font_tertiary'))
+                .onClick((): void => this.onCopy(this.item.sha256 ?? ''))
+            }
+            if (this.item.warnings.length > 0) {
+              Column({ space: 6 }) {
+                Repeat<MitmModuleWarning>(this.item.warnings)
+                  .each((ri: RepeatItem<MitmModuleWarning>): void => {
+                    Row({ space: 6 }) {
+                      SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_triangle'), iconSize: 14,
+                        iconColor: $r('app.color.warning') })
+                      Text(ri.item.section ? `[${ri.item.section}] ${ri.item.message}` : ri.item.message)
+                        .fontFamily(this.appStyle.fontFamily)
+                        .fontSize(12)
+                        .lineHeight(17)
+                        .fontColor($r('app.color.warning'))
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+                    .alignItems(VerticalAlign.Top)
+                  })
+                  .key((w: MitmModuleWarning, idx: number): string => `${idx}:${w.message}`)
+              }
+              .width('100%')
+              .padding(10)
+              .borderRadius(10)
+              .backgroundColor($r('app.color.warning_soft'))
+            }
+
+            Row({ space: 8 }) {
+              if (this.item.isRemote && this.coreReady) {
+                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Text($r('app.string.mitm_module_refresh_one'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontWeight(600)
+                    .fontColor(this.appStyle.palette.brand)
+                }
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .backgroundColor(this.appStyle.palette.brandSoft)
+                .enabled(!this.anyBusy)
+                .onClick((): void => this.onRefresh())
+              }
+              if (this.item.isManaged && this.item.managedDef !== undefined) {
+                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Text($r('app.string.action_edit'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontWeight(500)
+                    .fontColor($r('sys.color.font_primary'))
+                }
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .onClick((): void => this.onEdit())
+                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Text($r('app.string.action_delete'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontWeight(500)
+                    .fontColor($r('app.color.status_error'))
+                }
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .backgroundColor($r('app.color.error_soft'))
+                .onClick((): void => this.onDelete())
+              }
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 16, right: 16, top: 2, bottom: 14 })
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .borderRadius(CARD_RADIUS)
+    .clip(true)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+  }
 }
 
 @ComponentV2
@@ -268,6 +509,9 @@ export struct MitmModulesPage {
   @Local private conn: Connection = connection;
   @Local private settings: MitmSettings = emptyMitmSettings();
   @Local private runtimeModules: MitmModuleSummary[] = [];
+  @Local private visibleItems: MitmModuleViewItem[] = [];
+  @Local private hasRemoteModules: boolean = false;
+  @Local private totalCount: number = 0;
   @Local private loading: boolean = true;
   @Local private pageLoad: PageLoad = new PageLoad();
   @Local private searchShown: boolean = false;
@@ -283,6 +527,8 @@ export struct MitmModulesPage {
   @Local private editorIssue: ResourceStr = '';
   @Local private actionTarget: MitmModuleViewItem | undefined = undefined;
   @Local private actionShown: boolean = false;
+  // 按模块名持久复用同一份 @ObservedV2 对象，ForEach 保留卡片实例，@Trace 字段原位更新。
+  private readonly itemPool: Map<string, MitmModuleViewItem> = new Map<string, MitmModuleViewItem>();
   private shown: boolean = false;
   private generation: number = 0;
 
@@ -304,65 +550,95 @@ export struct MitmModulesPage {
     }
   }
 
-  @Computed
-  get items(): MitmModuleViewItem[] {
-    const map = new Map<string, MitmModuleViewItem>();
-    for (const m of this.runtimeModules) {
-      map.set(m.name, {
-        name: m.name,
-        format: m.format,
-        source: m.source,
-        isRemote: m.source.startsWith('http://') || m.source.startsWith('https://'),
-        isManaged: false,
-        enabled: m.enabled,
-        sha256: m.sha256,
-        lastUpdated: m.last_updated,
-        mitmHostnames: m.mitm_hostnames,
-        rewrites: m.rewrites,
-        mapLocals: m.map_locals,
-        scripts: m.scripts,
-        rules: m.rules,
-        warnings: m.warnings
-      });
-    }
-    for (const managed of this.settings.modules) {
-      const existing = map.get(managed.name);
-      if (existing !== undefined) {
-        existing.isManaged = true;
-        existing.managedDef = managed;
-      } else {
-        const src = managed.url ?? managed.path ?? '';
-        map.set(managed.name, {
-          name: managed.name,
-          format: managed.format ?? null,
-          source: src,
-          isRemote: managed.url !== undefined && managed.url !== '',
-          isManaged: true,
-          enabled: managed.enabled,
-          sha256: null,
-          lastUpdated: 0,
-          mitmHostnames: 0,
-          rewrites: 0,
-          mapLocals: 0,
-          scripts: 0,
-          rules: 0,
-          warnings: [],
-          managedDef: managed
-        });
+  private sameWarnings(a: MitmModuleWarning[], b: MitmModuleWarning[]): boolean {
+    if (a.length !== b.length) { return false; }
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].section !== b[i].section || a[i].message !== b[i].message) {
+        return false;
       }
     }
-    const q = this.query.trim().toLowerCase();
-    const list = Array.from(map.values());
-    if (q === '') {
-      return list;
-    }
-    return list.filter((item: MitmModuleViewItem): boolean =>
-      item.name.toLowerCase().includes(q) || item.source.toLowerCase().includes(q));
+    return true;
   }
 
-  @Computed
-  get hasRemoteModules(): boolean {
-    return this.items.some((item: MitmModuleViewItem): boolean => item.isRemote);
+  private obtainItem(name: string): MitmModuleViewItem {
+    let entry = this.itemPool.get(name);
+    if (entry === undefined) {
+      entry = new MitmModuleViewItem(name);
+      this.itemPool.set(name, entry);
+    }
+    return entry;
+  }
+
+  private syncItems(): void {
+    const orderedNames: string[] = [];
+    const seen = new Set<string>();
+    const managedMap = new Map<string, MitmManagedModule>();
+    for (const managed of this.settings.modules) {
+      managedMap.set(managed.name, managed);
+    }
+    for (const m of this.runtimeModules) {
+      seen.add(m.name);
+      orderedNames.push(m.name);
+      const entry = this.obtainItem(m.name);
+      const managed = managedMap.get(m.name);
+      const isRemote = m.source.startsWith('http://') || m.source.startsWith('https://');
+      if (entry.format !== m.format) { entry.format = m.format; }
+      if (entry.source !== m.source) { entry.source = m.source; }
+      if (entry.isRemote !== isRemote) { entry.isRemote = isRemote; }
+      if (entry.isManaged !== (managed !== undefined)) { entry.isManaged = managed !== undefined; }
+      if (entry.enabled !== m.enabled) { entry.enabled = m.enabled; }
+      if (entry.sha256 !== m.sha256) { entry.sha256 = m.sha256; }
+      if (entry.lastUpdated !== m.last_updated) { entry.lastUpdated = m.last_updated; }
+      if (entry.mitmHostnames !== m.mitm_hostnames) { entry.mitmHostnames = m.mitm_hostnames; }
+      if (entry.rewrites !== m.rewrites) { entry.rewrites = m.rewrites; }
+      if (entry.mapLocals !== m.map_locals) { entry.mapLocals = m.map_locals; }
+      if (entry.scripts !== m.scripts) { entry.scripts = m.scripts; }
+      if (entry.rules !== m.rules) { entry.rules = m.rules; }
+      if (!this.sameWarnings(entry.warnings, m.warnings)) { entry.warnings = m.warnings; }
+      entry.managedDef = managed;
+    }
+    for (const managed of this.settings.modules) {
+      if (seen.has(managed.name)) { continue; }
+      seen.add(managed.name);
+      orderedNames.push(managed.name);
+      const entry = this.obtainItem(managed.name);
+      const src = managed.url ?? managed.path ?? '';
+      const fmt = managed.format ?? null;
+      const isRemote = managed.url !== undefined && managed.url !== '';
+      if (entry.format !== fmt) { entry.format = fmt; }
+      if (entry.source !== src) { entry.source = src; }
+      if (entry.isRemote !== isRemote) { entry.isRemote = isRemote; }
+      if (!entry.isManaged) { entry.isManaged = true; }
+      if (entry.enabled !== managed.enabled) { entry.enabled = managed.enabled; }
+      if (entry.sha256 !== null) { entry.sha256 = null; }
+      if (entry.lastUpdated !== 0) { entry.lastUpdated = 0; }
+      if (entry.mitmHostnames !== 0) { entry.mitmHostnames = 0; }
+      if (entry.rewrites !== 0) { entry.rewrites = 0; }
+      if (entry.mapLocals !== 0) { entry.mapLocals = 0; }
+      if (entry.scripts !== 0) { entry.scripts = 0; }
+      if (entry.rules !== 0) { entry.rules = 0; }
+      if (entry.warnings.length > 0) { entry.warnings = []; }
+      entry.managedDef = managed;
+    }
+
+    const q = this.query.trim().toLowerCase();
+    const next: MitmModuleViewItem[] = [];
+    let anyRemote = false;
+    for (const name of orderedNames) {
+      const entry = this.itemPool.get(name);
+      if (entry === undefined) { continue; }
+      if (q === '' || entry.name.toLowerCase().includes(q) || entry.source.toLowerCase().includes(q)) {
+        next.push(entry);
+        if (entry.isRemote) { anyRemote = true; }
+      }
+    }
+    this.totalCount = orderedNames.length;
+    this.hasRemoteModules = anyRemote;
+    const changed = next.length !== this.visibleItems.length ||
+      next.some((item: MitmModuleViewItem, idx: number): boolean => item !== this.visibleItems[idx]);
+    if (changed) {
+      this.visibleItems = next;
+    }
   }
 
   @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.configRevision')
@@ -383,10 +659,11 @@ export struct MitmModulesPage {
       if (gen !== this.generation) { return; }
       this.settings = nextSettings;
       this.runtimeModules = nextRuntime;
+      this.syncItems();
     } finally {
       if (gen === this.generation) {
         this.loading = false;
-        this.pageLoad.end(this.items.length > 0, !this.reduceMotion && this.foreground);
+        this.pageLoad.end(this.totalCount > 0, !this.reduceMotion && this.foreground);
       }
     }
   }
@@ -409,6 +686,8 @@ export struct MitmModulesPage {
       } else if (this.conn.coreReady) {
         await toggleMitmModule(filesDir, item.name, nextOn);
       }
+      // 先落地已确认的开关态，避免并发 configRevision 刷新竞态时 Toggle 短暂闪回旧值。
+      item.enabled = nextOn;
       await this.refresh();
       mitmSummary.refresh(filesDir, this.conn.coreReady).catch((): void => {});
     } catch (error) {
@@ -440,7 +719,7 @@ export struct MitmModulesPage {
     }
     this.refreshingAll = true;
     try {
-      for (const item of this.items) {
+      for (const item of this.visibleItems) {
         if (item.isRemote) {
           await refreshMitmModule(this.context().filesDir, item.name);
         }
@@ -487,6 +766,7 @@ export struct MitmModulesPage {
       }
       const saved = await saveMitmSettings(this.context(), this.settings.revision, draft);
       this.settings = saved;
+      this.syncItems();
       this.editorShown = false;
       this.toast($r('app.string.mitm_saved'));
       await this.refresh();
@@ -505,6 +785,7 @@ export struct MitmModulesPage {
       draft.modules = draft.modules.filter((m: MitmManagedModule): boolean => m.name !== name);
       const saved = await saveMitmSettings(this.context(), this.settings.revision, draft);
       this.settings = saved;
+      this.syncItems();
       this.toast($r('app.string.mitm_deleted'));
       await this.refresh();
     } catch (error) {
@@ -576,8 +857,12 @@ export struct MitmModulesPage {
       onClose: (): void => {
         this.searchShown = false;
         this.query = '';
+        this.syncItems();
       },
-      onQuery: (q: string): void => { this.query = q; }
+      onQuery: (q: string): void => {
+        this.query = q;
+        this.syncItems();
+      }
     })
   }
 
@@ -603,231 +888,6 @@ export struct MitmModulesPage {
     .height('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ right: PAGE_GUTTER })
-  }
-
-  @Builder
-  CapabilityChip(text: ResourceStr, warn: boolean = false) {
-    Text(text)
-      .fontFamily(this.appStyle.fontFamily)
-      .fontSize(11.5)
-      .fontWeight(600)
-      .fontFeature('"tnum" on')
-      .fontColor(warn ? $r('app.color.warning') : $r('sys.color.font_secondary'))
-      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-      .borderRadius(9)
-      .backgroundColor(warn ? $r('app.color.warning_soft') : this.appStyle.palette.surfaceBlock)
-  }
-
-  @Builder
-  ModuleCard(item: MitmModuleViewItem) {
-    Column() {
-      Column({ space: 10 }) {
-        Row({ space: 12 }) {
-          Stack() {
-            Text(mitmModuleFormatShort(item.format))
-              .fontFamily('monospace')
-              .fontSize(12)
-              .fontWeight(700)
-              .fontColor(item.enabled ? this.appStyle.palette.brand : $r('sys.color.font_secondary'))
-          }
-          .width(40)
-          .height(40)
-          .borderRadius(12)
-          .backgroundColor(item.enabled ?
-            this.appStyle.palette.brandSoft : this.appStyle.palette.tileBackground)
-          .animation(this.reduceMotion ? { duration: 0 } : { curve: SETTLE_SPRING })
-
-          Column({ space: 2 }) {
-            Row({ space: 6 }) {
-              Text(item.name)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(16)
-                .lineHeight(22)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_primary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .flexShrink(1)
-              if (item.isManaged) {
-                Text($r('app.string.mitm_badge_managed'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(10.5)
-                  .fontWeight(600)
-                  .fontColor(this.appStyle.palette.brand)
-                  .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
-                  .borderRadius(8)
-                  .backgroundColor(this.appStyle.palette.brandSoft)
-                  .flexShrink(0)
-              }
-            }
-            .width('100%')
-
-            Text(item.lastUpdated > 0 ?
-              formatUpdatedAgo(item.lastUpdated * 1000, Date.now()) :
-              (item.isRemote ? $r('app.string.mitm_source_remote') : $r('app.string.mitm_source_local')))
-              .fontFamily(this.appStyle.fontFamily)
-              .fontSize(12.5)
-              .fontColor($r('sys.color.font_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-
-          Stack({ alignContent: Alignment.Center }) {
-            if (this.busyName === item.name) {
-              LoadingProgress().width(20).height(20).color(this.appStyle.palette.brand)
-            } else {
-              Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-                .selectedColor(this.appStyle.palette.brand)
-                .onChange((val: boolean): void => {
-                  if (val !== item.enabled) {
-                    this.toggleModule(item, val);
-                  }
-                })
-            }
-          }
-          .width(46)
-          .height(30)
-
-          ExpandChevron({ expanded: this.expandedNames.includes(item.name), reduceMotion: this.reduceMotion })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-
-        if (item.mitmHostnames > 0 || item.rewrites > 0 || item.mapLocals > 0 || item.scripts > 0 ||
-          item.rules > 0 || item.warnings.length > 0) {
-          Flex({ wrap: FlexWrap.Wrap, space: { main: { value: 6, unit: 1 }, cross: { value: 6, unit: 1 } } }) {
-            if (item.mitmHostnames > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_hosts', item.mitmHostnames))
-            }
-            if (item.rewrites > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_rewrites', item.rewrites))
-            }
-            if (item.mapLocals > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_maplocal', item.mapLocals))
-            }
-            if (item.scripts > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_scripts', item.scripts))
-            }
-            if (item.rules > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_rules', item.rules))
-            }
-            if (item.warnings.length > 0) {
-              this.CapabilityChip($r('app.string.mitm_cap_warnings', item.warnings.length), true)
-            }
-          }
-          .width('100%')
-        }
-      }
-      .width('100%')
-      .padding({ left: 16, right: 14, top: 13, bottom: 13 })
-      .onClick((): void => this.toggleExpand(item.name))
-      .gesture(LongPressGesture({ repeat: false }).onAction((): void => {
-        this.actionTarget = item;
-        this.actionShown = true;
-      }))
-
-      InlineExpand({ expanded: this.expandedNames.includes(item.name), reduceMotion: this.reduceMotion }) {
-        Column({ space: 10 }) {
-          Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-          Column({ space: 8 }) {
-            if (item.source !== '') {
-              Text(item.source)
-                .fontFamily('monospace')
-                .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
-                .wordBreak(WordBreak.BREAK_ALL)
-                .onClick((): void => { this.copyText(item.source); })
-            }
-            if (item.sha256 !== null && item.sha256 !== '') {
-              Text(`SHA-256: ${item.sha256.slice(0, 16)}…`)
-                .fontFamily('monospace')
-                .fontSize(11.5)
-                .fontColor($r('sys.color.font_tertiary'))
-                .onClick((): void => { this.copyText(item.sha256 ?? ''); })
-            }
-            if (item.warnings.length > 0) {
-              Column({ space: 6 }) {
-                ForEach(item.warnings, (w: MitmModuleWarning, idx: number): void => {
-                  Row({ space: 6 }) {
-                    SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_triangle'), iconSize: 14,
-                      iconColor: $r('app.color.warning') })
-                    Text(w.section ? `[${w.section}] ${w.message}` : w.message)
-                      .fontFamily(this.appStyle.fontFamily)
-                      .fontSize(12)
-                      .lineHeight(17)
-                      .fontColor($r('app.color.warning'))
-                      .layoutWeight(1)
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Top)
-                }, (w: MitmModuleWarning, idx: number): string => `${idx}:${w.message}`)
-              }
-              .width('100%')
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor($r('app.color.warning_soft'))
-            }
-
-            Row({ space: 8 }) {
-              if (item.isRemote && this.conn.coreReady) {
-                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-                  Text($r('app.string.mitm_module_refresh_one'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(13)
-                    .fontWeight(600)
-                    .fontColor(this.appStyle.palette.brand)
-                }
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .backgroundColor(this.appStyle.palette.brandSoft)
-                .enabled(this.busyName === '')
-                .onClick((): void => { this.refreshOne(item); })
-              }
-              if (item.isManaged && item.managedDef !== undefined) {
-                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-                  Text($r('app.string.action_edit'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(13)
-                    .fontWeight(500)
-                    .fontColor($r('sys.color.font_primary'))
-                }
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .onClick((): void => {
-                  this.editingModule = item.managedDef;
-                  this.importedLocalPath = '';
-                  this.importedLocalName = '';
-                  this.editorIssue = '';
-                  this.editorShown = true;
-                })
-                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-                  Text($r('app.string.action_delete'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(13)
-                    .fontWeight(500)
-                    .fontColor($r('app.color.status_error'))
-                }
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .backgroundColor($r('app.color.error_soft'))
-                .onClick((): void => { this.deleteManagedModule(item.name); })
-              }
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding({ left: 16, right: 16, top: 2, bottom: 14 })
-        }
-        .width('100%')
-      }
-    }
-    .width('100%')
-    .borderRadius(CARD_RADIUS)
-    .clip(true)
-    .backgroundColor(this.appStyle.palette.cardBackground)
   }
 
   @Builder
@@ -928,6 +988,7 @@ export struct MitmModulesPage {
         if (this.searchShown || this.query !== '') {
           this.searchShown = false;
           this.query = '';
+          this.syncItems();
           return true;
         }
         return false;
@@ -941,7 +1002,7 @@ export struct MitmModulesPage {
       }
     }) {
       Stack() {
-        if (this.items.length === 0 || this.pageLoad.holding) {
+        if (this.visibleItems.length === 0 || this.pageLoad.holding) {
           IllustratedEmpty({
             kind: this.emptyKind(),
             motion: !this.reduceMotion && this.foreground,
@@ -954,8 +1015,31 @@ export struct MitmModulesPage {
         } else {
           Scroll() {
             Column({ space: 10 }) {
-              ForEach(this.items, (item: MitmModuleViewItem): void => {
-                this.ModuleCard(item)
+              ForEach(this.visibleItems, (item: MitmModuleViewItem): void => {
+                MitmModuleCard({
+                  item: item,
+                  busy: this.busyName === item.name,
+                  anyBusy: this.busyName !== '',
+                  expanded: this.expandedNames.includes(item.name),
+                  coreReady: this.conn.coreReady,
+                  reduceMotion: this.reduceMotion,
+                  onToggleExpand: (): void => this.toggleExpand(item.name),
+                  onLongPress: (): void => {
+                    this.actionTarget = item;
+                    this.actionShown = true;
+                  },
+                  onToggle: (val: boolean): void => { this.toggleModule(item, val); },
+                  onCopy: (text: string): void => { this.copyText(text); },
+                  onRefresh: (): void => { this.refreshOne(item); },
+                  onEdit: (): void => {
+                    this.editingModule = item.managedDef;
+                    this.importedLocalPath = '';
+                    this.importedLocalName = '';
+                    this.editorIssue = '';
+                    this.editorShown = true;
+                  },
+                  onDelete: (): void => { this.deleteManagedModule(item.name); }
+                })
               }, (item: MitmModuleViewItem): string => item.name)
             }
             .width('100%')
@@ -991,5 +1075,3 @@ export struct MitmModulesPage {
     }
   }
 }
-
-export { SecondaryButton };

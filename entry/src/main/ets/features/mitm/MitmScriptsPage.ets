@@ -38,25 +38,269 @@ const SCRIPT_KIND_FILTERS: string[] = ['', 'http-request', 'http-response', 'cro
 const SCRIPT_TYPES: string[] = ['http-request', 'http-response', 'cron', 'event'];
 const LIFECYCLE_EVENTS: string[] = ['startup', 'config-reloaded', 'network-changed'];
 
-interface MitmScriptViewItem {
-  name: string;
-  kind: string;
-  source: string;
-  module: string | null;
-  enabled: boolean;
-  runCount: number;
-  errorCount: number;
-  lastRunMs: number | null;
-  lastDurationMs: number | null;
-  lastError: string | null;
-  recentLogs: MitmScriptConsoleEntry[];
-  isManaged: boolean;
-  managedDef?: MitmManagedScript;
+/** 按脚本名复用的视图模型：执行次数、日志与开关变化时原地刷新卡片。 */
+@ObservedV2
+class MitmScriptViewItem {
+  readonly name: string;
+  @Trace kind: string = '';
+  @Trace source: string = '';
+  @Trace module: string | null = null;
+  @Trace enabled: boolean = false;
+  @Trace runCount: number = 0;
+  @Trace errorCount: number = 0;
+  @Trace lastRunMs: number | null = null;
+  @Trace lastDurationMs: number | null = null;
+  @Trace lastError: string | null = null;
+  @Trace recentLogs: MitmScriptConsoleEntry[] = [];
+  @Trace isManaged: boolean = false;
+  @Trace managedDef: MitmManagedScript | undefined = undefined;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }
 
-interface MitmStoreEntry {
-  key: string;
-  val: string;
+/** 按键名复用的 `$persistentStore` 条目：编辑保存后值文本原地刷新。 */
+@ObservedV2
+class MitmStoreEntry {
+  readonly key: string;
+  @Trace val: string;
+
+  constructor(key: string, val: string) {
+    this.key = key;
+    this.val = val;
+  }
+}
+
+@ComponentV2
+struct MitmStoreRow {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require entry: MitmStoreEntry;
+  @Param showDivider: boolean = false;
+  @Event onTap: () => void = (): void => {};
+
+  build() {
+    Column() {
+      if (this.showDivider) {
+        Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
+      }
+      Row({ space: 12 }) {
+        Column({ space: 3 }) {
+          Text(this.entry.key)
+            .fontFamily('monospace')
+            .fontSize(14.5)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.entry.val)
+            .fontFamily('monospace')
+            .fontSize(12.5)
+            .fontColor($r('sys.color.font_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16,
+          iconColor: $r('sys.color.font_tertiary') })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 14, top: 12, bottom: 12 })
+      .onClick((): void => this.onTap())
+    }
+    .width('100%')
+  }
+}
+
+@ComponentV2
+struct MitmScriptCard {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require item: MitmScriptViewItem;
+  @Param running: boolean = false;
+  @Param anyRunning: boolean = false;
+  @Param expanded: boolean = false;
+  @Param coreReady: boolean = false;
+  @Param reduceMotion: boolean = true;
+  @Event onToggleExpand: () => void = (): void => {};
+  @Event onToggle: (val: boolean) => void = (_val: boolean): void => {};
+  @Event onRunNow: () => void = (): void => {};
+  @Event onCopyLogs: (text: string) => void = (_text: string): void => {};
+  @Event onEdit: () => void = (): void => {};
+  @Event onDelete: () => void = (): void => {};
+
+  build() {
+    Column() {
+      Column({ space: 6 }) {
+        Row({ space: 10 }) {
+          Text(mitmScriptKindShort(this.item.kind))
+            .fontFamily('monospace')
+            .fontSize(10.5)
+            .fontWeight(700)
+            .fontColor(mitmScriptKindBadge(this.item.kind, this.appStyle.palette).ink)
+            .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+            .borderRadius(7)
+            .backgroundColor(mitmScriptKindBadge(this.item.kind, this.appStyle.palette).tint)
+            .flexShrink(0)
+
+          Column({ space: 2 }) {
+            Row({ space: 6 }) {
+              Text(this.item.name)
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(15.5)
+                .lineHeight(21)
+                .fontWeight(600)
+                .fontColor($r('sys.color.font_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+              if (this.item.module !== null && this.item.module !== '') {
+                Text(this.item.module)
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(10.5)
+                  .fontWeight(600)
+                  .fontColor($r('sys.color.font_secondary'))
+                  .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
+                  .borderRadius(8)
+                  .backgroundColor(this.appStyle.palette.surfaceBlock)
+                  .flexShrink(0)
+              }
+            }
+            .width('100%')
+
+            Row({ space: 8 }) {
+              Text($r('app.string.mitm_script_runs', this.item.runCount))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12)
+                .fontFeature('"tnum" on')
+                .fontColor($r('sys.color.font_secondary'))
+              if (this.item.lastDurationMs !== null) {
+                Text(formatMillis(this.item.lastDurationMs))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(12)
+                  .fontFeature('"tnum" on')
+                  .fontColor($r('sys.color.font_tertiary'))
+              }
+              if (this.item.errorCount > 0) {
+                Text($r('app.string.mitm_script_errors', this.item.errorCount))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(12)
+                  .fontFeature('"tnum" on')
+                  .fontColor($r('app.color.status_error'))
+              }
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          if ((this.item.kind === 'cron' || this.item.kind === 'event') && this.coreReady) {
+            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+              if (this.running) {
+                LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
+              } else {
+                SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: 14, iconColor: this.appStyle.palette.brand })
+              }
+            }
+            .width(32)
+            .height(32)
+            .padding(0)
+            .backgroundColor(this.appStyle.palette.brandSoft)
+            .enabled(!this.anyRunning)
+            .onClick((): void => this.onRunNow())
+          }
+
+          Toggle({ type: ToggleType.Switch, isOn: this.item.enabled })
+            .selectedColor(this.appStyle.palette.brand)
+            .onChange((val: boolean): void => {
+              if (val !== this.item.enabled) {
+                this.onToggle(val);
+              }
+            })
+
+          ExpandChevron({ expanded: this.expanded, reduceMotion: this.reduceMotion })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+      .onClick((): void => this.onToggleExpand())
+
+      InlineExpand({ expanded: this.expanded, reduceMotion: this.reduceMotion }) {
+        Column({ space: 10 }) {
+          Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
+          Column({ space: 8 }) {
+            if (this.item.lastError !== null && this.item.lastError !== '') {
+              NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: this.item.lastError, error: true })
+            }
+            if (this.item.recentLogs.length > 0) {
+              Column({ space: 4 }) {
+                Repeat<MitmScriptConsoleEntry>(this.item.recentLogs)
+                  .each((ri: RepeatItem<MitmScriptConsoleEntry>): void => {
+                    Text(`${ri.item.timestamp_unix_ms ? `${formatCaptureClock(ri.item.timestamp_unix_ms)} ` : ''}${ri.item.message}`)
+                      .fontFamily('monospace')
+                      .fontSize(11.5)
+                      .lineHeight(17)
+                      .fontColor(ri.item.level === 'error' ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+                      .wordBreak(WordBreak.BREAK_ALL)
+                      .width('100%')
+                  })
+                  .key((entry: MitmScriptConsoleEntry, idx: number): string =>
+                    `${idx}:${entry.timestamp_unix_ms}:${entry.message}`)
+              }
+              .width('100%')
+              .padding(10)
+              .borderRadius(10)
+              .backgroundColor(this.appStyle.palette.surfaceBlock)
+              .onClick((): void => {
+                const allText = this.item.recentLogs.map<string>((e: MitmScriptConsoleEntry): string => e.message).join('\n');
+                this.onCopyLogs(allText);
+              })
+            } else {
+              Text($r('app.string.mitm_script_no_logs'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(12.5)
+                .fontColor($r('sys.color.font_tertiary'))
+            }
+
+            if (this.item.isManaged && this.item.managedDef !== undefined) {
+              Row({ space: 8 }) {
+                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Text($r('app.string.action_edit'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontWeight(500)
+                    .fontColor($r('sys.color.font_primary'))
+                }
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .onClick((): void => this.onEdit())
+                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+                  Text($r('app.string.action_delete'))
+                    .fontFamily(this.appStyle.fontFamily)
+                    .fontSize(13)
+                    .fontWeight(500)
+                    .fontColor($r('app.color.status_error'))
+                }
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .backgroundColor($r('app.color.error_soft'))
+                .onClick((): void => this.onDelete())
+              }
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 14, right: 14, top: 2, bottom: 14 })
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .borderRadius(CARD_RADIUS)
+    .clip(true)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+  }
 }
 
 @ComponentV2
@@ -472,7 +716,11 @@ export struct MitmScriptsPage {
   @Local private conn: Connection = connection;
   @Local private settings: MitmSettings = emptyMitmSettings();
   @Local private runtimeScripts: MitmScriptSummary[] = [];
-  @Local private storeEntries: MitmStoreEntry[] = [];
+  @Local private visibleScripts: MitmScriptViewItem[] = [];
+  @Local private visibleStore: MitmStoreEntry[] = [];
+  @Local private totalScripts: number = 0;
+  @Local private totalStore: number = 0;
+  @Local private firstStoreKey: string = '';
   @Local private pageLoad: PageLoad = new PageLoad();
   @Local private activeTab: number = 0;
   @Local private kindFilter: string = '';
@@ -490,6 +738,11 @@ export struct MitmScriptsPage {
   @Local private editingStore: MitmStoreEntry | undefined = undefined;
   @Local private storeIssue: ResourceStr = '';
 
+  // 按脚本名 / 键名持久复用同一份 @ObservedV2 对象，保证字段变化时原地刷新。
+  private readonly scriptPool: Map<string, MitmScriptViewItem> = new Map<string, MitmScriptViewItem>();
+  private readonly storePool: Map<string, MitmStoreEntry> = new Map<string, MitmStoreEntry>();
+  private rawStoreKeys: string[] = [];
+  private rawStoreMap: Record<string, string> = {};
   private shown: boolean = false;
   private generation: number = 0;
 
@@ -511,72 +764,119 @@ export struct MitmScriptsPage {
     }
   }
 
-  @Computed
-  get allScripts(): MitmScriptViewItem[] {
-    const map = new Map<string, MitmScriptViewItem>();
+  private sameLogs(a: MitmScriptConsoleEntry[], b: MitmScriptConsoleEntry[]): boolean {
+    if (a.length !== b.length) { return false; }
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].timestamp_unix_ms !== b[i].timestamp_unix_ms ||
+        a[i].level !== b[i].level || a[i].message !== b[i].message) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private obtainScript(name: string): MitmScriptViewItem {
+    let entry = this.scriptPool.get(name);
+    if (entry === undefined) {
+      entry = new MitmScriptViewItem(name);
+      this.scriptPool.set(name, entry);
+    }
+    return entry;
+  }
+
+  private syncScripts(): void {
+    const orderedNames: string[] = [];
+    const seen = new Set<string>();
+    const managedMap = new Map<string, MitmManagedScript>();
+    for (const m of this.settings.scripts) {
+      managedMap.set(m.name, m);
+    }
     for (const s of this.runtimeScripts) {
-      map.set(s.name, {
-        name: s.name,
-        kind: s.type,
-        source: s.source,
-        module: s.module,
-        enabled: s.enabled,
-        runCount: s.run_count,
-        errorCount: s.error_count,
-        lastRunMs: s.last_run_at_unix_ms,
-        lastDurationMs: s.last_duration_ms,
-        lastError: s.last_error,
-        recentLogs: s.recent_logs,
-        isManaged: false
-      });
+      seen.add(s.name);
+      orderedNames.push(s.name);
+      const entry = this.obtainScript(s.name);
+      const managed = managedMap.get(s.name);
+      if (entry.kind !== s.type) { entry.kind = s.type; }
+      if (entry.source !== s.source) { entry.source = s.source; }
+      if (entry.module !== s.module) { entry.module = s.module; }
+      if (entry.enabled !== s.enabled) { entry.enabled = s.enabled; }
+      if (entry.runCount !== s.run_count) { entry.runCount = s.run_count; }
+      if (entry.errorCount !== s.error_count) { entry.errorCount = s.error_count; }
+      if (entry.lastRunMs !== s.last_run_at_unix_ms) { entry.lastRunMs = s.last_run_at_unix_ms; }
+      if (entry.lastDurationMs !== s.last_duration_ms) { entry.lastDurationMs = s.last_duration_ms; }
+      if (entry.lastError !== s.last_error) { entry.lastError = s.last_error; }
+      if (!this.sameLogs(entry.recentLogs, s.recent_logs)) { entry.recentLogs = s.recent_logs; }
+      if (entry.isManaged !== (managed !== undefined)) { entry.isManaged = managed !== undefined; }
+      entry.managedDef = managed;
     }
     for (const m of this.settings.scripts) {
-      const existing = map.get(m.name);
-      if (existing !== undefined) {
-        existing.isManaged = true;
-        existing.managedDef = m;
-      } else {
-        map.set(m.name, {
-          name: m.name,
-          kind: m.type,
-          source: m.scriptPath ?? 'inline',
-          module: null,
-          enabled: m.enabled,
-          runCount: 0,
-          errorCount: 0,
-          lastRunMs: null,
-          lastDurationMs: null,
-          lastError: null,
-          recentLogs: [],
-          isManaged: true,
-          managedDef: m
-        });
-      }
+      if (seen.has(m.name)) { continue; }
+      seen.add(m.name);
+      orderedNames.push(m.name);
+      const entry = this.obtainScript(m.name);
+      const src = m.scriptPath ?? 'inline';
+      if (entry.kind !== m.type) { entry.kind = m.type; }
+      if (entry.source !== src) { entry.source = src; }
+      if (entry.module !== null) { entry.module = null; }
+      if (entry.enabled !== m.enabled) { entry.enabled = m.enabled; }
+      if (entry.runCount !== 0) { entry.runCount = 0; }
+      if (entry.errorCount !== 0) { entry.errorCount = 0; }
+      if (entry.lastRunMs !== null) { entry.lastRunMs = null; }
+      if (entry.lastDurationMs !== null) { entry.lastDurationMs = null; }
+      if (entry.lastError !== null) { entry.lastError = null; }
+      if (entry.recentLogs.length > 0) { entry.recentLogs = []; }
+      if (!entry.isManaged) { entry.isManaged = true; }
+      entry.managedDef = m;
     }
-    return Array.from(map.values());
-  }
 
-  @Computed
-  get visibleScripts(): MitmScriptViewItem[] {
     const q = this.query.trim().toLowerCase();
-    return this.allScripts.filter((item: MitmScriptViewItem): boolean => {
-      if (this.kindFilter !== '' && item.kind !== this.kindFilter) { return false; }
+    const next: MitmScriptViewItem[] = [];
+    for (const name of orderedNames) {
+      const item = this.scriptPool.get(name);
+      if (item === undefined) { continue; }
+      if (this.kindFilter !== '' && item.kind !== this.kindFilter) { continue; }
       if (q !== '') {
         const hay = `${item.name} ${item.kind} ${item.module ?? ''} ${item.source}`.toLowerCase();
-        if (!hay.includes(q)) { return false; }
+        if (!hay.includes(q)) { continue; }
       }
-      return true;
-    });
+      next.push(item);
+    }
+    this.totalScripts = orderedNames.length;
+    const changed = next.length !== this.visibleScripts.length ||
+      next.some((item: MitmScriptViewItem, idx: number): boolean => item !== this.visibleScripts[idx]);
+    if (changed) {
+      this.visibleScripts = next;
+    }
   }
 
-  @Computed
-  get visibleStore(): MitmStoreEntry[] {
+  private syncStore(): void {
     const q = this.query.trim().toLowerCase();
-    if (q === '') {
-      return this.storeEntries;
+    const next: MitmStoreEntry[] = [];
+    for (const k of this.rawStoreKeys) {
+      const val = this.rawStoreMap[k] ?? '';
+      let entry = this.storePool.get(k);
+      if (entry === undefined) {
+        entry = new MitmStoreEntry(k, val);
+        this.storePool.set(k, entry);
+      } else if (entry.val !== val) {
+        entry.val = val;
+      }
+      if (q === '' || entry.key.toLowerCase().includes(q) || entry.val.toLowerCase().includes(q)) {
+        next.push(entry);
+      }
     }
-    return this.storeEntries.filter((entry: MitmStoreEntry): boolean =>
-      entry.key.toLowerCase().includes(q) || entry.val.toLowerCase().includes(q));
+    this.totalStore = this.rawStoreKeys.length;
+    this.firstStoreKey = next.length > 0 ? next[0].key : '';
+    const changed = next.length !== this.visibleStore.length ||
+      next.some((item: MitmStoreEntry, idx: number): boolean => item !== this.visibleStore[idx]);
+    if (changed) {
+      this.visibleStore = next;
+    }
+  }
+
+  private syncAll(): void {
+    this.syncScripts();
+    this.syncStore();
   }
 
   @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.configRevision')
@@ -593,26 +893,26 @@ export struct MitmScriptsPage {
     try {
       const nextSettings = await readMitmSettings(filesDir).catch((): MitmSettings => this.settings);
       let nextScripts: MitmScriptSummary[] = [];
-      let nextStore: MitmStoreEntry[] = [];
+      let nextStoreKeys: string[] = [];
+      let nextStoreMap: Record<string, string> = {};
       if (online) {
         await Promise.all([
           fetchMitmScripts(filesDir).then((res: MitmScriptSummary[]): void => { nextScripts = res; }).catch((): void => {}),
           fetchMitmScriptStore(filesDir).then((res: MitmScriptStoreList): void => {
-            const list: MitmStoreEntry[] = [];
-            for (const k of Object.keys(res.entries)) {
-              list.push({ key: k, val: res.entries[k] });
-            }
-            nextStore = list;
+            nextStoreKeys = Object.keys(res.entries);
+            nextStoreMap = res.entries;
           }).catch((): void => {})
         ]);
       }
       if (gen !== this.generation) { return; }
       this.settings = nextSettings;
       this.runtimeScripts = nextScripts;
-      this.storeEntries = nextStore;
+      this.rawStoreKeys = nextStoreKeys;
+      this.rawStoreMap = nextStoreMap;
+      this.syncAll();
     } finally {
       if (gen === this.generation) {
-        this.pageLoad.end(this.allScripts.length > 0 || this.storeEntries.length > 0,
+        this.pageLoad.end(this.totalScripts > 0 || this.totalStore > 0,
           !this.reduceMotion && this.foreground);
       }
     }
@@ -620,6 +920,8 @@ export struct MitmScriptsPage {
 
   private async toggleScriptItem(item: MitmScriptViewItem, nextOn: boolean): Promise<void> {
     const filesDir = this.context().filesDir;
+    const prev = item.enabled;
+    item.enabled = nextOn;
     try {
       if (this.conn.coreReady && this.runtimeScripts.some((s: MitmScriptSummary): boolean => s.name === item.name)) {
         await toggleMitmScript(filesDir, item.name, nextOn);
@@ -632,6 +934,7 @@ export struct MitmScriptsPage {
       }
       await this.refresh();
     } catch (error) {
+      item.enabled = prev;
       this.toast(mitmErrorText((error as Error).message));
     }
   }
@@ -665,6 +968,7 @@ export struct MitmScriptsPage {
         s.name === (oldName !== '' ? oldName : script.name));
       if (idx >= 0) { draft.scripts[idx] = script; } else { draft.scripts.push(script); }
       this.settings = await saveMitmSettings(this.context(), this.settings.revision, draft);
+      this.syncScripts();
       this.scriptEditorShown = false;
       this.toast($r('app.string.mitm_saved'));
       await this.refresh();
@@ -682,6 +986,7 @@ export struct MitmScriptsPage {
       const draft = cloneMitmSettings(this.settings);
       draft.scripts = draft.scripts.filter((s: MitmManagedScript): boolean => s.name !== name);
       this.settings = await saveMitmSettings(this.context(), this.settings.revision, draft);
+      this.syncScripts();
       this.toast($r('app.string.mitm_deleted'));
       await this.refresh();
     } catch (error) {
@@ -697,6 +1002,8 @@ export struct MitmScriptsPage {
     this.storeIssue = '';
     try {
       await putMitmScriptStoreValue(this.context().filesDir, key, val);
+      const cached = this.storePool.get(key);
+      if (cached !== undefined) { cached.val = val; }
       this.storeEditorShown = false;
       this.toast($r('app.string.mitm_saved'));
       await this.refresh();
@@ -766,8 +1073,15 @@ export struct MitmScriptsPage {
       trailingGap: HEADER_GAP,
       motionEnabled: !this.reduceMotion,
       onOpen: (): void => { this.searchShown = true; },
-      onClose: (): void => { this.searchShown = false; this.query = ''; },
-      onQuery: (q: string): void => { this.query = q; }
+      onClose: (): void => {
+        this.searchShown = false;
+        this.query = '';
+        this.syncAll();
+      },
+      onQuery: (q: string): void => {
+        this.query = q;
+        this.syncAll();
+      }
     })
   }
 
@@ -817,7 +1131,10 @@ export struct MitmScriptsPage {
                 tone: 'brand',
                 mono: false,
                 motion: !this.reduceMotion,
-                onTap: (): void => { this.kindFilter = k; }
+                onTap: (): void => {
+                  this.kindFilter = k;
+                  this.syncScripts();
+                }
               })
             }
           }, (k: string): string => `sk-${k || 'all'}`)
@@ -831,181 +1148,6 @@ export struct MitmScriptsPage {
     }
     .width('100%')
     .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 4, bottom: 8 })
-  }
-
-  @Builder
-  ScriptCard(item: MitmScriptViewItem) {
-    Column() {
-      Column({ space: 6 }) {
-        Row({ space: 10 }) {
-          Text(mitmScriptKindShort(item.kind))
-            .fontFamily('monospace')
-            .fontSize(10.5)
-            .fontWeight(700)
-            .fontColor(mitmScriptKindBadge(item.kind, this.appStyle.palette).ink)
-            .padding({ left: 6, right: 6, top: 3, bottom: 3 })
-            .borderRadius(7)
-            .backgroundColor(mitmScriptKindBadge(item.kind, this.appStyle.palette).tint)
-            .flexShrink(0)
-
-          Column({ space: 2 }) {
-            Row({ space: 6 }) {
-              Text(item.name)
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(15.5)
-                .lineHeight(21)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_primary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .flexShrink(1)
-              if (item.module !== null && item.module !== '') {
-                Text(item.module)
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(10.5)
-                  .fontWeight(600)
-                  .fontColor($r('sys.color.font_secondary'))
-                  .padding({ left: 6, right: 6, top: 1.5, bottom: 1.5 })
-                  .borderRadius(8)
-                  .backgroundColor(this.appStyle.palette.surfaceBlock)
-                  .flexShrink(0)
-              }
-            }
-            .width('100%')
-
-            Row({ space: 8 }) {
-              Text($r('app.string.mitm_script_runs', item.runCount))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12)
-                .fontFeature('"tnum" on')
-                .fontColor($r('sys.color.font_secondary'))
-              if (item.lastDurationMs !== null) {
-                Text(formatMillis(item.lastDurationMs))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(12)
-                  .fontFeature('"tnum" on')
-                  .fontColor($r('sys.color.font_tertiary'))
-              }
-              if (item.errorCount > 0) {
-                Text($r('app.string.mitm_script_errors', item.errorCount))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(12)
-                  .fontFeature('"tnum" on')
-                  .fontColor($r('app.color.status_error'))
-              }
-            }
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-
-          if ((item.kind === 'cron' || item.kind === 'event') && this.conn.coreReady) {
-            Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-              if (this.runningScript === item.name) {
-                LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
-              } else {
-                SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: 14, iconColor: this.appStyle.palette.brand })
-              }
-            }
-            .width(32)
-            .height(32)
-            .padding(0)
-            .backgroundColor(this.appStyle.palette.brandSoft)
-            .enabled(this.runningScript === '')
-            .onClick((): void => { this.runNow(item); })
-          }
-
-          Toggle({ type: ToggleType.Switch, isOn: item.enabled })
-            .selectedColor(this.appStyle.palette.brand)
-            .onChange((val: boolean): void => {
-              if (val !== item.enabled) {
-                this.toggleScriptItem(item, val);
-              }
-            })
-
-          ExpandChevron({ expanded: this.expandedScripts.includes(item.name), reduceMotion: this.reduceMotion })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-      }
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-      .onClick((): void => this.toggleExpand(item.name))
-
-      InlineExpand({ expanded: this.expandedScripts.includes(item.name), reduceMotion: this.reduceMotion }) {
-        Column({ space: 10 }) {
-          Divider().color(this.appStyle.palette.divider).margin({ left: 14, right: 14 })
-          Column({ space: 8 }) {
-            if (item.lastError !== null && item.lastError !== '') {
-              NoteCard({ icon: $r('sys.symbol.exclamationmark_circle'), text: item.lastError, error: true })
-            }
-            if (item.recentLogs.length > 0) {
-              Column({ space: 4 }) {
-                ForEach(item.recentLogs, (entry: MitmScriptConsoleEntry, idx: number): void => {
-                  Text(`${entry.timestamp_unix_ms ? `${formatCaptureClock(entry.timestamp_unix_ms)} ` : ''}${entry.message}`)
-                    .fontFamily('monospace')
-                    .fontSize(11.5)
-                    .lineHeight(17)
-                    .fontColor(entry.level === 'error' ? $r('app.color.status_error') : $r('sys.color.font_primary'))
-                    .wordBreak(WordBreak.BREAK_ALL)
-                    .width('100%')
-                }, (entry: MitmScriptConsoleEntry, idx: number): string => `${idx}:${entry.message}`)
-              }
-              .width('100%')
-              .padding(10)
-              .borderRadius(10)
-              .backgroundColor(this.appStyle.palette.surfaceBlock)
-              .onClick((): void => {
-                const allText = item.recentLogs.map<string>((e: MitmScriptConsoleEntry): string => e.message).join('\n');
-                this.copyText(allText);
-              })
-            } else {
-              Text($r('app.string.mitm_script_no_logs'))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(12.5)
-                .fontColor($r('sys.color.font_tertiary'))
-            }
-
-            if (item.isManaged && item.managedDef !== undefined) {
-              Row({ space: 8 }) {
-                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-                  Text($r('app.string.action_edit'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(13)
-                    .fontWeight(500)
-                    .fontColor($r('sys.color.font_primary'))
-                }
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .onClick((): void => {
-                  this.editingScript = item.managedDef;
-                  this.scriptIssue = '';
-                  this.scriptEditorShown = true;
-                })
-                Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-                  Text($r('app.string.action_delete'))
-                    .fontFamily(this.appStyle.fontFamily)
-                    .fontSize(13)
-                    .fontWeight(500)
-                    .fontColor($r('app.color.status_error'))
-                }
-                .height(32)
-                .padding({ left: 12, right: 12 })
-                .backgroundColor($r('app.color.error_soft'))
-                .onClick((): void => { this.deleteManagedScript(item.name); })
-              }
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding({ left: 14, right: 14, top: 2, bottom: 14 })
-        }
-        .width('100%')
-      }
-    }
-    .width('100%')
-    .borderRadius(CARD_RADIUS)
-    .clip(true)
-    .backgroundColor(this.appStyle.palette.cardBackground)
   }
 
   @Builder
@@ -1035,7 +1177,7 @@ export struct MitmScriptsPage {
 
   @Builder
   ScriptsEmptyActions() {
-    if (this.allScripts.length === 0 && !this.pageLoad.holding) {
+    if (this.totalScripts === 0 && !this.pageLoad.holding) {
       EmptyAction({
         icon: $r('sys.symbol.plus'),
         label: $r('app.string.mitm_script_add_title'),
@@ -1052,7 +1194,7 @@ export struct MitmScriptsPage {
 
   @Builder
   StoreEmptyActions() {
-    if (this.conn.coreReady && this.storeEntries.length === 0) {
+    if (this.conn.coreReady && this.totalStore === 0) {
       EmptyAction({
         icon: $r('sys.symbol.plus'),
         label: $r('app.string.mitm_store_add_title'),
@@ -1080,6 +1222,7 @@ export struct MitmScriptsPage {
         if (this.searchShown || this.query !== '') {
           this.searchShown = false;
           this.query = '';
+          this.syncAll();
           return true;
         }
         return false;
@@ -1097,11 +1240,11 @@ export struct MitmScriptsPage {
           if (this.activeTab === 0) {
             if (this.visibleScripts.length === 0 || this.pageLoad.holding) {
               IllustratedEmpty({
-                kind: this.emptyKind(this.allScripts.length > 0),
+                kind: this.emptyKind(this.totalScripts > 0),
                 motion: !this.reduceMotion && this.foreground,
-                heading: this.allScripts.length > 0 ? $r('app.string.diagnostics_no_matches') :
+                heading: this.totalScripts > 0 ? $r('app.string.diagnostics_no_matches') :
                   $r('app.string.mitm_scripts_empty_title'),
-                hint: this.allScripts.length > 0 ? $r('app.string.diagnostics_adjust_filters') :
+                hint: this.totalScripts > 0 ? $r('app.string.diagnostics_adjust_filters') :
                   $r('app.string.mitm_scripts_empty_hint'),
                 actions: (): void => this.ScriptsEmptyActions()
               })
@@ -1109,7 +1252,24 @@ export struct MitmScriptsPage {
               Scroll() {
                 Column({ space: 10 }) {
                   ForEach(this.visibleScripts, (item: MitmScriptViewItem): void => {
-                    this.ScriptCard(item)
+                    MitmScriptCard({
+                      item: item,
+                      running: this.runningScript === item.name,
+                      anyRunning: this.runningScript !== '',
+                      expanded: this.expandedScripts.includes(item.name),
+                      coreReady: this.conn.coreReady,
+                      reduceMotion: this.reduceMotion,
+                      onToggleExpand: (): void => this.toggleExpand(item.name),
+                      onToggle: (val: boolean): void => { this.toggleScriptItem(item, val); },
+                      onRunNow: (): void => { this.runNow(item); },
+                      onCopyLogs: (text: string): void => { this.copyText(text); },
+                      onEdit: (): void => {
+                        this.editingScript = item.managedDef;
+                        this.scriptIssue = '';
+                        this.scriptEditorShown = true;
+                      },
+                      onDelete: (): void => { this.deleteManagedScript(item.name); }
+                    })
                   }, (item: MitmScriptViewItem): string => item.name)
                 }
                 .width('100%')
@@ -1125,9 +1285,9 @@ export struct MitmScriptsPage {
           } else {
             if (this.visibleStore.length === 0) {
               IllustratedEmpty({
-                kind: this.emptyKind(this.storeEntries.length > 0),
+                kind: this.emptyKind(this.totalStore > 0),
                 motion: !this.reduceMotion && this.foreground,
-                heading: this.storeEntries.length > 0 ? $r('app.string.diagnostics_no_matches') :
+                heading: this.totalStore > 0 ? $r('app.string.diagnostics_no_matches') :
                   $r('app.string.mitm_store_empty_title'),
                 hint: !this.conn.coreReady ? $r('app.string.diagnostics_connect_hint') :
                   $r('app.string.mitm_store_empty_hint'),
@@ -1136,37 +1296,15 @@ export struct MitmScriptsPage {
             } else {
               Scroll() {
                 Column() {
-                  ForEach(this.visibleStore, (entry: MitmStoreEntry, idx: number): void => {
-                    if (idx > 0) {
-                      Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
-                    }
-                    Row({ space: 12 }) {
-                      Column({ space: 3 }) {
-                        Text(entry.key)
-                          .fontFamily('monospace')
-                          .fontSize(14.5)
-                          .fontWeight(600)
-                          .fontColor($r('sys.color.font_primary'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(entry.val)
-                          .fontFamily('monospace')
-                          .fontSize(12.5)
-                          .fontColor($r('sys.color.font_secondary'))
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  ForEach(this.visibleStore, (entry: MitmStoreEntry): void => {
+                    MitmStoreRow({
+                      entry: entry,
+                      showDivider: entry.key !== this.firstStoreKey,
+                      onTap: (): void => {
+                        this.editingStore = entry;
+                        this.storeIssue = '';
+                        this.storeEditorShown = true;
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
-                      SymbolIcon({ symbol: $r('sys.symbol.chevron_right'), iconSize: 16,
-                        iconColor: $r('sys.color.font_tertiary') })
-                    }
-                    .width('100%')
-                    .padding({ left: 16, right: 14, top: 12, bottom: 12 })
-                    .onClick((): void => {
-                      this.editingStore = entry;
-                      this.storeIssue = '';
-                      this.storeEditorShown = true;
                     })
                   }, (entry: MitmStoreEntry): string => entry.key)
                 }
