@@ -46,3 +46,54 @@ export async function call(filesDir: string, method: http.RequestMethod, path: s
     request.destroy();
   }
 }
+
+export interface ControllerRawResponse {
+  data: ArrayBuffer;
+  headers: Record<string, string>;
+}
+
+/** 请求 controller 返回原始二进制数据（例如 DER 证书或抓包正文），避免字符串解码损坏字节。 */
+export async function callRaw(filesDir: string, method: http.RequestMethod, path: string, body?: string,
+  timeoutMs: number = TIMEOUT_MS, maxLimit?: number): Promise<ControllerRawResponse> {
+  const runtime = await readRuntime(filesDir);
+  if (runtime === undefined) {
+    throw new Error('core is not running');
+  }
+  const request = http.createHttp();
+  try {
+    const header: Record<string, string> = {
+      'Authorization': `Bearer ${runtime.secret}`
+    };
+    if (body !== undefined) {
+      header['Content-Type'] = 'application/json';
+    }
+    const options: http.HttpRequestOptions = {
+      method: method,
+      header: header,
+      connectTimeout: TIMEOUT_MS,
+      readTimeout: timeoutMs,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER
+    };
+    if (body !== undefined) {
+      options.extraData = body;
+    }
+    if (maxLimit !== undefined) {
+      options.maxLimit = maxLimit;
+    }
+    const response = await request.request(`http://${CONTROLLER_ADDRESS}${path}`, options);
+    if (response.responseCode < 200 || response.responseCode >= 300) {
+      throw new Error(`controller ${path}: HTTP ${response.responseCode}`);
+    }
+    const headers: Record<string, string> = {};
+    if (response.header !== undefined && typeof response.header === 'object') {
+      const rawHeaders = response.header as Record<string, Object>;
+      for (const key of Object.keys(rawHeaders)) {
+        headers[key.toLowerCase()] = `${rawHeaders[key]}`;
+      }
+    }
+    const data = response.result instanceof ArrayBuffer ? response.result : new ArrayBuffer(0);
+    return { data: data, headers: headers };
+  } finally {
+    request.destroy();
+  }
+}

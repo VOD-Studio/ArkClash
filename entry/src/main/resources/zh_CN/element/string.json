@@ -8248,7 +8248,6 @@
       "name": "about_oss_components",
       "value": "开源组件"
     },
-
     {
       "name": "about_disclaimer",
       "value": "免责声明"
@@ -8756,6 +8755,998 @@
     {
       "name": "page_loading_slow",
       "value": "仍在读取，内核响应较慢"
+    },
+    {
+      "name": "mitm_title",
+      "value": "MITM"
+    },
+    {
+      "name": "mitm_hero_title",
+      "value": "HTTPS 解密"
+    },
+    {
+      "name": "mitm_captures_short",
+      "value": "抓包"
+    },
+    {
+      "name": "mitm_captures_title",
+      "value": "抓包记录"
+    },
+    {
+      "name": "mitm_captures_search",
+      "value": "搜索主机、路径或状态码"
+    },
+    {
+      "name": "mitm_tools_recording",
+      "value": "录制中 · %d 条"
+    },
+    {
+      "name": "mitm_state_running",
+      "value": "运行中"
+    },
+    {
+      "name": "mitm_state_http_only",
+      "value": "仅明文 HTTP"
+    },
+    {
+      "name": "mitm_state_off",
+      "value": "未启用"
+    },
+    {
+      "name": "mitm_state_on",
+      "value": "已开启"
+    },
+    {
+      "name": "mitm_state_offline",
+      "value": "内核未运行"
+    },
+    {
+      "name": "mitm_state_pending_core",
+      "value": "待启动生效"
+    },
+    {
+      "name": "mitm_state_ready",
+      "value": "已配置"
+    },
+    {
+      "name": "mitm_sub_managed_active",
+      "value": "托管覆写已生效"
+    },
+    {
+      "name": "mitm_sub_profile_active",
+      "value": "当前由配置文件启用"
+    },
+    {
+      "name": "mitm_sub_inactive",
+      "value": "开启即可管理解密域名、抓包与重写"
+    },
+    {
+      "name": "mitm_sub_offline",
+      "value": "连接或启动内核后查看运行状态"
+    },
+    {
+      "name": "mitm_sub_pending_core",
+      "value": "已保存，内核就绪后自动应用"
+    },
+    {
+      "name": "mitm_metric_captures",
+      "value": "抓包"
+    },
+    {
+      "name": "mitm_metric_rewrites",
+      "value": "重写命中"
+    },
+    {
+      "name": "mitm_metric_extensions",
+      "value": "模块 · 脚本"
+    },
+    {
+      "name": "mitm_metric_status",
+      "value": "状态"
+    },
+    {
+      "name": "mitm_metric_duration",
+      "value": "耗时"
+    },
+    {
+      "name": "mitm_metric_size",
+      "value": "响应体积"
+    },
+    {
+      "name": "mitm_recording",
+      "value": "录制中"
+    },
+    {
+      "name": "mitm_paused",
+      "value": "已暂停"
+    },
+    {
+      "name": "mitm_rules_count_short",
+      "value": "%d 条规则"
+    },
+    {
+      "name": "mitm_mod_script_short",
+      "value": "扩展运行时"
+    },
+    {
+      "name": "mitm_section_security",
+      "value": "证书与安全"
+    },
+    {
+      "name": "mitm_section_capture",
+      "value": "抓包与调试"
+    },
+    {
+      "name": "mitm_section_extensions",
+      "value": "规则与扩展"
+    },
+    {
+      "name": "mitm_section_config",
+      "value": "托管参数"
+    },
+    {
+      "name": "mitm_section_config_footer",
+      "value": "托管设置保存在 mitm-settings.json，热切换后保持生效；关闭顶部总开关时保留配置文件原有声明。"
+    },
+    {
+      "name": "mitm_section_transaction",
+      "value": "事务信息"
+    },
+    {
+      "name": "mitm_ca_title",
+      "value": "Root CA 证书"
+    },
+    {
+      "name": "mitm_ca_idle_hint",
+      "value": "启用 TLS 解密后自动生成沙箱根证书"
+    },
+    {
+      "name": "mitm_ca_install_btn",
+      "value": "安装 / 导出"
+    },
+    {
+      "name": "mitm_ca_fingerprint_label",
+      "value": "SHA-256 证书指纹"
+    },
+    {
+      "name": "mitm_ca_cache_meta",
+      "value": "当前已缓存 %d 张域名叶子证书 · 私钥仅留本地沙箱"
+    },
+    {
+      "name": "mitm_ca_enable_first",
+      "value": "请先启用 MITM TLS 解密并保持内核运行，再导出根证书。"
+    },
+    {
+      "name": "mitm_ca_export_pem",
+      "value": "导出 PEM 证书（.crt）"
+    },
+    {
+      "name": "mitm_ca_export_pem_hint",
+      "value": "推荐格式，鸿蒙系统凭据安装直接识别"
+    },
+    {
+      "name": "mitm_ca_export_pem_short",
+      "value": "导出 .crt"
+    },
+    {
+      "name": "mitm_ca_export_der",
+      "value": "导出 DER 证书（.der）"
+    },
+    {
+      "name": "mitm_ca_export_der_hint",
+      "value": "二进制 ASN.1 编码，供调试工具使用"
+    },
+    {
+      "name": "mitm_ca_guide_short",
+      "value": "安装指引"
+    },
+    {
+      "name": "mitm_ca_guide_title",
+      "value": "鸿蒙系统信任安装步骤"
+    },
+    {
+      "name": "mitm_ca_step_1",
+      "value": "点击上方「导出 PEM 证书（.crt）」，保存到设备存储（如下载目录）。"
+    },
+    {
+      "name": "mitm_ca_step_2",
+      "value": "前往系统「设置 → 隐私和安全 → 凭据与证书 → 从存储设备安装 → CA 证书」，选择刚导出的文件。"
+    },
+    {
+      "name": "mitm_ca_step_3",
+      "value": "核对证书 SHA-256 指纹一致后确认安装，即可解密已配置的 HTTPS 域名。"
+    },
+    {
+      "name": "mitm_ca_exported",
+      "value": "根证书已导出"
+    },
+    {
+      "name": "mitm_ca_regenerate",
+      "value": "重新生成 Root CA"
+    },
+    {
+      "name": "mitm_ca_regenerate_hint",
+      "value": "替换默认沙箱证书与私钥，旧设备需重新信任"
+    },
+    {
+      "name": "mitm_ca_regenerate_confirm",
+      "value": "重新生成后，当前已信任的旧根证书将立即失效，需要在系统设置中重新安装新证书。"
+    },
+    {
+      "name": "mitm_ca_regenerate_action",
+      "value": "确认重新生成"
+    },
+    {
+      "name": "mitm_ca_regenerating",
+      "value": "生成中"
+    },
+    {
+      "name": "mitm_ca_regenerated",
+      "value": "已重新生成 Root CA 并热替换"
+    },
+    {
+      "name": "mitm_pinning_banner",
+      "value": "证书固定绕过：%d 个活跃 · %d 条近期告警"
+    },
+    {
+      "name": "mitm_pinning_title",
+      "value": "证书固定（Pinning）"
+    },
+    {
+      "name": "mitm_pinning_subtitle",
+      "value": "%d 个活跃绕过 · %d 条事件"
+    },
+    {
+      "name": "mitm_pinning_active_bypasses",
+      "value": "活跃绕过名单"
+    },
+    {
+      "name": "mitm_pinning_recent_events",
+      "value": "近期 Pinning 告警"
+    },
+    {
+      "name": "mitm_pinning_bypassed",
+      "value": "已自动绕过"
+    },
+    {
+      "name": "mitm_pinning_empty_title",
+      "value": "暂无证书固定告警"
+    },
+    {
+      "name": "mitm_pinning_empty_hint",
+      "value": "检测到应用拒绝 MITM 叶子证书时，会记录在此。"
+    },
+    {
+      "name": "mitm_capture_row_value",
+      "value": "%d 条 · %s"
+    },
+    {
+      "name": "mitm_count_none",
+      "value": "0 条"
+    },
+    {
+      "name": "mitm_rewrites_value_hits",
+      "value": "%d 条 · %d 命中"
+    },
+    {
+      "name": "mitm_scripts_row_value",
+      "value": "%d 脚本 · %d 键值"
+    },
+    {
+      "name": "mitm_tls_summary_value",
+      "value": "%d 域名 · %s"
+    },
+    {
+      "name": "mitm_yaml_sample",
+      "value": "配置示例"
+    },
+    {
+      "name": "mitm_cfg_tls_title",
+      "value": "解密域名与 TLS"
+    },
+    {
+      "name": "mitm_cfg_tls_enable",
+      "value": "启用 TLS 解密"
+    },
+    {
+      "name": "mitm_cfg_tls_enable_hint",
+      "value": "使用根证书签发叶子证书以解析 HTTPS 报文"
+    },
+    {
+      "name": "mitm_cfg_h2",
+      "value": "支持 HTTP/2"
+    },
+    {
+      "name": "mitm_cfg_h2_hint",
+      "value": "允许上下游协商 H2 多路复用"
+    },
+    {
+      "name": "mitm_cfg_quic",
+      "value": "自动降级 QUIC / HTTP3"
+    },
+    {
+      "name": "mitm_cfg_quic_hint",
+      "value": "引导客户端回退到 TCP/TLS 以便拦截"
+    },
+    {
+      "name": "mitm_cfg_pinning_bypass",
+      "value": "证书固定自动绕过"
+    },
+    {
+      "name": "mitm_cfg_pinning_bypass_hint",
+      "value": "应用拒绝根证书时临时直通该域名"
+    },
+    {
+      "name": "mitm_cfg_skip_verify",
+      "value": "跳过上游证书校验"
+    },
+    {
+      "name": "mitm_cfg_skip_verify_hint",
+      "value": "仅调试自签服务时开启，生产环境不建议"
+    },
+    {
+      "name": "mitm_cfg_hostnames",
+      "value": "解密主机名列表"
+    },
+    {
+      "name": "mitm_cfg_hostnames_hint",
+      "value": "每行一个，支持 *.example.com 通配与 -host 排除前缀"
+    },
+    {
+      "name": "mitm_cfg_ports",
+      "value": "监听端口"
+    },
+    {
+      "name": "mitm_cfg_http_title",
+      "value": "明文 HTTP Engine"
+    },
+    {
+      "name": "mitm_cfg_http_enable",
+      "value": "启用明文 HTTP 拦截"
+    },
+    {
+      "name": "mitm_cfg_http_enable_hint",
+      "value": "无需安装证书即可对明文 HTTP 应用重写与抓包"
+    },
+    {
+      "name": "mitm_cfg_http_max_body",
+      "value": "最大正文缓冲"
+    },
+    {
+      "name": "mitm_cfg_capture_title",
+      "value": "抓包缓冲与脱敏"
+    },
+    {
+      "name": "mitm_cfg_capture_enable",
+      "value": "启用内存抓包"
+    },
+    {
+      "name": "mitm_cfg_capture_enable_hint",
+      "value": "有界内存环形缓冲，不落盘且退页零轮询"
+    },
+    {
+      "name": "mitm_cfg_capture_autorecord",
+      "value": "启动时默认录制"
+    },
+    {
+      "name": "mitm_cfg_capture_plaintext",
+      "value": "包含明文 HTTP 流量"
+    },
+    {
+      "name": "mitm_cfg_max_entries",
+      "value": "最大保留条数"
+    },
+    {
+      "name": "mitm_cfg_max_memory",
+      "value": "内存上限"
+    },
+    {
+      "name": "mitm_cfg_max_body",
+      "value": "单条正文上限"
+    },
+    {
+      "name": "mitm_cfg_redact_headers",
+      "value": "脱敏请求头（每行一个）"
+    },
+    {
+      "name": "mitm_cfg_capture_hosts",
+      "value": "仅抓取指定主机名（可选）"
+    },
+    {
+      "name": "mitm_tag_rewritten",
+      "value": "已改写"
+    },
+    {
+      "name": "mitm_tag_local",
+      "value": "短路/映射"
+    },
+    {
+      "name": "mitm_tag_replayed",
+      "value": "重放"
+    },
+    {
+      "name": "mitm_tab_overview",
+      "value": "概览"
+    },
+    {
+      "name": "mitm_tab_request",
+      "value": "请求"
+    },
+    {
+      "name": "mitm_tab_response",
+      "value": "响应"
+    },
+    {
+      "name": "mitm_tab_timings",
+      "value": "时序"
+    },
+    {
+      "name": "mitm_tab_scripts",
+      "value": "运行脚本"
+    },
+    {
+      "name": "mitm_tab_store",
+      "value": "键值存储"
+    },
+    {
+      "name": "mitm_field_url",
+      "value": "原始 URL"
+    },
+    {
+      "name": "mitm_field_effective_url",
+      "value": "生效 URL"
+    },
+    {
+      "name": "mitm_field_protocol",
+      "value": "协议"
+    },
+    {
+      "name": "mitm_field_server",
+      "value": "服务端"
+    },
+    {
+      "name": "mitm_field_client",
+      "value": "客户端"
+    },
+    {
+      "name": "mitm_field_started",
+      "value": "发起时刻"
+    },
+    {
+      "name": "mitm_field_replayed_from",
+      "value": "重放来源"
+    },
+    {
+      "name": "mitm_field_name",
+      "value": "名称"
+    },
+    {
+      "name": "mitm_field_url_regex",
+      "value": "匹配 URL 正则"
+    },
+    {
+      "name": "mitm_field_tag",
+      "value": "分组标签（可选）"
+    },
+    {
+      "name": "mitm_headers_title",
+      "value": "请求/响应头（%d）"
+    },
+    {
+      "name": "mitm_headers_empty",
+      "value": "无报文头"
+    },
+    {
+      "name": "mitm_body_title",
+      "value": "正文"
+    },
+    {
+      "name": "mitm_body_truncated",
+      "value": "已截断"
+    },
+    {
+      "name": "mitm_body_fullscreen",
+      "value": "全屏查看"
+    },
+    {
+      "name": "mitm_body_loading",
+      "value": "正在读取正文…"
+    },
+    {
+      "name": "mitm_body_empty",
+      "value": "无正文内容"
+    },
+    {
+      "name": "mitm_body_mode_pretty",
+      "value": "美化"
+    },
+    {
+      "name": "mitm_body_mode_raw",
+      "value": "原文"
+    },
+    {
+      "name": "mitm_timing_send",
+      "value": "发送"
+    },
+    {
+      "name": "mitm_timing_receive",
+      "value": "接收"
+    },
+    {
+      "name": "mitm_timing_total",
+      "value": "总耗时"
+    },
+    {
+      "name": "mitm_action_copy",
+      "value": "复制"
+    },
+    {
+      "name": "mitm_action_refresh",
+      "value": "刷新"
+    },
+    {
+      "name": "mitm_action_copy_url",
+      "value": "复制 URL"
+    },
+    {
+      "name": "mitm_action_copy_curl",
+      "value": "复制为 cURL"
+    },
+    {
+      "name": "mitm_action_copy_source",
+      "value": "复制来源地址"
+    },
+    {
+      "name": "mitm_action_copy_pattern",
+      "value": "复制匹配正则"
+    },
+    {
+      "name": "mitm_action_export_har",
+      "value": "导出 HAR 1.2"
+    },
+    {
+      "name": "mitm_action_open_detail",
+      "value": "查看详情"
+    },
+    {
+      "name": "mitm_action_replay",
+      "value": "重放请求"
+    },
+    {
+      "name": "mitm_har_exported",
+      "value": "HAR 抓包归档已导出"
+    },
+    {
+      "name": "mitm_filter_modified",
+      "value": "已改写"
+    },
+    {
+      "name": "mitm_filter_modified_only",
+      "value": "仅看改写或短路"
+    },
+    {
+      "name": "mitm_filter_method",
+      "value": "请求方法"
+    },
+    {
+      "name": "mitm_filter_only_hits",
+      "value": "仅看有命中"
+    },
+    {
+      "name": "mitm_filter_only_enabled",
+      "value": "仅看已启用"
+    },
+    {
+      "name": "mitm_pause_capture",
+      "value": "暂停录制"
+    },
+    {
+      "name": "mitm_resume_capture",
+      "value": "继续录制"
+    },
+    {
+      "name": "mitm_capture_paused",
+      "value": "已暂停抓包录制"
+    },
+    {
+      "name": "mitm_capture_resumed",
+      "value": "已恢复抓包录制"
+    },
+    {
+      "name": "mitm_clear_captures_title",
+      "value": "清空抓包记录"
+    },
+    {
+      "name": "mitm_clear_captures_msg",
+      "value": "将清空内存中的全部 %d 条抓包记录。"
+    },
+    {
+      "name": "mitm_clear_captures_confirm",
+      "value": "清空"
+    },
+    {
+      "name": "mitm_capture_disabled_title",
+      "value": "抓包未启用"
+    },
+    {
+      "name": "mitm_capture_disabled_hint",
+      "value": "返回 MITM 总览开启托管开关并启用抓包，或在配置中声明 capture。"
+    },
+    {
+      "name": "mitm_capture_empty_title",
+      "value": "等待流量进入"
+    },
+    {
+      "name": "mitm_capture_empty_hint",
+      "value": "已解密的 HTTPS 与明文 HTTP 请求会实时推送至此。"
+    },
+    {
+      "name": "mitm_back_to_latest_count",
+      "value": "回到最新 (%d)"
+    },
+    {
+      "name": "mitm_replay_title",
+      "value": "请求重放"
+    },
+    {
+      "name": "mitm_replay_custom",
+      "value": "自定义重放"
+    },
+    {
+      "name": "mitm_replay_headers",
+      "value": "请求头（每行 Name: Value）"
+    },
+    {
+      "name": "mitm_replay_advanced",
+      "value": "高级选项"
+    },
+    {
+      "name": "mitm_replay_follow_redirects",
+      "value": "跟随重定向"
+    },
+    {
+      "name": "mitm_replay_skip_rewrites",
+      "value": "跳过重写与脚本"
+    },
+    {
+      "name": "mitm_replay_proxy_hint",
+      "value": "指定出口节点（留空按规则分流）"
+    },
+    {
+      "name": "mitm_replay_send",
+      "value": "发送请求"
+    },
+    {
+      "name": "mitm_replay_sending",
+      "value": "发送中"
+    },
+    {
+      "name": "mitm_replay_invalid_url",
+      "value": "请输入以 http:// 或 https:// 开头的完整地址"
+    },
+    {
+      "name": "mitm_modules_title",
+      "value": "模块"
+    },
+    {
+      "name": "mitm_modules_search",
+      "value": "搜索模块名称或来源"
+    },
+    {
+      "name": "mitm_modules_refresh_all",
+      "value": "刷新全部远端模块"
+    },
+    {
+      "name": "mitm_modules_refreshed_all",
+      "value": "远端模块已刷新"
+    },
+    {
+      "name": "mitm_module_refresh_one",
+      "value": "立即刷新"
+    },
+    {
+      "name": "mitm_module_refreshed",
+      "value": "已刷新模块 %s"
+    },
+    {
+      "name": "mitm_module_add_title",
+      "value": "添加模块"
+    },
+    {
+      "name": "mitm_module_edit_title",
+      "value": "编辑模块"
+    },
+    {
+      "name": "mitm_module_import_url",
+      "value": "从链接导入"
+    },
+    {
+      "name": "mitm_module_import_file",
+      "value": "从文件导入"
+    },
+    {
+      "name": "mitm_module_url_label",
+      "value": "模块订阅链接（.sgmodule / .plugin / Stash）"
+    },
+    {
+      "name": "mitm_module_path_label",
+      "value": "沙箱隔离路径"
+    },
+    {
+      "name": "mitm_module_args_label",
+      "value": "模块参数（每行 key = value）"
+    },
+    {
+      "name": "mitm_modules_empty_title",
+      "value": "还没有模块"
+    },
+    {
+      "name": "mitm_modules_empty_hint",
+      "value": "支持导入 Surge (.sgmodule)、Loon (.plugin) 与 Stash Override 模块。"
+    },
+    {
+      "name": "mitm_badge_managed",
+      "value": "托管"
+    },
+    {
+      "name": "mitm_source_remote",
+      "value": "远端订阅"
+    },
+    {
+      "name": "mitm_source_local",
+      "value": "本地文件"
+    },
+    {
+      "name": "mitm_cap_hosts",
+      "value": "主机名 %d"
+    },
+    {
+      "name": "mitm_cap_rewrites",
+      "value": "重写 %d"
+    },
+    {
+      "name": "mitm_cap_maplocal",
+      "value": "映射 %d"
+    },
+    {
+      "name": "mitm_cap_scripts",
+      "value": "脚本 %d"
+    },
+    {
+      "name": "mitm_cap_rules",
+      "value": "规则 %d"
+    },
+    {
+      "name": "mitm_cap_warnings",
+      "value": "%d 条警告"
+    },
+    {
+      "name": "mitm_rewrites_title",
+      "value": "重写与本地映射"
+    },
+    {
+      "name": "mitm_rewrites_search",
+      "value": "搜索规则名、正则或标签"
+    },
+    {
+      "name": "mitm_seg_rewrite",
+      "value": "重写"
+    },
+    {
+      "name": "mitm_seg_map_local",
+      "value": "本地映射"
+    },
+    {
+      "name": "mitm_rw_add_title",
+      "value": "新增重写规则"
+    },
+    {
+      "name": "mitm_rw_edit_title",
+      "value": "编辑重写规则"
+    },
+    {
+      "name": "mitm_rw_name_placeholder",
+      "value": "规则名称（如 拦截开屏广告）"
+    },
+    {
+      "name": "mitm_rw_action_label",
+      "value": "重写动作"
+    },
+    {
+      "name": "mitm_ml_add_title",
+      "value": "新增本地映射"
+    },
+    {
+      "name": "mitm_ml_edit_title",
+      "value": "编辑本地映射"
+    },
+    {
+      "name": "mitm_ml_source_inline",
+      "value": "内联正文"
+    },
+    {
+      "name": "mitm_ml_source_file",
+      "value": "本地文件"
+    },
+    {
+      "name": "mitm_ml_pick_file",
+      "value": "选择文件"
+    },
+    {
+      "name": "mitm_ml_pick_file_hint",
+      "value": "选择一个本地文件导入到隔离目录"
+    },
+    {
+      "name": "mitm_rewrites_empty_title",
+      "value": "暂无重写或映射规则"
+    },
+    {
+      "name": "mitm_rewrites_empty_hint",
+      "value": "添加 URL 重写、头/正文替换或本地响应映射，命中后即时生效。"
+    },
+    {
+      "name": "mitm_tag_enable_all",
+      "value": "全部启用"
+    },
+    {
+      "name": "mitm_tag_disable_all",
+      "value": "全部停用"
+    },
+    {
+      "name": "mitm_scripts_title",
+      "value": "脚本与存储"
+    },
+    {
+      "name": "mitm_scripts_search",
+      "value": "搜索脚本名称或模块"
+    },
+    {
+      "name": "mitm_store_search",
+      "value": "搜索键名或键值"
+    },
+    {
+      "name": "mitm_script_kind_req",
+      "value": "HTTP 请求"
+    },
+    {
+      "name": "mitm_script_kind_res",
+      "value": "HTTP 响应"
+    },
+    {
+      "name": "mitm_script_kind_cron",
+      "value": "定时任务"
+    },
+    {
+      "name": "mitm_script_kind_event",
+      "value": "生命周期"
+    },
+    {
+      "name": "mitm_script_add_title",
+      "value": "新增脚本"
+    },
+    {
+      "name": "mitm_script_edit_title",
+      "value": "编辑脚本"
+    },
+    {
+      "name": "mitm_script_requires_body",
+      "value": "需要读取报文正文"
+    },
+    {
+      "name": "mitm_script_source_inline",
+      "value": "内联 JS 代码"
+    },
+    {
+      "name": "mitm_script_source_path",
+      "value": "链接或隔离路径"
+    },
+    {
+      "name": "mitm_script_arg_placeholder",
+      "value": "传入脚本的 $argument（可选）"
+    },
+    {
+      "name": "mitm_script_runs",
+      "value": "执行 %d 次"
+    },
+    {
+      "name": "mitm_script_errors",
+      "value": "失败 %d 次"
+    },
+    {
+      "name": "mitm_script_run_done",
+      "value": "执行完成 · %s"
+    },
+    {
+      "name": "mitm_script_no_logs",
+      "value": "暂无控制台输出"
+    },
+    {
+      "name": "mitm_scripts_empty_title",
+      "value": "暂无运行脚本"
+    },
+    {
+      "name": "mitm_scripts_empty_hint",
+      "value": "支持 HTTP 拦截、定时任务（Cron）与生命周期事件 JS 脚本。"
+    },
+    {
+      "name": "mitm_store_add_title",
+      "value": "新增键值"
+    },
+    {
+      "name": "mitm_store_edit_title",
+      "value": "编辑键值"
+    },
+    {
+      "name": "mitm_store_key",
+      "value": "键名（Key）"
+    },
+    {
+      "name": "mitm_store_value",
+      "value": "键值（Value）"
+    },
+    {
+      "name": "mitm_store_empty_title",
+      "value": "暂无持久化键值"
+    },
+    {
+      "name": "mitm_store_empty_hint",
+      "value": "脚本调用 $persistentStore 写入的数据会集中显示在这里。"
+    },
+    {
+      "name": "mitm_saved",
+      "value": "已保存并应用"
+    },
+    {
+      "name": "mitm_deleted",
+      "value": "已删除"
+    },
+    {
+      "name": "mitm_discard_hint",
+      "value": "当前修改尚未保存，离开后将丢失这些改动。"
+    },
+    {
+      "name": "mitm_keep_editing",
+      "value": "继续编辑"
+    },
+    {
+      "name": "mitm_discard",
+      "value": "放弃修改"
+    },
+    {
+      "name": "mitm_err_conflict",
+      "value": "设置版本已变化，请刷新后重试"
+    },
+    {
+      "name": "mitm_err_invalid",
+      "value": "参数格式无效，请检查正则、端口或字段范围"
+    },
+    {
+      "name": "mitm_err_invalid_path",
+      "value": "文件路径超出 MITM 隔离目录，已被拒绝"
+    },
+    {
+      "name": "mitm_err_ca_custom",
+      "value": "当前配置使用自定义证书，无法自动重新生成"
+    },
+    {
+      "name": "mitm_err_ca_failed",
+      "value": "根证书加载或生成失败"
+    },
+    {
+      "name": "mitm_err_module_load",
+      "value": "模块拉取或编译失败，请检查链接或语法"
+    },
+    {
+      "name": "mitm_err_asset_large",
+      "value": "导入的文件超过 4 MB 上限"
+    },
+    {
+      "name": "mitm_err_unavailable",
+      "value": "内核状态过渡中，请稍后重试"
+    },
+    {
+      "name": "mitm_err_generic",
+      "value": "操作失败，请检查运行状态"
     }
   ]
 }

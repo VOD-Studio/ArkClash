@@ -16,6 +16,7 @@ import { backgroundKeep } from '../client/BackgroundKeep';
 import { connection, Connection } from '../client/Connection';
 import { DiagnosticFeedTarget } from '../client/Diagnostics';
 import { generalSettingsState } from '../client/GeneralSettings';
+import { mitmSummary } from '../client/Mitm';
 import { traffic } from '../client/Traffic';
 import { AppearanceState, appAppearance } from '../components/AppearanceState';
 import { AppLauncherIconState, appLauncherIcon } from '../components/AppLauncherIcon';
@@ -52,6 +53,11 @@ import { ConnectionsPage } from '../features/tools/ConnectionsPage';
 import { RequestFeed } from '../features/tools/RecordLogic';
 import { DnsPage } from '../features/tools/DnsPage';
 import { DnsOverridesPage } from '../features/tools/DnsOverridesPage';
+import { MitmCapturesPage } from '../features/mitm/MitmCapturesPage';
+import { MitmModulesPage } from '../features/mitm/MitmModulesPage';
+import { MitmPage } from '../features/mitm/MitmPage';
+import { MitmRewritesPage } from '../features/mitm/MitmRewritesPage';
+import { MitmScriptsPage } from '../features/mitm/MitmScriptsPage';
 import { ProfileExtensionPage } from '../features/profiles/ProfileExtensionPage';
 import { markPendingToolRoot, ToolDetailStack } from '../components/ScrollDestination';
 import { image } from '@kit.ImageKit';
@@ -883,7 +889,7 @@ struct Index {
 
   private resolveCurrentToolRect(origin: RootOrigin): RowExpandRect | undefined {
     const corners: RowCornerRadii | undefined = origin.tile !== undefined ? CONNECTION_TILE_CORNERS :
-      toolRowCorners(origin.entry.route, generalSettingsState.saved.captureLogs);
+      toolRowCorners(origin.entry.route, generalSettingsState.saved.captureLogs, mitmSummary.captureEnabled);
     if (corners === undefined) {
       return undefined;
     }
@@ -1058,6 +1064,35 @@ struct Index {
       })
     } else if (name === ToolRoute.DnsOverrides) {
       DnsOverridesPage({ foreground: this.routeForeground(paths), reduceMotion: this.shell.reduceMotion })
+    } else if (name === ToolRoute.Mitm) {
+      MitmPage({
+        foreground: this.routeForeground(paths),
+        reduceMotion: this.shell.reduceMotion,
+        onOpenCaptures: (): void => { paths.pushPath({ name: ToolRoute.MitmCaptures }); },
+        onOpenModules: (): void => { paths.pushPath({ name: ToolRoute.MitmModules }); },
+        onOpenRewrites: (): void => { paths.pushPath({ name: ToolRoute.MitmRewrites }); },
+        onOpenScripts: (): void => { paths.pushPath({ name: ToolRoute.MitmScripts }); }
+      })
+    } else if (name === ToolRoute.MitmCaptures) {
+      MitmCapturesPage({
+        foreground: this.routeForeground(paths),
+        reduceMotion: this.shell.reduceMotion
+      })
+    } else if (name === ToolRoute.MitmModules) {
+      MitmModulesPage({
+        foreground: this.routeForeground(paths),
+        reduceMotion: this.shell.reduceMotion
+      })
+    } else if (name === ToolRoute.MitmRewrites) {
+      MitmRewritesPage({
+        foreground: this.routeForeground(paths),
+        reduceMotion: this.shell.reduceMotion
+      })
+    } else if (name === ToolRoute.MitmScripts) {
+      MitmScriptsPage({
+        foreground: this.routeForeground(paths),
+        reduceMotion: this.shell.reduceMotion
+      })
     } else if (name === ToolRoute.AddedRules) {
       AddedRulesPage({
         foreground: this.routeForeground(paths),

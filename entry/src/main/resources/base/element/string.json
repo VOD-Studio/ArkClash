@@ -8268,7 +8268,6 @@
       "name": "about_oss_components",
       "value": "Open-source libraries"
     },
-
     {
       "name": "about_disclaimer",
       "value": "Disclaimer"
@@ -8776,6 +8775,998 @@
     {
       "name": "page_loading_slow",
       "value": "Still loading. The core is slow to respond"
+    },
+    {
+      "name": "mitm_title",
+      "value": "MITM"
+    },
+    {
+      "name": "mitm_hero_title",
+      "value": "HTTPS Decryption"
+    },
+    {
+      "name": "mitm_captures_short",
+      "value": "Captures"
+    },
+    {
+      "name": "mitm_captures_title",
+      "value": "Traffic Captures"
+    },
+    {
+      "name": "mitm_captures_search",
+      "value": "Search host, path or status"
+    },
+    {
+      "name": "mitm_tools_recording",
+      "value": "Recording · %d"
+    },
+    {
+      "name": "mitm_state_running",
+      "value": "Running"
+    },
+    {
+      "name": "mitm_state_http_only",
+      "value": "Plain HTTP"
+    },
+    {
+      "name": "mitm_state_off",
+      "value": "Off"
+    },
+    {
+      "name": "mitm_state_on",
+      "value": "On"
+    },
+    {
+      "name": "mitm_state_offline",
+      "value": "Offline"
+    },
+    {
+      "name": "mitm_state_pending_core",
+      "value": "Pending"
+    },
+    {
+      "name": "mitm_state_ready",
+      "value": "Configured"
+    },
+    {
+      "name": "mitm_sub_managed_active",
+      "value": "Managed override active"
+    },
+    {
+      "name": "mitm_sub_profile_active",
+      "value": "Enabled by profile YAML"
+    },
+    {
+      "name": "mitm_sub_inactive",
+      "value": "Enable to manage TLS decryption, capture and rewrites"
+    },
+    {
+      "name": "mitm_sub_offline",
+      "value": "Start core to inspect live MITM state"
+    },
+    {
+      "name": "mitm_sub_pending_core",
+      "value": "Saved, applies when core starts"
+    },
+    {
+      "name": "mitm_metric_captures",
+      "value": "Captures"
+    },
+    {
+      "name": "mitm_metric_rewrites",
+      "value": "Hits"
+    },
+    {
+      "name": "mitm_metric_extensions",
+      "value": "Mod · JS"
+    },
+    {
+      "name": "mitm_metric_status",
+      "value": "Status"
+    },
+    {
+      "name": "mitm_metric_duration",
+      "value": "Duration"
+    },
+    {
+      "name": "mitm_metric_size",
+      "value": "Size"
+    },
+    {
+      "name": "mitm_recording",
+      "value": "Recording"
+    },
+    {
+      "name": "mitm_paused",
+      "value": "Paused"
+    },
+    {
+      "name": "mitm_rules_count_short",
+      "value": "%d rules"
+    },
+    {
+      "name": "mitm_mod_script_short",
+      "value": "Runtime"
+    },
+    {
+      "name": "mitm_section_security",
+      "value": "Certificate & Security"
+    },
+    {
+      "name": "mitm_section_capture",
+      "value": "Capture & Debug"
+    },
+    {
+      "name": "mitm_section_extensions",
+      "value": "Rules & Extensions"
+    },
+    {
+      "name": "mitm_section_config",
+      "value": "Managed Settings"
+    },
+    {
+      "name": "mitm_section_config_footer",
+      "value": "Managed settings persist in mitm-settings.json across reloads; disabling the master switch leaves profile YAML untouched."
+    },
+    {
+      "name": "mitm_section_transaction",
+      "value": "Transaction"
+    },
+    {
+      "name": "mitm_ca_title",
+      "value": "Root CA Certificate"
+    },
+    {
+      "name": "mitm_ca_idle_hint",
+      "value": "Auto-generated in sandbox when TLS MITM is enabled"
+    },
+    {
+      "name": "mitm_ca_install_btn",
+      "value": "Install / Export"
+    },
+    {
+      "name": "mitm_ca_fingerprint_label",
+      "value": "SHA-256 Fingerprint"
+    },
+    {
+      "name": "mitm_ca_cache_meta",
+      "value": "%d leaf certs cached · Private key stays in sandbox"
+    },
+    {
+      "name": "mitm_ca_enable_first",
+      "value": "Enable MITM TLS decryption with core running to export Root CA."
+    },
+    {
+      "name": "mitm_ca_export_pem",
+      "value": "Export PEM Certificate (.crt)"
+    },
+    {
+      "name": "mitm_ca_export_pem_hint",
+      "value": "Recommended format for HarmonyOS credential installer"
+    },
+    {
+      "name": "mitm_ca_export_pem_short",
+      "value": "Export .crt"
+    },
+    {
+      "name": "mitm_ca_export_der",
+      "value": "Export DER Certificate (.der)"
+    },
+    {
+      "name": "mitm_ca_export_der_hint",
+      "value": "Binary ASN.1 DER format for external tools"
+    },
+    {
+      "name": "mitm_ca_guide_short",
+      "value": "Install Guide"
+    },
+    {
+      "name": "mitm_ca_guide_title",
+      "value": "HarmonyOS Installation Steps"
+    },
+    {
+      "name": "mitm_ca_step_1",
+      "value": "Tap \"Export PEM Certificate (.crt)\" and save to device storage."
+    },
+    {
+      "name": "mitm_ca_step_2",
+      "value": "Open System Settings → Privacy & Security → Credentials → Install from storage → CA certificate."
+    },
+    {
+      "name": "mitm_ca_step_3",
+      "value": "Verify the SHA-256 fingerprint matches, then confirm installation."
+    },
+    {
+      "name": "mitm_ca_exported",
+      "value": "Root CA exported"
+    },
+    {
+      "name": "mitm_ca_regenerate",
+      "value": "Regenerate Root CA"
+    },
+    {
+      "name": "mitm_ca_regenerate_hint",
+      "value": "Replaces default sandbox CA and private key"
+    },
+    {
+      "name": "mitm_ca_regenerate_confirm",
+      "value": "Regenerating invalidates the previous Root CA. You will need to trust the new certificate in System Settings."
+    },
+    {
+      "name": "mitm_ca_regenerate_action",
+      "value": "Regenerate"
+    },
+    {
+      "name": "mitm_ca_regenerating",
+      "value": "Generating"
+    },
+    {
+      "name": "mitm_ca_regenerated",
+      "value": "Root CA regenerated and applied"
+    },
+    {
+      "name": "mitm_pinning_banner",
+      "value": "Pinning bypasses: %d active · %d recent"
+    },
+    {
+      "name": "mitm_pinning_title",
+      "value": "Certificate Pinning"
+    },
+    {
+      "name": "mitm_pinning_subtitle",
+      "value": "%d active bypasses · %d events"
+    },
+    {
+      "name": "mitm_pinning_active_bypasses",
+      "value": "Active Bypasses"
+    },
+    {
+      "name": "mitm_pinning_recent_events",
+      "value": "Recent Pinning Alerts"
+    },
+    {
+      "name": "mitm_pinning_bypassed",
+      "value": "Bypassed"
+    },
+    {
+      "name": "mitm_pinning_empty_title",
+      "value": "No Pinning Alerts"
+    },
+    {
+      "name": "mitm_pinning_empty_hint",
+      "value": "TLS pinning alerts from apps will appear here."
+    },
+    {
+      "name": "mitm_capture_row_value",
+      "value": "%d items · %s"
+    },
+    {
+      "name": "mitm_count_none",
+      "value": "None"
+    },
+    {
+      "name": "mitm_rewrites_value_hits",
+      "value": "%d rules · %d hits"
+    },
+    {
+      "name": "mitm_scripts_row_value",
+      "value": "%d scripts · %d KV"
+    },
+    {
+      "name": "mitm_tls_summary_value",
+      "value": "%d hosts · %s"
+    },
+    {
+      "name": "mitm_yaml_sample",
+      "value": "YAML Sample"
+    },
+    {
+      "name": "mitm_cfg_tls_title",
+      "value": "Hostnames & TLS"
+    },
+    {
+      "name": "mitm_cfg_tls_enable",
+      "value": "Enable TLS Decryption"
+    },
+    {
+      "name": "mitm_cfg_tls_enable_hint",
+      "value": "Decrypt HTTPS traffic for matched hostnames"
+    },
+    {
+      "name": "mitm_cfg_h2",
+      "value": "Enable HTTP/2"
+    },
+    {
+      "name": "mitm_cfg_h2_hint",
+      "value": "Negotiate HTTP/2 with client and upstream"
+    },
+    {
+      "name": "mitm_cfg_quic",
+      "value": "Downgrade QUIC / HTTP3"
+    },
+    {
+      "name": "mitm_cfg_quic_hint",
+      "value": "Fallback UDP/443 QUIC to TCP/TLS for interception"
+    },
+    {
+      "name": "mitm_cfg_pinning_bypass",
+      "value": "Auto-Bypass Pinning"
+    },
+    {
+      "name": "mitm_cfg_pinning_bypass_hint",
+      "value": "Temporarily bypass hosts rejecting the Root CA"
+    },
+    {
+      "name": "mitm_cfg_skip_verify",
+      "value": "Skip Upstream Cert Verify"
+    },
+    {
+      "name": "mitm_cfg_skip_verify_hint",
+      "value": "Only enable when debugging self-signed origins"
+    },
+    {
+      "name": "mitm_cfg_hostnames",
+      "value": "Intercept Hostnames"
+    },
+    {
+      "name": "mitm_cfg_hostnames_hint",
+      "value": "One per line; supports *.example.com and -host exclusions"
+    },
+    {
+      "name": "mitm_cfg_ports",
+      "value": "Intercept Ports"
+    },
+    {
+      "name": "mitm_cfg_http_title",
+      "value": "Plaintext HTTP Engine"
+    },
+    {
+      "name": "mitm_cfg_http_enable",
+      "value": "Enable Plaintext HTTP Engine"
+    },
+    {
+      "name": "mitm_cfg_http_enable_hint",
+      "value": "Apply capture and rewrites to plaintext HTTP without CA"
+    },
+    {
+      "name": "mitm_cfg_http_max_body",
+      "value": "Max Body Size"
+    },
+    {
+      "name": "mitm_cfg_capture_title",
+      "value": "Capture Buffer & Redaction"
+    },
+    {
+      "name": "mitm_cfg_capture_enable",
+      "value": "Enable Traffic Capture"
+    },
+    {
+      "name": "mitm_cfg_capture_enable_hint",
+      "value": "Bounded in-memory ring buffer, never written to disk"
+    },
+    {
+      "name": "mitm_cfg_capture_autorecord",
+      "value": "Record Automatically"
+    },
+    {
+      "name": "mitm_cfg_capture_plaintext",
+      "value": "Include Plaintext HTTP"
+    },
+    {
+      "name": "mitm_cfg_max_entries",
+      "value": "Max Entries"
+    },
+    {
+      "name": "mitm_cfg_max_memory",
+      "value": "Memory Limit"
+    },
+    {
+      "name": "mitm_cfg_max_body",
+      "value": "Per-Body Limit"
+    },
+    {
+      "name": "mitm_cfg_redact_headers",
+      "value": "Redacted Headers (one per line)"
+    },
+    {
+      "name": "mitm_cfg_capture_hosts",
+      "value": "Capture Hostname Filter (optional)"
+    },
+    {
+      "name": "mitm_tag_rewritten",
+      "value": "Rewritten"
+    },
+    {
+      "name": "mitm_tag_local",
+      "value": "Local"
+    },
+    {
+      "name": "mitm_tag_replayed",
+      "value": "Replay"
+    },
+    {
+      "name": "mitm_tab_overview",
+      "value": "Overview"
+    },
+    {
+      "name": "mitm_tab_request",
+      "value": "Request"
+    },
+    {
+      "name": "mitm_tab_response",
+      "value": "Response"
+    },
+    {
+      "name": "mitm_tab_timings",
+      "value": "Timings"
+    },
+    {
+      "name": "mitm_tab_scripts",
+      "value": "Scripts"
+    },
+    {
+      "name": "mitm_tab_store",
+      "value": "KV Store"
+    },
+    {
+      "name": "mitm_field_url",
+      "value": "Original URL"
+    },
+    {
+      "name": "mitm_field_effective_url",
+      "value": "Effective URL"
+    },
+    {
+      "name": "mitm_field_protocol",
+      "value": "Protocol"
+    },
+    {
+      "name": "mitm_field_server",
+      "value": "Server"
+    },
+    {
+      "name": "mitm_field_client",
+      "value": "Client"
+    },
+    {
+      "name": "mitm_field_started",
+      "value": "Started"
+    },
+    {
+      "name": "mitm_field_replayed_from",
+      "value": "Replayed From"
+    },
+    {
+      "name": "mitm_field_name",
+      "value": "Name"
+    },
+    {
+      "name": "mitm_field_url_regex",
+      "value": "URL Match Regex"
+    },
+    {
+      "name": "mitm_field_tag",
+      "value": "Group Tag (optional)"
+    },
+    {
+      "name": "mitm_headers_title",
+      "value": "Headers (%d)"
+    },
+    {
+      "name": "mitm_headers_empty",
+      "value": "No headers"
+    },
+    {
+      "name": "mitm_body_title",
+      "value": "Body"
+    },
+    {
+      "name": "mitm_body_truncated",
+      "value": "Truncated"
+    },
+    {
+      "name": "mitm_body_fullscreen",
+      "value": "Full Screen"
+    },
+    {
+      "name": "mitm_body_loading",
+      "value": "Loading body…"
+    },
+    {
+      "name": "mitm_body_empty",
+      "value": "Empty body"
+    },
+    {
+      "name": "mitm_body_mode_pretty",
+      "value": "Pretty"
+    },
+    {
+      "name": "mitm_body_mode_raw",
+      "value": "Raw"
+    },
+    {
+      "name": "mitm_timing_send",
+      "value": "Send"
+    },
+    {
+      "name": "mitm_timing_receive",
+      "value": "Receive"
+    },
+    {
+      "name": "mitm_timing_total",
+      "value": "Total"
+    },
+    {
+      "name": "mitm_action_copy",
+      "value": "Copy"
+    },
+    {
+      "name": "mitm_action_refresh",
+      "value": "Refresh"
+    },
+    {
+      "name": "mitm_action_copy_url",
+      "value": "Copy URL"
+    },
+    {
+      "name": "mitm_action_copy_curl",
+      "value": "Copy as cURL"
+    },
+    {
+      "name": "mitm_action_copy_source",
+      "value": "Copy Source"
+    },
+    {
+      "name": "mitm_action_copy_pattern",
+      "value": "Copy Regex"
+    },
+    {
+      "name": "mitm_action_export_har",
+      "value": "Export HAR 1.2"
+    },
+    {
+      "name": "mitm_action_open_detail",
+      "value": "Inspect Detail"
+    },
+    {
+      "name": "mitm_action_replay",
+      "value": "Replay"
+    },
+    {
+      "name": "mitm_har_exported",
+      "value": "HAR archive exported"
+    },
+    {
+      "name": "mitm_filter_modified",
+      "value": "Modified"
+    },
+    {
+      "name": "mitm_filter_modified_only",
+      "value": "Modified / Local Only"
+    },
+    {
+      "name": "mitm_filter_method",
+      "value": "Method"
+    },
+    {
+      "name": "mitm_filter_only_hits",
+      "value": "Hits Only"
+    },
+    {
+      "name": "mitm_filter_only_enabled",
+      "value": "Enabled Only"
+    },
+    {
+      "name": "mitm_pause_capture",
+      "value": "Pause Capture"
+    },
+    {
+      "name": "mitm_resume_capture",
+      "value": "Resume Capture"
+    },
+    {
+      "name": "mitm_capture_paused",
+      "value": "Capture recording paused"
+    },
+    {
+      "name": "mitm_capture_resumed",
+      "value": "Capture recording resumed"
+    },
+    {
+      "name": "mitm_clear_captures_title",
+      "value": "Clear Captures"
+    },
+    {
+      "name": "mitm_clear_captures_msg",
+      "value": "Remove all %d captured entries from memory."
+    },
+    {
+      "name": "mitm_clear_captures_confirm",
+      "value": "Clear"
+    },
+    {
+      "name": "mitm_capture_disabled_title",
+      "value": "Capture Disabled"
+    },
+    {
+      "name": "mitm_capture_disabled_hint",
+      "value": "Enable MITM capture in the MITM overview or profile YAML."
+    },
+    {
+      "name": "mitm_capture_empty_title",
+      "value": "Waiting for Traffic"
+    },
+    {
+      "name": "mitm_capture_empty_hint",
+      "value": "Decrypted HTTPS and plaintext HTTP requests stream here live."
+    },
+    {
+      "name": "mitm_back_to_latest_count",
+      "value": "Back to latest (%d)"
+    },
+    {
+      "name": "mitm_replay_title",
+      "value": "Replay Request"
+    },
+    {
+      "name": "mitm_replay_custom",
+      "value": "Custom Replay"
+    },
+    {
+      "name": "mitm_replay_headers",
+      "value": "Headers (Name: Value per line)"
+    },
+    {
+      "name": "mitm_replay_advanced",
+      "value": "Advanced Options"
+    },
+    {
+      "name": "mitm_replay_follow_redirects",
+      "value": "Follow Redirects"
+    },
+    {
+      "name": "mitm_replay_skip_rewrites",
+      "value": "Skip Rewrites & Scripts"
+    },
+    {
+      "name": "mitm_replay_proxy_hint",
+      "value": "Outbound proxy (blank = follow rules)"
+    },
+    {
+      "name": "mitm_replay_send",
+      "value": "Send Request"
+    },
+    {
+      "name": "mitm_replay_sending",
+      "value": "Sending"
+    },
+    {
+      "name": "mitm_replay_invalid_url",
+      "value": "Enter a valid http:// or https:// URL"
+    },
+    {
+      "name": "mitm_modules_title",
+      "value": "Modules"
+    },
+    {
+      "name": "mitm_modules_search",
+      "value": "Search modules"
+    },
+    {
+      "name": "mitm_modules_refresh_all",
+      "value": "Refresh All Remote Modules"
+    },
+    {
+      "name": "mitm_modules_refreshed_all",
+      "value": "Remote modules refreshed"
+    },
+    {
+      "name": "mitm_module_refresh_one",
+      "value": "Refresh Now"
+    },
+    {
+      "name": "mitm_module_refreshed",
+      "value": "Refreshed module %s"
+    },
+    {
+      "name": "mitm_module_add_title",
+      "value": "Add Module"
+    },
+    {
+      "name": "mitm_module_edit_title",
+      "value": "Edit Module"
+    },
+    {
+      "name": "mitm_module_import_url",
+      "value": "Import from URL"
+    },
+    {
+      "name": "mitm_module_import_file",
+      "value": "Import from File"
+    },
+    {
+      "name": "mitm_module_url_label",
+      "value": "Module URL (.sgmodule / .plugin / Stash)"
+    },
+    {
+      "name": "mitm_module_path_label",
+      "value": "Confined Sandbox Path"
+    },
+    {
+      "name": "mitm_module_args_label",
+      "value": "Arguments (key = value per line)"
+    },
+    {
+      "name": "mitm_modules_empty_title",
+      "value": "No Modules Yet"
+    },
+    {
+      "name": "mitm_modules_empty_hint",
+      "value": "Import Surge (.sgmodule), Loon (.plugin) or Stash Override modules."
+    },
+    {
+      "name": "mitm_badge_managed",
+      "value": "Managed"
+    },
+    {
+      "name": "mitm_source_remote",
+      "value": "Remote"
+    },
+    {
+      "name": "mitm_source_local",
+      "value": "Local file"
+    },
+    {
+      "name": "mitm_cap_hosts",
+      "value": "%d hosts"
+    },
+    {
+      "name": "mitm_cap_rewrites",
+      "value": "%d rewrites"
+    },
+    {
+      "name": "mitm_cap_maplocal",
+      "value": "%d map-local"
+    },
+    {
+      "name": "mitm_cap_scripts",
+      "value": "%d scripts"
+    },
+    {
+      "name": "mitm_cap_rules",
+      "value": "%d rules"
+    },
+    {
+      "name": "mitm_cap_warnings",
+      "value": "%d warnings"
+    },
+    {
+      "name": "mitm_rewrites_title",
+      "value": "Rewrites & Map Local"
+    },
+    {
+      "name": "mitm_rewrites_search",
+      "value": "Search rewrites or regex"
+    },
+    {
+      "name": "mitm_seg_rewrite",
+      "value": "Rewrite"
+    },
+    {
+      "name": "mitm_seg_map_local",
+      "value": "Map Local"
+    },
+    {
+      "name": "mitm_rw_add_title",
+      "value": "Add Rewrite Rule"
+    },
+    {
+      "name": "mitm_rw_edit_title",
+      "value": "Edit Rewrite Rule"
+    },
+    {
+      "name": "mitm_rw_name_placeholder",
+      "value": "Rule name"
+    },
+    {
+      "name": "mitm_rw_action_label",
+      "value": "Action"
+    },
+    {
+      "name": "mitm_ml_add_title",
+      "value": "Add Map Local"
+    },
+    {
+      "name": "mitm_ml_edit_title",
+      "value": "Edit Map Local"
+    },
+    {
+      "name": "mitm_ml_source_inline",
+      "value": "Inline Body"
+    },
+    {
+      "name": "mitm_ml_source_file",
+      "value": "Local File"
+    },
+    {
+      "name": "mitm_ml_pick_file",
+      "value": "Pick File"
+    },
+    {
+      "name": "mitm_ml_pick_file_hint",
+      "value": "Pick a local file to import into sandbox"
+    },
+    {
+      "name": "mitm_rewrites_empty_title",
+      "value": "No Rewrite Rules"
+    },
+    {
+      "name": "mitm_rewrites_empty_hint",
+      "value": "Add URL rewrites, header/body edits or local mocks."
+    },
+    {
+      "name": "mitm_tag_enable_all",
+      "value": "Enable All"
+    },
+    {
+      "name": "mitm_tag_disable_all",
+      "value": "Disable All"
+    },
+    {
+      "name": "mitm_scripts_title",
+      "value": "Scripts & Store"
+    },
+    {
+      "name": "mitm_scripts_search",
+      "value": "Search scripts"
+    },
+    {
+      "name": "mitm_store_search",
+      "value": "Search keys or values"
+    },
+    {
+      "name": "mitm_script_kind_req",
+      "value": "HTTP Req"
+    },
+    {
+      "name": "mitm_script_kind_res",
+      "value": "HTTP Res"
+    },
+    {
+      "name": "mitm_script_kind_cron",
+      "value": "Cron"
+    },
+    {
+      "name": "mitm_script_kind_event",
+      "value": "Event"
+    },
+    {
+      "name": "mitm_script_add_title",
+      "value": "Add Script"
+    },
+    {
+      "name": "mitm_script_edit_title",
+      "value": "Edit Script"
+    },
+    {
+      "name": "mitm_script_requires_body",
+      "value": "Requires Body"
+    },
+    {
+      "name": "mitm_script_source_inline",
+      "value": "Inline JS"
+    },
+    {
+      "name": "mitm_script_source_path",
+      "value": "URL / Path"
+    },
+    {
+      "name": "mitm_script_arg_placeholder",
+      "value": "Script $argument (optional)"
+    },
+    {
+      "name": "mitm_script_runs",
+      "value": "%d runs"
+    },
+    {
+      "name": "mitm_script_errors",
+      "value": "%d errors"
+    },
+    {
+      "name": "mitm_script_run_done",
+      "value": "Executed · %s"
+    },
+    {
+      "name": "mitm_script_no_logs",
+      "value": "No console logs yet"
+    },
+    {
+      "name": "mitm_scripts_empty_title",
+      "value": "No Scripts"
+    },
+    {
+      "name": "mitm_scripts_empty_hint",
+      "value": "Supports HTTP intercept, Cron and lifecycle JS scripts."
+    },
+    {
+      "name": "mitm_store_add_title",
+      "value": "Add KV Entry"
+    },
+    {
+      "name": "mitm_store_edit_title",
+      "value": "Edit KV Entry"
+    },
+    {
+      "name": "mitm_store_key",
+      "value": "Key"
+    },
+    {
+      "name": "mitm_store_value",
+      "value": "Value"
+    },
+    {
+      "name": "mitm_store_empty_title",
+      "value": "No Stored Keys"
+    },
+    {
+      "name": "mitm_store_empty_hint",
+      "value": "Data written via $persistentStore appears here."
+    },
+    {
+      "name": "mitm_saved",
+      "value": "Saved and applied"
+    },
+    {
+      "name": "mitm_deleted",
+      "value": "Deleted"
+    },
+    {
+      "name": "mitm_discard_hint",
+      "value": "You have unsaved changes. Discard them?"
+    },
+    {
+      "name": "mitm_keep_editing",
+      "value": "Keep Editing"
+    },
+    {
+      "name": "mitm_discard",
+      "value": "Discard"
+    },
+    {
+      "name": "mitm_err_conflict",
+      "value": "Settings revision changed, please refresh"
+    },
+    {
+      "name": "mitm_err_invalid",
+      "value": "Invalid settings format, check regex or ports"
+    },
+    {
+      "name": "mitm_err_invalid_path",
+      "value": "File path escapes MITM sandbox confinement"
+    },
+    {
+      "name": "mitm_err_ca_custom",
+      "value": "Custom CA configured in profile cannot be regenerated"
+    },
+    {
+      "name": "mitm_err_ca_failed",
+      "value": "Failed to load or generate Root CA"
+    },
+    {
+      "name": "mitm_err_module_load",
+      "value": "Failed to fetch or compile module"
+    },
+    {
+      "name": "mitm_err_asset_large",
+      "value": "Imported file exceeds 4 MB limit"
+    },
+    {
+      "name": "mitm_err_unavailable",
+      "value": "Core is transitioning, try again shortly"
+    },
+    {
+      "name": "mitm_err_generic",
+      "value": "Operation failed"
     }
   ]
 }

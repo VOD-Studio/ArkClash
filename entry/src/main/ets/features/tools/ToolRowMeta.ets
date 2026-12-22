@@ -3,6 +3,7 @@ import { BackgroundKeep, backgroundKeep } from '../../client/BackgroundKeep';
 import { Connection, connection } from '../../client/Connection';
 import { DiagnosticStats, diagnosticStats } from '../../client/Diagnostics';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
+import { MitmSummaryState, mitmSummary } from '../../client/Mitm';
 import { TrafficUsage, trafficUsage } from '../../client/TrafficUsage';
 import { formatBytes } from '../../components/Format';
 import { ListRow } from '../../components/ListRow';
@@ -51,6 +52,7 @@ export const TOOLS_RULE_ENTRIES: ToolsEntry[] = [
 export const TOOLS_NETWORK_KERNEL_ENTRIES: ToolsEntry[] = [
   new ToolsEntry(ToolRoute.Network, 'intranet', $r('app.string.network_title')),
   new ToolsEntry(ToolRoute.DnsOverrides, 'advanced', $r('app.string.tools_dns_settings')),
+  new ToolsEntry(ToolRoute.Mitm, 'encrypted', $r('app.string.mitm_title')),
   new ToolsEntry(ToolRoute.SpeedSubscription, 'speedtest', $r('app.string.tools_speed_sub')),
   new ToolsEntry(ToolRoute.KernelResources, 'memory', $r('app.string.tools_kernel_resources'))
 ];
@@ -60,13 +62,16 @@ export const TOOLS_OTHER_ENTRIES: ToolsEntry[] = [
   new ToolsEntry(ToolRoute.About, 'about', $r('app.string.tools_about'))
 ];
 
-function toolRecordEntries(captureLogs: boolean): ToolsEntry[] {
+function toolRecordEntries(captureLogs: boolean, showMitmCaptures: boolean): ToolsEntry[] {
   const list: ToolsEntry[] = [
     new ToolsEntry(ToolRoute.Connections, 'connections', $r('app.string.tools_connections')),
     new ToolsEntry(ToolRoute.Requests, 'record', $r('app.string.tools_requests')),
     new ToolsEntry(ToolRoute.Dns, 'network', $r('app.string.tools_dns')),
     new ToolsEntry(ToolRoute.TrafficStats, 'traffic', $r('app.string.tools_traffic_stats'))
   ];
+  if (showMitmCaptures) {
+    list.push(new ToolsEntry(ToolRoute.MitmCaptures, 'encrypted', $r('app.string.mitm_captures_short')));
+  }
   if (captureLogs) {
     list.push(new ToolsEntry(ToolRoute.Logs, 'logs', $r('app.string.tools_logs')));
   }
@@ -86,11 +91,11 @@ const TOOL_GROUPS: ToolGroup[] = [
   ToolGroup.Records, ToolGroup.Daily, ToolGroup.Rules, ToolGroup.NetworkKernel, ToolGroup.Other
 ];
 
-/** 某一组当前要显示的行；记录组的日志行跟随「记录日志」开关。 */
-export function toolGroupEntries(group: ToolGroup, captureLogs: boolean): ToolsEntry[] {
+/** 某一组当前要显示的行；记录组的日志与抓包行分别跟随「记录日志」与 MITM 抓包开关。 */
+export function toolGroupEntries(group: ToolGroup, captureLogs: boolean, showMitmCaptures: boolean = false): ToolsEntry[] {
   switch (group) {
     case ToolGroup.Records:
-      return toolRecordEntries(captureLogs);
+      return toolRecordEntries(captureLogs, showMitmCaptures);
     case ToolGroup.Daily:
       return TOOLS_DAILY_ENTRIES;
     case ToolGroup.Rules:
@@ -103,9 +108,9 @@ export function toolGroupEntries(group: ToolGroup, captureLogs: boolean): ToolsE
 }
 
 /** 按当前分组实时算出行圆角；若该行已隐藏（如关闭日志采集后的日志行），返回 undefined。 */
-export function toolRowCorners(route: ToolRoute, captureLogs: boolean): RowCornerRadii | undefined {
+export function toolRowCorners(route: ToolRoute, captureLogs: boolean, showMitmCaptures: boolean = false): RowCornerRadii | undefined {
   for (let g = 0; g < TOOL_GROUPS.length; g++) {
-    const group = toolGroupEntries(TOOL_GROUPS[g], captureLogs);
+    const group = toolGroupEntries(TOOL_GROUPS[g], captureLogs, showMitmCaptures);
     for (let i = 0; i < group.length; i++) {
       if (group[i].route === route) {
         return rowCornerRadii(i, group.length, CARD_RADIUS);
@@ -127,8 +132,23 @@ function lanPort(general: GeneralSettingsState): number {
 
 export function toolEntryValue(route: ToolRoute, conn: Connection, keep: BackgroundKeep,
   stats: DiagnosticStats, usage: TrafficUsage, general: GeneralSettingsState,
-  updates: AppUpdateState, summary: ToolsSummaryState): ResourceStr {
+  updates: AppUpdateState, summary: ToolsSummaryState, mitm: MitmSummaryState = mitmSummary): ResourceStr {
   switch (route) {
+    case ToolRoute.Mitm:
+      if (!mitm.loaded) {
+        return '';
+      }
+      if (conn.coreReady && (mitm.runtimeEnabled || mitm.captureEnabled)) {
+        return mitm.captureEnabled && mitm.recording ?
+          $r('app.string.mitm_tools_recording', mitm.captureCount) : $r('app.string.mitm_state_on');
+      }
+      return mitm.managedEnabled ? $r('app.string.mitm_state_on') : $r('app.string.tools_state_off');
+    case ToolRoute.MitmCaptures:
+      if (!conn.coreReady || !mitm.captureEnabled) {
+        return '';
+      }
+      return mitm.recording ? $r('app.string.mitm_tools_recording', mitm.captureCount) :
+        `${mitm.captureCount}`;
     case ToolRoute.Connections:
       return conn.connected && stats.synced ? `${stats.live}` : '';
     case ToolRoute.Requests:
@@ -183,8 +203,18 @@ export function toolEntryValue(route: ToolRoute, conn: Connection, keep: Backgro
 }
 
 export function toolEntryValueDot(route: ToolRoute, conn: Connection, keep: BackgroundKeep,
-  stats: DiagnosticStats, updates: AppUpdateState): ResourceColor | undefined {
+  stats: DiagnosticStats, updates: AppUpdateState, mitm: MitmSummaryState = mitmSummary): ResourceColor | undefined {
   switch (route) {
+    case ToolRoute.Mitm:
+      if (conn.coreReady && (mitm.runtimeEnabled || mitm.captureEnabled)) {
+        return $r('app.color.status_connected');
+      }
+      return undefined;
+    case ToolRoute.MitmCaptures:
+      if (!conn.coreReady || !mitm.captureEnabled) {
+        return undefined;
+      }
+      return mitm.recording ? $r('app.color.status_error') : $r('app.color.status_idle');
     case ToolRoute.Connections:
       return conn.connected && stats.synced ? $r('app.color.status_connected') : undefined;
     case ToolRoute.Requests:
@@ -222,14 +252,15 @@ export struct ToolRowGhost {
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private updates: AppUpdateState = appUpdateState;
   @Local private summary: ToolsSummaryState = toolsSummary;
+  @Local private mitm: MitmSummaryState = mitmSummary;
 
   build() {
     ListRow({
       iconName: this.entry.icon,
       title: this.entry.title,
       value: toolEntryValue(this.entry.route, this.conn, this.keep, this.stats,
-        this.usage, this.general, this.updates, this.summary),
-      valueDot: toolEntryValueDot(this.entry.route, this.conn, this.keep, this.stats, this.updates),
+        this.usage, this.general, this.updates, this.summary, this.mitm),
+      valueDot: toolEntryValueDot(this.entry.route, this.conn, this.keep, this.stats, this.updates, this.mitm),
       accessoryOpacity: this.controller.accessoryAlpha,
       titleOpacity: this.controller.titleAlpha,
       titleScale: this.controller.titleScale,

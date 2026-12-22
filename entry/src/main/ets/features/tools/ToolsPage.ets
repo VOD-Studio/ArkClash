@@ -4,6 +4,7 @@ import { BackgroundKeep, backgroundKeep } from '../../client/BackgroundKeep';
 import { Connection, connection } from '../../client/Connection';
 import { DiagnosticStats, diagnosticStats } from '../../client/Diagnostics';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
+import { MitmSummaryState, mitmSummary } from '../../client/Mitm';
 import { TrafficUsage, trafficUsage } from '../../client/TrafficUsage';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { HeaderSearch } from '../../components/HeaderSearch';
@@ -42,6 +43,7 @@ struct ToolEntryRow {
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private updates: AppUpdateState = appUpdateState;
   @Local private summary: ToolsSummaryState = toolsSummary;
+  @Local private mitm: MitmSummaryState = mitmSummary;
 
   build() {
     ListRow({
@@ -51,8 +53,8 @@ struct ToolEntryRow {
       chevron: !this.selected,
       title: this.entry.title,
       value: toolEntryValue(this.entry.route, this.conn, this.keep, this.stats,
-        this.usage, this.general, this.updates, this.summary),
-      valueDot: toolEntryValueDot(this.entry.route, this.conn, this.keep, this.stats, this.updates),
+        this.usage, this.general, this.updates, this.summary, this.mitm),
+      valueDot: toolEntryValueDot(this.entry.route, this.conn, this.keep, this.stats, this.updates, this.mitm),
       onTap: this.onTap
     })
   }
@@ -68,6 +70,7 @@ export struct ToolsPage {
   @Local private usage: TrafficUsage = trafficUsage;
   @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private summary: ToolsSummaryState = toolsSummary;
+  @Local private mitm: MitmSummaryState = mitmSummary;
   @Local private searching: boolean = false;
   private readonly listSearch: DestinationSearchState = new DestinationSearchState();
   @Param selectedRoute: string = '';
@@ -114,6 +117,7 @@ export struct ToolsPage {
     this.usage.observe(context.filesDir, this.visible, ready, this.conn.bootId, 'tools');
     if (this.visible) {
       this.summary.refresh(context).catch((): void => {});
+      this.mitm.refresh(context.filesDir, ready).catch((): void => {});
     }
   }
 
@@ -150,7 +154,7 @@ export struct ToolsPage {
   }
 
   private groupEntries(group: ToolGroup): ToolsEntry[] {
-    return toolGroupEntries(group, this.general.saved.captureLogs);
+    return toolGroupEntries(group, this.general.saved.captureLogs, this.mitm.captureEnabled);
   }
 
   @Computed

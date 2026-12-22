@@ -158,6 +158,31 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       keywords: ['Hosts', 'hosts', '域名映射']
     },
     {
+      id: 'mitm_hub', title: $r('app.string.mitm_title'), section: $r('app.string.tools_group_network_kernel'),
+      route: ToolRoute.Mitm, icon: $r('sys.symbol.lock_shield'),
+      keywords: ['MITM', 'HTTPS 解密', '证书', '根证书', 'CA', 'Pinning', '证书固定', 'http-engine', 'mitm', 'ca']
+    },
+    {
+      id: 'mitm_captures', title: $r('app.string.mitm_captures_title'), section: $r('app.string.mitm_title'),
+      route: ToolRoute.MitmCaptures, icon: $r('sys.symbol.lock_shield'),
+      keywords: ['抓包', 'HAR', '重放', 'WebSocket', '报文', 'capture', 'har', 'replay']
+    },
+    {
+      id: 'mitm_modules', title: $r('app.string.mitm_modules_title'), section: $r('app.string.mitm_title'),
+      route: ToolRoute.MitmModules, icon: $r('sys.symbol.square_stack_3d'),
+      keywords: ['模块', 'Surge', 'Loon', 'Stash', 'sgmodule', 'plugin', 'stoverride', 'module']
+    },
+    {
+      id: 'mitm_rewrites', title: $r('app.string.mitm_rewrites_title'), section: $r('app.string.mitm_title'),
+      route: ToolRoute.MitmRewrites, icon: $r('sys.symbol.wand_and_stars'),
+      keywords: ['重写', '本地映射', 'rewrite', 'map-local', 'map local', '302', 'reject']
+    },
+    {
+      id: 'mitm_scripts', title: $r('app.string.mitm_scripts_title'), section: $r('app.string.mitm_title'),
+      route: ToolRoute.MitmScripts, icon: $r('sys.symbol.doc_plaintext'),
+      keywords: ['MITM 脚本', '定时脚本', '持久化存储', 'cron', 'persistentStore', 'kv']
+    },
+    {
       id: 'speed_url', title: $r('app.string.tools_search_item_test_url'), section: $r('app.string.tools_speed_sub'),
       route: ToolRoute.SpeedSubscription, icon: $r('sys.symbol.gauge_with_dots_needle_33percent'),
       keywords: ['测速链接', '延迟测试', 'test url', 'latency']
