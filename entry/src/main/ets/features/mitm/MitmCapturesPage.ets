@@ -672,6 +672,8 @@ export struct MitmCapturesPage {
   @Builder
   HarExportSheetBuilder() {
     DiagnosticExportSheet({
+      titleText: $r('app.string.mitm_export_har_title'),
+      subtitleText: $r('app.string.mitm_export_har_hint'),
       onSelect: (redact: boolean): void => {
         this.pendingHarRedact = redact;
         this.harSheetShown = false;

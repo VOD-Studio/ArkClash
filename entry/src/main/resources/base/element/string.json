@@ -9337,6 +9337,14 @@
       "value": "HAR archive exported"
     },
     {
+      "name": "mitm_export_har_title",
+      "value": "Export HAR 1.2"
+    },
+    {
+      "name": "mitm_export_har_hint",
+      "value": "Choose whether to redact sensitive headers before exporting"
+    },
+    {
       "name": "mitm_filter_modified",
       "value": "Modified"
     },

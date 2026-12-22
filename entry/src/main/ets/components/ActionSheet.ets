@@ -383,9 +383,11 @@ export struct ObjectActionSheet {
   }
 }
 
-/** 诊断导出方式选择抽屉：内核页与日志页共用同一套版式与文案。 */
+/** 导出方式选择抽屉（脱敏 / 原文）：内核诊断、日志导出与 MITM HAR 导出共用。 */
 @ComponentV2
 export struct DiagnosticExportSheet {
+  @Param titleText: ResourceStr = $r('app.string.logs_export_diagnostics');
+  @Param subtitleText: ResourceStr = $r('app.string.kernel_diag_hint');
   @Event onSelect: (redact: boolean) => void = (): void => {};
 
   build() {
@@ -393,8 +395,8 @@ export struct DiagnosticExportSheet {
       header: {
         badgeIcon: $r('sys.symbol.doc_plaintext'),
         badgeTint: 'brand',
-        title: $r('app.string.logs_export_diagnostics'),
-        subtitle: $r('app.string.kernel_diag_hint')
+        title: this.titleText,
+        subtitle: this.subtitleText
       } as SheetObjectHeader,
       actions: [
         { key: 'redacted', label: $r('app.string.logs_export_redacted'), icon: $r('sys.symbol.checkmark_shield') },

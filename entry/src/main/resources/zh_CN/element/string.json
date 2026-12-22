@@ -9317,6 +9317,14 @@
       "value": "HAR 抓包归档已导出"
     },
     {
+      "name": "mitm_export_har_title",
+      "value": "导出 HAR 1.2"
+    },
+    {
+      "name": "mitm_export_har_hint",
+      "value": "可选择导出前是否脱敏敏感请求头"
+    },
+    {
       "name": "mitm_filter_modified",
       "value": "已改写"
     },
