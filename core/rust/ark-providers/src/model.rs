@@ -211,7 +211,7 @@ impl Item {
             });
         (
             snapshot.proxies.len(),
-            snapshot.updated_at.timestamp_millis().max(0),
+            timestamp_millis(snapshot.updated_at.unix_timestamp_nanos()),
             subscription,
         )
     }
@@ -227,7 +227,7 @@ impl Item {
                 let info = tunnel.rule_providers()[&item.name].info();
                 (
                     info.rule_count,
-                    info.updated_at.timestamp_millis().max(0),
+                    timestamp_millis(info.updated_at.unix_timestamp_nanos()),
                     None,
                 )
             }
@@ -249,7 +249,7 @@ impl Item {
             provider.interval().as_secs(),
         )?;
         item.count = info.rule_count;
-        item.updated_at = info.updated_at.timestamp_millis().max(0);
+        item.updated_at = timestamp_millis(info.updated_at.unix_timestamp_nanos());
         item.behavior = match info.behavior {
             "Domain" => "domain",
             "IPCIDR" => "ipcidr",
@@ -265,6 +265,10 @@ impl Item {
         };
         Some(item)
     }
+}
+
+fn timestamp_millis(nanos: i128) -> i64 {
+    (nanos / 1_000_000).clamp(0, i64::MAX as i128) as i64
 }
 
 #[derive(Debug, Serialize)]

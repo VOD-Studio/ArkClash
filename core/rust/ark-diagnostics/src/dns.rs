@@ -2,10 +2,11 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt::Write;
 use std::sync::Arc;
 
-use chrono::{DateTime, SecondsFormat, Utc};
 use hickory_proto::rr::{RData, RecordType};
+use mahoro_common::local_time::wire_timestamp;
 use mahoro_dns::resolver::{QueryInitiator, QueryRecord};
 use serde::Serialize;
+use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::session::{Lease, Queue, Step};
@@ -122,7 +123,7 @@ impl From<QueryRecord<'_>> for DnsRecord {
                 msg.answers.iter().map(|rr| answer(&rr.data)).collect()
             }),
             delay: query.elapsed.as_millis() as u64,
-            time: DateTime::<Utc>::from(query.start).to_rfc3339_opts(SecondsFormat::AutoSi, true),
+            time: wire_timestamp(&OffsetDateTime::from(query.start)).unwrap_or_default(),
         }
     }
 }

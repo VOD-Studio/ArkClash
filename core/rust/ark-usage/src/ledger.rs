@@ -77,7 +77,12 @@ struct Names {
 impl Names {
     fn from_tracker(tracker: &ConnectionTracker) -> Self {
         // Mahoro 只在 info 中公开出口链。仅首笔非零增量提取一次，后续采样只读原子计数。
-        let info = tracker.info();
+        let Some(info) = tracker.info() else {
+            return Self {
+                outbound: "DIRECT".to_owned(),
+                domain: String::new(),
+            };
+        };
         let outbound = info
             .chains
             .iter()

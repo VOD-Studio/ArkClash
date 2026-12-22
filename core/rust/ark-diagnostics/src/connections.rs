@@ -1,7 +1,7 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::sync::{Arc, Weak};
 
-use chrono::SecondsFormat;
+use mahoro_common::local_time::wire_timestamp;
 use mahoro_common::metadata::Metadata as RawMetadata;
 use mahoro_core::stats::{
     ConnectionManager, ConnectionObserver, ConnectionTracker, DialFailure, TrackerInfo,
@@ -95,7 +95,7 @@ impl From<TrackerInfo> for Connection {
             upload: info.upload.max(0),
             download: info.download.max(0),
             info: Arc::new(ConnectionInfo {
-                start: info.start.to_rfc3339_opts(SecondsFormat::AutoSi, true),
+                start: wire_timestamp(&info.start).unwrap_or_default(),
                 metadata: info.metadata.into(),
                 chains: info.chains,
                 provider_chains: info.provider_chains,
@@ -116,7 +116,7 @@ impl Connection {
             upload: 0,
             download: 0,
             info: Arc::new(ConnectionInfo {
-                start: failure.start.to_rfc3339_opts(SecondsFormat::AutoSi, true),
+                start: wire_timestamp(&failure.start).unwrap_or_default(),
                 metadata: failure.metadata.clone().into(),
                 chains: failure.chains(),
                 provider_chains: vec![],
@@ -325,15 +325,21 @@ impl Connections {
     fn open(&mut self, tracker: &ConnectionTracker, manager: &Weak<ConnectionManager>) {
         let id = tracker.id();
         let records = &mut self.records;
-        let entry = records.tracked.entry(id).or_insert_with(|| {
-            records.live += 1;
-            Tracked {
-                row: tracker.info().into(),
-                tracker: manager.upgrade().and_then(|manager| manager.get(&id)),
-                ordinal: 0,
-                stable: None,
+        let entry = match records.tracked.entry(id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(slot) => {
+                let Some(info) = tracker.info() else {
+                    return;
+                };
+                records.live += 1;
+                slot.insert(Tracked {
+                    row: info.into(),
+                    tracker: manager.upgrade().and_then(|manager| manager.get(&id)),
+                    ordinal: 0,
+                    stable: None,
+                })
             }
-        });
+        };
         if entry.ordinal != 0 {
             return;
         }

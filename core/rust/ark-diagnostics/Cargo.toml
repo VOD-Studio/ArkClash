@@ -12,7 +12,6 @@ workspace = true
 [dependencies]
 ark-ctrl.workspace = true
 axum = { version = "0.8", default-features = false }
-chrono = { version = "0.4", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hickory-proto = { version = "0.26", default-features = false }
 mahoro-common.workspace = true
@@ -24,6 +23,7 @@ regex = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
+time = { version = "0.3.55", default-features = false }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1", features = ["v4"] }

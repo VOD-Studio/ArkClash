@@ -35,11 +35,6 @@
     "url": "https://github.com/tokio-rs/bytes"
   },
   {
-    "name": "chrono",
-    "license": "MIT OR Apache-2.0",
-    "url": "https://github.com/chronotope/chrono"
-  },
-  {
     "name": "fancy-regex",
     "license": "MIT",
     "url": "https://github.com/fancy-regex/fancy-regex"
@@ -103,11 +98,6 @@
     "name": "md-5",
     "license": "MIT OR Apache-2.0",
     "url": "https://github.com/RustCrypto/hashes"
-  },
-  {
-    "name": "mime",
-    "license": "MIT OR Apache-2.0",
-    "url": "https://github.com/hyperium/mime"
   },
   {
     "name": "parking_lot",
@@ -178,6 +168,11 @@
     "name": "thiserror",
     "license": "MIT OR Apache-2.0",
     "url": "https://github.com/dtolnay/thiserror"
+  },
+  {
+    "name": "time",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/time-rs/time"
   },
   {
     "name": "tokio",
