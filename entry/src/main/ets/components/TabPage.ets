@@ -92,18 +92,20 @@ export struct TabPage {
       this.titleContent()
     } else {
       Row({ space: HEADER_GAP }) {
-        Text($$.title)
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(TAB_TITLE_SIZE)
-          .lineHeight(TAB_TITLE_LINE_HEIGHT)
-          .fontWeight(600)
-          .fontColor($r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1)
-        this.titleAccessory()
-        Blank()
-          .layoutWeight(1)
+        Row({ space: HEADER_GAP }) {
+          Text($$.title)
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(TAB_TITLE_SIZE)
+            .lineHeight(TAB_TITLE_LINE_HEIGHT)
+            .fontWeight(600)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          this.titleAccessory()
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
         this.headerAction()
         Repeat($$.menus).each((menu: RepeatItem<HdsNavigationMenuItemOptions>): void => {
           Button({ type: ButtonType.Circle }) {

@@ -1125,6 +1125,7 @@ export struct HomePage {
   @Builder
   HomeTitleBar() {
     Row({ space: HEADER_GAP }) {
+      // 标题区用 layoutWeight(1) 承接剩余宽度；若用 Blank().layoutWeight(1) 占位，Row 会先按自然宽度测量左右两区，更新入口出现时会把编辑键挤出右边界。
       Stack({ alignContent: Alignment.Start }) {
         Row({ space: HEADER_GAP }) {
           Text($r('app.string.tab_home'))
@@ -1138,10 +1139,12 @@ export struct HomePage {
             .flexShrink(1)
           DashboardMiniRate({ motionEnabled: !this.reduceMotion })
         }
+        .width('100%')
         .opacity(this.editing ? 0 : 1)
         .hitTestBehavior(HitTestMode.None)
         .accessibilityLevel(this.editing ? 'no-hide-descendants' : 'auto')
         Text($r('app.string.dash_edit_cards'))
+          .width('100%')
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(TAB_TITLE_SIZE)
           .lineHeight(TAB_TITLE_LINE_HEIGHT)
@@ -1152,9 +1155,7 @@ export struct HomePage {
           .opacity(this.editing ? 1 : 0)
           .accessibilityLevel(this.editing ? 'auto' : 'no')
       }
-      .flexShrink(1)
-      Blank()
-        .layoutWeight(1)
+      .layoutWeight(1)
       Stack({ alignContent: Alignment.End }) {
         Row({ space: HEADER_GAP }) {
           DashboardLiveStatus({ visible: this.visible && !this.editing,

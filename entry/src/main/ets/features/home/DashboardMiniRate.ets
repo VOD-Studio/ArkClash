@@ -41,6 +41,7 @@ export struct DashboardMiniRate {
         .fontColor(this.appStyle.palette.brand)
         .fontFeature('"tnum" on')
         .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .height(26)
     .constraintSize({ minWidth: 92 })
@@ -48,6 +49,8 @@ export struct DashboardMiniRate {
     .padding({ left: 8, right: 10 })
     .borderRadius(13)
     .backgroundColor(this.appStyle.palette.brandSoft)
+    // 隐藏时退出布局占位，避免未滚动或未连接时白白挤占标题区 92vp 宽度。
+    .visibility(this.shown() ? Visibility.Visible : Visibility.None)
     .opacity(this.shown() ? 1 : 0)
     .translate({ y: this.shown() ? 0 : 6 })
     .animation({ duration: this.motionEnabled ? 280 : 0, curve: Curve.Friction })
