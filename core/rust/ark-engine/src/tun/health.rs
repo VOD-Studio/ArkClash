@@ -61,11 +61,13 @@ impl PollWake {
             if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: 读取当前标志后附加 O_NONBLOCK。
+            // SAFETY: 读取当前状态标志；fd 由上面的 OwnedFd 持有且仍打开。
             let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
-            if flags < 0
-                || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
-                    != 0
+            if flags < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: 仅为本管道端点附加 O_NONBLOCK。
+            if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0
             {
                 return Err(io::Error::last_os_error());
             }

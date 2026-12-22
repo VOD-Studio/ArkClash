@@ -226,7 +226,7 @@ mod device {
         let (owner, peer) = pair();
         owner.set_nonblocking(true).unwrap();
         let watch_copy = owner.as_fd().try_clone_to_owned().unwrap();
-        let reader_copy = owner.as_fd().try_clone_to_owned().unwrap();
+        let reader_copy = owner.try_clone().unwrap();
         let window = Duration::from_millis(40);
         let (observer, _) = health::Observer::with_window(Some(watch_copy), window);
         let (commands, mut faults) = reports();
