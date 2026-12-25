@@ -572,6 +572,7 @@ dependencies = [
 name = "ark-usage"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "ark-ctrl",
  "futures-util",
  "http",

@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap = "1"
 ark-ctrl.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"

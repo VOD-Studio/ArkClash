@@ -18,6 +18,7 @@ async fn trial_match_is_inert_then_diagnostics_and_usage_share_a_tracker() {
         stats.clone(),
         false,
         Arc::new(ark_ctrl::Commands::default()),
+        true,
     )
     .await
     .unwrap();

@@ -40,6 +40,16 @@ impl Boot {
         authorized: bool,
         now: i64,
     ) -> Self {
+        Self::start_with_enabled(dir, stats, authorized, true, now).await
+    }
+
+    async fn start_with_enabled(
+        dir: TempDir,
+        stats: Arc<ConnectionManager>,
+        authorized: bool,
+        enabled: bool,
+        now: i64,
+    ) -> Self {
         let commands = Arc::new(Commands::default());
         let (tx, requests) = mpsc::unbounded_channel();
         commands.set_dispatcher(Some(Arc::new(move |id, name, body| {
@@ -53,6 +63,7 @@ impl Boot {
             stats.clone(),
             authorized,
             commands.clone(),
+            enabled,
             Arc::new(move || clock.load(Ordering::Relaxed)),
         )
         .await
@@ -192,7 +203,7 @@ async fn failed_atomic_replacement_keeps_dirty_bytes_and_final_io_errors_surface
     let boot = Boot::new(false).await;
     fs::create_dir(boot.path()).unwrap();
     boot.stats.push_uploaded(35);
-    assert!(boot.usage.session.save(&boot.path()).await.is_err());
+    assert!(boot.usage.session().save(&boot.path()).await.is_err());
     assert_eq!(fs::read_dir(boot.dir.path()).unwrap().count(), 1);
     fs::remove_dir(boot.path()).unwrap();
     boot.stop().await;
@@ -272,7 +283,8 @@ async fn manager_leave_preceding_close_keeps_the_prior_watermark_even_after_resc
     let boot = Boot::new(false).await;
     boot.usage.snapshot().unwrap();
     let tracker = {
-        let _lock = boot.usage.session.ledger.lock().unwrap();
+        let session = boot.usage.session();
+        let _lock = session.ledger.lock().unwrap();
         boot.track("race.test", 1000)
     };
     let before = boot.query(HOUR, HOUR + 1);
@@ -611,4 +623,65 @@ async fn concurrent_close_and_active_samples_share_one_byte_watermark() {
     assert_eq!(breakdown.outbounds[0].upload, 768);
     assert_eq!(breakdown.domains[0].download, 1805);
     boot.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn disabled_recorder_skips_tracking_and_runtime_toggle_flushes_and_resumes_cleanly() {
+    let mut boot = Boot::start_with_enabled(
+        tempdir().unwrap(),
+        ConnectionManager::new(),
+        true,
+        false,
+        HOUR,
+    )
+    .await;
+    assert!(!boot.usage.is_enabled());
+    assert_eq!(boot.usage.snapshot().unwrap_err().message, "usage_disabled");
+    assert!(
+        boot.usage
+            .frames()
+            .is_err_and(|err| err.message == "usage_disabled")
+    );
+    boot.stats.push_uploaded(500);
+    boot.track("ignored.test", 700).close();
+    advance(Duration::from_secs(120)).await;
+    boot.usage.flush();
+    assert!(!boot.path().exists());
+    assert!(boot.requests.try_recv().is_err());
+
+    // 运行中开启后以当前计数为基线，关闭期间的流量不补算。
+    boot.usage.set_enabled(true).await.unwrap();
+    assert!(boot.usage.is_enabled());
+    let mut frames = std::pin::pin!(boot.usage.frames().unwrap());
+    boot.stats.push_uploaded(120);
+    boot.track("active.test", 300).close();
+    let (id, _) = boot.request().await;
+    assert!(
+        boot.commands
+            .reply(id, 200, r#"{"bundle":"com.example.app"}"#)
+    );
+    advance(Duration::from_secs(2)).await;
+    assert!(frames.next().await.is_some());
+
+    // 运行中关闭：立刻刷盘并终止在线流，后续流量和归因不再记录。
+    boot.usage.set_enabled(false).await.unwrap();
+    assert!(!boot.usage.is_enabled());
+    assert!(frames.next().await.is_none());
+    assert_eq!(boot.usage.snapshot().unwrap_err().message, "usage_disabled");
+    assert_eq!(
+        boot.stored()["hours"],
+        json!([{"hour": HOUR, "upload": 120, "download": 300}])
+    );
+    boot.stats.push_uploaded(9000);
+    boot.track("paused.test", 8000).close();
+    assert!(boot.requests.try_recv().is_err());
+
+    // 再次开启后保留历史并继续累加新流量。
+    boot.usage.set_enabled(true).await.unwrap();
+    boot.stats.push_downloaded(50);
+    boot.stop().await;
+    assert_eq!(
+        boot.stored()["hours"],
+        json!([{"hour": HOUR, "upload": 120, "download": 350}])
+    );
 }

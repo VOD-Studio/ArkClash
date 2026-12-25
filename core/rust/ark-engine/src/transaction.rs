@@ -336,6 +336,16 @@ impl Engine {
                     .await;
             }
         }
+        let usage_enabled = next.options.general.traffic_statistics_enabled();
+        if old.options.general.traffic_statistics_enabled() != usage_enabled
+            && let Err(error) = self.usage.set_enabled(usage_enabled).await
+        {
+            emit_log(
+                LogLevel::Warning,
+                "[ArkClash] failed to switch traffic statistics: %s",
+                &format!("[ArkClash] failed to switch traffic statistics: {error}"),
+            );
+        }
         let next = self.publish(state, next);
         if reload {
             self.observe(state, &next).await;

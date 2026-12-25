@@ -77,6 +77,8 @@ pub struct GeneralSettings {
     pub close_connections: Option<bool>,
     pub log_level: String,
     pub capture_logs: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traffic_statistics: Option<bool>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub notify_proxy_down: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -96,5 +98,9 @@ impl GeneralSettings {
             log_level: "error".into(),
             ..Self::default()
         }
+    }
+
+    pub fn traffic_statistics_enabled(&self) -> bool {
+        self.traffic_statistics.unwrap_or(true)
     }
 }

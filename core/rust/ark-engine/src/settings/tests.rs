@@ -187,8 +187,8 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
     fs::create_dir(&file).unwrap();
     let restore = GeneralSettings {
         revision: "restored".into(),
-        ports: change.ports,
-        authentication: change.authentication,
+        ports: change.ports.clone(),
+        authentication: change.authentication.clone(),
         ..GeneralSettings::initial()
     };
     let err = engine
@@ -220,6 +220,41 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
         .unwrap_err();
     assert_eq!(err.message, "general_settings_apply_failed");
     assert_eq!(engine.view().raw.mixed_port, 9876);
+
+    // 开关流量统计在原地提交，不重建隧道也不推进配置代次。
+    assert!(engine.usage.is_enabled());
+    let disable_usage = GeneralSettings {
+        revision: "usage-off".into(),
+        ports: change.ports.clone(),
+        authentication: change.authentication.clone(),
+        traffic_statistics: Some(false),
+        ..GeneralSettings::initial()
+    };
+    engine
+        .update_general_settings(request(&engine, "restored", disable_usage))
+        .await
+        .unwrap();
+    assert_eq!(engine.view().status.config_revision, revision);
+    assert!(!engine.usage.is_enabled());
+    assert_eq!(
+        engine.usage.snapshot().unwrap_err().message,
+        "usage_disabled"
+    );
+    let enable_usage = GeneralSettings {
+        revision: "usage-on".into(),
+        ports: change.ports,
+        authentication: change.authentication,
+        traffic_statistics: Some(true),
+        ..GeneralSettings::initial()
+    };
+    engine
+        .update_general_settings(request(&engine, "usage-off", enable_usage))
+        .await
+        .unwrap();
+    assert_eq!(engine.view().status.config_revision, revision);
+    assert!(engine.usage.is_enabled());
+    assert!(engine.usage.snapshot().is_ok());
+
     engine.stop().await.unwrap();
 }
 

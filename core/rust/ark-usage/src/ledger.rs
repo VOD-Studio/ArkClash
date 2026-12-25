@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use arc_swap::ArcSwapOption;
 use mahoro_core::stats::{ConnectionManager, ConnectionObserver, ConnectionTracker, DialFailure};
 use tokio::{sync::mpsc, time::Instant};
 use uuid::Uuid;
@@ -18,14 +19,18 @@ use crate::{
 const GRACE: Duration = Duration::from_secs(60);
 const MAX_RETIRED: usize = 8192;
 
-pub(crate) struct Observer(pub Weak<Session>);
+pub(crate) struct Observer(pub Weak<ArcSwapOption<Session>>);
 
 impl ConnectionObserver for Observer {
     fn on_open(&self, tracker: &ConnectionTracker) {
         if !tracker.push_to_manager() {
             return;
         }
-        let Some(session) = self.0.upgrade() else {
+        let Some(slot) = self.0.upgrade() else {
+            return;
+        };
+        let guard = slot.load();
+        let Some(session) = guard.as_ref() else {
             return;
         };
         // 不等统计锁；冲突时放弃这笔可选归因，下次采样从管理器补齐仍活跃的连接。
@@ -49,7 +54,11 @@ impl ConnectionObserver for Observer {
         if !tracker.push_to_manager() {
             return;
         }
-        if let Some(session) = self.0.upgrade() {
+        let Some(slot) = self.0.upgrade() else {
+            return;
+        };
+        let guard = slot.load();
+        if let Some(session) = guard.as_ref() {
             let mut ledger = session.ledger.lock().unwrap();
             if !session.cancel.is_cancelled() {
                 ledger.close(tracker, (session.hour)());

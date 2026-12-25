@@ -21,13 +21,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use arc_swap::ArcSwapOption;
 use ark_ctrl::{ApiError, Commands, Utf8Bytes};
 use futures_util::{Stream, stream};
 use http::StatusCode;
 use mahoro_core::stats::{ConnectionManager, ConnectionObserver};
 use tempfile::NamedTempFile;
 use tokio::{
-    sync::{Notify, watch},
+    sync::{Mutex as AsyncMutex, Notify, watch},
     task::spawn_blocking,
     time::{Instant, MissedTickBehavior, interval, interval_at},
 };
@@ -49,6 +50,10 @@ fn current_hour() -> i64 {
 
 fn not_ready() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "usage_not_ready")
+}
+
+fn disabled() -> ApiError {
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "usage_disabled")
 }
 
 fn load(path: &Path, hour: i64) -> (History, bool) {
@@ -150,10 +155,39 @@ impl Session {
     }
 }
 
-/// 一个 boot 共用一个记录器；热切换和普通断开都不更换它。
-pub struct Recorder {
+struct Active {
     session: Arc<Session>,
     done: watch::Receiver<Option<Result<(), io::ErrorKind>>>,
+}
+
+impl Active {
+    async fn wait(&mut self) -> io::Result<()> {
+        let result = *self
+            .done
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| io::Error::other("usage worker stopped"))?;
+        result.unwrap().map_err(io::Error::from)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    active: Option<Active>,
+    stopped: bool,
+    final_result: Option<Result<(), io::ErrorKind>>,
+}
+
+/// 一个 boot 共用一个记录器；热切换和普通断开都不更换它，关闭时释放会话与定时任务。
+pub struct Recorder {
+    path: PathBuf,
+    manager: Arc<ConnectionManager>,
+    authorized: bool,
+    commands: Arc<Commands>,
+    hour: Arc<dyn Fn() -> i64 + Send + Sync>,
+    slot: Arc<ArcSwapOption<Session>>,
+    stopping: AtomicBool,
+    state: Arc<AsyncMutex<State>>,
 }
 
 impl Recorder {
@@ -164,12 +198,14 @@ impl Recorder {
         manager: Arc<ConnectionManager>,
         authorized: bool,
         commands: Arc<Commands>,
+        enabled: bool,
     ) -> io::Result<Self> {
         Self::start_with_clock(
             home.as_ref().join(FILE_NAME),
             manager,
             authorized,
             commands,
+            enabled,
             Arc::new(current_hour),
         )
         .await
@@ -180,8 +216,49 @@ impl Recorder {
         manager: Arc<ConnectionManager>,
         authorized: bool,
         commands: Arc<Commands>,
+        enabled: bool,
         hour: Arc<dyn Fn() -> i64 + Send + Sync>,
     ) -> io::Result<Self> {
+        let active = if enabled {
+            Some(
+                Self::spawn_session(
+                    path.clone(),
+                    Arc::clone(&manager),
+                    authorized,
+                    Arc::clone(&commands),
+                    Arc::clone(&hour),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        let slot = Arc::new(ArcSwapOption::new(
+            active.as_ref().map(|item| Arc::clone(&item.session)),
+        ));
+        Ok(Self {
+            path,
+            manager,
+            authorized,
+            commands,
+            hour,
+            slot,
+            stopping: AtomicBool::new(false),
+            state: Arc::new(AsyncMutex::new(State {
+                active,
+                stopped: false,
+                final_result: None,
+            })),
+        })
+    }
+
+    async fn spawn_session(
+        path: PathBuf,
+        manager: Arc<ConnectionManager>,
+        authorized: bool,
+        commands: Arc<Commands>,
+        hour: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> io::Result<Active> {
         let now = hour();
         let (path, history, dirty) = spawn_blocking(move || {
             let (history, dirty) = load(&path, now);
@@ -218,49 +295,108 @@ impl Recorder {
         if dirty {
             session.flush.notify_one();
         }
-        Ok(Self { session, done })
+        Ok(Active { session, done })
     }
 
     pub fn observer(&self) -> Arc<dyn ConnectionObserver> {
-        Arc::new(ledger::Observer(Arc::downgrade(&self.session)))
+        Arc::new(ledger::Observer(Arc::downgrade(&self.slot)))
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        !self.stopping.load(Ordering::Acquire) && self.slot.load().is_some()
+    }
+
+    /// 在线启停流量统计：关闭时立即截断回调、刷盘退出后台任务；开启时按当前基线恢复历史记录。
+    pub async fn set_enabled(&self, enabled: bool) -> io::Result<()> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let mut state = self.state.lock().await;
+        if state.stopped || enabled == state.active.is_some() {
+            return Ok(());
+        }
+        if !enabled {
+            self.slot.store(None);
+            if let Some(mut active) = state.active.take() {
+                active.session.retire();
+                return active.wait().await;
+            }
+            return Ok(());
+        }
+        let mut active = Self::spawn_session(
+            self.path.clone(),
+            Arc::clone(&self.manager),
+            self.authorized,
+            Arc::clone(&self.commands),
+            Arc::clone(&self.hour),
+        )
+        .await?;
+        if self.stopping.load(Ordering::Acquire) || state.stopped {
+            active.session.retire();
+            let _ = active.wait().await;
+            return Ok(());
+        }
+        self.slot.store(Some(Arc::clone(&active.session)));
+        state.active = Some(active);
+        Ok(())
     }
 
     /// 普通断开立即请求一次合并写盘，不在引擎锁内等待 I/O。
     pub fn flush(&self) {
-        self.session.flush.notify_one();
+        if let Some(session) = self.slot.load_full() {
+            session.flush.notify_one();
+        }
     }
 
     /// 关闭转发、移除观察者后调用。立即冻结采样，释放引擎锁后等待归因退出与最终写盘。
     pub fn stop(&self) -> impl Future<Output = io::Result<()>> + Send + 'static {
-        self.session.retire();
-        let mut done = self.done.clone();
+        self.stopping.store(true, Ordering::Release);
+        if let Some(session) = self.slot.swap(None) {
+            session.retire();
+        }
+        let state = Arc::clone(&self.state);
         async move {
-            let result = *done
-                .wait_for(Option::is_some)
-                .await
-                .map_err(|_| io::Error::other("usage worker stopped"))?;
-            result.unwrap().map_err(io::Error::from)
+            let mut guard = state.lock().await;
+            guard.stopped = true;
+            if let Some(mut active) = guard.active.take() {
+                active.session.retire();
+                let result = active.wait().await;
+                guard.final_result = Some(result.as_ref().map(|&()| ()).map_err(io::Error::kind));
+                return result;
+            }
+            match guard.final_result {
+                Some(Ok(())) | None => Ok(()),
+                Some(Err(kind)) => Err(io::Error::from(kind)),
+            }
         }
     }
 
+    fn active_session(&self) -> Result<Arc<Session>, ApiError> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Err(not_ready());
+        }
+        self.slot.load_full().ok_or_else(disabled)
+    }
+
     pub fn snapshot(&self) -> Result<UsageFrame, ApiError> {
-        self.session.read(History::frame)
+        self.active_session()?.read(History::frame)
     }
 
     pub fn breakdown(&self, query: BreakdownQuery) -> Result<BreakdownResponse, ApiError> {
         let query = query.validated()?;
-        let history = self.session.read(History::clone)?;
+        let history = self.active_session()?.read(History::clone)?;
         Ok(history.query(query))
     }
 
     /// 交给 `ark_ctrl::SocketSessions::serve`。慢读端只取最新值；无订阅时没有两秒采样任务。
     pub fn frames(&self) -> Result<impl Stream<Item = Utf8Bytes> + Send + 'static, ApiError> {
-        if self.session.cancel.is_cancelled() {
+        let session = self.active_session()?;
+        if session.cancel.is_cancelled() {
             return Err(not_ready());
         }
         let mut ticks = interval(STREAM_INTERVAL);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let state = (Arc::clone(&self.session), ticks, None);
+        let state = (session, ticks, None);
         Ok(stream::unfold(
             state,
             |(session, mut ticks, mut last)| async move {
@@ -288,11 +424,19 @@ impl Recorder {
             },
         ))
     }
+
+    #[cfg(test)]
+    fn session(&self) -> Arc<Session> {
+        self.slot.load_full().expect("usage session active")
+    }
 }
 
 impl Drop for Recorder {
     fn drop(&mut self) {
-        self.session.retire();
+        self.stopping.store(true, Ordering::Release);
+        if let Some(session) = self.slot.swap(None) {
+            session.retire();
+        }
     }
 }
 

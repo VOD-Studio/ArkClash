@@ -228,3 +228,22 @@ fn manual_system_is_never_removed_and_cross_source_host_cycle_is_transactional()
     assert_eq!(raw.global_ua, old);
     assert!(!raw.hosts.contains_key("b.test"));
 }
+
+#[test]
+fn traffic_statistics_defaults_to_enabled_and_preserves_explicit_toggle() {
+    let initial = GeneralSettings::initial();
+    assert!(initial.traffic_statistics.is_none());
+    assert!(initial.traffic_statistics_enabled());
+    let serialized = serde_json::to_value(&initial).unwrap();
+    assert!(serialized.get("trafficStatistics").is_none());
+
+    let disabled = settings(json!({"trafficStatistics": false}));
+    disabled.validate().unwrap();
+    assert_eq!(disabled.traffic_statistics, Some(false));
+    assert!(!disabled.traffic_statistics_enabled());
+
+    let enabled = settings(json!({"trafficStatistics": true}));
+    enabled.validate().unwrap();
+    assert_eq!(enabled.traffic_statistics, Some(true));
+    assert!(enabled.traffic_statistics_enabled());
+}

@@ -293,6 +293,7 @@ impl Engine {
             view.tunnel.stats().clone(),
             view.options.traffic_app_attribution,
             commands.clone(),
+            view.options.general.traffic_statistics_enabled(),
         )
         .await
         .map_err(|_| "usage_io")?;
