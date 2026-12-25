@@ -20,6 +20,7 @@ import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton, She
 import { HEADER_ACTION, HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { IconSetSnapshot, ProfileIconSet } from '../../shared/profiles/IconSetModel';
 import { commitIconSets, emptyIconSets, importIconSetFile, readIconSets } from '../../shared/profiles/IconSets';
+import { registerMemoryTrimmer } from '../../shared/MemoryTrim';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 class IconSetRowItem {
@@ -33,6 +34,15 @@ class IconSetRowItem {
 }
 
 let cachedIconSets: IconSetSnapshot | undefined = undefined;
+let iconSetsTrimmerRegistered: boolean = false;
+
+function setCachedIconSets(snapshot: IconSetSnapshot): void {
+  cachedIconSets = snapshot;
+  if (!iconSetsTrimmerRegistered) {
+    iconSetsTrimmerRegistered = true;
+    registerMemoryTrimmer('icon-sets-page', (): void => { cachedIconSets = undefined; });
+  }
+}
 
 @ComponentV2
 export struct IconSetsPage {
@@ -79,7 +89,7 @@ export struct IconSetsPage {
   }
 
   private publish(snapshot: IconSetSnapshot): void {
-    cachedIconSets = snapshot;
+    setCachedIconSets(snapshot);
     this.snapshot = snapshot;
     this.refreshRows();
     if (snapshot.sets.length < 2) { this.sorting = false; }
@@ -638,7 +648,7 @@ export struct IconSetPreviewPage {
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const snapshot = await readIconSets(context.filesDir);
-      cachedIconSets = snapshot;
+      setCachedIconSets(snapshot);
       this.set = snapshot.sets.find((item: ProfileIconSet): boolean => item.id === this.setId);
     } catch (_error) {
       if (!silent) { this.set = undefined; }

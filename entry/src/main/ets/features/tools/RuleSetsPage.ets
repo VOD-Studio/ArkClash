@@ -5,6 +5,7 @@ import { url } from '@kit.ArkTS';
 import {
   changeRuleSets, newRuleSet, readRuleSetPreview, readRuleSets, RULE_SET_EDITOR_LIMIT, RuleSetCatalog, RuleSetItem
 } from '../../client/RuleSets';
+import { registerMemoryTrimmer } from '../../shared/MemoryTrim';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
@@ -53,6 +54,15 @@ class RuleSetRowItem {
 }
 
 let cachedRuleSetCatalog: RuleSetCatalog | undefined = undefined;
+let ruleSetsTrimmerRegistered: boolean = false;
+
+function setCachedRuleSetCatalog(catalog: RuleSetCatalog): void {
+  cachedRuleSetCatalog = catalog;
+  if (!ruleSetsTrimmerRegistered) {
+    ruleSetsTrimmerRegistered = true;
+    registerMemoryTrimmer('rule-sets-page', (): void => { cachedRuleSetCatalog = undefined; });
+  }
+}
 
 @ComponentV2
 export struct RuleSetsPage {
@@ -133,7 +143,7 @@ export struct RuleSetsPage {
   }
 
   private publish(catalog: RuleSetCatalog): void {
-    cachedRuleSetCatalog = catalog;
+    setCachedRuleSetCatalog(catalog);
     this.catalog = catalog;
     this.count = catalog.items.length;
     this.refreshRows();

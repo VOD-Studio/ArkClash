@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppStorageV2, window } from '@kit.ArkUI';
 import { AppearanceLifecycle } from '../pages/AppearanceLifecycle';
 import { startAppEventLog } from '../pages/AppEventLog';
+import { handleUiMemoryLevel } from '../pages/MemoryPressure';
 import { ProfileInstallInbox } from '../pages/ProfileInstallInbox';
 import { proxyAlertLink } from '../pages/ProxyAlertLink';
 import { observeWindowInsets } from '../pages/WindowInsets';
@@ -37,6 +38,10 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     this.appearance.configurationChanged(this.context.config, true);
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    handleUiMemoryLevel(level);
   }
 
   onDestroy(): void {

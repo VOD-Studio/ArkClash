@@ -1,11 +1,23 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { normalizeVpnNetworkSettings, VpnNetworkSettings, VpnNetworkSnapshot } from '../shared/VpnNetwork';
+import { registerMemoryTrimmer } from '../shared/MemoryTrim';
 
 const STORE = 'vpn_network';
 const KEY = 'settings';
 let pendingSave: Promise<void> = Promise.resolve();
 let cachedSettings: VpnNetworkSettings | undefined = undefined;
+let trimmerRegistered: boolean = false;
+
+function cacheVpnNetworkSettings(settings: VpnNetworkSettings): void {
+  cachedSettings = settings.copy();
+  if (!trimmerRegistered) {
+    trimmerRegistered = true;
+    registerMemoryTrimmer('vpn-network-settings', (): void => {
+      cachedSettings = undefined;
+    });
+  }
+}
 
 export function peekVpnNetworkSettings(): VpnNetworkSettings | undefined {
   return cachedSettings !== undefined ? cachedSettings.copy() : undefined;
@@ -22,7 +34,7 @@ export async function readVpnNetworkSettings(context: common.UIAbilityContext): 
   const own = context.applicationInfo.name;
   const settings = text === '' ? new VpnNetworkSettings() :
     normalizeVpnNetworkSettings(JSON.parse(text) as VpnNetworkSnapshot, own, false);
-  cachedSettings = settings.copy();
+  cacheVpnNetworkSettings(settings);
   return settings;
 }
 
@@ -34,7 +46,7 @@ export function saveVpnNetworkSettings(context: common.UIAbilityContext, setting
     await store.put(KEY, JSON.stringify(normalized));
     try {
       await store.flush();
-      cachedSettings = normalized.copy();
+      cacheVpnNetworkSettings(normalized);
     } catch (error) {
       await store.put(KEY, previous);
       throw error as Error;

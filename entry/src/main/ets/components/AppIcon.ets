@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { UIContext } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from './AppearanceState';
 import { BOLD_ICONS, BoldIconDef } from './BoldIconData';
+import { registerMemoryTrimmer } from '../shared/MemoryTrim';
 
 export interface IconStyle {
   base: number;   // 线性描边与实心里普通描边的粗细
@@ -28,6 +29,7 @@ const CUT_WIDE: number = 4.6;
 const GLYPH_PAD: number = 2;
 const STICKER_PAD: number = 5;
 const BITMAP_CACHE_LIMIT: number = 256;
+const PATH2D_CACHE_LIMIT: number = 256;
 const COLOR_CACHE_LIMIT: number = 128;
 
 const TOKEN = new RegExp('([MmLlHhVvCcSsQqTtAaZz])|(-?\\d*\\.?\\d+)', 'g');
@@ -35,6 +37,23 @@ const PATH2D_CACHE: Map<string, Path2D> = new Map<string, Path2D>();
 const BITMAP_CACHE: Map<string, PixelMap> = new Map<string, PixelMap>();
 const RESOURCE_COLOR_CACHE: Map<string, string> = new Map<string, string>();
 let resourceColorGeneration: string = '';
+let iconTrimmerRegistered: boolean = false;
+
+function ensureIconTrimmer(): void {
+  if (iconTrimmerRegistered) {
+    return;
+  }
+  iconTrimmerRegistered = true;
+  registerMemoryTrimmer('app-icon', (critical: boolean): void => {
+    PATH2D_CACHE.clear();
+    RESOURCE_COLOR_CACHE.clear();
+    resourceColorGeneration = '';
+    if (critical) {
+      // 仅清空缓存映射引用而不主动 release，避免影响屏幕上仍在绑定的 Image 节点。
+      BITMAP_CACHE.clear();
+    }
+  });
+}
 
 interface RenderedIcon {
   pixelMap: PixelMap;
@@ -71,7 +90,14 @@ function getCachedPath2D(d: string, density: number, densityKey: number): Path2D
     // ArkUI 默认 vp 画布的 translate/lineWidth/getPixelMap 都会自动乘屏密度，但 Path2D(svg) 内部坐标按 px 解析；
     // 按屏密度预缩放路径坐标后，与画布 CTM 和线宽严格对齐，无需按像素回退或失真。
     path = new Path2D(scalePath(d, density));
+    if (PATH2D_CACHE.size >= PATH2D_CACHE_LIMIT) {
+      const oldest = PATH2D_CACHE.keys().next();
+      if (!oldest.done) {
+        PATH2D_CACHE.delete(oldest.value);
+      }
+    }
     PATH2D_CACHE.set(cacheKey, path);
+    ensureIconTrimmer();
   }
   return path;
 }
@@ -199,6 +225,7 @@ function putBitmapCache(key: string, bitmap: PixelMap): void {
     }
   }
   BITMAP_CACHE.set(key, bitmap);
+  ensureIconTrimmer();
 }
 
 function drawStickerPath(ctx: OffscreenCanvasRenderingContext2D, d: string, density: number, densityKey: number,

@@ -17,6 +17,7 @@ import {
   commitProxyFilters, newProxyFilter, PROXY_FILTER_EXPRESSION_LIMIT, PROXY_FILTER_LABEL_LIMIT, proxyFilterProblem,
   ProxyFilterPreset, ProxyFilterSnapshot, readProxyFilters, searchProxyFilters
 } from '../../shared/profiles/ProxyFilters';
+import { registerMemoryTrimmer } from '../../shared/MemoryTrim';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
 class ProxyFilterRowItem {
@@ -30,6 +31,15 @@ class ProxyFilterRowItem {
 }
 
 let cachedProxyFilters: ProxyFilterSnapshot | undefined = undefined;
+let proxyFiltersTrimmerRegistered: boolean = false;
+
+function setCachedProxyFilters(snapshot: ProxyFilterSnapshot): void {
+  cachedProxyFilters = snapshot;
+  if (!proxyFiltersTrimmerRegistered) {
+    proxyFiltersTrimmerRegistered = true;
+    registerMemoryTrimmer('proxy-filters-page', (): void => { cachedProxyFilters = undefined; });
+  }
+}
 
 @ComponentV2
 export struct ProxyFiltersPage {
@@ -96,7 +106,7 @@ export struct ProxyFiltersPage {
   }
 
   private publish(snapshot: ProxyFilterSnapshot): void {
-    cachedProxyFilters = snapshot;
+    setCachedProxyFilters(snapshot);
     this.snapshot = snapshot;
     this.count = snapshot.presets.length;
     this.refreshRows();

@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { ProfileSummary, SummaryGroup } from '../shared/profiles/Summary';
 import { newId, readSelected, writeSelected } from '../shared/profiles/Store';
+import { registerMemoryTrimmer } from '../shared/MemoryTrim';
 import { CONTROLLER_ADDRESS, readRuntime } from '../shared/Runtime';
 import { call, getMode, OutboundMode, RuntimeStatus } from './Controller';
 
@@ -19,6 +20,7 @@ export const proxyDelayState: ProxyDelayState = new ProxyDelayState();
 
 const sharedProxyDelays: Map<string, number> = new Map<string, number>();
 const sharedProxyDelayOrder: string[] = [];
+let sharedProxyDelayTrimmerRegistered: boolean = false;
 
 function sharedProxyDelayKey(bootId: string, configRevision: number, url: string, id: string): string {
   return JSON.stringify([bootId, configRevision, url, id]);
@@ -41,6 +43,13 @@ export function recordSharedProxyDelay(bootId: string, configRevision: number, u
     sharedProxyDelayOrder.push(key);
   }
   sharedProxyDelays.set(key, delay);
+  if (!sharedProxyDelayTrimmerRegistered) {
+    sharedProxyDelayTrimmerRegistered = true;
+    registerMemoryTrimmer('shared-proxy-delays', (): void => {
+      sharedProxyDelays.clear();
+      sharedProxyDelayOrder.length = 0;
+    });
+  }
   if (sharedProxyDelayOrder.length > MAX_SHARED_DELAYS) {
     const oldest = sharedProxyDelayOrder.shift();
     if (oldest !== undefined) {

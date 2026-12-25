@@ -19,6 +19,7 @@ import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from
 import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
+import { registerMemoryTrimmer } from '../../shared/MemoryTrim';
 import { SettingsSection } from './SettingsSection';
 import { SymbolIcon } from '../../components/SymbolIcon';
 
@@ -78,6 +79,15 @@ function dnsKindLabel(kind: DnsFieldKind): Resource {
 }
 
 let cachedDnsOverrides: DnsOverrideSettings | undefined = undefined;
+let dnsOverridesTrimmerRegistered: boolean = false;
+
+function setCachedDnsOverrides(settings: DnsOverrideSettings): void {
+  cachedDnsOverrides = settings;
+  if (!dnsOverridesTrimmerRegistered) {
+    dnsOverridesTrimmerRegistered = true;
+    registerMemoryTrimmer('dns-overrides-page', (): void => { cachedDnsOverrides = undefined; });
+  }
+}
 
 @ComponentV2
 export struct DnsOverridesPage {
@@ -130,7 +140,7 @@ export struct DnsOverridesPage {
     }
     try {
       const loaded = await readDnsOverrides(this.context().filesDir);
-      cachedDnsOverrides = loaded;
+      setCachedDnsOverrides(loaded);
       this.settings = loaded;
       this.loadFailed = false;
       this.general.load(this.context()).catch((): void => {});
@@ -243,7 +253,7 @@ export struct DnsOverridesPage {
     const nextEnabled = enabled !== undefined ? enabled : this.overrideEnabled();
     try {
       const saved = await saveDnsOverrides(this.context(), previous.revision, entries, nextEnabled);
-      cachedDnsOverrides = saved;
+      setCachedDnsOverrides(saved);
       this.settings = saved;
       return true;
     } catch (error) {
@@ -391,7 +401,7 @@ export struct DnsOverridesPage {
     }
     try {
       const saved = await saveDnsOverrides(this.context(), previous.revision, entries, this.overrideEnabled());
-      cachedDnsOverrides = saved;
+      setCachedDnsOverrides(saved);
       if (this.shown && this.foreground && !this.reduceMotion) {
         this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => { this.settings = saved; });
       } else {
