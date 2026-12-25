@@ -898,6 +898,31 @@ test('VPN 将同一份网络设置用于系统接口和内核，旧配置保留�
     ['192.0.2.128', 25], ['172.19.0.2', 32], ['2001:db8:8000:0:0:0:0:0', 33],
     ['fdfe:dcba:9876:0:0:0:0:2', 128]
   ]);
+  assert.equal((await f.request('disconnect', 'disconnect-custom-prep').result).status, 200);
+
+  // 自定义 IPv4/IPv6 CIDR 与 bbr3 拥塞控制同步下发到系统 VPN 与内核。
+  f.replaceRuntime({ network: {
+    stack: 'gvisor', mtu: 1400, ipv6: true, dnsHijacking: false, congestionController: 'bbr3',
+    inet4Address: '10.1.2.1/24', inet6Address: 'fd12::1/64',
+    bypassPrivateRoute: true, routeAddress: ['192.0.2.0/24', '2001:db8::/32']
+  } });
+  assert.equal((await f.request('connect', 'connect-custom-cidr').result).status, 200);
+  const customConfig = f.calls.filter(call => call.name === 'create').at(-1).args[0];
+  const customCore = f.calls.filter(call => call.name === 'attachTun').at(-1).args[1];
+  assert.deepEqual(
+    Array.from(customConfig.addresses, item => [item.address.address, item.prefixLength]),
+    [['10.1.2.1', 24], ['fd12::1', 64]]
+  );
+  assert.deepEqual(Array.from(customConfig.dnsAddresses), ['10.1.2.2', 'fd12::2']);
+  assert.deepEqual(Array.from(customConfig.routes, route => [
+    route.destination.address.address, route.destination.prefixLength, route.gateway.address
+  ]), [
+    ['192.0.2.0', 24, '10.1.2.1'], ['10.1.2.2', 32, '10.1.2.1'],
+    ['2001:db8:0:0:0:0:0:0', 32, 'fd12::1'], ['fd12:0:0:0:0:0:0:2', 128, 'fd12::1']
+  ]);
+  assert.equal(customCore.congestionController, 'bbr3');
+  assert.equal(customCore.inet4Address, '10.1.2.1/24');
+  assert.equal(customCore.inet6Address, 'fd12::1/64');
 });
 
 test('VPN 分应用访问控制在关闭、黑名单与白名单模式下严格互斥并保护自身包名', async t => {

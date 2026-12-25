@@ -1962,6 +1962,75 @@ test('应用访问控制存储兼容旧黑名单迁移、独立保存双名单�
   assert.equal(vpnAccessEffectiveEqual(offA, offB), true);
 }));
 
+test('自定义 VPN IPv4/IPv6 CIDR 与拥塞控制校验、规范化及 DNS 路由保底一致', async () => toolsCase(async h => {
+  const {
+    normalizeVpnNetworkSettings, resolveTunAddress, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS,
+    VpnNetworkSettings, vpnRoutePrefixes
+  } = h.load('shared/VpnNetwork.ets');
+  const { readVpnNetworkSettings, saveVpnNetworkSettings } = h.load('client/VpnNetworkSettings.ets');
+  const own = 'com.vodstudio.arkclash';
+  const ctx = { ...h.context, applicationInfo: { name: own } };
+
+  // 空串回退默认地址。
+  const defaultV4 = resolveTunAddress('', false);
+  assert.equal(defaultV4.address, TUN_IPV4);
+  assert.equal(defaultV4.prefixLength, 30);
+  assert.equal(defaultV4.dnsAddress, TUN_IPV4_DNS);
+  const defaultV6 = resolveTunAddress('', true);
+  assert.equal(defaultV6.address, TUN_IPV6);
+  assert.equal(defaultV6.prefixLength, 126);
+  assert.equal(defaultV6.dnsAddress, TUN_IPV6_DNS);
+
+  // 边界进位与 RFC 5952 压缩格式一致。
+  const edgeV4 = resolveTunAddress('10.1.0.255/23', false);
+  assert.equal(edgeV4.cidr, '10.1.0.255/23');
+  assert.equal(edgeV4.dnsAddress, '10.1.1.0');
+  const edgeV6 = resolveTunAddress('FD12:0:0:0:0:0:0:ffff/96', true);
+  assert.equal(edgeV6.cidr, 'fd12::ffff/96');
+  assert.equal(edgeV6.dnsAddress, 'fd12::1:0');
+
+  // 非法地址与空间不足区分错误码。
+  for (const [value, ipv6, expected] of [
+    ['10.0.0.1', false, /invalid_ipv4_address/],
+    ['127.0.0.1/24', false, /invalid_ipv4_address/],
+    ['224.0.0.1/24', false, /invalid_ipv4_address/],
+    ['fd12::1/64', false, /invalid_ipv4_address/],
+    ['10.0.0.0/30', false, /ipv4_address_no_room/],
+    ['10.0.0.2/30', false, /ipv4_address_no_room/],
+    ['10.0.0.1/31', false, /ipv4_address_no_room/],
+    ['10.0.0.1/24', true, /invalid_ipv6_address/],
+    ['::1/64', true, /invalid_ipv6_address/],
+    ['::ffff:10.0.0.1/120', true, /invalid_ipv6_address/],
+    ['ff02::1/64', true, /invalid_ipv6_address/],
+    ['fd12::3/126', true, /ipv6_address_no_room/],
+    ['fd12::1/128', true, /ipv6_address_no_room/]
+  ]) {
+    assert.throws(() => resolveTunAddress(value, ipv6), expected, `${value}`);
+  }
+
+  // 保存与读取保留自定义地址和 bbr3 拥塞控制，且绕过私有网段时保留新 DNS 主机路由。
+  const custom = new VpnNetworkSettings();
+  custom.congestionController = 'bbr3';
+  custom.ipv6 = true;
+  custom.bypassPrivateRoute = true;
+  custom.inet4Address = '10.1.2.1/24';
+  custom.inet6Address = 'FD12:0:0::1/64';
+  await saveVpnNetworkSettings(ctx, custom);
+  const reread = await readVpnNetworkSettings(ctx);
+  assert.equal(reread.congestionController, 'bbr3');
+  assert.equal(reread.inet4Address, '10.1.2.1/24');
+  assert.equal(reread.inet6Address, 'fd12::1/64');
+
+  const routes = vpnRoutePrefixes(reread);
+  assert.ok(routes.some(r => !r.ipv6 && r.address === '10.1.2.2' && r.length === 32));
+  assert.ok(routes.some(r => r.ipv6 && r.address === 'fd12:0:0:0:0:0:0:2' && r.length === 128));
+
+  // strict 模式拒绝非法自定义地址。
+  const bad = custom.copy();
+  bad.inet4Address = '10.0.0.2/30';
+  assert.throws(() => normalizeVpnNetworkSettings(bad, own, true), /ipv4_address_no_room/);
+}));
+
 test('应用访问控制草稿支持目录搜索、进入置顶不跳行、可见全选与 bm dump -a 导入导出', async () => toolsCase(async h => {
   const {
     isValidBundleName, MAX_VPN_EXCLUDED_APPS, parseBundleImportText, VpnNetworkSettings
@@ -2077,6 +2146,14 @@ test('工具一级页设置搜索索引按关键词命中并精确拆分高亮�
     .some(item => item.id === 'net_stack');
   assert.equal(stackHits('tcpip'), true);
   assert.equal(stackHits('gVisor'), false);
+  const congestionHits = keyword => filterToolSearchItems(items, keyword, item => item.id, () => '')
+    .some(item => item.id === 'net_congestion');
+  assert.equal(congestionHits('bbr3'), true);
+  assert.equal(congestionHits('拥塞控制'), true);
+  const addressHits = keyword => filterToolSearchItems(items, keyword, item => item.id, () => '')
+    .some(item => item.id === 'net_vpn_address');
+  assert.equal(addressHits('cidr'), true);
+  assert.equal(addressHits('IPv4 地址'), true);
   const timeoutHits = filterToolSearchItems(items, '超时', item => item.id, () => '');
   assert.ok(timeoutHits.some(item => item.id === 'speed_timeout'));
   const webdavHits = filterToolSearchItems(items, 'webdav', item => item.id, () => '');

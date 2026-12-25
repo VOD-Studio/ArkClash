@@ -8,19 +8,26 @@ import { ListRow } from '../../components/ListRow';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { ValueDropdownOption, ValueDropdownRow } from '../../components/ValueDropdown';
 import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import {
-  MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu, VpnNetworkSettings
+  DEFAULT_TUN_IPV4_CIDR, DEFAULT_TUN_IPV6_CIDR, MAX_ROUTE_ENTRIES, MAX_TUN_MTU, minTunMtu,
+  TUN_CONGESTION_CONTROLLERS, VpnNetworkSettings
 } from '../../shared/VpnNetwork';
 import { SettingsSection } from './SettingsSection';
 
 enum NetworkEditor {
   Mtu,
+  Inet4Address,
+  Inet6Address,
   Routes,
   Exclusions
 }
 
-const NETWORK_MTU_INPUT_ID = 'network-mtu-input';
+const NETWORK_SINGLE_INPUT_ID = 'network-single-input';
+const CONGESTION_OPTIONS: ValueDropdownOption[] = TUN_CONGESTION_CONTROLLERS.map(
+  (algorithm: string): ValueDropdownOption => ({ key: algorithm, label: algorithm })
+);
 
 @ComponentV2
 export struct NetworkPage {
@@ -86,7 +93,7 @@ export struct NetworkPage {
     }
     try {
       await saveVpnNetworkSettings(this.context(), next);
-      this.settings = next;
+      this.settings = peekVpnNetworkSettings() ?? next;
       if (inEditor) {
         this.editing = false;
       }
@@ -109,6 +116,10 @@ export struct NetworkPage {
   private errorText(reason: string): ResourceStr {
     switch (reason) {
       case 'invalid_mtu': return $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU);
+      case 'invalid_ipv4_address': return $r('app.string.network_invalid_ipv4_address');
+      case 'invalid_ipv6_address': return $r('app.string.network_invalid_ipv6_address');
+      case 'ipv4_address_no_room': return $r('app.string.network_ipv4_address_no_room');
+      case 'ipv6_address_no_room': return $r('app.string.network_ipv6_address_no_room');
       case 'invalid_cidr': return $r('app.string.network_invalid_cidr');
       case 'too_many_entries': return $r('app.string.network_route_limit', MAX_ROUTE_ENTRIES);
       case 'too_many_routes': return $r('app.string.network_route_expansion');
@@ -136,11 +147,47 @@ export struct NetworkPage {
     this.save(next, false);
   }
 
+  private selectCongestion(algorithm: string): void {
+    if (algorithm === this.settings.congestionController || !this.editable()) {
+      return;
+    }
+    const next = this.settings.copy();
+    next.congestionController = algorithm;
+    this.save(next, false);
+  }
+
+  private isSingleLineEditor(): boolean {
+    return this.editKind === NetworkEditor.Mtu ||
+      this.editKind === NetworkEditor.Inet4Address ||
+      this.editKind === NetworkEditor.Inet6Address;
+  }
+
   private editorTitle(): ResourceStr {
     switch (this.editKind) {
       case NetworkEditor.Mtu: return 'MTU';
+      case NetworkEditor.Inet4Address: return $r('app.string.network_ipv4_address');
+      case NetworkEditor.Inet6Address: return $r('app.string.network_ipv6_address');
       case NetworkEditor.Routes: return $r('app.string.network_routes');
       case NetworkEditor.Exclusions: return $r('app.string.network_exclusions');
+    }
+  }
+
+  private editorSubheading(): ResourceStr {
+    switch (this.editKind) {
+      case NetworkEditor.Mtu: return '';
+      case NetworkEditor.Inet4Address: return $r('app.string.network_address_hint', DEFAULT_TUN_IPV4_CIDR);
+      case NetworkEditor.Inet6Address: return $r('app.string.network_address_hint', DEFAULT_TUN_IPV6_CIDR);
+      case NetworkEditor.Routes:
+      case NetworkEditor.Exclusions: return $r('app.string.network_route_hint');
+    }
+  }
+
+  private editorPlaceholder(): ResourceStr {
+    switch (this.editKind) {
+      case NetworkEditor.Mtu: return $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU);
+      case NetworkEditor.Inet4Address: return DEFAULT_TUN_IPV4_CIDR;
+      case NetworkEditor.Inet6Address: return DEFAULT_TUN_IPV6_CIDR;
+      default: return '';
     }
   }
 
@@ -155,6 +202,10 @@ export struct NetworkPage {
     const next = this.settings.copy();
     if (this.editKind === NetworkEditor.Mtu) {
       next.mtu = /^\d{3,4}$/.test(this.draft.trim()) ? Number(this.draft) : 0;
+    } else if (this.editKind === NetworkEditor.Inet4Address) {
+      next.inet4Address = this.draft.trim();
+    } else if (this.editKind === NetworkEditor.Inet6Address) {
+      next.inet6Address = this.draft.trim();
     } else {
       const entries = this.draft.split(/\s+/).filter((entry: string): boolean => entry !== '');
       if (this.editKind === NetworkEditor.Routes) {
@@ -186,12 +237,27 @@ export struct NetworkPage {
       onToggle: (isOn: boolean): void => this.setBypassPrivateRoute(isOn)
     })
     this.Rule()
+    ListRow({
+      title: $r('app.string.network_ipv4_address'),
+      value: this.settings.inet4Address !== '' ? this.settings.inet4Address : $r('app.string.network_value_default'),
+      onTap: (): void => this.openEditor(NetworkEditor.Inet4Address, this.settings.inet4Address)
+    })
+    .enabled(this.editable())
+    this.Rule()
     NetworkToggleRow({
       label: $r('app.string.network_ipv6'),
       checked: this.settings.ipv6,
       available: this.editable(),
       onToggle: (isOn: boolean): void => this.setIPv6(isOn)
     })
+    this.Rule()
+    ListRow({
+      title: $r('app.string.network_ipv6_address'),
+      value: this.settings.inet6Address !== '' ? this.settings.inet6Address : $r('app.string.network_value_default'),
+      onTap: (): void => this.openEditor(NetworkEditor.Inet6Address, this.settings.inet6Address)
+    })
+    .opacity(this.settings.ipv6 ? 1 : 0.45)
+    .enabled(this.editable() && this.settings.ipv6)
     this.Rule()
     NetworkToggleRow({
       label: $r('app.string.network_dns_hijacking'),
@@ -232,11 +298,21 @@ export struct NetworkPage {
   TunRows() {
     ListRow({ title: $r('app.string.network_stack'), value: 'tcpip', chevron: false })
     this.Rule()
+    ValueDropdownRow({
+      title: $r('app.string.network_congestion'),
+      options: CONGESTION_OPTIONS,
+      selectedKey: this.settings.congestionController,
+      available: this.editable(),
+      motionEnabled: !this.reduceMotion,
+      onSelect: (algorithm: string): void => this.selectCongestion(algorithm)
+    })
+    this.Rule()
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Row({ space: 12 }) {
         Text($r('app.string.network_advanced'))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(16)
+          .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
         Text($r('app.string.network_advanced_hint'))
@@ -270,19 +346,19 @@ export struct NetworkPage {
     Column({ space: 14 }) {
       SheetTitleBar({
         heading: this.editorTitle(),
-        subheading: this.editKind === NetworkEditor.Mtu ? '' : $r('app.string.network_route_hint'),
+        subheading: this.editorSubheading(),
         closable: !this.saving,
         onClose: (): void => { this.editing = false; }
       })
-      if (this.editKind === NetworkEditor.Mtu) {
+      if (this.isSingleLineEditor()) {
         TextInput({
           text: this.draft,
-          placeholder: $r('app.string.network_mtu_range', minTunMtu(this.settings.ipv6), MAX_TUN_MTU)
+          placeholder: this.editorPlaceholder()
         })
-          .id(NETWORK_MTU_INPUT_ID)
+          .id(NETWORK_SINGLE_INPUT_ID)
           .defaultFocus(true)
-          .type(InputType.Number)
-          .maxLength(4)
+          .type(this.editKind === NetworkEditor.Mtu ? InputType.Number : InputType.Normal)
+          .maxLength(this.editKind === NetworkEditor.Mtu ? 4 : 49)
           .fontFamily('monospace')
           .fontSize(16)
           .height(48)
@@ -290,7 +366,7 @@ export struct NetworkPage {
           .backgroundColor(this.appStyle.palette.cardBackground)
           .caretColor(this.appStyle.palette.brand)
           .onAppear((): void => {
-            this.getUIContext().getFocusController().requestFocus(NETWORK_MTU_INPUT_ID);
+            this.getUIContext().getFocusController().requestFocus(NETWORK_SINGLE_INPUT_ID);
           })
           .onChange((input: string): void => { this.draft = input; this.editError = ''; })
           .onSubmit((): void => { this.saveEditor(); })
@@ -332,7 +408,7 @@ export struct NetworkPage {
       left: PAGE_GUTTER,
       right: PAGE_GUTTER,
       top: 20,
-      bottom: this.editKind === NetworkEditor.Mtu ? sheetKeyboardBottom(this.getUIContext(), this.insets) : 24
+      bottom: this.isSingleLineEditor() ? sheetKeyboardBottom(this.getUIContext(), this.insets) : 24
     })
   }
 
@@ -371,7 +447,7 @@ export struct NetworkPage {
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         height: SheetSize.FIT_CONTENT,
         showClose: false,
-        keyboardAvoidMode: this.editKind === NetworkEditor.Mtu ?
+        keyboardAvoidMode: this.isSingleLineEditor() ?
           SheetKeyboardAvoidMode.NONE : SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
         systemMaterial: this.appStyle.sheetMaterial()
       }))
@@ -392,6 +468,7 @@ struct NetworkToggleRow {
       Text(this.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(16)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.available ? $r('sys.color.font_primary') : $r('sys.color.font_secondary'))
         .layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: this.checked })

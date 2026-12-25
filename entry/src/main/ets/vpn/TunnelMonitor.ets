@@ -1,12 +1,13 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { connection } from '@kit.NetworkKit';
-import { TUN_IPV4 } from '../shared/VpnNetwork';
+import { TUN_IPV4, TUN_IPV4_PREFIX } from '../shared/VpnNetwork';
 import { logEvent } from '../shared/EventLog';
 
 const CONFIRM_LOSS_MS = 1500;
 
 // 本应用绕过 VPN，默认网络通常是 Wi-Fi 或蜂窝，不能用它判断隧道是否存在。
-export async function readTunnelState(): Promise<'present' | 'other' | 'absent' | 'unknown'> {
+export async function readTunnelState(expectedAddress: string = TUN_IPV4,
+  expectedPrefixLength: number = TUN_IPV4_PREFIX): Promise<'present' | 'other' | 'absent' | 'unknown'> {
   try {
     const nets = await connection.getAllNets();
     let otherVpn = false;
@@ -15,7 +16,7 @@ export async function readTunnelState(): Promise<'present' | 'other' | 'absent' 
       if (!caps.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) { continue; }
       const props = await connection.getConnectionProperties(net);
       if (props.interfaceName === 'vpn-tun' && props.linkAddresses.some((link: connection.LinkAddress): boolean =>
-        link.address.address === TUN_IPV4 && link.prefixLength === 30)) {
+        link.address.address === expectedAddress && link.prefixLength === expectedPrefixLength)) {
         return 'present';
       }
       otherVpn = true;
@@ -28,6 +29,8 @@ export async function readTunnelState(): Promise<'present' | 'other' | 'absent' 
 }
 
 export class TunnelMonitor {
+  readonly expectedAddress: string;
+  readonly expectedPrefixLength: number;
   private observer?: connection.NetConnection;
   private stopped: boolean = false;
   private seen: boolean = false;
@@ -37,8 +40,11 @@ export class TunnelMonitor {
   private baselineChecks: number = 0;
   private onLost: (monitor: TunnelMonitor, canRecover: boolean) => void;
 
-  constructor(onLost: (monitor: TunnelMonitor, canRecover: boolean) => void) {
+  constructor(onLost: (monitor: TunnelMonitor, canRecover: boolean) => void,
+    expectedAddress: string = TUN_IPV4, expectedPrefixLength: number = TUN_IPV4_PREFIX) {
     this.onLost = onLost;
+    this.expectedAddress = expectedAddress;
+    this.expectedPrefixLength = expectedPrefixLength;
   }
 
   start(): void {
@@ -91,7 +97,7 @@ export class TunnelMonitor {
   }
 
   private async inspect(previous?: 'absent' | 'other'): Promise<void> {
-    const state = await readTunnelState();
+    const state = await readTunnelState(this.expectedAddress, this.expectedPrefixLength);
     this.checking = false;
     if (this.stopped) { return; }
     if (state === 'present' && !this.seen) {

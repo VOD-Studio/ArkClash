@@ -2513,6 +2513,34 @@
       "value": "IPv6"
     },
     {
+      "name": "network_ipv4_address",
+      "value": "IPv4 address (CIDR)"
+    },
+    {
+      "name": "network_ipv6_address",
+      "value": "IPv6 address (CIDR)"
+    },
+    {
+      "name": "network_address_hint",
+      "value": "Leave empty for default (%s). Avoid your fake-ip range."
+    },
+    {
+      "name": "network_invalid_ipv4_address",
+      "value": "Enter a valid IPv4 CIDR address."
+    },
+    {
+      "name": "network_invalid_ipv6_address",
+      "value": "Enter a valid IPv6 CIDR address."
+    },
+    {
+      "name": "network_ipv4_address_no_room",
+      "value": "IP and DNS (+1) need two usable host addresses."
+    },
+    {
+      "name": "network_ipv6_address_no_room",
+      "value": "DNS (+1) falls outside this subnet."
+    },
+    {
       "name": "network_options",
       "value": "Options"
     },
@@ -7039,6 +7067,14 @@
     {
       "name": "tools_search_item_stack",
       "value": "TUN stack"
+    },
+    {
+      "name": "tools_search_item_congestion",
+      "value": "TCP congestion control"
+    },
+    {
+      "name": "tools_search_item_vpn_address",
+      "value": "VPN address (CIDR)"
     },
     {
       "name": "tools_search_item_fakeip",

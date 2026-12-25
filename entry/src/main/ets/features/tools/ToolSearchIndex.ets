@@ -133,6 +133,11 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       keywords: ['IPv6', '绕过私有地址', 'ipv6', 'bypass private']
     },
     {
+      id: 'net_vpn_address', title: $r('app.string.tools_search_item_vpn_address'), section: $r('app.string.network_title'),
+      route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
+      keywords: ['IPv4 地址', 'IPv6 地址', 'VPN 地址', 'CIDR', '网段', 'inet4', 'inet6', 'cidr', 'address']
+    },
+    {
       id: 'net_hijack', title: $r('app.string.tools_search_item_dns_hijack'), section: $r('app.string.network_title'),
       route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
       keywords: ['DNS 劫持', 'dns hijack', 'hijack']
@@ -146,6 +151,11 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       id: 'net_stack', title: $r('app.string.tools_search_item_stack'), section: $r('app.string.network_title'),
       route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
       keywords: ['栈模式', '协议栈', 'tcpip', 'TUN', 'stack']
+    },
+    {
+      id: 'net_congestion', title: $r('app.string.tools_search_item_congestion'), section: $r('app.string.network_title'),
+      route: ToolRoute.Network, icon: $r('sys.symbol.wifi'),
+      keywords: ['TCP 拥塞控制', '拥塞控制', 'cubic', 'reno', 'bbr', 'bbr3', 'congestion']
     },
     {
       id: 'dns_fakeip', title: $r('app.string.tools_search_item_fakeip'), section: $r('app.string.tools_dns_settings'),

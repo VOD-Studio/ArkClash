@@ -16,8 +16,7 @@ import { rpc } from '@kit.IPCKit';
 import { beginRuntimeInstance, clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BINDING_PARAM, HOST_BOOTSTRAP_PARAM,
   readRuntime, RuntimeConfig, writeCoreError, writeCoreStartupStage, writeRuntime, writeRuntimeStopped } from '../shared/Runtime';
 import {
-  normalizeVpnNetworkSettings, TUN_IPV4, TUN_IPV4_DNS, TUN_IPV6, TUN_IPV6_DNS, VpnNetworkSettings, VpnRoutePrefix,
-  vpnRoutePrefixes
+  normalizeVpnNetworkSettings, resolveTunAddress, VpnNetworkSettings, VpnRoutePrefix, vpnRoutePrefixes
 } from '../shared/VpnNetwork';
 import { serveCommands, VpnCommandError } from './Commands';
 import { installGeoData } from './GeoData';
@@ -684,11 +683,14 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       const defaults = new VpnNetworkSettings();
       defaults.stack = runtime.stack || defaults.stack;
       const network = normalizeVpnNetworkSettings(runtime.network ?? defaults, this.context.applicationInfo.name, true);
+      const v4 = resolveTunAddress(network.inet4Address, false);
       const config = this.vpnConfig(network);
       phase = 'vpn_create_failed';
       if (recovering) {
         // 释放旧资源期间用户可能已切换 VPN，查询失败也不主动接管。
-        if (await readTunnelState() !== 'absent') { throw new VpnCommandError(409, 'conflict'); }
+        if (await readTunnelState(v4.address, v4.prefixLength) !== 'absent') {
+          throw new VpnCommandError(409, 'conflict');
+        }
         await this.checkOperation(operation);
       }
       const tunFd = await this.createPlatformVpn(connection, config, operation, recovering);
@@ -715,7 +717,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       this.tunnelStartedAt = ready.startedAt;
       this.tunnelMonitor = new TunnelMonitor((monitor: TunnelMonitor, canRecover: boolean): void => {
         this.tunnelLost(monitor, canRecover);
-      });
+      }, v4.address, v4.prefixLength);
       this.tunnelMonitor.start();
       if (!recovering) { this.showSpeed = false; }
       if (this.showSpeed) { this.speed.start(this.context); }
@@ -751,7 +753,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       if (this.tunnelMonitor !== monitor) { return; }
       if (stalled !== undefined) {
         logEvent('warning', 'vpn_forward_stalled', { run: this.run, kv: { 'direction': stalled } });
-        canRecover = await readTunnelState() === 'present';
+        canRecover = await readTunnelState(monitor.expectedAddress, monitor.expectedPrefixLength) === 'present';
         if (this.tunnelMonitor !== monitor) { return; }
       } else {
         logEvent('warning', 'vpn_tunnel_lost', { run: this.run });
@@ -834,20 +836,22 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
 
   private vpnConfig(network: VpnNetworkSettings): vpnExtension.VpnConfig {
     const ownBundle = this.context.applicationInfo.name;
+    const v4 = resolveTunAddress(network.inet4Address, false);
+    const v6 = resolveTunAddress(network.inet6Address, true);
     const config: vpnExtension.VpnConfig = {
       // 地址、前缀长度和 DNS 地址须与 ark-engine 的 TUN 配置一致。
-      addresses: [{ address: { address: TUN_IPV4, family: FAMILY_IPV4 }, prefixLength: 30 }],
+      addresses: [{ address: { address: v4.address, family: FAMILY_IPV4 }, prefixLength: v4.prefixLength }],
       routes: vpnRoutePrefixes(network).map((route: VpnRoutePrefix): networkConnection.RouteInfo => {
         const family = route.ipv6 ? FAMILY_IPV6 : FAMILY_IPV4;
         return {
           interface: 'vpn-tun',
           destination: { address: { address: route.address, family: family }, prefixLength: route.length },
-          gateway: { address: route.ipv6 ? TUN_IPV6 : TUN_IPV4, family: family },
+          gateway: { address: route.ipv6 ? v6.address : v4.address, family: family },
           hasGateway: false,
           isDefaultRoute: route.length === 0
         };
       }),
-      dnsAddresses: [TUN_IPV4_DNS],
+      dnsAddresses: [v4.dnsAddress],
       isIPv6Accepted: network.ipv6,
       mtu: network.mtu
     };
@@ -861,8 +865,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       config.blockedApplications = [ownBundle];
     }
     if (network.ipv6) {
-      config.addresses.push({ address: { address: TUN_IPV6, family: FAMILY_IPV6 }, prefixLength: 126 });
-      config.dnsAddresses?.push(TUN_IPV6_DNS);
+      config.addresses.push({ address: { address: v6.address, family: FAMILY_IPV6 }, prefixLength: v6.prefixLength });
+      config.dnsAddresses?.push(v6.dnsAddress);
     }
     return config;
   }

@@ -2493,6 +2493,34 @@
       "value": "IPv6"
     },
     {
+      "name": "network_ipv4_address",
+      "value": "IPv4 地址（CIDR）"
+    },
+    {
+      "name": "network_ipv6_address",
+      "value": "IPv6 地址（CIDR）"
+    },
+    {
+      "name": "network_address_hint",
+      "value": "留空使用默认地址（%s），自定义地址需避开 fake-ip 范围。"
+    },
+    {
+      "name": "network_invalid_ipv4_address",
+      "value": "请输入有效的 IPv4 CIDR 地址。"
+    },
+    {
+      "name": "network_invalid_ipv6_address",
+      "value": "请输入有效的 IPv6 CIDR 地址。"
+    },
+    {
+      "name": "network_ipv4_address_no_room",
+      "value": "地址和 DNS（+1）须为网段内可用主机地址。"
+    },
+    {
+      "name": "network_ipv6_address_no_room",
+      "value": "DNS（+1）超出该网段范围。"
+    },
+    {
       "name": "network_options",
       "value": "选项"
     },
@@ -7019,6 +7047,14 @@
     {
       "name": "tools_search_item_stack",
       "value": "栈模式"
+    },
+    {
+      "name": "tools_search_item_congestion",
+      "value": "TCP 拥塞控制"
+    },
+    {
+      "name": "tools_search_item_vpn_address",
+      "value": "VPN 地址（CIDR）"
     },
     {
       "name": "tools_search_item_fakeip",
