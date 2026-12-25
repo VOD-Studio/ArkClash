@@ -4,7 +4,7 @@ import { call } from '../shared/ControllerRequest';
 import { ControllerSocket } from '../shared/ControllerSocket';
 
 const LOCAL_OUTBOUNDS: string[] = ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'];
-const MAX_MEMORY_TREND_POINTS = 40;
+export const MAX_MEMORY_TREND_POINTS = 40;
 const MEMORY_TREND_WINDOW_MS = 60 * 60 * 1000;
 const MEMORY_TREND_MERGE_MS = 1500;
 
@@ -23,6 +23,7 @@ interface StatsMemoryMessage {
 }
 
 export interface MemoryTrendPoint {
+  id: number;
   time: number;
   totalBytes: number;
   appBytes: number;
@@ -131,6 +132,7 @@ export class MemoryTrendHistory {
   @Trace points: MemoryTrendPoint[] = [];
   @Trace spanMs: number = 0;
   private metricKey: string = '';
+  private nextPointId: number = 1;
 
   record(time: number, appBytes: number, coreBytes: number, metricKey: string): void {
     const totalBytes = Math.max(0, appBytes) + Math.max(0, coreBytes);
@@ -149,13 +151,15 @@ export class MemoryTrendHistory {
     while (next.length > 0 && next[0].time < cutoff) {
       next.shift();
     }
+    const mergeLast = next.length > 0 && time - next[next.length - 1].time < MEMORY_TREND_MERGE_MS;
     const point: MemoryTrendPoint = {
+      id: mergeLast ? next[next.length - 1].id : this.nextPointId++,
       time: time,
       totalBytes: totalBytes,
       appBytes: Math.max(0, appBytes),
       coreBytes: Math.max(0, coreBytes)
     };
-    if (next.length > 0 && time - next[next.length - 1].time < MEMORY_TREND_MERGE_MS) {
+    if (mergeLast) {
       next[next.length - 1] = point;
     } else {
       next.push(point);

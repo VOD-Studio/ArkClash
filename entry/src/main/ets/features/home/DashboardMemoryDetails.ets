@@ -363,7 +363,8 @@ export struct DashboardMemorySheet {
       DashboardMemoryTrend({
         points: this.trend.points,
         spanMs: this.trend.spanMs,
-        lineColor: this.appStyle.palette.brand
+        lineColor: this.appStyle.palette.brand,
+        motionEnabled: this.motionEnabled
       })
 
       Column({ space: 8 }) {
