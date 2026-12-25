@@ -107,8 +107,8 @@ export async function planBackupViews(source: string, next: string, revision: st
   await writeProfileText(`${next}/profile-views.json`, JSON.stringify(planned));
 }
 
-async function applyBackupViews(context: common.UIAbilityContext, journal: preferences.Preferences): Promise<boolean> {
-  const text = await readOptionalText(`${context.filesDir}/profiles/profile-views.json`);
+async function applyBackupViews(context: common.UIAbilityContext, journal: preferences.Preferences,
+  text: string | undefined): Promise<boolean> {
   if (text === undefined) { return false; }
   const snapshot = JSON.parse(text) as BackupProfileViews;
   if (await journal.get('views', '') === snapshot.revision) { return false; }
@@ -126,12 +126,14 @@ async function applyBackupViews(context: common.UIAbilityContext, journal: prefe
 }
 
 export async function applyBackupPreferences(context: common.UIAbilityContext): Promise<boolean> {
+  // 无待应用备份文件时直接返回，冷启动不打开 backup-preferences 存储。
+  const viewsText = await readOptionalText(`${context.filesDir}/profiles/profile-views.json`);
+  const prefsText = await readOptionalText(`${context.filesDir}/profiles/portable-preferences.json`);
+  if (viewsText === undefined && prefsText === undefined) { return false; }
   const journal = await preferences.getPreferences(context, { name: 'backup-preferences' });
-  const viewsChanged = await applyBackupViews(context, journal);
-  const path = `${context.filesDir}/profiles/portable-preferences.json`;
-  const text = await readOptionalText(path);
-  if (text === undefined) { return viewsChanged; }
-  const snapshot = decodePreferences(text);
+  const viewsChanged = await applyBackupViews(context, journal, viewsText);
+  if (prefsText === undefined) { return viewsChanged; }
+  const snapshot = decodePreferences(prefsText);
   if (await journal.get('applied', '') === snapshot.revision) { return viewsChanged; }
   for (const group of groups) {
     const imported = snapshot.stores[group.name];

@@ -164,11 +164,25 @@ export class AppearanceState {
     return result;
   }
 
+  /** 首帧前同步恢复外观偏好，避免阻塞窗口 loadContent。 */
+  loadSync(context: common.UIAbilityContext): void {
+    this.initSystemContext(context);
+    try {
+      this.prefs = preferences.getPreferencesSync(context, { name: 'appearance' });
+      const raw = this.prefs.getSync(PREF_KEY, '');
+      if (typeof raw === 'string' && raw !== '') {
+        this.apply(decodeAppearance(raw));
+      }
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'Could not load appearance: %{public}s', (e as Error).message);
+    }
+  }
+
   load(context: common.UIAbilityContext): Promise<void> {
     return this.enqueue(() => this.read(context));
   }
 
-  private async read(context: common.UIAbilityContext): Promise<void> {
+  private initSystemContext(context: common.UIAbilityContext): void {
     this.context = context;
     this.overridesFontScale = false;
     this.systemScale = context.config.fontSizeScale || 1;
@@ -180,6 +194,10 @@ export class AppearanceState {
     }
     const initialDark = explicitColorModeDark(context.config.colorMode);
     this.applySystemColors(initialDark ?? systemDarkMode(this.dark));
+  }
+
+  private async read(context: common.UIAbilityContext): Promise<void> {
+    this.initSystemContext(context);
     try {
       this.prefs = await preferences.getPreferences(context, { name: 'appearance' });
       const raw = await this.prefs.get(PREF_KEY, '');

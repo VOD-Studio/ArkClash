@@ -144,6 +144,7 @@ const AUTO_WIDTH = new TabBarWidth(false);
 const PRELOAD_ORDER: number[] = [Tab.Proxies, Tab.Profiles, Tab.Tools];
 const INITIAL_PRELOAD_DELAY_MS = 350;
 const STAGGER_PRELOAD_DELAY_MS = 550;
+const BACKUP_APPLY_DELAY_MS = 600;
 
 /**
  * 顶层页签壳层状态：独立于 Index 宿主视图树，避免切页、底栏高亮或搜索态变化触发 Index 整树重建。
@@ -456,6 +457,7 @@ struct Index {
   private warmRequested: boolean = false;
   private readonly preloadedTabs: Set<number> = new Set<number>([Tab.Home]);
   private preloadTimer: number = -1;
+  private backupApplyTimer: number = -1;
   private pipHost?: PipKeepHost;
   @Local private density: number = this.getUIContext().vp2px(1);
   @Local private connectionsSheetShown: boolean = false;
@@ -495,9 +497,12 @@ struct Index {
     this.pipHost = new PipKeepHost(this.context, this.getUIContext());
     backgroundKeep.setPipHost(this.pipHost);
     this.conn.restore(this.context);
-    applyBackupPreferences(this.context).then((changed: boolean): void => {
-      if (changed) { this.backupChanged(); }
-    }).catch((): void => {});
+    this.backupApplyTimer = setTimeout((): void => {
+      this.backupApplyTimer = -1;
+      applyBackupPreferences(this.context).then((changed: boolean): void => {
+        if (changed) { this.backupChanged(); }
+      }).catch((): void => {});
+    }, BACKUP_APPLY_DELAY_MS);
     this.conn.setDiagnosticsReceiverMounted(true);
     this.syncProfiles();
     this.scrollers.forEach((scroller: Scroller, index: number) => this.tabs.bindScroller(index, scroller));
@@ -508,6 +513,10 @@ struct Index {
     this.getUIContext().getUIObserver().off('densityUpdate', this.onDensityUpdate);
     this.clearLayout();
     this.cancelPreload();
+    if (this.backupApplyTimer !== -1) {
+      clearTimeout(this.backupApplyTimer);
+      this.backupApplyTimer = -1;
+    }
     this.tabItems.forEach((item: ComponentContent<MainTabItemArgs>): void => item.dispose());
     this.tabItems.length = 0;
     this.rowTransition.cancelImmediately();

@@ -14,6 +14,8 @@ const PREF_KEY_ACTIVE = 'activeIcon';
 const PREF_KEY_MODE = 'bgMode';
 const PREF_KEY_CUSTOM_BG = 'customBgId';
 const DEFAULT_CUSTOM_BG_ID = 'classic_01';
+// 图标校准延后到首帧之后，避免冷启动期间与主界面抢占偏好读盘与包管理 IPC。
+const LAUNCHER_ICON_SYNC_DELAY_MS = 1000;
 
 const ERR_CAPABILITY_NOT_SUPPORTED = 801;
 const ERR_ICON_NOT_CONFIGURED = 17700308;
@@ -356,6 +358,8 @@ export class AppLauncherIconState {
   private queuedWaiters: Array<(result: AppLauncherIconSwitchResult) => void> = [];
   private latestTheme?: AppIconThemeSnapshot;
   private cacheLoaded: boolean = false;
+  private cacheLoading?: Promise<void>;
+  private attachTimer: number = -1;
   private selectionGeneration: number = 0;
 
   @Computed
@@ -403,14 +407,40 @@ export class AppLauncherIconState {
     return appIconShadowArgb(this.styleId, this.bgId);
   }
 
-  /** 启动时异步绑定上下文并校准系统真实图标状态，不阻塞首帧渲染。 */
+  /** 启动时绑定上下文并将缓存读取与系统图标校准延后至首帧之后，避免阻塞冷启动。 */
   attach(context: common.UIAbilityContext): void {
     this.context = context;
-    this.loadCacheAndSync(context).catch((): void => {});
+    if (this.attachTimer !== -1) {
+      clearTimeout(this.attachTimer);
+      this.attachTimer = -1;
+    }
+    this.attachTimer = setTimeout((): void => {
+      this.attachTimer = -1;
+      if (this.context === context) {
+        this.ensureCacheLoaded(context).catch((): void => {});
+      }
+    }, LAUNCHER_ICON_SYNC_DELAY_MS);
   }
 
   detach(): void {
+    if (this.attachTimer !== -1) {
+      clearTimeout(this.attachTimer);
+      this.attachTimer = -1;
+    }
     this.context = undefined;
+  }
+
+  private ensureCacheLoaded(context: common.UIAbilityContext): Promise<void> {
+    if (this.cacheLoading !== undefined) {
+      return this.cacheLoading;
+    }
+    const task = this.loadCacheAndSync(context).finally((): void => {
+      if (this.cacheLoading === task) {
+        this.cacheLoading = undefined;
+      }
+    });
+    this.cacheLoading = task;
+    return task;
   }
 
   private async loadCacheAndSync(context: common.UIAbilityContext): Promise<void> {
@@ -451,6 +481,13 @@ export class AppLauncherIconState {
 
   /** 以系统包管理返回的 enabled 状态为准刷新当前图标；跟随主题模式下若后台主题已变则顺带校准。 */
   refresh(): Promise<void> {
+    if (this.attachTimer !== -1) {
+      clearTimeout(this.attachTimer);
+      this.attachTimer = -1;
+    }
+    if (!this.cacheLoaded && this.context !== undefined) {
+      return this.ensureCacheLoaded(this.context);
+    }
     if (this.refreshing !== undefined) {
       return this.refreshing;
     }

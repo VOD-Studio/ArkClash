@@ -64,11 +64,12 @@ export class TrustedWifiState {
     }
   };
 
-  restore(context: common.UIAbilityContext, onTrustedConnected?: () => void): void {
+  restore(context: common.UIAbilityContext, onTrustedConnected?: () => void,
+    sharedPrefs?: preferences.Preferences): void {
     if (onTrustedConnected !== undefined) {
       this.onTrustedConnected = onTrustedConnected;
     }
-    this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
+    this.prefs = sharedPrefs ?? preferences.getPreferencesSync(context, { name: 'settings' });
     this.enabled = this.prefs.getSync(PREF_TRUSTED_WIFI_ENABLED, false) as boolean;
     this.ssids = parseTrustedWifiList(this.prefs.getSync(PREF_TRUSTED_WIFI_SSIDS, '') as string);
     this.refreshCurrent().catch((): void => {});

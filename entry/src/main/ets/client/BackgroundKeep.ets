@@ -171,13 +171,13 @@ export class BackgroundKeep {
     }
   }
 
-  restore(context: common.UIAbilityContext): void {
+  restore(context: common.UIAbilityContext, sharedPrefs?: preferences.Preferences): void {
     this.context = context;
     this.taskKeepingSupported = this.detectTaskKeepingSupport();
     this.audioSupported = isAudioKeepSupported();
     this.locationSupported = isLocationKeepSupported();
     this.pipSupported = this.pipHost !== undefined ? this.pipHost.isSupported() : false;
-    this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
+    this.prefs = sharedPrefs ?? preferences.getPreferencesSync(context, { name: 'settings' });
     this.enabled = this.prefs.getSync(PREF_KEEP, true) as boolean;
     this.speedEnabled = this.prefs.getSync(PREF_SPEED, false) as boolean;
     this.mode = parseKeepMode(this.prefs.getSync(PREF_KEEP_MODE, 'notice') as string);

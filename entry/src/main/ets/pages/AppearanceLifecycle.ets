@@ -7,7 +7,6 @@ import { appAppearance } from '../components/AppearanceState';
 import { appLauncherIcon } from '../components/AppLauncherIcon';
 
 export class AppearanceLifecycle {
-  private loading?: Promise<void>;
   private win?: window.Window;
   private barDark?: boolean;
   private appContext?: common.ApplicationContext;
@@ -37,15 +36,14 @@ export class AppearanceLifecycle {
       style: AppearanceColorStyle): void => {
       appLauncherIcon.syncWithTheme({ seed: seed, dark: dark, pureBlack: pureBlack, style: style }).catch((): void => {});
     };
-    this.loading = appAppearance.load(context).then((): void => {
-      appLauncherIcon.syncWithTheme({
-        seed: appAppearance.seed,
-        dark: appAppearance.isDark,
-        pureBlack: appAppearance.isDark && appAppearance.config.pureBlack,
-        style: appAppearance.config.style
-      }).catch((): void => {});
-    });
+    appAppearance.loadSync(context);
     appLauncherIcon.attach(context);
+    appLauncherIcon.syncWithTheme({
+      seed: appAppearance.seed,
+      dark: appAppearance.isDark,
+      pureBlack: appAppearance.isDark && appAppearance.config.pureBlack,
+      style: appAppearance.config.style
+    }).catch((): void => {});
     try {
       const appContext = context.getApplicationContext();
       appContext.onSystemConfigurationUpdated(this.systemListener);
@@ -54,8 +52,6 @@ export class AppearanceLifecycle {
       hilog.warn(0x0A11, 'Appearance', 'Cannot observe system font scale: %{public}s', (e as Error).message);
     }
   }
-
-  async ready(): Promise<void> { await this.loading; }
 
   attach(win: window.Window): void {
     this.win = win;

@@ -142,15 +142,16 @@ export class Connection {
   restore(context: common.UIAbilityContext): void {
     const initial = this.prefs === undefined;
     this.context = context;
+    const settingsPrefs = preferences.getPreferencesSync(context, { name: 'settings' });
     vpnHostBinding.setListener((bootId: string): void => { this.hostLost(bootId); });
-    backgroundKeep.restore(context);
+    backgroundKeep.restore(context, settingsPrefs);
     trustedWifiState.restore(context, (): void => {
       if (this.connected && !this.busy && this.context !== undefined) {
         this.disconnect(this.context).catch((): void => {});
       }
-    });
+    }, settingsPrefs);
     this.filesDir = context.filesDir;
-    this.prefs = preferences.getPreferencesSync(context, { name: 'settings' });
+    this.prefs = settingsPrefs;
     const saved = this.prefs.getSync(PREF_MODE, '') as string;
     this.mode = saved === 'rule' || saved === 'global' || saved === 'direct' ? saved : '';
     this.connectDuration = this.prefs.getSync(PREF_CONNECT_DURATION, 0) as number;
