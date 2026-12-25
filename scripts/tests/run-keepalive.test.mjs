@@ -885,13 +885,14 @@ test('抽屉保留手机高度档位，宽窗让出导航区并区分操作表�
   const SheetType = { BOTTOM: 0, CENTER: 1 };
   const SheetSize = { MEDIUM: 0, LARGE: 1, FIT_CONTENT: 2 };
   const Placement = { Left: 0, Right: 1 };
+  const ScrollSizeMode = { CONTINUOUS: 0 };
   const { WindowInsets, adaptiveSheet } = loadModule('../../entry/src/main/ets/components/WindowInsets.ets', {
     '@kit.ArkUI': { AppStorageV2: { connect: () => layout } }
-  }, { SheetType, SheetSize, Placement });
+  }, { SheetType, SheetSize, Placement, ScrollSizeMode });
   const layout = new WindowInsets();
   const menu = () => adaptiveSheet({ detents: [SheetSize.MEDIUM, SheetSize.LARGE] });
   layout.resize(599, 800);
-  assert.deepEqual(menu(), { preferType: SheetType.BOTTOM, detents: [0, 1] });
+  assert.deepEqual(menu(), { preferType: SheetType.BOTTOM, detents: [0, 1], scrollSizeMode: ScrollSizeMode.CONTINUOUS });
   layout.resize(600, 800);
   assert.equal(menu().preferType, SheetType.CENTER);
   assert.equal(menu().width, 480);

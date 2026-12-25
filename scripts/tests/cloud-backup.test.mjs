@@ -408,7 +408,8 @@ test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，�
 
 test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归档，无旧归档时清理半截文件', async () => {
   const file = new URL('../../entry/src/main/ets/client/BackupService.ets', import.meta.url);
-  const source = readFileSync(file, 'utf8');
+  const source = readFileSync(file, 'utf8')
+    .replace(/^\s*import\s+lazy\s+/gm, 'import ');
   const code = ts.transpileModule(source, {
     fileName: 'BackupService.ets',
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }

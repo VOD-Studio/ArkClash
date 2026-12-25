@@ -14,7 +14,8 @@ async function sourceModule(relative, prelude = '') {
   return `data:text/javascript;base64,${Buffer.from(prelude + stripTypeScriptTypes(withoutObservers)).toString('base64')}`;
 }
 
-const clientUrl = await sourceModule('../../entry/src/main/ets/client/Proxies.ets');
+const clientUrl = await sourceModule('../../entry/src/main/ets/client/Proxies.ets',
+  'const registerMemoryTrimmer = () => {};\n');
 const client = await import(clientUrl);
 const logicUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyLogic.ets',
   `import { isProxyGroup, proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(clientUrl)};\n`);
@@ -101,6 +102,7 @@ async function consumerHarness() {
     export function newId(prefix) { return prefix + fixtureId + '.' + (++nextId); }
     export async function readRuntime() { return { secret: 'fixture-only' }; }
     export async function getMode() { return 'rule'; }
+    export function registerMemoryTrimmer() {}
     export function call(_dir, method, path, body) {
       return new Promise((resolve, reject) => commands.push({ method, path, body, resolve, reject }));
     }
@@ -161,7 +163,7 @@ async function consumerHarness() {
   const fixtureUrl = `data:text/javascript;base64,${Buffer.from(fixtureSource).toString('base64')}`;
   const native = await import(fixtureUrl);
   const boundClientUrl = await sourceModule('../../entry/src/main/ets/client/Proxies.ets',
-    `import { http, CONTROLLER_ADDRESS, readRuntime, newId, readSelected, writeSelected, call, getMode } from ${JSON.stringify(fixtureUrl)};\n`);
+    `import { http, CONTROLLER_ADDRESS, readRuntime, newId, readSelected, writeSelected, call, getMode, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
   const preferencesUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyPreferences.ets',
     `import { preferences } from ${JSON.stringify(fixtureUrl)};\n` +
     `import { copyProxyStyle, defaultProxyStyle } from ${JSON.stringify(logicUrl)};\n`);
