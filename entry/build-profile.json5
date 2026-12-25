@@ -10,6 +10,10 @@
         "arm64-v8a"
       ]
     },
+    "arkOptions": {
+      // 按需延迟加载非首屏模块与重型依赖，降低冷启动字节码解析与内存占用。
+      "autoLazyImport": true
+    },
     "resOptions": {
       "copyCodeResource": {
         "enable": false

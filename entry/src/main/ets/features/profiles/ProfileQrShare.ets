@@ -1,6 +1,6 @@
 import { taskpool } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
-import { BarcodeFormat, EncodeHintType, QRCodeWriter } from '@ohos/zxing';
+import lazy { BarcodeFormat, EncodeHintType, QRCodeWriter } from '@ohos/zxing';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { PAGE_GUTTER } from '../../components/Theme';
 

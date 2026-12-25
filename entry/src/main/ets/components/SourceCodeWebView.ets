@@ -1,4 +1,4 @@
-import { webview } from '@kit.ArkWeb';
+import lazy { webview } from '@kit.ArkWeb';
 import {
   SourceEditorAppearance, SourceEditorCommandAction, SourceEditorSearchSummary
 } from '../shared/SourceEditorBridge';
