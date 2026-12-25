@@ -29,6 +29,7 @@ export function cloneGeneralSettings(saved: GeneralSettings): GeneralSettings {
     closeConnections: saved.closeConnections,
     logLevel: saved.logLevel,
     captureLogs: saved.captureLogs,
+    trafficStatistics: saved.trafficStatistics,
     notifyProxyDown: saved.notifyProxyDown,
     redactLogs: saved.redactLogs,
     coreOverrides: compactGeneralCoreOverrides(saved.coreOverrides)
@@ -49,7 +50,10 @@ export class GeneralSettingsState {
       loaded.closeConnections = await store.get('closeConnections', true) as boolean;
     }
     if (generation === this.generation) {
-      this.saved = loaded;
+      // 内容未变化时不替换 @Trace saved 引用，避免无意义唤醒跨页签的 @Monitor。
+      if (!this.loaded || JSON.stringify(loaded) !== JSON.stringify(this.saved)) {
+        this.saved = loaded;
+      }
       this.loaded = true;
     }
   }

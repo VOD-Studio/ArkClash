@@ -5,6 +5,7 @@ import { DiagnosticStats, diagnosticStats } from '../../client/Diagnostics';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { MitmSummaryState, mitmSummary } from '../../client/Mitm';
 import { TrafficUsage, trafficUsage } from '../../client/TrafficUsage';
+import { trafficStatisticsEnabled } from '../../shared/GeneralSettings';
 import { formatBytes } from '../../components/Format';
 import { ListRow } from '../../components/ListRow';
 import {
@@ -155,6 +156,9 @@ export function toolEntryValue(route: ToolRoute, conn: Connection, keep: Backgro
       return conn.connected && stats.synced && stats.failed > 0 ?
         $r('app.string.tools_failed_count', stats.failed) : '';
     case ToolRoute.TrafficStats:
+      if (!trafficStatisticsEnabled(general.saved)) {
+        return $r('app.string.tools_state_off');
+      }
       return usage.days.length > 0 ?
         $r('app.string.tools_today_usage', formatBytes(usage.days[usage.days.length - 1])) : '';
     case ToolRoute.Run:

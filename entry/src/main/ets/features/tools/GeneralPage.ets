@@ -17,7 +17,8 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import {
   compactGeneralCoreOverrides, DEFAULT_GENERAL_TEST_URL, defaultGeneralPorts, GeneralCoreOverrides,
   GeneralGeodataLoader, GeneralPorts, GeneralSettings, GENERAL_GEODATA_LOADERS, GENERAL_LEVELS, GENERAL_TIMEOUTS,
-  GENERAL_USER_AGENT_LIMIT, validGeneralTestUrl, validGeneralUserAgent, DEFAULT_CONTROLLER_ADDRESS
+  GENERAL_USER_AGENT_LIMIT, trafficStatisticsEnabled, validGeneralTestUrl, validGeneralUserAgent,
+  DEFAULT_CONTROLLER_ADDRESS
 } from '../../shared/GeneralSettings';
 import { USER_AGENT } from '../../shared/profiles/Download';
 import { SettingsSection } from './SettingsSection';
@@ -26,7 +27,7 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 
 type GeneralEditor =
   'ports' | 'authentication' | 'controller' | 'userAgent' | 'hosts' | 'level' | 'timeout' | 'testUrl' | 'geodataLoader';
-type GeneralToggle = 'capture' | 'closeConnections' | 'appendSystemDns';
+type GeneralToggle = 'capture' | 'trafficStatistics' | 'closeConnections' | 'appendSystemDns';
 type CoreOverrideKey = 'testUrl' | 'unifiedDelay' | 'tcpConcurrent' | 'ipv6' | 'geodataLoader';
 
 const PORT_LABELS: string[] = ['Mixed', 'HTTP', 'SOCKS', 'Redir', 'TProxy'];
@@ -508,6 +509,10 @@ export struct GeneralPage {
         if (draft.captureLogs === isOn) { return; }
         draft.captureLogs = isOn;
         break;
+      case 'trafficStatistics':
+        if (trafficStatisticsEnabled(draft) === isOn) { return; }
+        draft.trafficStatistics = isOn;
+        break;
       case 'closeConnections':
         if ((draft.closeConnections ?? true) === isOn) { return; }
         draft.closeConnections = isOn;
@@ -773,6 +778,11 @@ export struct GeneralPage {
       checked: this.switchChecked('switch:capture', this.settings.saved.captureLogs),
       interactive: !this.isSaving, busy: this.savingKey === 'switch:capture',
       onToggle: (isOn: boolean): void => this.setSwitch('capture', isOn) })
+    this.Rule()
+    GeneralSwitchRow({ label: $r('app.string.traffic_stats_enabled'),
+      checked: this.switchChecked('switch:trafficStatistics', trafficStatisticsEnabled(this.settings.saved)),
+      interactive: !this.isSaving, busy: this.savingKey === 'switch:trafficStatistics',
+      onToggle: (isOn: boolean): void => this.setSwitch('trafficStatistics', isOn) })
   }
 
   @Builder

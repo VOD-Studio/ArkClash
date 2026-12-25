@@ -2628,6 +2628,106 @@ test('TrafficUsage 明细请求在途期间离开并重进统计页时立即重�
   } finally { await h.cleanup(); }
 });
 
+test('TrafficUsage 关闭流量统计时不订阅内核流、不拉取明细，并仍可读取本地历史记录', async () => {
+  const hour = Math.floor(Date.parse('2026-01-01T00:00:00Z') / 3600000);
+  const stored = JSON.stringify({
+    version: 1,
+    hours: [{ hour, upload: 40, download: 60 }],
+    hourBreakdowns: [{
+      hour,
+      outbounds: [{ name: '历史节点', upload: 40, download: 60 }],
+      domains: [{ name: 'history.test', upload: 40, download: 60 }]
+    }]
+  });
+  let readCount = 0;
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: {
+    access: async () => true,
+    readText: async () => {
+      readCount++;
+      return stored;
+    }
+  } } });
+  try {
+    const { TrafficUsage } = h.load('client/TrafficUsage.ets');
+    const {
+      checkedGeneralSettings, defaultGeneralSettings, trafficStatisticsEnabled
+    } = h.load('shared/GeneralSettingsModel.ets');
+
+    const defaults = defaultGeneralSettings();
+    assert.equal(trafficStatisticsEnabled(defaults), true);
+    assert.equal(trafficStatisticsEnabled(checkedGeneralSettings({ ...defaults, trafficStatistics: false })), false);
+    assert.equal(trafficStatisticsEnabled(checkedGeneralSettings({ ...defaults, trafficStatistics: true })), true);
+    assert.throws(() => checkedGeneralSettings({ ...defaults, trafficStatistics: 'no' }));
+
+    const usage = h.track(new TrafficUsage());
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats', false);
+    await h.flush();
+    assert.equal(h.sockets.length, 0, '关闭流量统计时不应建立 /arkclash/usage WebSocket');
+    assert.equal(h.requests.length, 0, '关闭流量统计时不应请求明细接口');
+    assert.equal(usage.loaded, true);
+    assert.equal(usage.hasHistory(), true);
+    assert.equal(usage.report('today').outbounds[0].name, '历史节点');
+
+    // 切换范围在关闭状态下也不发网络请求。
+    usage.setRange('week');
+    await h.flush();
+    assert.equal(h.requests.length, 0);
+
+    // 重新开启后建立推送订阅；再次关闭时断流并重读一次落盘文件。
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats', true);
+    await h.flush();
+    assert.equal(h.sockets.length, 1);
+    const readsBeforeDisable = readCount;
+    usage.observe(h.context.filesDir, true, true, 'boot-1', 'traffic-stats', false);
+    await h.flush();
+    assert.equal(h.sockets[0].closed, true);
+    assert.ok(readCount > readsBeforeDisable);
+    usage.stop('traffic-stats');
+  } finally { await h.cleanup(); }
+});
+
+test('GeneralSettingsState.load 内容未变化时不替换 saved 引用，避免惊动订阅方', async () => {
+  const files = new Map();
+  const h = createToolsHarness({
+    '@kit.AbilityKit': {},
+    '@kit.ArkTS': { util: { generateRandomUUID: () => 'uuid-1' } },
+    '@kit.ArkData': { preferences: { getPreferences: async () => ({ get: async (_k, d) => d }) } },
+    '@kit.CryptoArchitectureKit': { cryptoFramework: {} },
+    '@kit.BasicServicesKit': {},
+    '@kit.PerformanceAnalysisKit': { hilog: { info: () => {}, warn: () => {}, error: () => {} } },
+    '@kit.CoreFileKit': { fileIo: {
+      access: async path => files.has(path),
+      readText: async path => files.get(path)
+    } }
+  });
+  try {
+    const { GeneralSettingsState } = h.load('client/GeneralSettings.ets');
+    const state = new GeneralSettingsState();
+    const target = `${h.context.filesDir}/general-settings.json`;
+    files.set(target, JSON.stringify({
+      revision: 'g-1', controllerSecret: '', userAgent: '', hosts: null,
+      delayTimeout: 8000, logLevel: 'error', captureLogs: false, trafficStatistics: false
+    }));
+    await state.load(h.context);
+    const firstRef = state.saved;
+    assert.equal(state.loaded, true);
+    assert.equal(firstRef.trafficStatistics, false);
+
+    // 再次读取内容完全相同的文件，不替换引用。
+    await state.load(h.context);
+    assert.strictEqual(state.saved, firstRef);
+
+    // 内容变化后更新引用。
+    files.set(target, JSON.stringify({
+      revision: 'g-2', controllerSecret: '', userAgent: '', hosts: null,
+      delayTimeout: 8000, logLevel: 'error', captureLogs: false, trafficStatistics: true
+    }));
+    await state.load(h.context);
+    assert.notStrictEqual(state.saved, firstRef);
+    assert.equal(state.saved.trafficStatistics, true);
+  } finally { await h.cleanup(); }
+});
+
 test('TrustedWifi 清洗 SSID 并去重限长，忽略未知占位值', async () => {
   const h = createToolsHarness({
     '@kit.AbilityKit': {},

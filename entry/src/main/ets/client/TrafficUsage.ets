@@ -439,6 +439,7 @@ export class TrafficUsage {
   // 空数组表示还没读到数据。
   @Trace days: number[] = [];
   @Trace revision: number = 0;
+  @Trace loaded: boolean = false;
   private hours?: TrafficUsageHour[];
   private hourBreakdowns: TrafficHourBreakdown[] = [];
   private legacyDays: TrafficDayBreakdown[] = [];
@@ -450,6 +451,7 @@ export class TrafficUsage {
   private breakdownDirty: boolean = false;
   private activeFilesDir: string = '';
   private coreReady: boolean = false;
+  private recordingEnabled: boolean = true;
   private bootId: string = '';
   private socket?: ControllerSocket;
   private generation: number = 0;
@@ -457,7 +459,8 @@ export class TrafficUsage {
   private frames: number = 0;
   private consumers: Set<string> = new Set<string>();
 
-  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string, consumer: string = 'dashboard'): void {
+  observe(filesDir: string, visible: boolean, ready: boolean, bootId: string,
+    consumer: string = 'dashboard', enabled: boolean = true): void {
     if (visible) {
       this.consumers.add(consumer);
     } else {
@@ -468,15 +471,17 @@ export class TrafficUsage {
     }
     this.activeFilesDir = filesDir;
     this.coreReady = ready;
+    this.recordingEnabled = enabled;
     if (this.consumers.size === 0) {
       this.stopStream();
       return;
     }
+    const streamReady = ready && enabled;
     const bootChanged = bootId !== this.bootId;
-    if (!ready || bootChanged || this.socket?.state === 'failed') {
+    if (!streamReady || bootChanged || this.socket?.state === 'failed') {
       this.stopStream();
     }
-    if (!ready || bootChanged) {
+    if (!streamReady || bootChanged) {
       this.resetBreakdownCache();
     }
     this.bootId = bootId;
@@ -484,11 +489,11 @@ export class TrafficUsage {
     this.publish();
     if (this.socket === undefined) {
       this.load(filesDir);
-      if (ready) {
+      if (streamReady) {
         this.start(filesDir);
       }
     }
-    if (ready && this.consumers.has(BREAKDOWN_CONSUMER)) {
+    if (streamReady && this.consumers.has(BREAKDOWN_CONSUMER)) {
       this.refreshBreakdownIfNeeded(false);
     }
   }
@@ -497,9 +502,18 @@ export class TrafficUsage {
   setRange(range: TrafficRange): void {
     this.breakdownRange = range;
     ++this.revision;
-    if (this.coreReady && this.activeFilesDir !== '' && this.consumers.has(BREAKDOWN_CONSUMER)) {
+    if (this.coreReady && this.recordingEnabled && this.activeFilesDir !== '' &&
+      this.consumers.has(BREAKDOWN_CONSUMER)) {
       this.refreshBreakdownIfNeeded(false);
     }
+  }
+
+  hasHistory(): boolean {
+    if (this.hours !== undefined &&
+      this.hours.some((item: TrafficUsageHour): boolean => item.upload > 0 || item.download > 0)) {
+      return true;
+    }
+    return this.hourBreakdowns.length > 0 || this.legacyDays.length > 0;
   }
 
   stop(consumer: string = 'dashboard'): void {
@@ -587,6 +601,7 @@ export class TrafficUsage {
       }
       const revChanged = snapshot.breakdownRev !== this.latestBreakdownRev;
       this.latestBreakdownRev = snapshot.breakdownRev;
+      this.loaded = true;
       this.frames++;
       this.publish();
       if (revChanged && this.consumers.has(BREAKDOWN_CONSUMER)) {
@@ -598,7 +613,8 @@ export class TrafficUsage {
   }
 
   private refreshBreakdownIfNeeded(force: boolean): void {
-    if (!this.coreReady || this.activeFilesDir === '' || !this.consumers.has(BREAKDOWN_CONSUMER)) {
+    if (!this.coreReady || !this.recordingEnabled || this.activeFilesDir === '' ||
+      !this.consumers.has(BREAKDOWN_CONSUMER)) {
       return;
     }
     const window = trafficRangeWindow(this.breakdownRange, Date.now());
@@ -660,9 +676,11 @@ export class TrafficUsage {
       this.hours = snapshot.hours;
       this.hourBreakdowns = snapshot.hourBreakdowns;
       this.legacyDays = snapshot.days;
+      this.loaded = true;
       this.publish();
     } catch (_error) {
       // 读不出缓存时保持原样，内核推送到达后覆盖。
+      this.loaded = true;
     }
   }
 

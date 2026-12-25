@@ -22,7 +22,8 @@ import {
   redactDiagnosticLines, sanitizeDiagnosticText
 } from '../../shared/EventLog';
 import {
-  compactGeneralCoreOverrides, DEFAULT_CONTROLLER_ADDRESS, GeneralCoreOverrides, GeneralGeodataLoader, GeneralSettings
+  compactGeneralCoreOverrides, DEFAULT_CONTROLLER_ADDRESS, GeneralCoreOverrides, GeneralGeodataLoader,
+  GeneralSettings, trafficStatisticsEnabled
 } from '../../shared/GeneralSettings';
 import {
   GEO_DEFAULT_URLS, GEO_RESOURCE_IDS, GeoResourceId, GeoResourceStatus, validateGeoUrl
@@ -239,6 +240,18 @@ export struct KernelResourcesPage {
     });
     if (ok) {
       this.toast(isOn ? $r('app.string.kernel_log_started') : $r('app.string.kernel_log_stopped'));
+    }
+  }
+
+  private async toggleTrafficStatistics(isOn: boolean): Promise<void> {
+    if (isOn === trafficStatisticsEnabled(this.general.saved)) {
+      return;
+    }
+    const ok = await this.saveGeneral((draft: GeneralSettings): void => {
+      draft.trafficStatistics = isOn;
+    });
+    if (ok) {
+      this.toast(isOn ? $r('app.string.traffic_stats_started') : $r('app.string.traffic_stats_stopped'));
     }
   }
 
@@ -1144,6 +1157,22 @@ export struct KernelResourcesPage {
                   .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.kernel_capture_logs')))
                   .selectedColor(this.appStyle.palette.brand)
                   .onChange((isOn: boolean): void => { this.toggleCaptureLogs(isOn); })
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 56 })
+              .padding({ left: 16, right: 16 })
+
+              this.Rule()
+              Row({ space: 12 }) {
+                Text($r('app.string.traffic_stats_enabled'))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .fontSize(16)
+                  .fontColor($r('sys.color.font_primary'))
+                  .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: trafficStatisticsEnabled(this.general.saved) })
+                  .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.traffic_stats_enabled')))
+                  .selectedColor(this.appStyle.palette.brand)
+                  .onChange((isOn: boolean): void => { this.toggleTrafficStatistics(isOn); })
               }
               .width('100%')
               .constraintSize({ minHeight: 56 })

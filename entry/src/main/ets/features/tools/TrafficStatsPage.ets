@@ -4,6 +4,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { peekAccessAppLabels } from '../../client/AccessAppLabels';
 import { Connection, connection } from '../../client/Connection';
+import { cloneGeneralSettings, GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import {
   TrafficAppUsage, TrafficBarPoint, TrafficNamedUsage, TrafficRange, TrafficRangeReport, TrafficUsage, trafficUsage
 } from '../../client/TrafficUsage';
@@ -11,12 +12,16 @@ import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../com
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { EmptyState } from '../../components/EmptyState';
 import { formatBytes } from '../../components/Format';
+import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
 import { LeafBadge } from '../../components/LeafBadge';
 import { displayNodeText, NodeNameParts, nodeRegionCode, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { ScrollDestination } from '../../components/ScrollDestination';
-import { PAGE_GUTTER } from '../../components/Theme';
+import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
+import { TieredMenu, TieredRow } from '../../components/TieredMenu';
+import { trafficStatisticsEnabled } from '../../shared/GeneralSettings';
 import { hasTrafficAppPermission } from '../../shared/TrafficAppPermission';
 import { findAccessCatalogEntry } from './AccessControlCatalog';
 import { SettingsSection } from './SettingsSection';
@@ -73,6 +78,7 @@ function isRejectOutbound(name: string): boolean {
 export struct TrafficStatsPage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
+  @Local private general: GeneralSettingsState = generalSettingsState;
   @Local private usage: TrafficUsage = trafficUsage;
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = false;
@@ -86,12 +92,68 @@ export struct TrafficStatsPage {
   @Local private actionApps: DomainAppRow[] = [];
   @Local private actionShown: boolean = false;
   @Local private trafficAppPermission: boolean | undefined = undefined;
+  @Local private savingToggle: boolean = false;
+  private readonly moreMenu: MenuSwitch = new MenuSwitch();
   private shown: boolean = false;
   private permissionCheck: number = 0;
 
   aboutToDisappear(): void {
     this.shown = false;
+    this.moreMenu.close();
     this.usage.stop('traffic-stats');
+  }
+
+  private get recording(): boolean {
+    return trafficStatisticsEnabled(this.general.saved);
+  }
+
+  private get showOffEmpty(): boolean {
+    // 读完本地历史且无任何已记录数据时展示整页关闭空态，避免加载中误闪。
+    const revision = this.usage.revision;
+    const loaded = this.usage.loaded;
+    return !this.recording && loaded && (revision >= 0 ? !this.usage.hasHistory() : false);
+  }
+
+  private async toggleTrafficStatistics(isOn: boolean): Promise<void> {
+    if (this.savingToggle || isOn === this.recording) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (context === undefined) {
+      return;
+    }
+    this.savingToggle = true;
+    try {
+      if (!this.general.loaded) {
+        await this.general.load(context);
+      }
+      const draft = cloneGeneralSettings(this.general.saved);
+      draft.trafficStatistics = isOn;
+      await this.general.save(context, draft);
+      this.toast(isOn ? $r('app.string.traffic_stats_started') : $r('app.string.traffic_stats_stopped'));
+    } catch (_error) {
+      this.toast($r('app.string.network_save_failed'));
+    } finally {
+      this.savingToggle = false;
+    }
+  }
+
+  private moreRows(): TieredRow[] {
+    return [
+      {
+        key: 'record',
+        label: $r('app.string.traffic_stats_enabled'),
+        icon: $r('sys.symbol.histogram'),
+        checked: this.recording,
+        disabled: this.savingToggle
+      }
+    ];
+  }
+
+  private onMoreRow(key: string): void {
+    if (key === 'record') {
+      this.toggleTrafficStatistics(!this.recording);
+    }
   }
 
   private async refreshTrafficAppPermission(): Promise<void> {
@@ -102,15 +164,17 @@ export struct TrafficStatsPage {
     }
   }
 
-  @Monitor('foreground', 'conn.coreReady', 'conn.bootId')
+  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'general.saved')
   syncObserver(): void {
     const visible = this.shown && this.foreground;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (!visible || context === undefined) {
+      this.moreMenu.close();
       this.usage.stop('traffic-stats');
       return;
     }
-    this.usage.observe(context.filesDir, true, this.conn.coreReady, this.conn.bootId, 'traffic-stats');
+    this.usage.observe(context.filesDir, true, this.conn.coreReady, this.conn.bootId,
+      'traffic-stats', this.recording);
     this.usage.setRange(TRAFFIC_RANGES[this.rangeIndex] ?? 'today');
   }
 
@@ -367,6 +431,75 @@ export struct TrafficStatsPage {
   @Builder
   private PageTitle() {
     DestinationTitle({ titleText: $r('app.string.tools_traffic_stats') })
+  }
+
+  @Builder
+  private MoreMenu() {
+    TieredMenu({
+      rows: this.moreRows(),
+      motionEnabled: !this.reduceMotion,
+      onRow: (key: string): void => this.onMoreRow(key),
+      onClose: (): void => this.moreMenu.close()
+    })
+  }
+
+  @Builder
+  private PageActions() {
+    Row({ space: HEADER_GAP }) {
+      HeaderMoreButton({
+        menu: (): void => this.MoreMenu(),
+        label: $r('app.string.diagnostics_more'),
+        inspectorId: 'traffic-stats-more',
+        motionEnabled: !this.reduceMotion,
+        menuSwitch: this.moreMenu,
+        bareMenu: true
+      })
+    }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ right: PAGE_GUTTER })
+  }
+
+  @Builder
+  private OffNoticeCard() {
+    Row({ space: 12 }) {
+      Column({ space: 3 }) {
+        Text($r('app.string.traffic_stats_off'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
+        Text($r('app.string.traffic_stats_off_history_hint'))
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Button({ type: ButtonType.Capsule, stateEffect: !this.savingToggle }) {
+        if (this.savingToggle) {
+          LoadingProgress().width(16).height(16).color(this.appStyle.palette.brand)
+        } else {
+          Text($r('app.string.traffic_stats_turn_on'))
+            .fontFamily(this.appStyle.fontFamily)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.appStyle.palette.brand)
+        }
+      }
+      .height(34)
+      .constraintSize({ minWidth: 64 })
+      .padding({ left: 14, right: 14 })
+      .backgroundColor(this.appStyle.palette.brandSoft)
+      .hitTestBehavior(this.savingToggle ? HitTestMode.None : HitTestMode.Default)
+      .onClick((): void => { this.toggleTrafficStatistics(true); })
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(this.appStyle.palette.cardBackground)
+    .borderRadius(16)
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -683,8 +816,13 @@ export struct TrafficStatsPage {
   build() {
     ScrollDestination({
       heading: (): void => this.PageTitle(),
+      actions: (): void => this.PageActions(),
       pageShown: (): void => {
         this.shown = true;
+        const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+        if (context !== undefined && !this.general.loaded) {
+          this.general.load(context).catch((): void => {});
+        }
         this.syncObserver();
         this.refreshTrafficAppPermission();
       },
@@ -693,52 +831,75 @@ export struct TrafficStatsPage {
         this.syncObserver();
       }
     }) {
-      Scroll() {
-        Column({ space: 20 }) {
-          CapsuleSeg({
-            options: RANGE_OPTIONS,
-            selectedIndex: this.rangeIndex,
-            reduceMotion: this.reduceMotion,
-            onSelect: (index: number): void => {
-              if (index === this.rangeIndex) {
-                return;
-              }
-              const applyRange = (): void => {
-                this.rangeIndex = index;
-                this.selectedBar = -1;
-                this.usage.setRange(TRAFFIC_RANGES[index] ?? 'today');
-              };
-              if (this.reduceMotion) {
-                applyRange();
-              } else {
-                this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, applyRange);
-              }
-            }
+      if (this.showOffEmpty) {
+        Scroll() {
+          EmptyState({
+            kind: 'empty',
+            motion: this.foreground && !this.reduceMotion,
+            title: $r('app.string.traffic_stats_off'),
+            hint: $r('app.string.traffic_stats_off_hint'),
+            actionLabel: $r('app.string.traffic_stats_enable'),
+            actionIcon: $r('sys.symbol.play'),
+            onAction: (): void => { this.toggleTrafficStatistics(true); }
           })
-
-          this.SummaryCard()
-          this.OutboundSection()
-          this.DomainSection()
         }
         .width('100%')
-        .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
-      }
-      .width('100%')
-      .height('100%')
-      .align(Alignment.Top)
-      .clipContent(ContentClipMode.SAFE_AREA)
-      .edgeEffect(EdgeEffect.Spring)
-      .scrollBar(BarState.Off)
-      .bindSheet($$this.actionShown, this.ActionSheetContent, adaptiveSheet({
-        scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-        height: SheetSize.FIT_CONTENT,
-        systemMaterial: this.appStyle.sheetMaterial(),
-        showClose: false,
-        onDisappear: (): void => {
-          this.actionDomain = '';
-          this.actionApps = [];
+        .height('100%')
+        .clipContent(ContentClipMode.SAFE_AREA)
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
+      } else {
+        Scroll() {
+          Column({ space: 20 }) {
+            if (!this.recording) {
+              this.OffNoticeCard()
+            }
+
+            CapsuleSeg({
+              options: RANGE_OPTIONS,
+              selectedIndex: this.rangeIndex,
+              reduceMotion: this.reduceMotion,
+              onSelect: (index: number): void => {
+                if (index === this.rangeIndex) {
+                  return;
+                }
+                const applyRange = (): void => {
+                  this.rangeIndex = index;
+                  this.selectedBar = -1;
+                  this.usage.setRange(TRAFFIC_RANGES[index] ?? 'today');
+                };
+                if (this.reduceMotion) {
+                  applyRange();
+                } else {
+                  this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, applyRange);
+                }
+              }
+            })
+
+            this.SummaryCard()
+            this.OutboundSection()
+            this.DomainSection()
+          }
+          .width('100%')
+          .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, top: 16, bottom: 28 })
         }
-      }))
+        .width('100%')
+        .height('100%')
+        .align(Alignment.Top)
+        .clipContent(ContentClipMode.SAFE_AREA)
+        .edgeEffect(EdgeEffect.Spring)
+        .scrollBar(BarState.Off)
+        .bindSheet($$this.actionShown, this.ActionSheetContent, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.FIT_CONTENT,
+          systemMaterial: this.appStyle.sheetMaterial(),
+          showClose: false,
+          onDisappear: (): void => {
+            this.actionDomain = '';
+            this.actionApps = [];
+          }
+        }))
+      }
     }
   }
 }

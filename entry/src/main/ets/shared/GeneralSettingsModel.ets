@@ -45,6 +45,7 @@ export interface GeneralSettings {
   closeConnections?: boolean;
   logLevel: string;
   captureLogs: boolean;
+  trafficStatistics?: boolean; // 缺省 = true（默认开启流量统计）
   notifyProxyDown?: boolean;
   redactLogs?: boolean; // 日志页与导出额外抹掉链接、IP；缺省 = 不抹，只遮凭据（ADR-0047）
   coreOverrides?: GeneralCoreOverrides;
@@ -57,6 +58,10 @@ export function defaultGeneralPorts(): GeneralPorts {
 export function defaultGeneralSettings(): GeneralSettings {
   return { revision: 'default', controllerSecret: '', userAgent: '', hosts: null,
     delayTimeout: 8000, logLevel: 'error', captureLogs: false };
+}
+
+export function trafficStatisticsEnabled(settings: GeneralSettings): boolean {
+  return settings.trafficStatistics !== false;
 }
 
 function validText(input: string, limit: number): boolean {
@@ -128,6 +133,7 @@ export function checkedGeneralSettings(input: GeneralSettings): GeneralSettings 
     !validGeneralUserAgent(input.userAgent) || !validText(input.controllerSecret, 512) ||
     input.controllerSecret.includes(' ') || !GENERAL_LEVELS.includes(input.logLevel) ||
     !GENERAL_TIMEOUTS.includes(input.delayTimeout) || typeof input.captureLogs !== 'boolean' ||
+    (input.trafficStatistics !== undefined && typeof input.trafficStatistics !== 'boolean') ||
     (input.appendSystemDns !== undefined && typeof input.appendSystemDns !== 'boolean') ||
     (input.redactLogs !== undefined && typeof input.redactLogs !== 'boolean') ||
     (input.notifyProxyDown !== undefined && typeof input.notifyProxyDown !== 'boolean') ||

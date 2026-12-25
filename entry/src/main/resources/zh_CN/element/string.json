@@ -10007,6 +10007,46 @@
     {
       "name": "dash_memory_hours_ago",
       "value": "%d 小时前"
+    },
+    {
+      "name": "traffic_stats_enabled",
+      "value": "流量统计"
+    },
+    {
+      "name": "traffic_stats_started",
+      "value": "已开启流量统计"
+    },
+    {
+      "name": "traffic_stats_stopped",
+      "value": "已关闭流量统计"
+    },
+    {
+      "name": "traffic_stats_off",
+      "value": "流量统计已关闭"
+    },
+    {
+      "name": "traffic_stats_off_hint",
+      "value": "关闭后不再记录流量用量与域名统计"
+    },
+    {
+      "name": "traffic_stats_off_history_hint",
+      "value": "不再记录新流量，以下为关闭前的历史记录"
+    },
+    {
+      "name": "traffic_stats_enable",
+      "value": "开启流量统计"
+    },
+    {
+      "name": "traffic_stats_turn_on",
+      "value": "开启"
+    },
+    {
+      "name": "dash_usage_not_recording",
+      "value": "未记录流量"
+    },
+    {
+      "name": "tools_search_item_traffic_stats",
+      "value": "流量统计"
     }
   ]
 }

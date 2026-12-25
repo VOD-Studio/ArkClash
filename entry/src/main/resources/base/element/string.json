@@ -10027,6 +10027,46 @@
     {
       "name": "dash_memory_hours_ago",
       "value": "%dh ago"
+    },
+    {
+      "name": "traffic_stats_enabled",
+      "value": "Traffic statistics"
+    },
+    {
+      "name": "traffic_stats_started",
+      "value": "Traffic statistics enabled"
+    },
+    {
+      "name": "traffic_stats_stopped",
+      "value": "Traffic statistics disabled"
+    },
+    {
+      "name": "traffic_stats_off",
+      "value": "Traffic statistics off"
+    },
+    {
+      "name": "traffic_stats_off_hint",
+      "value": "Traffic totals and domain usage are no longer recorded"
+    },
+    {
+      "name": "traffic_stats_off_history_hint",
+      "value": "New traffic is not recorded; showing earlier history"
+    },
+    {
+      "name": "traffic_stats_enable",
+      "value": "Turn on traffic statistics"
+    },
+    {
+      "name": "traffic_stats_turn_on",
+      "value": "Turn on"
+    },
+    {
+      "name": "dash_usage_not_recording",
+      "value": "Not recording"
+    },
+    {
+      "name": "tools_search_item_traffic_stats",
+      "value": "Traffic statistics"
     }
   ]
 }

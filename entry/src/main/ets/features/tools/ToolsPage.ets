@@ -6,6 +6,7 @@ import { DiagnosticStats, diagnosticStats } from '../../client/Diagnostics';
 import { GeneralSettingsState, generalSettingsState } from '../../client/GeneralSettings';
 import { MitmSummaryState, mitmSummary } from '../../client/Mitm';
 import { TrafficUsage, trafficUsage } from '../../client/TrafficUsage';
+import { trafficStatisticsEnabled } from '../../shared/GeneralSettings';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { HeaderSearch } from '../../components/HeaderSearch';
 import { IllustratedEmpty } from '../../components/IllustratedEmpty';
@@ -92,6 +93,7 @@ export struct ToolsPage {
   aboutToAppear(): void {
     this.summary.seedFromCache();
     this.syncVisibility();
+    this.syncUsage();
   }
 
   aboutToDisappear(): void {
@@ -114,10 +116,24 @@ export struct ToolsPage {
     }
     const ready = this.conn.coreReady && this.conn.hostState === 'running';
     this.stats.observe(context.filesDir, this.visible, ready, this.conn.bootId, this.conn.configRevision, 'tools');
-    this.usage.observe(context.filesDir, this.visible, ready, this.conn.bootId, 'tools');
     if (this.visible) {
       this.summary.refresh(context).catch((): void => {});
       this.mitm.refresh(context.filesDir, ready).catch((): void => {});
+    }
+  }
+
+  // 单独监听流量统计开关，避免 summary.refresh() 触发 general.load() 形成循环刷新。
+  @Monitor('visible', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'general.saved')
+  syncUsage(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (context === undefined) {
+      return;
+    }
+    const ready = this.conn.coreReady && this.conn.hostState === 'running';
+    if (this.visible && trafficStatisticsEnabled(this.general.saved)) {
+      this.usage.observe(context.filesDir, true, ready, this.conn.bootId, 'tools', true);
+    } else {
+      this.usage.stop('tools');
     }
   }
 

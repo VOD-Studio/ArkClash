@@ -804,7 +804,7 @@ export struct HomePage {
     } else if (id === 'memory') {
       DashboardMemory({ visible: this.visible, interactive: !this.editing, motionEnabled: !this.reduceMotion })
     } else if (id === 'traffic') {
-      DashboardUsage({ visible: this.visible })
+      DashboardUsage({ visible: this.visible, interactive: !this.editing })
     } else if (id === 'mode') {
       DashboardModeCard({ visible: this.visible, interactive: !this.editing, motionEnabled: !this.reduceMotion })
     }

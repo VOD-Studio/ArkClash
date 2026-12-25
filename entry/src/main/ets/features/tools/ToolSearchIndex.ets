@@ -223,6 +223,11 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
       keywords: ['记录日志', '日志捕获', 'capture logs', 'logs']
     },
     {
+      id: 'traffic_stats', title: $r('app.string.tools_search_item_traffic_stats'), section: $r('app.string.tools_kernel_resources'),
+      route: ToolRoute.KernelResources, icon: $r('sys.symbol.memory_module'),
+      keywords: ['流量统计', '关闭流量统计', '流量记录', '用量统计', 'traffic statistics', 'traffic usage']
+    },
+    {
       id: 'kernel_controller', title: $r('app.string.tools_search_item_controller'), section: $r('app.string.tools_kernel_resources'),
       route: ToolRoute.KernelResources, icon: $r('sys.symbol.memory_module'),
       keywords: ['外部控制器', '面板', '从配置读取', 'external controller', 'external-controller', '9090']
