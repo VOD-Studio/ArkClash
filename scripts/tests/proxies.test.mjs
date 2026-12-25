@@ -732,6 +732,38 @@ async function readConsumerGraph(harness, graph, summary) {
   return await pending;
 }
 
+test('同一实例跨组保留各自的可选状态，修订区分成员结构而非当前选择', async () => {
+  const harness = await consumerHarness();
+  const ref = (id, name, selectable = true) => ({ id, name, provider: 'pool', selectable });
+  const single = '1';
+  const mixed = '组"🌐';
+  const a = ref('a', '同名');
+  const b = ref('b', '同名');
+  const graph = {
+    proxies: { [single]: ref('g1', single), [mixed]: ref('g2', mixed) },
+    nodes: { g1: { name: single, type: 'Selector' }, g2: { name: mixed, type: 'Selector' },
+      a: { name: a.name, type: 'Direct' }, b: { name: b.name, type: 'Direct' } },
+    members: { [single]: [a], [mixed]: [{ ...a, selectable: false }, { ...b, selectable: false }] },
+    actual: { [single]: 'a', [mixed]: 'b' }
+  };
+  const snapshot = await readConsumerGraph(harness, graph);
+  const lookup = (group, id) => harness.client.proxyMemberNode(snapshot, group, id);
+  assert.equal(lookup(single, 'a').selectable, true);
+  assert.equal(lookup(mixed, 'a').selectable, false);
+  assert.equal(lookup(mixed, 'b').selectable, false);
+  graph.actual[mixed] = 'a';
+  assert.equal((await readConsumerGraph(harness, graph)).revision, snapshot.revision);
+  graph.members[mixed].reverse();
+  assert.notEqual((await readConsumerGraph(harness, graph)).revision, snapshot.revision);
+  graph.members[mixed] = [a, b];
+  graph.actual[mixed] = 'b';
+  graph.retired = { a: true };
+  const retired = await readConsumerGraph(harness, graph);
+  assert.equal(retired.actualNodes[single].retired, true);
+  assert.equal(retired.actualNodes[single].selectable, false);
+  assert.equal(harness.client.proxyMemberNode(retired, mixed, 'a').selectable, true);
+});
+
 test('在线节点页按生效配置排序，旧内核快照沿用原配置摘要', async () => {
   const harness = await consumerHarness();
   const names = ['Alpha', 'GLOBAL', 'Script', 'Zed'];

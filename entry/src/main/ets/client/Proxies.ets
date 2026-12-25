@@ -209,30 +209,46 @@ function emptyProxyNode(name: string, type: string = ''): ProxyNodeSnapshot {
 
 function snapshotRevision(profile: string, summary: ProfileSummary | undefined,
   nodes: Record<string, ProxyNodeSnapshot>, memberNodes: Record<string, Record<string, ProxyNodeSnapshot>>): string {
-  const structures: ProxyStructure[] = Object.keys(nodes).map((name: string): ProxyStructure => {
-    const node = nodes[name];
-    return {
-      id: node.id, selectable: node.selectable,
-      name: name, type: node.type, members: node.members, url: node.url, hidden: node.hidden, provider: node.provider
-    };
-  });
-  const providers: Record<string, ProxyStructure[]> = {};
-  for (const group of Object.keys(memberNodes)) {
-    providers[group] = Object.keys(memberNodes[group]).map((name: string): ProxyStructure => {
-      const node = memberNodes[group][name];
-      return {
-        id: node.id, selectable: node.selectable,
-        name: name, type: node.type, members: node.members, url: node.url, hidden: node.hidden, provider: node.provider
-      };
-    });
-  }
-  const content = JSON.stringify([profile, summary?.revision ?? '', structures, providers]);
   let first = 2166136261;
   let second = 5381;
-  for (let index = 0; index < content.length; index++) {
-    first = Math.imul(first ^ content.charCodeAt(index), 16777619);
-    second = Math.imul(second, 33) ^ content.charCodeAt(index);
+  const append = (text: string): void => {
+    let a = first;
+    let b = second;
+    for (let i = 0; i < text.length; i++) {
+      const unit = text.charCodeAt(i);
+      a = Math.imul(a ^ unit, 16777619);
+      b = Math.imul(b, 33) ^ unit;
+    }
+    first = a;
+    second = b;
+  };
+  // 保持与原 JSON 相同的键顺序和转义；只暂存一个节点，不为修订号复制整张图。
+  const appendNodes = (items: Record<string, ProxyNodeSnapshot>): void => {
+    append('[');
+    const keys = Object.keys(items);
+    for (let i = 0; i < keys.length; i++) {
+      const name = keys[i];
+      const node = items[name];
+      const item: ProxyStructure = {
+        id: node.id, selectable: node.selectable, name: name, type: node.type,
+        members: node.members, url: node.url, hidden: node.hidden, provider: node.provider
+      };
+      if (i !== 0) { append(','); }
+      append(JSON.stringify(item));
+    }
+    append(']');
+  };
+  append(`[${JSON.stringify(profile)},${JSON.stringify(summary?.revision ?? '')},`);
+  appendNodes(nodes);
+  append(',{');
+  const groups = Object.keys(memberNodes);
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (i !== 0) { append(','); }
+    append(`${JSON.stringify(group)}:`);
+    appendNodes(memberNodes[group]);
   }
+  append('}]');
   return `${(first >>> 0).toString(16)}.${(second >>> 0).toString(16)}`;
 }
 
@@ -305,17 +321,12 @@ export function proxyMemberNode(snapshot: ProxySnapshot, group: string, name: st
 }
 
 function proxyWireNode(ref: ProxyMemberReference, wire: ProxyWireNode): ProxyNodeSnapshot {
-  const node = emptyProxyNode(ref.name, wire.type ?? '');
-  node.id = ref.id;
-  node.selectable = ref.selectable;
-  node.now = wire.now ?? '';
-  node.members = wire.all ?? [];
-  node.hidden = wire.hidden ?? false;
-  node.url = wire.testUrl ?? wire.url ?? '';
-  node.icon = wire.icon ?? '';
-  node.extra = wire.extra ?? {};
-  node.provider = ref.provider ?? '';
-  return node;
+  return {
+    id: ref.id, selectable: ref.selectable, nowId: '', retired: false,
+    name: ref.name, type: canonicalProxyType(wire.type ?? ''), now: wire.now ?? '',
+    members: wire.all ?? [], hidden: wire.hidden ?? false, url: wire.testUrl ?? wire.url ?? '', icon: wire.icon ?? '',
+    dynamic: false, missing: false, extra: wire.extra ?? {}, provider: ref.provider ?? ''
+  };
 }
 
 export async function readOnlineProxies(filesDir: string, profile: string,
@@ -347,6 +358,9 @@ export async function readOnlineProxies(filesDir: string, profile: string,
     nodes[name] = proxyWireNode(ref, wire);
   }
   const memberNodes: Record<string, Record<string, ProxyNodeSnapshot>> = {};
+  // 同一实例可出现在多个组；重名导致的不可选状态只属于所在组，退休 actual 也不能改变其他组的成员。
+  const selectableMembers = new Map<string, ProxyNodeSnapshot>();
+  const ambiguousMembers = new Map<string, ProxyNodeSnapshot>();
   for (const group of Object.keys(raw.members)) {
     const members: Record<string, ProxyNodeSnapshot> = {};
     for (const ref of raw.members[group]) {
@@ -354,17 +368,22 @@ export async function readOnlineProxies(filesDir: string, profile: string,
       if (wire === undefined || wire.name !== ref.name || members[ref.id] !== undefined) {
         throw new Error('proxy_snapshot_changed');
       }
-      const node = proxyWireNode(ref, wire);
-      const definition = nodes[ref.name];
-      if (definition !== undefined && definition.id === ref.id) {
-        node.members = definition.members;
+      const sharedMembers = ref.selectable ? selectableMembers : ambiguousMembers;
+      const cached = sharedMembers.get(ref.id);
+      if (cached !== undefined && cached.selectable === ref.selectable && cached.provider === (ref.provider ?? '')) {
+        members[ref.id] = cached;
+      } else {
+        const node = proxyWireNode(ref, wire);
+        members[ref.id] = node;
+        if (cached === undefined && raw.retired?.[ref.id] !== true) {
+          sharedMembers.set(ref.id, node);
+        }
       }
-      members[ref.id] = node;
     }
     memberNodes[group] = members;
     const source = nodes[group];
     if (source !== undefined) {
-      source.members = raw.members[group].map((ref: ProxyMemberReference): string => ref.id);
+      source.members = raw.members[group].map((ref: ProxyMemberReference): string => members[ref.id].id);
       source.nowId = raw.actual[group] ?? '';
       source.now = raw.nodes[source.nowId]?.name ?? '';
     }
