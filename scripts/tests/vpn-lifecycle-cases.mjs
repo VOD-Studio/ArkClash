@@ -75,7 +75,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
       activeTun = false;
       listenersOpen = false;
     },
-    async reclaimMemory() { await invoke('reclaimMemory'); return true; },
+    async reclaimMemory(level) { await invoke('reclaimMemory', [level]); return true; },
     async attachTun(fd, optionsJson, bootId, profile, configRevision) {
       await invoke('attachTun', [fd, JSON.parse(optionsJson), bootId, profile, configRevision]);
       if (bootId !== status.bootId || profile !== status.profile || configRevision !== status.configRevision) {
@@ -813,6 +813,10 @@ test('VPN 宿主响应低内存通知，合并并发回收并在销毁时退订'
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.equal(f.count('reclaimMemory'), 4);
+  assert.deepEqual(
+    f.calls.filter(call => call.name === 'reclaimMemory').map(call => call.args[0]),
+    [1, 1, 2, 2]
+  );
   assertConnected(f);
   await f.shutdown();
   assert.equal(f.environmentCallback, undefined);
@@ -829,6 +833,7 @@ test('只有当前配置时预热收尾也回收一次，并合并同时到达�
   await work.entered;
   f.environmentCallback.onMemoryLevel(2);
   assert.equal(f.count('reclaimMemory'), 1);
+  assert.equal(f.calls.find(call => call.name === 'reclaimMemory').args[0], 0);
   work.release();
 });
 
@@ -848,6 +853,9 @@ test('预取失败也归还闲置页，预取期间销毁宿主则跳过', async
     prefetch.release();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.count('reclaimMemory'), destroy ? 0 : 1);
+    if (!destroy) {
+      assert.equal(f.calls.find(call => call.name === 'reclaimMemory').args[0], 0);
+    }
   }
 });
 

@@ -48,6 +48,10 @@ const LOW_MEMORY_LEVELS: AbilityConstant.MemoryLevel[] = [
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL,
   AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW, AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL
 ];
+// 与 core/arkclash.h 的 ArkClashReclaimMemory(level) 约定一致。
+const RECLAIM_LEVEL_IDLE = 0;
+const RECLAIM_LEVEL_LOW = 1;
+const RECLAIM_LEVEL_CRITICAL = 2;
 
 // 和 ark-config 的 StartOptions 一致。
 interface CoreOptions {
@@ -371,13 +375,24 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     }
   }
 
+  private reclaimLevelFor(level?: AbilityConstant.MemoryLevel): number {
+    if (level === undefined) {
+      return RECLAIM_LEVEL_IDLE;
+    }
+    if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL) {
+      return RECLAIM_LEVEL_CRITICAL;
+    }
+    return RECLAIM_LEVEL_LOW;
+  }
+
   private async reclaimMemory(level?: AbilityConstant.MemoryLevel): Promise<void> {
     if (this.stopped || this.reclaimingMemory) {
       return;
     }
     this.reclaimingMemory = true;
     try {
-      const reclaim: Promise<boolean> = core.reclaimMemory();
+      const reclaim: Promise<boolean> = core.reclaimMemory(this.reclaimLevelFor(level));
       if (await reclaim) {
         if (level === undefined) {
           hilog.info(DOMAIN, TAG, 'reclaimed idle heap after warmup');
