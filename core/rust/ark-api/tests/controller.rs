@@ -153,3 +153,75 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         server.stop().await.unwrap();
     }).await.unwrap();
 }
+
+#[tokio::test]
+async fn memory_detail_and_reclaim_enforce_auth_and_report_modules() {
+    timeout(Duration::from_secs(10), async {
+        let home = tempfile::tempdir().unwrap();
+        let profiles = home.path().join("profiles");
+        fs::create_dir(&profiles).unwrap();
+        let path = profiles.join("p.yaml");
+        fs::write(
+            &path,
+            "rules:\n  - DOMAIN,example.com,DIRECT\n  - MATCH,REJECT\n",
+        )
+        .unwrap();
+        let options = StartOptions {
+            home_dir: home.path().into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "inside".into(),
+            profile: "p".into(),
+            config_path: path,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+
+        for line in [
+            "GET /arkclash/memory/detail",
+            "POST /arkclash/memory/reclaim",
+        ] {
+            request(addr, line, "wrong", Value::Null, 401).await;
+        }
+
+        let detail = request(
+            addr,
+            "GET /arkclash/memory/detail",
+            "inside",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert!(detail["sampledAt"].as_i64().unwrap() > 0);
+        assert!(detail["process"]["rss"].is_u64());
+        assert_eq!(detail["modules"]["ruleCount"], 2);
+        assert_eq!(detail["modules"]["tunAttached"], false);
+        assert!(detail["modules"]["dnsCacheBudget"].as_u64().unwrap() > 0);
+        assert_eq!(
+            detail["modules"]["diagnostics"]["recentLimit"],
+            ark_diagnostics::RECENT_LIMIT
+        );
+        assert_eq!(
+            detail["modules"]["diagnostics"]["dnsLimit"],
+            ark_diagnostics::DNS_LIMIT
+        );
+
+        let reclaimed = request(
+            addr,
+            "POST /arkclash/memory/reclaim",
+            "inside",
+            Value::Null,
+            200,
+        )
+        .await;
+        assert!(reclaimed["reclaimedBufferBytes"].is_u64());
+        assert!(reclaimed["pssSwap"].is_u64());
+        assert!(reclaimed["rss"].is_u64());
+
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

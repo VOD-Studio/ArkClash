@@ -14,7 +14,11 @@ mod tailscale;
 #[cfg(target_env = "ohos")]
 pub use hilog::{HilogLevel, write_hilog};
 #[cfg(target_env = "ohos")]
-pub use memory::{ProcessMemory, read_process_memory, release_memory};
+pub use memory::{
+    NativeHeapInfo, ProcessMemory, ProcessMemoryDetail, flush_thread_allocator_if_pending,
+    read_native_heap, read_process_memory, read_process_memory_detail, release_memory,
+    request_allocator_release,
+};
 
 #[cfg(target_env = "ohos")]
 pub use ohos::install_network_hooks;

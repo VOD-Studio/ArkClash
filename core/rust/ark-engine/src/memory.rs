@@ -4,6 +4,7 @@ use std::num::NonZeroUsize;
 
 use mahoro_common::buffer_pool::PoolBudget;
 use mahoro_core::tunnel::Tunnel;
+use serde::Serialize;
 
 use crate::tun::BufferPool;
 
@@ -11,8 +12,50 @@ use crate::tun::BufferPool;
 const TUN_POOL_IDLE_KEEP: [usize; 3] = [32, 8, 4];
 const TUN_POOL_LOW_KEEP: [usize; 3] = [16, 4, 2];
 const TUN_POOL_CRITICAL_KEEP: [usize; 3] = [0, 0, 0];
+// 与 third_party/mahoro/vendor/tcpip/src/buffer.rs 的 CLASSES 三档规格一致。
+const TUN_POOL_BLOCK_BYTES: [u64; 3] = [2 * 1024, 16 * 1024, 64 * 1024];
 const IO_POOL_LOW_MAX_BYTES: usize = 4 * 1024;
 const IO_POOL_DEFAULT_MAX_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureMemoryStats {
+    pub recording: bool,
+    pub entries: usize,
+    pub max_entries: usize,
+    pub bytes: u64,
+    pub max_bytes: u64,
+    pub evicted: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeoMemoryStats {
+    pub total_bytes: u64,
+    pub geoip_bytes: u64,
+    pub geosite_bytes: u64,
+    pub mmdb_bytes: u64,
+    pub asn_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineMemoryModules {
+    pub tun_attached: bool,
+    pub tun_idle_bytes: u64,
+    pub io_pool_max_bytes: u64,
+    pub active_connections: usize,
+    pub dns_cache_budget: usize,
+    pub rule_count: usize,
+    pub rule_provider_count: usize,
+    pub rule_provider_rules: usize,
+    pub proxy_count: usize,
+    pub proxy_provider_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture: Option<CaptureMemoryStats>,
+    pub diagnostics: ark_diagnostics::MemoryCounts,
+    pub geo: GeoMemoryStats,
+}
 
 /// 宿主传入的内存压力等级，取值与 core/arkclash.h 的 ArkClashReclaimMemory(level) 一致。
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -93,6 +136,35 @@ pub fn apply_io_pool_pressure(budget: &mut PoolBudget, level: MemoryPressure) ->
 /// 压力窗口结束后恢复全局工作线程的临时 I/O 缓冲规格上限。
 pub fn restore_io_pool_budget(budget: &mut PoolBudget) {
     budget.set_max_bytes(IO_POOL_DEFAULT_MAX_BYTES);
+}
+
+/// 计算用户态 TUN 协议栈缓冲池当前滞留的空闲块总字节数。
+#[must_use]
+pub fn tun_pool_idle_bytes(pool: &BufferPool) -> u64 {
+    pool.free()
+        .into_iter()
+        .zip(TUN_POOL_BLOCK_BYTES)
+        .fold(0u64, |total, (count, size)| {
+            total.saturating_add((count as u64).saturating_mul(size))
+        })
+}
+
+/// 当前工作线程临时 I/O 缓冲池允许保留的最大单块规格。
+#[must_use]
+pub fn io_pool_max_bytes() -> u64 {
+    PoolBudget::max_bytes() as u64
+}
+
+/// 手动释放可回收的空闲网络缓冲（TUN 空闲块与工作线程 I/O 缓冲），不中断活跃连接也不清空用户抓包。
+pub fn release_idle_buffers(pool: Option<&BufferPool>) -> u64 {
+    let mut released = pool.map_or(0, |pool| {
+        trim_tun_pool(pool, MemoryPressure::Critical) as u64
+    });
+    // 借一次性租约将各线程已注册的空闲 I/O 缓冲清零，随后 Drop 恢复原先限额。
+    let mut budget = PoolBudget::default();
+    released = released.saturating_add(budget.set_max_bytes(0) as u64);
+    drop(budget);
+    released
 }
 
 #[cfg(test)]
@@ -220,6 +292,10 @@ mod tests {
         fill(20, 16_384);
         fill(10, 65_536);
         assert_eq!(pool.free(), [64, 20, 10]);
+        assert_eq!(
+            tun_pool_idle_bytes(&pool),
+            64 * 2048 + 20 * 16_384 + 10 * 65_536
+        );
 
         assert!(trim_tun_pool(&pool, MemoryPressure::Idle) > 0);
         assert_eq!(pool.free(), TUN_POOL_IDLE_KEEP);
@@ -229,11 +305,14 @@ mod tests {
 
         assert!(trim_tun_pool(&pool, MemoryPressure::Critical) > 0);
         assert_eq!(pool.free(), TUN_POOL_CRITICAL_KEEP);
+        assert_eq!(tun_pool_idle_bytes(&pool), 0);
 
         // 在途数据包仍可正常读取并在释放后回收到缓冲池。
         assert_eq!(&live[..], b"hello");
         drop(live);
         assert_eq!(pool.free(), [1, 0, 0]);
+        assert_eq!(release_idle_buffers(Some(&pool)), 2048);
+        assert_eq!(pool.free(), [0, 0, 0]);
     }
 
     #[test]

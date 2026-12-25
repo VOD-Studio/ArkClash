@@ -36,6 +36,18 @@ pub use session::{Capture, Header, Session};
 pub use stats::{StatsFrame, StatsSession};
 pub use stream::Feed;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryCounts {
+    pub live_connections: usize,
+    pub recent_connections: usize,
+    pub recent_limit: usize,
+    pub dns_records: usize,
+    pub dns_limit: usize,
+    pub log_records: usize,
+    pub log_limit: usize,
+}
+
 pub const RECENT_LIMIT: usize = 2000;
 pub const DNS_LIMIT: usize = 3000;
 pub(crate) const QUEUE_LIMIT: usize = 256;
@@ -465,5 +477,30 @@ impl Hub {
             state.configure_logs();
         }
         retired
+    }
+
+    /// 只读查询当前运行期诊断历史计数，不启动采集也不遍历记录。
+    pub fn memory_counts(&self) -> MemoryCounts {
+        let state = self.state.lock();
+        let mut counts = MemoryCounts {
+            recent_limit: RECENT_LIMIT,
+            dns_limit: DNS_LIMIT,
+            log_records: state.logs.len(),
+            log_limit: logs::LOG_LIMIT,
+            ..Default::default()
+        };
+        if let Some(data) = state.boot.as_ref().and_then(|boot| boot.data.as_ref()) {
+            let mut frame = StatsFrame::default();
+            if let Some(connections) = &data.connections {
+                connections.lock().stats(&mut frame);
+                counts.live_connections = frame.live;
+                counts.recent_connections = frame.recent;
+            }
+            if let Some(dns) = &data.dns {
+                dns.lock().stats(&mut frame);
+                counts.dns_records = frame.dns;
+            }
+        }
+        counts
     }
 }

@@ -25,11 +25,14 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Status, View,
+    CaptureMemoryStats, EngineMemoryModules, GeoMemoryStats, Status, View,
     controller::Panel,
+    io_pool_max_bytes,
     mitm::{MitmHost, MitmSpec},
     proxies::Proxies,
+    release_idle_buffers,
     tun::{BufferPool, Tun},
+    tun_pool_idle_bytes,
 };
 
 pub struct Engine {
@@ -44,6 +47,7 @@ pub struct Engine {
     pub(crate) latest: Arc<ArcSwap<View>>,
     // 与 Resources 共享无锁句柄，使内存压力回收不必竞争 lifecycle 互斥锁。
     pub(crate) tun_pool: Arc<ArcSwapOption<BufferPool>>,
+    rule_count_cache: parking_lot::Mutex<Option<(String, u64, usize)>>,
     pub(crate) lifecycle: Mutex<Resources>,
     pub(crate) rule_set_lock: Mutex<()>,
     pub(crate) log: EventLog,
@@ -67,6 +71,105 @@ impl Engine {
 
     pub fn tun_buffer_pool(&self) -> Option<Arc<BufferPool>> {
         self.tun_pool.load_full()
+    }
+
+    pub fn release_idle_memory(&self) -> u64 {
+        release_idle_buffers(self.tun_buffer_pool().as_deref())
+    }
+
+    /// 汇总当前内核各子系统的内存与容量快照，仅供内存详情页按需调用。
+    pub fn memory_modules(&self) -> EngineMemoryModules {
+        let view = self.view();
+        let tunnel = &view.tunnel;
+        let tun_pool = self.tun_buffer_pool();
+        let tun_idle_bytes = tun_pool.as_deref().map_or(0, tun_pool_idle_bytes);
+        let rule_count = {
+            let mut cache = self.rule_count_cache.lock();
+            if let Some((boot_id, revision, count)) = cache.as_ref()
+                && boot_id == &view.status.boot_id
+                && *revision == view.status.revision
+            {
+                *count
+            } else {
+                let count = tunnel.rules_info().len();
+                *cache = Some((view.status.boot_id.clone(), view.status.revision, count));
+                count
+            }
+        };
+        let (rule_provider_count, rule_provider_rules, proxy_provider_count) =
+            match self.providers.snapshot() {
+                Ok(snapshot) => {
+                    let mut rule_providers = 0usize;
+                    let mut rule_entries = 0usize;
+                    let mut proxy_providers = 0usize;
+                    for item in &snapshot.items {
+                        match item.kind {
+                            ark_providers::Kind::Rule => {
+                                rule_providers += 1;
+                                rule_entries = rule_entries.saturating_add(item.count);
+                            }
+                            ark_providers::Kind::Proxy => {
+                                proxy_providers += 1;
+                            }
+                        }
+                    }
+                    (rule_providers, rule_entries, proxy_providers)
+                }
+                Err(_) => (
+                    tunnel.rule_providers().len(),
+                    0,
+                    tunnel.proxy_providers().len(),
+                ),
+            };
+        let capture = tunnel.capture_store().map(|store| {
+            let state = store.state();
+            CaptureMemoryStats {
+                recording: state.recording,
+                entries: state.entry_count,
+                max_entries: state.max_entries,
+                bytes: state.memory_bytes as u64,
+                max_bytes: state.max_memory as u64,
+                evicted: state.evicted_count,
+            }
+        });
+        let geo = match self.geo.current() {
+            Ok(snapshot) => {
+                let size_of = |id: ark_geo::ResourceId| {
+                    let item = snapshot.item(id);
+                    if item.exists { item.size } else { 0 }
+                };
+                let geoip_bytes = size_of(ark_geo::ResourceId::GeoIp);
+                let geosite_bytes = size_of(ark_geo::ResourceId::GeoSite);
+                let mmdb_bytes = size_of(ark_geo::ResourceId::Mmdb);
+                let asn_bytes = size_of(ark_geo::ResourceId::Asn);
+                GeoMemoryStats {
+                    total_bytes: geoip_bytes
+                        .saturating_add(geosite_bytes)
+                        .saturating_add(mmdb_bytes)
+                        .saturating_add(asn_bytes),
+                    geoip_bytes,
+                    geosite_bytes,
+                    mmdb_bytes,
+                    asn_bytes,
+                }
+            }
+            Err(_) => GeoMemoryStats::default(),
+        };
+        EngineMemoryModules {
+            tun_attached: view.status.tun_attached || tun_pool.is_some(),
+            tun_idle_bytes,
+            io_pool_max_bytes: io_pool_max_bytes(),
+            active_connections: tunnel.stats().len(),
+            dns_cache_budget: tunnel.resolver().response_cache_budget(),
+            rule_count,
+            rule_provider_count,
+            rule_provider_rules,
+            proxy_count: tunnel.proxies_snapshot().len(),
+            proxy_provider_count,
+            capture,
+            diagnostics: self.diagnostics.memory_counts(),
+            geo,
+        }
     }
 
     pub fn snapshot_reader(&self) -> Arc<ArcSwap<View>> {
@@ -203,6 +306,7 @@ impl Engine {
             usage,
             latest,
             tun_pool: tun_pool.clone(),
+            rule_count_cache: parking_lot::Mutex::new(None),
             diagnostics,
             geo: Arc::new(geo),
             events: EventBus::default(),

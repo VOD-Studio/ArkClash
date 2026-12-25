@@ -125,25 +125,14 @@ impl Reclaimer {
 }
 
 #[cfg(target_env = "ohos")]
-static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(target_env = "ohos")]
 pub(super) fn on_park() {
-    // OHOS 的 mallopt 只处理调用线程的缓存。在各 worker 下次空闲时归还，不定时唤醒线程。
-    thread_local! {
-        static LAST: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    }
-    let current = GENERATION.load(Ordering::Relaxed);
-    if LAST.replace(current) != current {
-        ark_platform::release_memory();
-    }
+    ark_platform::flush_thread_allocator_if_pending();
 }
 
 pub(super) fn release_allocator() {
     #[cfg(target_env = "ohos")]
     {
-        GENERATION.fetch_add(1, Ordering::Relaxed);
-        on_park();
+        ark_platform::request_allocator_release();
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {

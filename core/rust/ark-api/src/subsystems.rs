@@ -67,6 +67,8 @@ pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Rout
         .route("/usage", get(telemetry::usage))
         .route("/usage/breakdown", get(telemetry::breakdown))
         .route("/memory", get(telemetry::memory))
+        .route("/memory/detail", get(telemetry::memory_detail))
+        .route("/memory/reclaim", post(telemetry::memory_reclaim))
         .route("/providers", get(providers))
         .route("/providers/events", get(provider_events))
         .route("/providers/update", post(provider_update))
