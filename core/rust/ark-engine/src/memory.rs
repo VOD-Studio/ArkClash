@@ -2,7 +2,17 @@
 
 use std::num::NonZeroUsize;
 
+use mahoro_common::buffer_pool::PoolBudget;
 use mahoro_core::tunnel::Tunnel;
+
+use crate::tun::BufferPool;
+
+// Idle 仅收缩用户态协议栈的空闲块缓存（约 448 KiB），不改变池子长期上限，也不驱逐 DNS/抓包。
+const TUN_POOL_IDLE_KEEP: [usize; 3] = [32, 8, 4];
+const TUN_POOL_LOW_KEEP: [usize; 3] = [16, 4, 2];
+const TUN_POOL_CRITICAL_KEEP: [usize; 3] = [0, 0, 0];
+const IO_POOL_LOW_MAX_BYTES: usize = 4 * 1024;
+const IO_POOL_DEFAULT_MAX_BYTES: usize = 64 * 1024;
 
 /// 宿主传入的内存压力等级，取值与 core/arkclash.h 的 ArkClashReclaimMemory(level) 一致。
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -59,6 +69,30 @@ pub fn restore_memory_budgets(tunnel: &Tunnel) {
     if let Some(store) = tunnel.capture_store() {
         store.set_memory_budget(store.config().max_memory, false);
     }
+}
+
+/// 按压力等级裁剪用户态 TUN 协议栈的空闲缓冲块，返回本次释放的字节数；不影响在途数据包。
+pub fn trim_tun_pool(pool: &BufferPool, level: MemoryPressure) -> usize {
+    let keep = match level {
+        MemoryPressure::Idle => TUN_POOL_IDLE_KEEP,
+        MemoryPressure::Low => TUN_POOL_LOW_KEEP,
+        MemoryPressure::Critical => TUN_POOL_CRITICAL_KEEP,
+    };
+    pool.trim(keep)
+}
+
+/// 按压力等级收紧全局工作线程的临时 I/O 缓冲规格上限并立即释放超限空闲块。
+pub fn apply_io_pool_pressure(budget: &mut PoolBudget, level: MemoryPressure) -> usize {
+    match level {
+        MemoryPressure::Idle => 0,
+        MemoryPressure::Low => budget.set_max_bytes(IO_POOL_LOW_MAX_BYTES),
+        MemoryPressure::Critical => budget.set_max_bytes(0),
+    }
+}
+
+/// 压力窗口结束后恢复全局工作线程的临时 I/O 缓冲规格上限。
+pub fn restore_io_pool_budget(budget: &mut PoolBudget) {
+    budget.set_max_bytes(IO_POOL_DEFAULT_MAX_BYTES);
 }
 
 #[cfg(test)]
@@ -168,5 +202,56 @@ mod tests {
         );
         assert!(insert_payload(&store, 4 * 1024).is_some());
         assert_eq!(store.state().entry_count, 1);
+    }
+
+    #[test]
+    fn tun_pool_trimming_scales_with_pressure_without_touching_live_blocks() {
+        let pool = BufferPool::keeping([128, 32, 16]);
+        let live = {
+            let mut block = pool.whole(2048);
+            block.put(b"hello");
+            block.freeze().0
+        };
+        let fill = |count: usize, size: usize| {
+            let blocks: Vec<_> = (0..count).map(|_| pool.whole(size).freeze().0).collect();
+            drop(blocks);
+        };
+        fill(64, 2048);
+        fill(20, 16_384);
+        fill(10, 65_536);
+        assert_eq!(pool.free(), [64, 20, 10]);
+
+        assert!(trim_tun_pool(&pool, MemoryPressure::Idle) > 0);
+        assert_eq!(pool.free(), TUN_POOL_IDLE_KEEP);
+
+        assert!(trim_tun_pool(&pool, MemoryPressure::Low) > 0);
+        assert_eq!(pool.free(), TUN_POOL_LOW_KEEP);
+
+        assert!(trim_tun_pool(&pool, MemoryPressure::Critical) > 0);
+        assert_eq!(pool.free(), TUN_POOL_CRITICAL_KEEP);
+
+        // 在途数据包仍可正常读取并在释放后回收到缓冲池。
+        assert_eq!(&live[..], b"hello");
+        drop(live);
+        assert_eq!(pool.free(), [1, 0, 0]);
+    }
+
+    #[test]
+    fn io_pool_budget_shrinks_under_pressure_and_restores_default_cap() {
+        let mut budget = PoolBudget::default();
+        assert_eq!(apply_io_pool_pressure(&mut budget, MemoryPressure::Idle), 0);
+        assert_eq!(PoolBudget::max_bytes(), IO_POOL_DEFAULT_MAX_BYTES);
+
+        // 预热一个 16 KiB 空闲缓冲，验证 Low 压力立即丢弃超限槽位。
+        drop(mahoro_common::buffer_pool::PooledBuffer::new(16 * 1024));
+        assert!(apply_io_pool_pressure(&mut budget, MemoryPressure::Low) >= 16 * 1024);
+        assert_eq!(PoolBudget::max_bytes(), IO_POOL_LOW_MAX_BYTES);
+
+        drop(mahoro_common::buffer_pool::PooledBuffer::new(4 * 1024));
+        assert!(apply_io_pool_pressure(&mut budget, MemoryPressure::Critical) >= 4 * 1024);
+        assert_eq!(PoolBudget::max_bytes(), 0);
+
+        restore_io_pool_budget(&mut budget);
+        assert_eq!(PoolBudget::max_bytes(), IO_POOL_DEFAULT_MAX_BYTES);
     }
 }

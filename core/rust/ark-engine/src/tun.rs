@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use ark_ctrl::Commands;
 use mahoro_inbound::CurrentTunnel;
+pub use mahoro_inbound::tun::BufferPool;
 use mahoro_inbound::tun::{Congestion, TunListener, TunOptions};
 use serde::Deserialize;
 
@@ -143,6 +144,10 @@ impl Tun {
 
     pub fn ipv6(&self) -> bool {
         self.ipv6
+    }
+
+    pub fn buffer_pool(&self) -> BufferPool {
+        self.listener.buffer_pool()
     }
 
     pub fn monitor(&mut self, boot_id: &str, started_at: i64) {

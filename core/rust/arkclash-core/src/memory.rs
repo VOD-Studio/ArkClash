@@ -2,7 +2,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ark_engine::{Engine, MemoryPressure, apply_memory_pressure, restore_memory_budgets};
+use ark_engine::{
+    Engine, MemoryPressure, apply_io_pool_pressure, apply_memory_pressure, restore_io_pool_budget,
+    restore_memory_budgets, trim_tun_pool,
+};
+use mahoro_common::buffer_pool::PoolBudget;
 use parking_lot::Mutex;
 use tokio::runtime::Handle;
 use tokio::task::AbortHandle;
@@ -17,6 +21,7 @@ struct PressureState {
     last: Option<(Instant, MemoryPressure)>,
     generation: u64,
     restore: Option<AbortHandle>,
+    io_pool: PoolBudget,
 }
 
 pub(super) struct Reclaimer {
@@ -78,6 +83,9 @@ impl Reclaimer {
         {
             return false;
         }
+        if let Some(pool) = engine.tun_buffer_pool() {
+            trim_tun_pool(&pool, level);
+        }
         if level != MemoryPressure::Idle {
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;
@@ -86,6 +94,7 @@ impl Reclaimer {
             }
             let tunnel = engine.view().tunnel.clone();
             apply_memory_pressure(&tunnel, level);
+            apply_io_pool_pressure(&mut state.io_pool, level);
             let weak_tunnel = Arc::downgrade(&tunnel);
             let weak_state = Arc::downgrade(&self.state);
             let token = closing.clone();
@@ -103,6 +112,7 @@ impl Reclaimer {
                 let mut guard = state_lock.lock();
                 if guard.generation == generation && !token.is_cancelled() {
                     restore_memory_budgets(&tunnel);
+                    restore_io_pool_budget(&mut guard.io_pool);
                     guard.restore = None;
                 }
             });

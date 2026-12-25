@@ -39,6 +39,7 @@ impl Resources {
     }
 
     pub(crate) async fn close_tun(&mut self, view: &View) {
+        self.tun_pool.store(None);
         if let Some(tun) = self.tun.take()
             && let Err(error) = tun.close().await
         {
@@ -199,8 +200,9 @@ impl Engine {
             return Ok(());
         }
         let result = async {
-            state.tun =
-                Some(Tun::attach(fd, network, self.current(), self.commands.clone()).await?);
+            let tun = Tun::attach(fd, network, self.current(), self.commands.clone()).await?;
+            state.tun_pool.store(Some(Arc::new(tun.buffer_pool())));
+            state.tun = Some(tun);
             view.sync_family(&state);
             state.listeners = Some(self.bind_listeners(&view, false).await?);
             Ok::<_, String>(())

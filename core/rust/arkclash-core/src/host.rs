@@ -1,5 +1,6 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock, Once};
+use std::time::Duration;
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use ark_api::Server;
@@ -121,9 +122,13 @@ pub(super) fn start(options: StartOptions) -> Result<(), String> {
     builder
         .enable_all()
         .thread_name("arkclash-worker")
+        .thread_keep_alive(Duration::from_secs(3))
         .worker_threads(std::thread::available_parallelism().map_or(1, |count| count.get().min(4)));
     #[cfg(target_env = "ohos")]
-    builder.on_thread_park(memory::on_park);
+    builder.on_thread_park(memory::on_park).on_thread_stop(|| {
+        // 阻塞线程池承载 YAML 解析、Geo 更新等大块分配；线程空闲退出前主动归还 tcache。
+        ark_platform::release_memory();
+    });
     let runtime = builder.build().map_err(|_| "runtime unavailable")?;
     let (binding, commands) = bridge::Binding::open();
     #[cfg(target_env = "ohos")]

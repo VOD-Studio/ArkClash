@@ -3,7 +3,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use ark_backup_core::store;
 use ark_config::{compose, options::StartOptions};
 use ark_ctrl::{ApiError, Commands, EventBus};
@@ -29,7 +29,7 @@ use crate::{
     controller::Panel,
     mitm::{MitmHost, MitmSpec},
     proxies::Proxies,
-    tun::Tun,
+    tun::{BufferPool, Tun},
 };
 
 pub struct Engine {
@@ -42,6 +42,8 @@ pub struct Engine {
     pub proxies: Proxies,
     pub shutdown: CancellationToken,
     pub(crate) latest: Arc<ArcSwap<View>>,
+    // 与 Resources 共享无锁句柄，使内存压力回收不必竞争 lifecycle 互斥锁。
+    pub(crate) tun_pool: Arc<ArcSwapOption<BufferPool>>,
     pub(crate) lifecycle: Mutex<Resources>,
     pub(crate) rule_set_lock: Mutex<()>,
     pub(crate) log: EventLog,
@@ -50,6 +52,7 @@ pub struct Engine {
 pub(crate) struct Resources {
     pub(crate) pause: Option<ForwardingPause>,
     pub(crate) tun: Option<Tun>,
+    pub(crate) tun_pool: Arc<ArcSwapOption<BufferPool>>,
     pub(crate) listeners: Option<Listeners>,
     pub(crate) panel: Option<Panel>,
     pub(crate) routes: Option<JoinHandle<()>>,
@@ -60,6 +63,10 @@ pub(crate) struct Resources {
 impl Engine {
     pub fn view(&self) -> Arc<View> {
         self.latest.load_full()
+    }
+
+    pub fn tun_buffer_pool(&self) -> Option<Arc<BufferPool>> {
+        self.tun_pool.load_full()
     }
 
     pub fn snapshot_reader(&self) -> Arc<ArcSwap<View>> {
@@ -188,12 +195,14 @@ impl Engine {
         .map_err(|_| "usage_io")?;
         let diagnostics = ark_diagnostics::Hub::with_observer(usage.observer());
         let latest = Arc::new(ArcSwap::from_pointee(view));
+        let tun_pool = Arc::new(ArcSwapOption::empty());
         let this = Arc::new(Self {
             commands,
             shutdown,
             log,
             usage,
             latest,
+            tun_pool: tun_pool.clone(),
             diagnostics,
             geo: Arc::new(geo),
             events: EventBus::default(),
@@ -203,6 +212,7 @@ impl Engine {
             lifecycle: Mutex::new(Resources {
                 pause: Some(pause),
                 tun: None,
+                tun_pool,
                 listeners: None,
                 panel: None,
                 routes: None,
