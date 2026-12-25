@@ -135,6 +135,7 @@ impl Engine {
             .map_err(|_| "invalid_yaml")?;
             let mitm_spec = MitmSpec::take_from(&mut config);
             Proxies::restore(&tunnel, &options)?;
+            crate::view::trim_runtime_raw(&mut config.raw);
             Ok::<_, &str>((
                 View {
                     status: Status::started(),

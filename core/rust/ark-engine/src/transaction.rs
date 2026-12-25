@@ -446,6 +446,7 @@ fn prepare_reload(old: &View, candidate: Candidate) -> Result<(View, MitmSpec), 
     tunnel.inherit_forwarding_status(&old.tunnel);
     tunnel.inherit_geodata_usage(&old.tunnel);
     Proxies::restore(&tunnel, &options).map_err(error)?;
+    crate::view::trim_runtime_raw(&mut config.raw);
     let mut status = old.status.clone();
     status.config_revision += 1;
     Ok((

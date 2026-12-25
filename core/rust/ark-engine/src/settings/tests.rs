@@ -46,6 +46,21 @@ fn request<T>(engine: &Engine, previous: &str, settings: T) -> SettingsRequest<T
     }
 }
 
+fn rule_lines(view: &crate::View) -> Vec<String> {
+    view.tunnel
+        .rules_info()
+        .into_iter()
+        .map(|rule| {
+            let kind = rule.rule_type.to_ascii_uppercase();
+            if rule.payload.is_empty() {
+                format!("{kind},{}", rule.proxy)
+            } else {
+                format!("{kind},{},{}", rule.payload, rule.proxy)
+            }
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn dns_reopens_renamed_candidate_and_rolls_back_on_publish_failure() {
     let home = tempdir().unwrap();
@@ -233,8 +248,9 @@ async fn rule_drafts_script_identity_and_preview_follow_the_applied_generation()
         .await
         .unwrap();
     let before = engine.view();
+    assert!(before.raw.rules.is_empty());
     assert_eq!(
-        before.raw.rules,
+        rule_lines(&before),
         ["DOMAIN,global.test,REJECT", "MATCH,DIRECT"]
     );
     let mut entry = json!({"profile":"p", "revision":"local", "disabled":["global"],
@@ -280,8 +296,9 @@ async fn rule_drafts_script_identity_and_preview_follow_the_applied_generation()
         .await
         .unwrap();
     let applied = engine.view();
+    assert!(applied.raw.rules.is_empty());
     assert_eq!(
-        applied.raw.rules,
+        rule_lines(&applied),
         ["DOMAIN,local.test,DIRECT", "MATCH,DIRECT"]
     );
     engine
@@ -344,7 +361,7 @@ async fn rule_drafts_script_identity_and_preview_follow_the_applied_generation()
         .await
         .unwrap();
     assert_eq!(
-        engine.view().raw.rules,
+        rule_lines(&engine.view()),
         ["DOMAIN,local.test,Route", "MATCH,Route"]
     );
     assert!(engine.build_profile_preview("p").await.unwrap().applied);
@@ -489,7 +506,7 @@ async fn backup_requires_the_restored_list_and_loads_the_new_store_including_emp
     assert_eq!(after.options.store_generation, "restored");
     assert_eq!(after.options.general.revision, "new-general");
     assert!(after.raw.allow_lan);
-    assert_eq!(after.raw.rules, ["MATCH,REJECT"]);
+    assert_eq!(rule_lines(&after), ["MATCH,REJECT"]);
     assert_eq!(after.status.boot_id, before.status.boot_id);
     assert_eq!(
         after.status.config_revision,
@@ -502,7 +519,7 @@ async fn backup_requires_the_restored_list_and_loads_the_new_store_including_emp
     .unwrap();
     engine.apply_backup(restore("", "empty")).await.unwrap();
     let empty = engine.view();
-    assert!(empty.options.profile.is_empty() && empty.raw.rules.is_empty());
+    assert!(empty.options.profile.is_empty() && rule_lines(&empty).is_empty());
     assert!(
         empty.options.content_hash.is_empty() && empty.options.config_path.as_os_str().is_empty()
     );
