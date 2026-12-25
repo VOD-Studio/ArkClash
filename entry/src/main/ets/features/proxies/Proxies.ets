@@ -215,6 +215,10 @@ export class ProxyBrowser {
     if (input.visible || input.picker || input.profile === '' || (!input.online && input.summary === undefined)) {
       return false;
     }
+    // 内核正在预热时跳过离线快照预构建，避免几百毫秒后内核就绪立刻整份丢弃重算。
+    if (!input.online && connection.coreStarting) {
+      return false;
+    }
     if (this.snapshot === undefined) {
       return true;
     }

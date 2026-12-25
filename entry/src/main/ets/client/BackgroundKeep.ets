@@ -116,6 +116,11 @@ export class BackgroundKeep {
   private readonly audioDriver: AudioKeepDriver = new AudioKeepDriver();
   private readonly locationDriver: LocationKeepDriver = new LocationKeepDriver();
 
+  /** 系统刚报告严重内存压力时为真，供界面与宿主避开预加载峰值。 */
+  get underMemoryPressure(): boolean {
+    return Date.now() < this.pressureUntil;
+  }
+
   /** 界面在后台时回调能否及时执行：长时任务被暂停、或画中画小窗未展开时界面仍会被挂起。 */
   get running(): boolean {
     if (this.activeMode === 'pip') {

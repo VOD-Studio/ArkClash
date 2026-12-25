@@ -142,8 +142,9 @@ class TabBarWidth implements AttributeModifier<HdsTabsAttribute> {
 const RAIL_WIDTH = new TabBarWidth(true);
 const AUTO_WIDTH = new TabBarWidth(false);
 const PRELOAD_ORDER: number[] = [Tab.Proxies, Tab.Profiles, Tab.Tools];
-const INITIAL_PRELOAD_DELAY_MS = 350;
-const STAGGER_PRELOAD_DELAY_MS = 550;
+// 避开首页 1300ms 入场动画与冷启动建连窗口，再分拍预热其余页签。
+const INITIAL_PRELOAD_DELAY_MS = 1600;
+const STAGGER_PRELOAD_DELAY_MS = 700;
 const BACKUP_APPLY_DELAY_MS = 600;
 
 /**
@@ -611,18 +612,31 @@ struct Index {
     }
   }
 
-  // 首屏就绪后分拍预热代理、配置与工具页签，避免首次切页同步构建整页卡顿，同时不影响冷启动耗时。
+  // 首屏入场后分拍预热其余页签，避开冷启动、连断切换、内核预热与内存压力峰值。
   private scheduleNextPreload(delayMs: number): void {
     if (this.preloadTimer !== -1 || !this.shell.foreground) {
       return;
     }
-    const next = PRELOAD_ORDER.find((candidate: number): boolean => !this.preloadedTabs.has(candidate));
-    if (next === undefined) {
+    const remaining = PRELOAD_ORDER.some((candidate: number): boolean => !this.preloadedTabs.has(candidate));
+    if (!remaining) {
       return;
     }
     this.preloadTimer = setTimeout((): void => {
       this.preloadTimer = -1;
-      if (!this.shell.foreground || this.preloadedTabs.has(next)) {
+      if (!this.shell.foreground) {
+        return;
+      }
+      if (backgroundKeep.underMemoryPressure) {
+        this.scheduleNextPreload(5000);
+        return;
+      }
+      if (this.conn.busy) {
+        this.scheduleNextPreload(STAGGER_PRELOAD_DELAY_MS);
+        return;
+      }
+      const next = PRELOAD_ORDER.find((candidate: number): boolean => !this.preloadedTabs.has(candidate) &&
+        !(candidate === Tab.Proxies && this.conn.coreStarting));
+      if (next === undefined) {
         this.scheduleNextPreload(STAGGER_PRELOAD_DELAY_MS);
         return;
       }
