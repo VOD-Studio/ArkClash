@@ -172,6 +172,8 @@ pub(super) fn stop() -> Result<(), String> {
         status: session.engine.view().status.clone(),
         failure: result.as_ref().err().cloned(),
     }));
+    #[cfg(target_env = "ohos")]
+    ark_platform::set_tun_subnets(None, None);
     LIVE.store(None);
     drop(drained);
     drop(session);
@@ -237,19 +239,32 @@ pub(super) fn attach(
     revision: u64,
 ) -> Result<(), String> {
     let session = running()?;
-    session.transaction(
+    #[cfg(target_env = "ohos")]
+    let subnets = network.resolved_subnets()?;
+    #[cfg(target_env = "ohos")]
+    ark_platform::set_tun_subnets(Some(subnets.ipv4), subnets.ipv6);
+    let result = session.transaction(
         session
             .engine
             .attach_tun(fd, network, boot, profile, revision),
-    )
+    );
+    #[cfg(target_env = "ohos")]
+    if result.is_err() && !session.engine.view().status.tun_attached {
+        ark_platform::set_tun_subnets(None, None);
+    }
+    result
 }
 
 pub(super) fn detach() -> Result<(), String> {
     // 启动失败后扩展同样会走 detach、发布 stopped、stop、读取快照的清理流程。
     let Some(session) = LIVE.load_full() else {
+        #[cfg(target_env = "ohos")]
+        ark_platform::set_tun_subnets(None, None);
         return STOPPED.load().cleanup();
     };
     session.transaction(session.engine.detach_tun())?;
+    #[cfg(target_env = "ohos")]
+    ark_platform::set_tun_subnets(None, None);
     session.memory.schedule(&session.handle);
     Ok(())
 }

@@ -1,6 +1,6 @@
 use std::ffi::{CStr, c_void};
 use std::io;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, LazyLock, Once};
 
@@ -11,6 +11,7 @@ use mahoro_outbound::tailscale_network::{InterfaceAddr, set_tailscale_network_pr
 use crate::dns::physical_servers;
 use crate::network::DefaultNetwork;
 use crate::tailscale::{Hub, Platform, physical_addresses};
+use crate::tun_filter;
 
 // API 26 network/netmanager/net_connection_type.h。回调参数只作失效信号，不读取系统持有的属性。
 #[repr(C)]
@@ -290,6 +291,13 @@ impl Platform for NetworkKit {
             }
         })
     }
+}
+
+/// 更新当前挂载的自定义 TUN 子网，防止系统 DNS 发现和 Tailscale 复用虚拟地址。
+pub fn set_tun_subnets(v4: Option<(Ipv4Addr, u8)>, v6: Option<(Ipv6Addr, u8)>) {
+    tun_filter::update(v4, v6);
+    DNS.invalidate();
+    TAILSCALE.changed();
 }
 
 /// VPN 宿主进程在首次预下载和构造 Tunnel 前调用。断开与热切换均不得撤掉保护。

@@ -18,5 +18,5 @@ pub use memory::{
     restore_io_pool_budget, restore_memory_budgets, trim_tun_pool, tun_pool_idle_bytes,
 };
 use transaction::Change;
-pub use tun::{BufferPool, Tun, TunNetworkOptions};
+pub use tun::{BufferPool, Tun, TunNetworkOptions, TunSubnets};
 pub use view::{Status, View};

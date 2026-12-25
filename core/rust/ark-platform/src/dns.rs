@@ -1,8 +1,6 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, SocketAddr, SocketAddrV6};
 
-// 与 shared/VpnNetwork.ets 的系统 TUN DNS 保持一致，包含映射地址和带 scope 的写法。
-const TUN_V4: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 19, 0, 2));
-const TUN_V6: IpAddr = IpAddr::V6(Ipv6Addr::new(0xfdfe, 0xdcba, 0x9876, 0, 0, 0, 0, 2));
+use crate::tun_filter;
 
 pub(crate) fn physical_servers<'a>(
     addresses: impl Iterator<Item = &'a str>,
@@ -19,7 +17,7 @@ pub(crate) fn physical_servers<'a>(
         if ip.is_loopback()
             || ip.is_unspecified()
             || ip.is_multicast()
-            || matches!(ip, TUN_V4 | TUN_V6)
+            || tun_filter::is_virtual_dns(ip)
         {
             continue;
         }
@@ -100,5 +98,31 @@ mod tests {
                 .map(|s| s.parse::<SocketAddr>().unwrap())
         );
         assert!(physical_servers(["fe80::1", "fe80::1%0"].into_iter(), || 0).is_empty());
+    }
+
+    #[test]
+    fn filters_active_custom_tun_dns_and_restores_after_clear() {
+        use std::net::{Ipv4Addr, Ipv6Addr};
+
+        let _guard = tun_filter::with_test_subnets(
+            Some((Ipv4Addr::new(10, 1, 2, 1), 24)),
+            Some((Ipv6Addr::new(0xfd12, 0, 0, 0, 0, 0, 0, 1), 64)),
+        );
+        let servers = physical_servers(
+            [
+                "10.1.2.2",
+                "::ffff:10.1.2.2",
+                "fd12::2%4",
+                "172.19.0.2",
+                "10.1.2.3",
+                "fd12::3",
+            ]
+            .into_iter(),
+            || 0,
+        );
+        assert_eq!(
+            servers,
+            ["10.1.2.3:53", "[fd12::3]:53"].map(|s| s.parse::<SocketAddr>().unwrap())
+        );
     }
 }

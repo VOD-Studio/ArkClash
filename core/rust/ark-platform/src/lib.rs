@@ -10,6 +10,8 @@ mod network;
 mod ohos;
 #[cfg(any(target_env = "ohos", test))]
 mod tailscale;
+#[cfg(any(target_env = "ohos", test))]
+mod tun_filter;
 
 #[cfg(target_env = "ohos")]
 pub use hilog::{HilogLevel, write_hilog};
@@ -21,4 +23,4 @@ pub use memory::{
 };
 
 #[cfg(target_env = "ohos")]
-pub use ohos::install_network_hooks;
+pub use ohos::{install_network_hooks, set_tun_subnets};

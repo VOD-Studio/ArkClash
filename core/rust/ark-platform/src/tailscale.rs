@@ -1,5 +1,5 @@
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mahoro_outbound::tailscale_network::{
@@ -7,6 +7,8 @@ use mahoro_outbound::tailscale_network::{
     LinkMonitorHandle, TailscaleNetwork, debounce,
 };
 use tokio::sync::{mpsc, watch};
+
+use crate::tun_filter;
 
 pub(crate) fn physical_bearers(bearers: &[i32]) -> bool {
     // API 26 NETCONN_BEARER_CELLULAR/WIFI/BLUETOOTH/ETHERNET；混有 VPN 或未知承载时不公布端点。
@@ -41,18 +43,14 @@ pub(crate) fn physical_addresses<'a>(
                 if raw.is_ipv6() && prefix_len >= 96 {
                     prefix_len -= 96;
                 }
-                if prefix_len > 32
-                    || v4.is_broadcast()
-                    || v4.to_bits() >> 2 == Ipv4Addr::new(172, 19, 0, 0).to_bits() >> 2
-                {
+                if prefix_len > 32 || v4.is_broadcast() || tun_filter::is_virtual_subnet_v4(v4) {
                     continue;
                 }
             }
             IpAddr::V6(v6) => {
                 if prefix_len > 128
                     || v6.is_unicast_link_local()
-                    || v6.to_bits() >> 2
-                        == Ipv6Addr::new(0xfdfe, 0xdcba, 0x9876, 0, 0, 0, 0, 0).to_bits() >> 2
+                    || tun_filter::is_virtual_subnet_v6(v6)
                 {
                     continue;
                 }
@@ -293,6 +291,38 @@ mod tests {
             addresses
                 .iter()
                 .all(|a| a.name == "wlan0" && a.up && !a.loopback_iface)
+        );
+    }
+
+    #[test]
+    fn filters_active_custom_tun_subnets_from_underlay_endpoints() {
+        use std::net::{Ipv4Addr, Ipv6Addr};
+
+        let _guard = tun_filter::with_test_subnets(
+            Some((Ipv4Addr::new(10, 1, 2, 1), 24)),
+            Some((Ipv6Addr::new(0xfd12, 0, 0, 0, 0, 0, 0, 1), 64)),
+        );
+        let addresses = physical_addresses(
+            "wlan0",
+            [
+                ("10.1.2.1", 24),
+                ("10.1.2.254", 24),
+                ("10.1.3.1", 24),
+                ("fd12::1", 64),
+                ("fd12::99", 64),
+                ("fd13::1", 64),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            addresses
+                .iter()
+                .map(|a| (a.ip, a.prefix_len))
+                .collect::<Vec<_>>(),
+            [
+                ("10.1.3.1".parse().unwrap(), 24),
+                ("fd13::1".parse().unwrap(), 64),
+            ]
         );
     }
 

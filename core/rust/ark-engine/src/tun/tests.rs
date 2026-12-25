@@ -54,10 +54,51 @@ fn legacy_stacks_apply_user_congestion_and_validate_address_family_mtu() {
         r#"{"mtu":575}"#,
         r#"{"ipv6":true,"mtu":1279}"#,
         r#"{"mtu":1501}"#,
+        r#"{"inet4Address":"10.0.0.1"}"#,
+        r#"{"inet4Address":"10.0.0.0/30"}"#,
+        r#"{"inet4Address":"10.0.0.2/30"}"#,
+        r#"{"inet4Address":"10.0.0.1/31"}"#,
+        r#"{"inet4Address":"127.0.0.1/24"}"#,
+        r#"{"inet4Address":"224.0.0.1/24"}"#,
+        r#"{"inet4Address":"fd12::1/64"}"#,
+        r#"{"ipv6":true,"inet6Address":"10.0.0.1/24"}"#,
+        r#"{"ipv6":true,"inet6Address":"::1/64"}"#,
+        r#"{"ipv6":true,"inet6Address":"::ffff:10.0.0.1/120"}"#,
+        r#"{"ipv6":true,"inet6Address":"fd12::3/126"}"#,
+        r#"{"ipv6":true,"inet6Address":"fd12::1/128"}"#,
     ] {
         let settings: TunNetworkOptions = serde_json::from_str(json).unwrap();
         assert!(settings.options().is_err(), "{json}");
     }
+}
+
+#[test]
+fn custom_tun_cidr_sets_interface_addresses_and_derived_dns() {
+    let network: TunNetworkOptions = serde_json::from_str(
+        r#"{"ipv6":true,"dnsHijacking":false,"congestionController":"bbr3",
+            "inet4Address":"10.1.0.255/23","inet6Address":"fd12::ffff/96"}"#,
+    )
+    .unwrap();
+    let subnets = network.resolved_subnets().unwrap();
+    assert_eq!(subnets.ipv4, (Ipv4Addr::new(10, 1, 0, 255), 23));
+    assert_eq!(
+        subnets.ipv6,
+        Some((Ipv6Addr::new(0xfd12, 0, 0, 0, 0, 0, 0, 0xffff), 96))
+    );
+    let options = network.options().unwrap();
+    assert_eq!(options.inet4_address, ["10.1.0.255/23".parse().unwrap()]);
+    assert_eq!(options.inet6_address, ["fd12::ffff/96".parse().unwrap()]);
+    let dns = dns_hijack_addresses(
+        &options.dns_hijack,
+        options.inet4_address.iter().chain(&options.inet6_address),
+    );
+    assert_eq!(
+        dns,
+        [
+            "10.1.1.0:53".parse::<SocketAddr>().unwrap(),
+            "[fd12::1:0]:53".parse().unwrap(),
+        ]
+    );
 }
 
 #[cfg(target_os = "linux")]
