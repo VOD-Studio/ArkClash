@@ -797,7 +797,14 @@ struct Index {
 
   private clearLayout(): void {
     ++this.layoutGeneration;
+    const stale = this.previousLayout;
     this.previousLayout = undefined;
+    if (stale !== undefined) {
+      // 等 Image 节点解绑后再释放底层像素，避免跨断点截图长期滞留到 GC。
+      setTimeout((): void => {
+        stale.release().catch((): void => {});
+      }, 0);
+    }
   }
 
   private captureLayout(): void {
@@ -808,7 +815,7 @@ struct Index {
     const ui = this.getUIContext();
     // 只在跨断点时保留一张降采样的旧帧，原页签树继续接收尺寸变化。
     ui.getComponentSnapshot().get(TRANSITION_HOST_ID, { scale: 0.5 }).then((frame: image.PixelMap): void => {
-      if (generation !== this.layoutGeneration) { frame.release(); return; }
+      if (generation !== this.layoutGeneration) { frame.release().catch((): void => {}); return; }
       this.previousLayout = frame;
       this.layoutAlpha = 1;
       ui.animateTo({ duration: 320, curve: Curve.EaseOut, onFinish: (): void => {
