@@ -85,6 +85,19 @@ export async function downloadNewSubscription(env: UpdateEnv, profile: string, s
   }
 }
 
+function cloneSubscriptionRecord(sub: SubscriptionRecord): SubscriptionRecord {
+  const copy: SubscriptionRecord = {
+    id: sub.id,
+    url: sub.url,
+    autoUpdate: sub.autoUpdate,
+    intervalHours: sub.intervalHours
+  };
+  if (sub.intervalMinutes !== undefined) { copy.intervalMinutes = sub.intervalMinutes; }
+  if (sub.ageSecretKey !== undefined) { copy.ageSecretKey = sub.ageSecretKey; }
+  if (sub.revision !== undefined) { copy.revision = sub.revision; }
+  return copy;
+}
+
 export async function updateSubscription(env: UpdateEnv, list: ProfileList, subscription: string,
   source?: string, shouldCommit?: () => boolean): Promise<UpdateOutcome> {
   const eligible = (): boolean => env.eligible?.() !== false && shouldCommit?.() !== false;
@@ -97,7 +110,7 @@ export async function updateSubscription(env: UpdateEnv, list: ProfileList, subs
   if (source !== undefined && source !== sub.url) {
     return { subscription: subscription, ok: false, error: 'conflict', state: previous };
   }
-  const expected = JSON.parse(JSON.stringify(sub)) as SubscriptionRecord;
+  const expected = cloneSubscriptionRecord(sub);
   const change: ProfileCandidateChange = { expectedSubscription: expected,
     expectedContentRevision: profile.contentRevision ?? '' };
   try {

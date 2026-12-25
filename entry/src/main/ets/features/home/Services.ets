@@ -77,9 +77,27 @@ export function decodeServiceSlots(stored: Record<string, Object>[]): ServiceSlo
   return slots;
 }
 
+export function cloneJsonValue(value: Object): Object {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return (value as Object[]).map((item: Object): Object => cloneJsonValue(item));
+  }
+  return cloneJsonRecord(value as Record<string, Object>);
+}
+
+export function cloneJsonRecord(source: Record<string, Object>): Record<string, Object> {
+  const copy: Record<string, Object> = {};
+  for (const key of Object.keys(source)) {
+    copy[key] = cloneJsonValue(source[key]);
+  }
+  return copy;
+}
+
 export function encodeServiceSlots(slots: ServiceSlot[]): Record<string, Object>[] {
   return slots.map((slot: ServiceSlot): Record<string, Object> => {
-    const record = JSON.parse(JSON.stringify(slot.raw)) as Record<string, Object>;
+    const record = cloneJsonRecord(slot.raw);
     record['id'] = slot.id;
     record['visible'] = slot.visible;
     return record;

@@ -4,7 +4,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { writeTextAsync } from '../../shared/Files';
 import { profileDataPath, withProfileDataLock } from '../../shared/profiles/Store';
 import { dashboardCards, DEFAULT_DASHBOARD_CARDS, LEGACY_DASHBOARD_CARDS } from './DashboardLayout';
-import { decodeServiceSlots, encodeServiceSlots, ServiceSlot } from './Services';
+import { cloneJsonRecord, decodeServiceSlots, encodeServiceSlots, ServiceSlot } from './Services';
 
 export interface DashboardPatch {
   cards?: string[];
@@ -84,7 +84,7 @@ export class DashboardSettings {
           this.failure = 'conflict';
           throw new Error('dashboard revision conflict');
         }
-        const next = JSON.parse(JSON.stringify(latest)) as Record<string, Object>;
+        const next = cloneJsonRecord(latest);
         if (patch.cards !== undefined) {
           next['cards'] = dashboardCards(patch.cards);
         }
@@ -142,7 +142,7 @@ export class DashboardSettings {
     if (this.document['modeCard'] === true) {
       return;
     }
-    const next = JSON.parse(JSON.stringify(this.document)) as Record<string, Object>;
+    const next = cloneJsonRecord(this.document);
     const cards = (next['cards'] as string[]).slice();
     if (!cards.includes('mode')) {
       cards.unshift('mode');

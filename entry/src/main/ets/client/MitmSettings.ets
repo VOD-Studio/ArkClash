@@ -301,7 +301,7 @@ function normalizeMitmSettings(raw: MitmSettings): MitmSettings {
 }
 
 export function cloneMitmSettings(source: MitmSettings): MitmSettings {
-  return normalizeMitmSettings(JSON.parse(JSON.stringify(source)) as MitmSettings);
+  return normalizeMitmSettings(source);
 }
 
 const storage: ProfileSettingsFile<MitmSettings> = {
