@@ -9775,6 +9775,222 @@
     {
       "name": "mitm_err_generic",
       "value": "Operation failed"
+    },
+    {
+      "name": "dash_memory_release",
+      "value": "Release idle memory"
+    },
+    {
+      "name": "dash_memory_released",
+      "value": "Requested memory release"
+    },
+    {
+      "name": "dash_memory_released_size",
+      "value": "Released %s"
+    },
+    {
+      "name": "dash_memory_release_failed",
+      "value": "Failed to release memory"
+    },
+    {
+      "name": "dash_memory_total_rss_inline",
+      "value": "Total RSS %s"
+    },
+    {
+      "name": "dash_memory_ui_process",
+      "value": "UI process"
+    },
+    {
+      "name": "dash_memory_vpn_process",
+      "value": "VPN process"
+    },
+    {
+      "name": "dash_memory_core_starting",
+      "value": "Core is starting"
+    },
+    {
+      "name": "dash_memory_core_stopped",
+      "value": "Core is not running"
+    },
+    {
+      "name": "dash_memory_pss_swap",
+      "value": "Actual (PSS + SwapPss)"
+    },
+    {
+      "name": "dash_memory_native_heap",
+      "value": "Native heap"
+    },
+    {
+      "name": "dash_memory_private_total",
+      "value": "Private resident"
+    },
+    {
+      "name": "dash_memory_shared_total",
+      "value": "Shared resident"
+    },
+    {
+      "name": "dash_memory_rss",
+      "value": "Resident (RSS)"
+    },
+    {
+      "name": "dash_memory_vss",
+      "value": "Virtual (VSS)"
+    },
+    {
+      "name": "dash_memory_arkts_heap",
+      "value": "ArkTS heap"
+    },
+    {
+      "name": "dash_memory_graphics",
+      "value": "Graphics memory"
+    },
+    {
+      "name": "dash_memory_graphics_gl",
+      "value": "GL memory"
+    },
+    {
+      "name": "dash_memory_graphics_graph",
+      "value": "Graph memory"
+    },
+    {
+      "name": "dash_memory_capture",
+      "value": "MITM capture buffer"
+    },
+    {
+      "name": "dash_memory_capture_entries",
+      "value": "Capture entries"
+    },
+    {
+      "name": "dash_memory_tun_buffers",
+      "value": "TUN idle buffers"
+    },
+    {
+      "name": "dash_memory_active_connections",
+      "value": "Active connections"
+    },
+    {
+      "name": "dash_memory_rule_count",
+      "value": "Main rules"
+    },
+    {
+      "name": "dash_memory_diagnostics",
+      "value": "Diagnostics"
+    },
+    {
+      "name": "dash_memory_diag_modules",
+      "value": "Core caches & scale"
+    },
+    {
+      "name": "dash_memory_diag_core_process",
+      "value": "VPN process memory"
+    },
+    {
+      "name": "dash_memory_diag_ui_process",
+      "value": "UI process memory"
+    },
+    {
+      "name": "dash_memory_diag_recent",
+      "value": "Connection history"
+    },
+    {
+      "name": "dash_memory_diag_dns_history",
+      "value": "DNS history"
+    },
+    {
+      "name": "dash_memory_diag_logs",
+      "value": "Log buffer"
+    },
+    {
+      "name": "dash_memory_dns_budget",
+      "value": "DNS cache limit"
+    },
+    {
+      "name": "dash_memory_io_pool_cap",
+      "value": "I/O buffer slot cap"
+    },
+    {
+      "name": "dash_memory_rule_providers",
+      "value": "Rule providers"
+    },
+    {
+      "name": "dash_memory_provider_summary",
+      "value": "%s sets · %s rules"
+    },
+    {
+      "name": "dash_memory_proxies",
+      "value": "Proxies"
+    },
+    {
+      "name": "dash_memory_proxy_summary",
+      "value": "%s nodes · %s providers"
+    },
+    {
+      "name": "dash_memory_geo_files",
+      "value": "Geo data files"
+    },
+    {
+      "name": "dash_memory_rss_anon",
+      "value": "Anonymous RSS"
+    },
+    {
+      "name": "dash_memory_rss_file",
+      "value": "File-backed RSS"
+    },
+    {
+      "name": "dash_memory_rss_shmem",
+      "value": "Shared memory RSS"
+    },
+    {
+      "name": "dash_memory_swap",
+      "value": "Swap"
+    },
+    {
+      "name": "dash_memory_peak_rss",
+      "value": "Peak RSS (VmHWM)"
+    },
+    {
+      "name": "dash_memory_native_heap_used",
+      "value": "Native heap used"
+    },
+    {
+      "name": "dash_memory_native_heap_free",
+      "value": "Native heap free"
+    },
+    {
+      "name": "dash_memory_threads",
+      "value": "Threads"
+    },
+    {
+      "name": "dash_memory_open_fds",
+      "value": "File descriptors (FD)"
+    },
+    {
+      "name": "dash_memory_vm_objects",
+      "value": "ArkTS objects"
+    },
+    {
+      "name": "dash_memory_vm_arrays",
+      "value": "Array buffers"
+    },
+    {
+      "name": "dash_memory_pss_note",
+      "value": "PSS + SwapPss splits shared libraries proportionally and best reflects actual physical usage."
+    },
+    {
+      "name": "dash_memory_now",
+      "value": "Now"
+    },
+    {
+      "name": "dash_memory_seconds_ago",
+      "value": "%ds ago"
+    },
+    {
+      "name": "dash_memory_minutes_ago",
+      "value": "%dm ago"
+    },
+    {
+      "name": "dash_memory_hours_ago",
+      "value": "%dh ago"
     }
   ]
 }

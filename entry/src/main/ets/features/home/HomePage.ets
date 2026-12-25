@@ -802,7 +802,7 @@ export struct HomePage {
       DashboardLan({ visible: this.visible, interactive: !this.editing,
         motionEnabled: !this.reduceMotion, routeRevision: this.routeRevision })
     } else if (id === 'memory') {
-      DashboardMemory({ visible: this.visible, interactive: !this.editing })
+      DashboardMemory({ visible: this.visible, interactive: !this.editing, motionEnabled: !this.reduceMotion })
     } else if (id === 'traffic') {
       DashboardUsage({ visible: this.visible })
     } else if (id === 'mode') {

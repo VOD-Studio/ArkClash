@@ -9755,6 +9755,222 @@
     {
       "name": "mitm_err_generic",
       "value": "操作失败，请检查运行状态"
+    },
+    {
+      "name": "dash_memory_release",
+      "value": "释放空闲内存"
+    },
+    {
+      "name": "dash_memory_released",
+      "value": "已请求释放空闲内存"
+    },
+    {
+      "name": "dash_memory_released_size",
+      "value": "已释放 %s"
+    },
+    {
+      "name": "dash_memory_release_failed",
+      "value": "释放内存失败"
+    },
+    {
+      "name": "dash_memory_total_rss_inline",
+      "value": "RSS 合计 %s"
+    },
+    {
+      "name": "dash_memory_ui_process",
+      "value": "界面进程"
+    },
+    {
+      "name": "dash_memory_vpn_process",
+      "value": "VPN 进程"
+    },
+    {
+      "name": "dash_memory_core_starting",
+      "value": "内核启动中"
+    },
+    {
+      "name": "dash_memory_core_stopped",
+      "value": "内核未运行"
+    },
+    {
+      "name": "dash_memory_pss_swap",
+      "value": "实际占用（PSS + SwapPss）"
+    },
+    {
+      "name": "dash_memory_native_heap",
+      "value": "原生堆"
+    },
+    {
+      "name": "dash_memory_private_total",
+      "value": "私有常驻"
+    },
+    {
+      "name": "dash_memory_shared_total",
+      "value": "共享常驻"
+    },
+    {
+      "name": "dash_memory_rss",
+      "value": "常驻内存（RSS）"
+    },
+    {
+      "name": "dash_memory_vss",
+      "value": "虚拟内存（VSS）"
+    },
+    {
+      "name": "dash_memory_arkts_heap",
+      "value": "ArkTS 堆"
+    },
+    {
+      "name": "dash_memory_graphics",
+      "value": "图形显存"
+    },
+    {
+      "name": "dash_memory_graphics_gl",
+      "value": "GL 显存"
+    },
+    {
+      "name": "dash_memory_graphics_graph",
+      "value": "Graph 显存"
+    },
+    {
+      "name": "dash_memory_capture",
+      "value": "MITM 抓包缓冲"
+    },
+    {
+      "name": "dash_memory_capture_entries",
+      "value": "抓包条目"
+    },
+    {
+      "name": "dash_memory_tun_buffers",
+      "value": "TUN 空闲缓冲"
+    },
+    {
+      "name": "dash_memory_active_connections",
+      "value": "活跃连接"
+    },
+    {
+      "name": "dash_memory_rule_count",
+      "value": "主规则数"
+    },
+    {
+      "name": "dash_memory_diagnostics",
+      "value": "诊断"
+    },
+    {
+      "name": "dash_memory_diag_modules",
+      "value": "内核缓存与规模"
+    },
+    {
+      "name": "dash_memory_diag_core_process",
+      "value": "VPN 进程内存"
+    },
+    {
+      "name": "dash_memory_diag_ui_process",
+      "value": "界面进程内存"
+    },
+    {
+      "name": "dash_memory_diag_recent",
+      "value": "连接历史"
+    },
+    {
+      "name": "dash_memory_diag_dns_history",
+      "value": "DNS 历史"
+    },
+    {
+      "name": "dash_memory_diag_logs",
+      "value": "日志缓冲"
+    },
+    {
+      "name": "dash_memory_dns_budget",
+      "value": "DNS 缓存上限"
+    },
+    {
+      "name": "dash_memory_io_pool_cap",
+      "value": "I/O 缓冲单槽上限"
+    },
+    {
+      "name": "dash_memory_rule_providers",
+      "value": "规则集"
+    },
+    {
+      "name": "dash_memory_provider_summary",
+      "value": "%s 个 · %s 条"
+    },
+    {
+      "name": "dash_memory_proxies",
+      "value": "代理节点"
+    },
+    {
+      "name": "dash_memory_proxy_summary",
+      "value": "%s 个 · %s 订阅"
+    },
+    {
+      "name": "dash_memory_geo_files",
+      "value": "Geo 数据文件"
+    },
+    {
+      "name": "dash_memory_rss_anon",
+      "value": "匿名页 RSS"
+    },
+    {
+      "name": "dash_memory_rss_file",
+      "value": "文件映射 RSS"
+    },
+    {
+      "name": "dash_memory_rss_shmem",
+      "value": "共享内存 RSS"
+    },
+    {
+      "name": "dash_memory_swap",
+      "value": "交换区（Swap）"
+    },
+    {
+      "name": "dash_memory_peak_rss",
+      "value": "历史峰值 RSS"
+    },
+    {
+      "name": "dash_memory_native_heap_used",
+      "value": "原生堆已用"
+    },
+    {
+      "name": "dash_memory_native_heap_free",
+      "value": "原生堆空闲"
+    },
+    {
+      "name": "dash_memory_threads",
+      "value": "线程数"
+    },
+    {
+      "name": "dash_memory_open_fds",
+      "value": "文件描述符（FD）"
+    },
+    {
+      "name": "dash_memory_vm_objects",
+      "value": "ArkTS 对象"
+    },
+    {
+      "name": "dash_memory_vm_arrays",
+      "value": "Array 缓冲"
+    },
+    {
+      "name": "dash_memory_pss_note",
+      "value": "PSS + SwapPss 按比例分摊共享库，更接近真实物理占用。"
+    },
+    {
+      "name": "dash_memory_now",
+      "value": "现在"
+    },
+    {
+      "name": "dash_memory_seconds_ago",
+      "value": "%d 秒前"
+    },
+    {
+      "name": "dash_memory_minutes_ago",
+      "value": "%d 分钟前"
+    },
+    {
+      "name": "dash_memory_hours_ago",
+      "value": "%d 小时前"
     }
   ]
 }

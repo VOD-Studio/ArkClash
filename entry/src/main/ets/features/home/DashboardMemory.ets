@@ -2,13 +2,18 @@ import { adaptiveSheet } from '../../components/WindowInsets';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { common } from '@kit.AbilityKit';
 import { connection, Connection } from '../../client/Connection';
-import { memoryStats, MemoryStats, uiMemoryStats, UiMemoryStats } from '../../client/Stats';
+import {
+  memoryStats,
+  MemoryStats,
+  memoryTrendHistory,
+  uiMemoryStats,
+  UiMemoryStats
+} from '../../client/Stats';
 import { dashboardTraffic } from './DashboardFormat';
 import { AppGlyph } from '../../components/AppGlyph';
-import { LabeledValue } from '../../components/Labels';
-import { ScrollSheet } from '../../components/ScrollSheet';
-import { DASHBOARD_CARD, PAGE_GUTTER } from '../../components/Theme';
+import { DASHBOARD_CARD } from '../../components/Theme';
 import { DashboardCardHeader } from './DashboardCardHeader';
+import { DashboardMemorySheet } from './DashboardMemoryDetails';
 
 const MEMORY_POLL_MS = 5000;
 
@@ -17,11 +22,11 @@ export struct DashboardMemory {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
   @Param interactive: boolean = true;
+  @Param motionEnabled: boolean = true;
   @Local conn: Connection = connection;
   @Local core: MemoryStats = memoryStats;
   @Local ui: UiMemoryStats = uiMemoryStats;
   @Local details: boolean = false;
-  private detailScroller: Scroller = new Scroller();
   // 只把格式化后确实发生可见变化的派生值提交到卡片树，避免切页和 5 秒轮询空转重建。
   @Local private staleState: boolean = false;
   @Local private appAmount: string = '—';
@@ -118,6 +123,12 @@ export struct DashboardMemory {
     const nextCorePercent = this.conn.coreReady && this.core.received && total > 0 ?
       Math.round((coreBytes / total) * 200) / 2 : 0;
 
+    if (this.ui.sampledAt > 0 && (this.conn.coreReady ? this.core.received : this.conn.hostState === 'stopped')) {
+      const sampleTime = Math.max(this.ui.sampledAt, this.conn.coreReady ? this.core.sampledAt : 0);
+      const metricKey = `${this.conn.coreReady ? 'dual' : 'ui'}-${this.usePss() ? 'pss' : 'rss'}`;
+      memoryTrendHistory.record(sampleTime > 0 ? sampleTime : now, appBytes, coreBytes, metricKey);
+    }
+
     if (this.staleState !== nextStale) { this.staleState = nextStale; }
     if (this.appAmount !== nextAppAmount) { this.appAmount = nextAppAmount; }
     if (this.coreAmount !== nextCoreAmount) { this.coreAmount = nextCoreAmount; }
@@ -127,15 +138,14 @@ export struct DashboardMemory {
 
   @Builder
   Details() {
-    ScrollSheet({
-      heading: $r('app.string.card_memory'),
-      showClose: true,
-      scroller: this.detailScroller,
+    DashboardMemorySheet({
+      conn: this.conn,
+      core: this.core,
+      ui: this.ui,
+      stale: this.staleState,
+      motionEnabled: this.motionEnabled,
       onClose: (): void => { this.details = false; }
-    }) {
-      DashboardMemoryDetails({ conn: this.conn, core: this.core, ui: this.ui, stale: this.staleState,
-        scroller: this.detailScroller })
-    }
+    })
   }
 
   build() {
@@ -178,121 +188,6 @@ export struct DashboardMemory {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false
     }))
-  }
-}
-
-/** 内存详情抽屉独立组件：仅在抽屉打开时订阅原始字节与采样时间，不影响首页卡片常驻开销。 */
-@ComponentV2
-struct DashboardMemoryDetails {
-  @Local private appStyle: AppearanceState = appAppearance;
-  @Param @Require conn: Connection;
-  @Param @Require core: MemoryStats;
-  @Param @Require ui: UiMemoryStats;
-  @Param stale: boolean = false;
-  @Param scroller: Scroller = new Scroller();
-
-  private usePss(): boolean {
-    return !this.conn.coreReady || !this.core.received || this.core.corePssSwapBytes > 0;
-  }
-
-  private totalRss(): number {
-    return this.ui.rssBytes + (this.conn.coreReady && this.core.received ? this.core.coreBytes : 0);
-  }
-
-  private totalPssSwap(): number {
-    return this.ui.pssSwapBytes + (this.conn.coreReady && this.core.received ? this.core.corePssSwapBytes : 0);
-  }
-
-  private memoryReady(): boolean {
-    return this.ui.sampledAt > 0 && (this.conn.coreReady ? this.core.received :
-      this.conn.hostState === 'stopped');
-  }
-
-  build() {
-    Scroll(this.scroller) {
-      Column({ space: 16 }) {
-        Column({ space: 8 }) {
-          if (this.usePss()) {
-            LabeledValue({ label: $r('app.string.dash_total_pss_swap'),
-              value: this.memoryReady() ? dashboardTraffic(this.totalPssSwap()) : '—' })
-              .width('100%')
-          }
-          LabeledValue({ label: $r('app.string.dash_total_rss'),
-            value: this.memoryReady() ? dashboardTraffic(this.totalRss()) : '—' })
-            .width('100%')
-        }
-        .width('100%')
-        .padding({ left: 5, right: 5 })
-        Column({ space: 12 }) {
-          Text($r('app.string.dash_memory_app'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(600)
-          LabeledValue({ label: $r('app.string.dash_ui_pss_swap'),
-            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.pssSwapBytes) : '—' })
-            .width('100%')
-          LabeledValue({ label: $r('app.string.dash_ui_rss'),
-            value: this.ui.sampledAt > 0 ? dashboardTraffic(this.ui.rssBytes) : '—' })
-            .width('100%')
-          Text(this.ui.sampledAt > 0 ? new Date(this.ui.sampledAt).toLocaleString() : '—')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_tertiary'))
-            .width('100%')
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding(16)
-        .borderRadius(22)
-        .backgroundColor(this.appStyle.palette.tileBackground)
-        Column({ space: 12 }) {
-          Text($r('app.string.dash_memory_core'))
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(15)
-            .lineHeight(20)
-            .fontWeight(600)
-          if (this.core.corePssSwapBytes > 0) {
-            LabeledValue({ label: $r('app.string.dash_vpn_pss_swap'),
-              value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.corePssSwapBytes) : '—' })
-              .width('100%')
-          }
-          LabeledValue({ label: $r('app.string.dash_vpn_rss'),
-            value: this.core.sampledAt > 0 ? dashboardTraffic(this.core.coreBytes) : '—' })
-            .width('100%')
-          Text(this.core.sampledAt > 0 ? new Date(this.core.sampledAt).toLocaleString() : '—')
-            .fontFamily(this.appStyle.fontFamily)
-            .fontSize(12)
-            .lineHeight(16)
-            .fontColor($r('sys.color.font_tertiary'))
-            .width('100%')
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding(16)
-        .borderRadius(22)
-        .backgroundColor(this.appStyle.palette.tileBackground)
-        Text($r('app.string.dash_memory_stale'))
-          .fontFamily(this.appStyle.fontFamily)
-          .fontSize(12)
-          .lineHeight(16)
-          .height(16)
-          .fontColor($r('app.color.warning'))
-          .width('100%')
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .visibility(this.stale ? Visibility.Visible : Visibility.Hidden)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding({ left: PAGE_GUTTER, right: PAGE_GUTTER, bottom: 24 })
-    }
-    .width('100%')
-    .height('100%')
-    .align(Alignment.TopStart)
-    .clipContent(ContentClipMode.SAFE_AREA)
-    .scrollBar(BarState.Off)
   }
 }
 
