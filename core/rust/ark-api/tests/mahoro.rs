@@ -358,7 +358,9 @@ async fn disabling_fake_aaaa_preserves_fake_a_and_rule_lookback() {
     use hickory_proto::rr::{Name, RData, RecordType};
     use mahoro_dns::resolver::QueryInitiator;
 
-    let state = configured(
+    #[cfg(target_env = "ohos")]
+    ark_platform::install_network_hooks();
+    let mut config = parse_and_validate(
         br#"
 find-process-mode: 'off'
 ipv6: true
@@ -373,7 +375,15 @@ rules:
   - DOMAIN,preview.test,REJECT
   - MATCH,DIRECT
 "#,
-    );
+    )
+    .unwrap();
+    // 无全局 IPv6 网卡的宿主上 parse_and_validate 会清空 fake_ip_range6，恢复以独立验证 AAAA 开关。
+    config.raw.dns.fake_ip_range6 = "fc00::1/64".into();
+    let tunnel = Tunnel::from_validated_config(&config, None, ConnectionManager::new()).unwrap();
+    let state = RunningConfig {
+        raw: Arc::new(config.raw),
+        tunnel,
+    };
     let resolver = state.tunnel.resolver();
     let (tx, mut queries) = tokio::sync::mpsc::unbounded_channel();
     resolver.set_query_observer(Some(Arc::new(move |event| {

@@ -9,10 +9,12 @@ fn provider_rules_check_every_entry_without_imposing_portability() {
         ("domain", "yaml", "payload:\n  - 'a.example.test'\n"),
         ("ipcidr", "text", "192.0.2.0/24\n"),
         ("classical", "text", "DOMAIN,example.test\n"),
-        ("classical", "text", "UID,12\nPROCESS-NAME,client\n"),
+        ("classical", "text", "PROCESS-NAME,client\n"),
     ] {
         validate_provider(input.as_bytes(), behavior, format).unwrap();
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    validate_provider(b"UID,12\nPROCESS-NAME,client\n", "classical", "text").unwrap();
     for (behavior, format, input) in [
         ("domain", "text", "good.test\nbad/domain.test"),
         ("domain", "yaml", "payload: [ok.test, [bad.test]]"),
