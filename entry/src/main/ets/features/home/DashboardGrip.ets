@@ -13,8 +13,8 @@ export struct DashboardGrip {
           Circle({ width: DOT, height: DOT })
             .fill($r('sys.color.font_tertiary'))
             .position({ x: x - DOT / 2, y: y - DOT / 2 })
-        })
-      })
+        }, (y: number): string => `dot-${x}-${y}`)
+      }, (x: number): string => `col-${x}`)
     }
     .width(16)
     .height(16)

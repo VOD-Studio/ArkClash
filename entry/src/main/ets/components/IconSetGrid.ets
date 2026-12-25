@@ -136,6 +136,6 @@ export struct IconSetGrid {
           .clipContent(ContentClipMode.SAFE_AREA)
       }
     }.width('100%').height('100%')
-      .onAreaChange((_oldArea: Area, area: Area): void => this.measure(Number(area.width)))
+      .onSizeChange((_oldSize: SizeOptions, nextSize: SizeOptions): void => this.measure(Number(nextSize.width)))
   }
 }

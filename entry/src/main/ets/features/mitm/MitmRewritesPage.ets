@@ -87,6 +87,7 @@ class MitmRewriteFlatRow {
   }
 }
 
+@ReusableV2
 @ComponentV2
 struct MitmRewriteGroupHeader {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -121,6 +122,7 @@ struct MitmRewriteGroupHeader {
   }
 }
 
+@ReusableV2
 @ComponentV2
 struct MitmRewriteRowCard {
   @Local private appStyle: AppearanceState = appAppearance;

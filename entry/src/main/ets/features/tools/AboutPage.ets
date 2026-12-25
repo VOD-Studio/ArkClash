@@ -12,6 +12,7 @@ import { AppLauncherIconState, appLauncherIcon } from '../../components/AppLaunc
 import { AppLauncherIconView } from '../../components/AppLauncherIconView';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
+import { KeyedListSource } from '../../components/KeyedListSource';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -40,6 +41,56 @@ const CHANNEL_OPTIONS: CapsuleSegOption[] = [
 
 type AboutSheetKind = 'none' | 'oss' | 'disclaimer' | 'developer';
 
+class OssListRow {
+  readonly key: string;
+  readonly entry: OssComponentEntry;
+  readonly showDivider: boolean;
+
+  constructor(entry: OssComponentEntry, index: number) {
+    this.key = `${index}:${entry.name}`;
+    this.entry = entry;
+    this.showDivider = index > 0;
+  }
+}
+
+@ReusableV2
+@ComponentV2
+struct OssComponentRow {
+  @Local private appStyle: AppearanceState = appAppearance;
+  @Param @Require row: OssListRow;
+  @Event onOpenUrl: (url: string) => void = (_url: string): void => {};
+
+  build() {
+    Column() {
+      if (this.row.showDivider) {
+        Divider().color(this.appStyle.palette.divider)
+      }
+      Row({ space: 12 }) {
+        Text(this.row.entry.name)
+          .fontFamily('monospace')
+          .fontSize(13)
+          .fontColor($r('sys.color.font_primary'))
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        // 生成脚本取不到许可证时写空串，显示为占位而不是留空。
+        Text(this.row.entry.license !== '' ? this.row.entry.license : '—')
+          .fontFamily('monospace')
+          .fontSize(12)
+          .fontColor($r('sys.color.font_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 46 })
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        if (this.row.entry.url !== '') {
+          this.onOpenUrl(this.row.entry.url);
+        }
+      })
+    }
+  }
+}
+
 @ComponentV2
 export struct AboutPage {
   @Param foreground: boolean = true;
@@ -57,7 +108,8 @@ export struct AboutPage {
     code: [],
     issues: []
   };
-  @Local private ossItems: OssComponentEntry[] = [];
+  @Local private ossCount: number = 0;
+  private readonly ossSource: KeyedListSource<OssListRow> = new KeyedListSource<OssListRow>();
   @Local private devUnlocked: boolean = false;
   @Local private tapCount: number = 0;
   @Local private sheetOpen: boolean = false;
@@ -89,7 +141,11 @@ export struct AboutPage {
       }
       contributorAvatars.prepare(ctx, logins).catch((): void => {});
     }).catch((): void => {});
-    loadOssComponents(ctx).then((items: OssComponentEntry[]): void => { this.ossItems = items; }).catch((): void => {});
+    loadOssComponents(ctx).then((items: OssComponentEntry[]): void => {
+      this.ossCount = items.length;
+      this.ossSource.replace(items.map((item: OssComponentEntry, index: number): OssListRow =>
+        new OssListRow(item, index)));
+    }).catch((): void => {});
     try {
       this.prefs = await preferences.getPreferences(ctx, { name: 'settings' });
       this.devUnlocked = await this.prefs.get(PREF_DEV_MODE, false) === true;
@@ -443,7 +499,7 @@ export struct AboutPage {
     this.Rule()
     ListRow({
       title: $r('app.string.about_oss_components'),
-      value: $r('app.string.dns_override_count', this.ossItems.length),
+      value: $r('app.string.dns_override_count', this.ossCount),
       onTap: (): void => this.openSheet('oss')
     })
     this.Rule()
@@ -471,40 +527,20 @@ export struct AboutPage {
           .fontColor($r('sys.color.font_primary'))
           .width('100%')
         List() {
-          ForEach(this.ossItems, (item: OssComponentEntry, index: number) => {
+          LazyForEach(this.ossSource, (row: OssListRow) => {
             ListItem() {
-              Column() {
-                if (index > 0) {
-                  Divider().color(this.appStyle.palette.divider)
+              OssComponentRow({
+                row: row,
+                onOpenUrl: (url: string): void => {
+                  this.context().openLink(url).catch((): void => {});
                 }
-                Row({ space: 12 }) {
-                  Text(item.name)
-                    .fontFamily('monospace')
-                    .fontSize(13)
-                    .fontColor($r('sys.color.font_primary'))
-                    .layoutWeight(1)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  // 生成脚本取不到许可证时写空串，显示为占位而不是留空。
-                  Text(item.license !== '' ? item.license : '—')
-                    .fontFamily('monospace')
-                    .fontSize(12)
-                    .fontColor($r('sys.color.font_secondary'))
-                }
-                .width('100%')
-                .constraintSize({ minHeight: 46 })
-                .alignItems(VerticalAlign.Center)
-                .onClick((): void => {
-                  if (item.url !== '') {
-                    this.context().openLink(item.url).catch((): void => {});
-                  }
-                })
-              }
+              })
             }
-          }, (item: OssComponentEntry): string => item.name)
+          }, (row: OssListRow): string => row.key)
         }
         .layoutWeight(1)
         .width('100%')
+        .cachedCount(6)
         .scrollBar(BarState.Off)
       }
       .width('100%')

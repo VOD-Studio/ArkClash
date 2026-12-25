@@ -35,8 +35,11 @@ export struct SpeedChart {
     }
     .width('100%')
     .height(this.chartHeight)
-    .onAreaChange((_old: Area, area: Area) => {
-      this.chartWidth = area.width as number;
+    .onSizeChange((_oldSize: SizeOptions, nextSize: SizeOptions): void => {
+      const width = Number(nextSize.width);
+      if (Number.isFinite(width) && width > 0) {
+        this.chartWidth = width;
+      }
     })
   }
 
