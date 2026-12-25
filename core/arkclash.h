@@ -10,8 +10,9 @@ extern "C" {
 // error message to release with ArkClashFree.
 char *ArkClashStart(char *optionsJSON);
 char *ArkClashStop(void);
-// 工作线程请求归还闲置内存，接受请求返回 1。
-int ArkClashReclaimMemory(void);
+// 工作线程按压力等级归还闲置内存，接受请求返回 1。
+// level：0=空闲/预热回收，1=低内存，2=严重低内存；越界值按就近有效等级处理。
+int ArkClashReclaimMemory(int level);
 // 成功返回 NULL；错误与状态 JSON 均由调用方用 ArkClashFree 释放。
 char *ArkClashAttachTun(int fd, char *optionsJSON, char *bootId, char *profile,
                        unsigned long long configRevision);

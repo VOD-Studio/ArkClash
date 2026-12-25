@@ -101,8 +101,8 @@ pub extern "C" fn ArkClashStop() -> *mut c_char {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ArkClashReclaimMemory() -> c_int {
-    guarded(|| c_int::from(host::reclaim()), || 0)
+pub extern "C" fn ArkClashReclaimMemory(level: c_int) -> c_int {
+    guarded(|| c_int::from(host::reclaim(level)), || 0)
 }
 
 /// # Safety

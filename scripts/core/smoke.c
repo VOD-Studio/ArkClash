@@ -143,7 +143,7 @@ static void check_stopped(void *library)
         fail("resources still live after cleanup");
     }
     api.release(status);
-    int reclaimed = LOAD(ArkClashReclaimMemory)();
+    int reclaimed = LOAD(ArkClashReclaimMemory)(0);
     if (reclaimed != 0 && reclaimed != 1) {
         fail("invalid memory reclaim result");
     }

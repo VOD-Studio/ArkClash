@@ -227,9 +227,15 @@ fn detached_boot_reload_identity_and_cleanup_match_the_arkts_contract() {
         );
     }
     assert_eq!(take(ArkClashRunningProfile()).unwrap(), "");
-    assert_eq!(ArkClashReclaimMemory(), 1);
-    assert_eq!(ArkClashReclaimMemory(), 0);
+    assert_eq!(ArkClashReclaimMemory(0), 1);
+    assert_eq!(ArkClashReclaimMemory(0), 0);
+    assert_eq!(ArkClashReclaimMemory(1), 1);
+    assert_eq!(ArkClashReclaimMemory(1), 0);
+    assert_eq!(ArkClashReclaimMemory(2), 1);
+    assert_eq!(ArkClashReclaimMemory(1), 0);
+    assert_eq!(ArkClashReclaimMemory(2), 0);
     assert_eq!(take(ArkClashStop()), None);
+    assert_eq!(ArkClashReclaimMemory(2), 0);
     let final_status = status();
     for key in ["running", "tunAttached", "listenersOpen", "vpnCreated"] {
         assert_eq!(final_status[key], false);

@@ -1,7 +1,8 @@
 /** 无 TUN 启动核心；参数见 ark-config 的 StartOptions，失败时 reject。 */
 export const start: (optionsJson: string) => Promise<void>;
 export const stop: () => Promise<void>;
-export const reclaimMemory: () => Promise<boolean>;
+/** 按压力等级回收闲置内存：0 为预热/空闲，1 为低内存，2 为严重低内存；省略时默认为 0。 */
+export const reclaimMemory: (level?: number) => Promise<boolean>;
 export const attachTun: (fd: number, optionsJson: string, bootId: string, profile: string, configRevision: number) => Promise<void>;
 export const detachTun: () => Promise<void>;
 export const updateVpnState: (intent: string, forward: string, vpnCreated: boolean) => Promise<void>;

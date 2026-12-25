@@ -5,7 +5,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use ark_api::Server;
 use ark_config::options::StartOptions;
 use ark_diagnostics::{crash::CrashOutput, events::EventLog};
-use ark_engine::{Engine, Status, TunNetworkOptions};
+use ark_engine::{Engine, MemoryPressure, Status, TunNetworkOptions};
 use ark_subfetch::{Error, FetchResult, Request};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -324,10 +324,17 @@ pub(super) fn fetch(request: Request) -> FetchResult {
         .unwrap_or_else(|| Error::Canceled.into())
 }
 
-pub(super) fn reclaim() -> bool {
+pub(super) fn reclaim(level: i32) -> bool {
     LIVE.load_full().is_some_and(|session| {
         session
-            .enter(|| session.memory.pressure(&session.engine))
+            .enter(|| {
+                session.memory.pressure(
+                    &session.engine,
+                    &session.handle,
+                    &session.closing,
+                    MemoryPressure::from_raw(level),
+                )
+            })
             .unwrap_or(false)
     })
 }

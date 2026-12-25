@@ -24,6 +24,7 @@ struct CoreWork {
   int fd = 0;
   unsigned long long configRevision = 0;
   bool vpnCreated = false;
+  int memoryLevel = 0;
   bool reclaimed = false;
   std::string error;
   std::string result; // fetch、prefetch、runtimeStatus 的结果 JSON
@@ -73,7 +74,7 @@ void Execute(napi_env, void *data) {
     w->result = TakeString(ArkClashRuntimeStatus());
     break;
   case CoreCall::ReclaimMemory:
-    w->reclaimed = ArkClashReclaimMemory() != 0;
+    w->reclaimed = ArkClashReclaimMemory(w->memoryLevel) != 0;
     break;
   }
 }
@@ -157,15 +158,28 @@ napi_value Stop(napi_env env, napi_callback_info) {
   return Queue(env, new CoreWork(), "ArkClashStop");
 }
 
-napi_value ReclaimMemory(napi_env env, napi_callback_info) {
-  auto *w = new CoreWork();
-  w->call = CoreCall::ReclaimMemory;
-  return Queue(env, w, "ArkClashReclaimMemory");
-}
-
 bool GetInteger(napi_env env, napi_value value, double min, double max, double &out) {
   return napi_get_value_double(env, value, &out) == napi_ok &&
          std::isfinite(out) && std::floor(out) == out && out >= min && out <= max;
+}
+
+napi_value ReclaimMemory(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1] = {nullptr};
+  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+  double level = 0;
+  if (argc > 0) {
+    napi_valuetype type = napi_undefined;
+    napi_typeof(env, args[0], &type);
+    if (type != napi_undefined && !GetInteger(env, args[0], 0, 2, level)) {
+      napi_throw_type_error(env, nullptr, "reclaimMemory(level?: 0|1|2)");
+      return nullptr;
+    }
+  }
+  auto *w = new CoreWork();
+  w->call = CoreCall::ReclaimMemory;
+  w->memoryLevel = static_cast<int>(level);
+  return Queue(env, w, "ArkClashReclaimMemory");
 }
 
 napi_value AttachTun(napi_env env, napi_callback_info info) {
