@@ -306,7 +306,8 @@ struct ProxiesTabHost {
       ProxiesPage({
         scroller: this.scroller,
         topInset: this.topInset,
-        visible: this.shell.foreground && (this.shell.proxiesActive || this.shell.enteringProxies),
+        visible: this.shell.foreground && this.shell.mainVisible && (this.shell.proxiesActive || this.shell.enteringProxies),
+        foreground: this.shell.foreground,
         profileId: this.profiles.active()?.id ?? '',
         profileReady: this.profiles.ready && (this.conn.coreReady || !this.profiles.summaryPending),
         profileResolving: this.profileResolving(),
@@ -764,6 +765,7 @@ struct Index {
       this.shell.setActive(index);
     }
     if (index !== Tab.Home && this.shell.homeEditing) { ++this.shell.closeEditSignal; }
+    if (index !== Tab.Proxies && this.proxySearching) { ++this.shell.closeProxySearchSignal; }
     if (index !== Tab.Tools && this.toolsSearching) { ++this.shell.closeToolsSearchSignal; }
     this.onScrollDirection(false);
   }
@@ -1358,6 +1360,9 @@ struct Index {
       .hideToolBar(true)
       .onNavBarStateChange((visible: boolean): void => {
         this.shell.mainVisible = visible;
+        if (!visible && this.proxySearching) {
+          ++this.shell.closeProxySearchSignal;
+        }
         if (visible && !this.rowTransition.active && this.stack.size() === 0) {
           this.activeRootOrigin = undefined;
           this.pendingToolOrigin = undefined;

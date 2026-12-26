@@ -214,7 +214,7 @@ export struct ProxyToolbar {
       searchLabel: $r('app.string.proxy_search'),
       clearLabel: $r('app.string.header_search_clear'),
       closeLabel: $r('app.string.header_search_close'),
-      motionEnabled: this.motionEnabled,
+      motionEnabled: this.active && this.motionEnabled,
       onOpen: (): void => this.onSearch(true),
       onClose: (): void => this.onSearch(false),
       onQuery: (query: string): void => this.browser.setQuery(query)

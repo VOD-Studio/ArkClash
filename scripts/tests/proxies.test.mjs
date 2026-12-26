@@ -2017,3 +2017,77 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   assert.equal(group.lift, 0);
   assert.equal(group.floating, 0);
 });
+
+test('代理页切出应用内页签或子页时收起搜索、清空关键词并清除焦点，退后台保留搜索态', async () => {
+  const indexSource = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+  const pageSource = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxiesPage.ets', import.meta.url), 'utf8');
+  const toolbarSource = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxyToolbar.ets', import.meta.url), 'utf8');
+  assert.match(indexSource, /if \(index !== Tab\.Proxies && this\.proxySearching\) \{ \+\+this\.shell\.closeProxySearchSignal; \}/);
+  assert.match(indexSource, /if \(!visible && this\.proxySearching\) \{\s*\+\+this\.shell\.closeProxySearchSignal;/);
+  assert.match(indexSource, /visible: this\.shell\.foreground && this\.shell\.mainVisible && \(this\.shell\.proxiesActive \|\| this\.shell\.enteringProxies\)/);
+  assert.match(toolbarSource, /motionEnabled: this\.active && this\.motionEnabled/);
+
+  const start = pageSource.indexOf('export struct ProxiesPage');
+  const buildAt = pageSource.indexOf('\n  @Builder', start);
+  const tailStart = pageSource.indexOf('@Monitor(\'closeSearchSignal\')', start);
+  const tailEnd = pageSource.indexOf('\n  private contentInset()', tailStart);
+  const classCode = `${pageSource.slice(start, buildAt)}\n${pageSource.slice(tailStart, tailEnd)}\n}`
+    .replace('export struct ProxiesPage', 'class ProxiesPage')
+    .replace(/@(?:Local|Param|Require|Event|Monitor\([^)]*\))\s*/g, '');
+  const stripped = stripTypeScriptTypes(classCode);
+  const ProxiesPage = new Function(
+    'appAppearance', 'windowInsets', 'ProxyBrowser', 'connection', 'generalSettingsState', 'ProxyNodeMenuState',
+    'ProxyScrollAnchor', 'ProxyAfterLayout', 'accessibility', 'generalTestUrl', 'proxyNoticeLabel', 'showProxyToast',
+    'proxyTextScale', 'PROXY_GROUP_GAP', 'PROXY_LANE_GAP', 'PROXY_WIDE_GUTTER', 'PAGE_GUTTER', 'ScrollSource', 'Scroller',
+    `${stripped}; return ProxiesPage;`
+  )(
+    {}, () => ({ wide: false, large: false }),
+    class { query = ''; setQuery(q) { this.query = q; } configure() {} suspend() {} },
+    { mode: 'rule', bootId: 'b', coreReady: true, configRevision: 1 },
+    { loaded: true, saved: {} },
+    class {},
+    class {},
+    class {},
+    { isAnimationReduceEnabledSync: () => false, onAnimationReduceStateChange() {}, offAnimationReduceStateChange() {} },
+    () => '', () => '', () => {}, () => 1, 8, 12, 20, 16, {}, class {}
+  );
+
+  const page = new ProxiesPage();
+  let clearFocusCount = 0;
+  const searchingEvents = [];
+  page.getUIContext = () => ({
+    getHostContext: () => ({ filesDir: '/fixture' }),
+    getFocusController: () => ({ clearFocus: () => { clearFocusCount++; } })
+  });
+  page.onSearchingChanged = shown => searchingEvents.push(shown);
+  page.profileId = 'one';
+  page.savedProfile = 'one';
+  page.visible = true;
+  page.foreground = true;
+
+  // 1. 打开搜索并输入文字 -> 切走应用内页签（visible=false, foreground=true）-> 关闭搜索、清词、清焦点。
+  page.showSearch(true);
+  page.browser.setQuery('HK');
+  page.visible = false;
+  page.configureBrowser();
+  assert.equal(page.searchShown, false);
+  assert.equal(page.browser.query, '');
+  assert.equal(clearFocusCount, 1);
+  assert.deepEqual(searchingEvents, [true, false]);
+
+  // 2. 仅打开搜索未输入文字 -> closeSearchSignal 递增 -> 同样关闭搜索并清焦点。
+  page.visible = true;
+  page.showSearch(true);
+  page.closeSearchOnBack();
+  assert.equal(page.searchShown, false);
+  assert.equal(clearFocusCount, 2);
+
+  // 3. 退到后台（visible=false, foreground=false）-> 保留搜索框与关键词。
+  page.showSearch(true);
+  page.browser.setQuery('US');
+  page.visible = false;
+  page.foreground = false;
+  page.configureBrowser();
+  assert.equal(page.searchShown, true);
+  assert.equal(page.browser.query, 'US');
+});

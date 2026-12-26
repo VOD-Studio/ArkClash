@@ -40,6 +40,7 @@ export struct ProxiesPage {
   @Param @Require scroller: Scroller;
   @Param topInset: number = 0;
   @Param visible: boolean = false;
+  @Param foreground: boolean = true;
   @Param profileId: string = '';
   @Param summary: ProfileSummary | undefined = undefined;
   @Param profileReady: boolean = false;
@@ -91,8 +92,8 @@ export struct ProxiesPage {
     this.browser.suspend();
   }
 
-  @Monitor('visible', 'profileId', 'summary', 'profileReady', 'profileResolving', 'online', 'offlineWritable',
-    'link.mode', 'link.bootId', 'link.coreReady', 'link.configRevision', 'general.saved')
+  @Monitor('visible', 'foreground', 'profileId', 'summary', 'profileReady', 'profileResolving', 'online',
+    'offlineWritable', 'link.mode', 'link.bootId', 'link.coreReady', 'link.configRevision', 'general.saved')
   configureBrowser(): void {
     const transientEmpty = this.profileId === '' && this.profileResolving;
     if (!transientEmpty && this.savedProfile !== this.profileId) {
@@ -102,10 +103,11 @@ export struct ProxiesPage {
       this.rightAnchor = undefined;
       this.rightActive = false;
       this.restoreListPending = true;
-      this.setSearchShown(false);
-      if (this.browser.query !== '') {
-        this.browser.setQuery('');
-      }
+      this.showSearch(false);
+    }
+    // 切到应用内其他页签或子页时收起并清空搜索；退后台（foreground=false）保留搜索态，与工具页一致。
+    if (!this.visible && this.foreground && (this.searchShown || this.browser.query !== '')) {
+      this.showSearch(false);
     }
     this.browser.configure({
       context: this.getUIContext().getHostContext() as common.UIAbilityContext,
@@ -336,7 +338,7 @@ export struct ProxiesPage {
 
   @Monitor('closeSearchSignal')
   closeSearchOnBack(): void {
-    if (this.searchShown) {
+    if (this.searchShown || this.browser.query !== '') {
       this.showSearch(false);
     }
   }
@@ -349,7 +351,15 @@ export struct ProxiesPage {
   }
 
   private showSearch(shown: boolean): void {
+    const closing = this.searchShown && !shown;
     this.setSearchShown(shown);
+    if (closing) {
+      try {
+        this.getUIContext().getFocusController().clearFocus();
+      } catch (_e) {
+        // 页面已失活时无焦点可清，忽略。
+      }
+    }
     if (!shown && this.browser.query !== '') {
       this.browser.setQuery('');
     }
