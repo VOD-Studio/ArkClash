@@ -222,9 +222,9 @@ export class ProxyBrowser {
     if (this.snapshot === undefined) {
       return true;
     }
-    // 离屏期间发生离线切在线、配置热重载或出站模式变化时，后台更新缓存快照，避免切入代理页签时整列节点与延迟跳变。
-    return this.snapshotEpoch !== this.contextEpoch ||
-      this.snapshot.online !== input.online ||
+    // 离屏期间仅在离线/在线切换或出站模式变化时预热；配置代次变化延后到切回可见再刷，
+    // 避免 DNS 开关等配置热重载在后台重建隐藏的 Repeat 列表拖慢前台帧率。
+    return this.snapshot.online !== input.online ||
       this.snapshot.mode !== input.mode;
   }
 

@@ -1720,17 +1720,25 @@ test('离屏选中配置后延迟预热代理组且不订阅事件，切入首�
   assert.equal(module.reads, 1);
   assert.ok(browser.groups.length > 0);
 
-  // 离屏期间发生离线切在线或配置热重载时，后台更新缓存快照，再次切回代理页首帧不抖动。
+  // 离屏期间发生出站模式变化时预热缓存快照，避免切回首帧跳变；
+  // 仅配置代次变化（如工具页开关 DNS 覆写）延后到切回可见再刷新，避免后台重建隐藏 Repeat 列表导致掉帧。
   browser.configure({ ...input, visible: false });
   browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
   await new Promise(resolve => setTimeout(resolve, 180));
   await drainConsumers();
-  assert.equal(module.reads, 2, '离屏期间配置代次变化应触发后台刷新');
-  assert.equal(module.eventListener, null, '离屏后台刷新期间不得订阅事件流');
+  assert.equal(module.reads, 1, '离屏期间仅配置代次变化不应在后台重拉并重建隐藏列表');
+  assert.equal(module.eventListener, null, '离屏期间不得订阅事件流');
 
   browser.configure({ ...input, visible: true, configRevision: input.configRevision + 1 });
   await drainConsumers();
-  assert.equal(module.reads, 2, '已预热新代次后切回代理页首帧直接复用，不立即重拉');
+  assert.equal(module.reads, 2, '切回代理页签后再刷新离屏期间延后的配置代次变更');
+
+  browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
+  module.setSnapshot({ ...module.current, configRevision: input.configRevision + 1, mode: 'global' });
+  browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1, mode: 'global' });
+  await new Promise(resolve => setTimeout(resolve, 180));
+  await drainConsumers();
+  assert.equal(module.reads, 3, '离屏期间出站模式变化仍按需预热快照');
   browser.suspend();
 });
 

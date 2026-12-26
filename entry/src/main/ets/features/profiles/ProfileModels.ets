@@ -61,19 +61,38 @@ export interface ProfileLinkInput {
   errors: number[];
 }
 
+function sameSubscriptionState(a: SubscriptionState, b: SubscriptionState): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a.updatedAt !== b.updatedAt || a.failures !== b.failures || a.error !== b.error ||
+    a.failedAt !== b.failedAt || a.name !== b.name) {
+    return false;
+  }
+  if (a.usage === b.usage) {
+    return true;
+  }
+  if (a.usage === undefined || b.usage === undefined) {
+    return false;
+  }
+  return a.usage.upload === b.usage.upload && a.usage.download === b.usage.download &&
+    a.usage.total === b.usage.total && a.usage.expire === b.usage.expire;
+}
+
 export function mergeProfileItem(previous: ProfileItem | undefined, fresh: ProfileItem): ProfileItem {
   if (previous === undefined) { return fresh; }
-  previous.name = fresh.name;
-  previous.nameEdited = fresh.nameEdited;
-  previous.subscription = fresh.subscription;
-  previous.type = fresh.type;
-  previous.url = fresh.url;
-  previous.ageSecretKey = fresh.ageSecretKey;
-  previous.autoUpdate = fresh.autoUpdate;
-  previous.intervalMinutes = fresh.intervalMinutes;
-  previous.intervalHours = fresh.intervalHours;
-  previous.state = fresh.state;
-  previous.contentRevision = fresh.contentRevision;
-  previous.updatedAt = fresh.updatedAt;
+  // 仅在字段实际变化时写入 @Trace 属性，避免无变更的后台刷新唤醒离屏配置页与首页。
+  if (previous.name !== fresh.name) { previous.name = fresh.name; }
+  if (previous.nameEdited !== fresh.nameEdited) { previous.nameEdited = fresh.nameEdited; }
+  if (previous.subscription !== fresh.subscription) { previous.subscription = fresh.subscription; }
+  if (previous.type !== fresh.type) { previous.type = fresh.type; }
+  if (previous.url !== fresh.url) { previous.url = fresh.url; }
+  if (previous.ageSecretKey !== fresh.ageSecretKey) { previous.ageSecretKey = fresh.ageSecretKey; }
+  if (previous.autoUpdate !== fresh.autoUpdate) { previous.autoUpdate = fresh.autoUpdate; }
+  if (previous.intervalMinutes !== fresh.intervalMinutes) { previous.intervalMinutes = fresh.intervalMinutes; }
+  if (previous.intervalHours !== fresh.intervalHours) { previous.intervalHours = fresh.intervalHours; }
+  if (!sameSubscriptionState(previous.state, fresh.state)) { previous.state = fresh.state; }
+  if (previous.contentRevision !== fresh.contentRevision) { previous.contentRevision = fresh.contentRevision; }
+  if (previous.updatedAt !== fresh.updatedAt) { previous.updatedAt = fresh.updatedAt; }
   return previous;
 }

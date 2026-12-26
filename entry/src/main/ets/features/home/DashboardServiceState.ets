@@ -23,6 +23,17 @@ export class DashboardServiceState {
   private watchedIds: string[] = [];
   private attempted: Set<string> = new Set<string>();
   private automaticPaused: boolean = false;
+  // 首页不可见期间发生路由变更时延后清空 @Trace results，避免离屏页签重绘拖慢当前页动画。
+  private staleRouteResults: boolean = false;
+
+  private clearResultsIfNeeded(): void {
+    if (Object.keys(this.results).length > 0) {
+      this.results = {};
+    }
+    if (this.failed) {
+      this.failed = false;
+    }
+  }
 
   observe(filesDir: string, route: string, routed: boolean, visible: boolean, ids: string[]): void {
     const routeChanged = filesDir !== this.filesDir || route !== this.route || routed !== this.routed;
@@ -31,8 +42,15 @@ export class DashboardServiceState {
       ids.some((id: string, index: number): boolean => id !== this.watchedIds[index]);
     if (routeChanged) {
       this.abort();
-      this.results = {};
-      this.failed = false;
+      if (visible) {
+        this.staleRouteResults = false;
+        this.clearResultsIfNeeded();
+      } else {
+        this.staleRouteResults = true;
+      }
+    } else if (visible && this.staleRouteResults) {
+      this.staleRouteResults = false;
+      this.clearResultsIfNeeded();
     } else if (visible && targetsChanged && this.busyIds.some((id: string): boolean => !ids.includes(id))) {
       this.abort();
     }

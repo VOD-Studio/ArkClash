@@ -35,6 +35,16 @@ export const ERR_LINK_EXISTS = 'link_exists';
 export const ERR_INTERVAL = 'interval_invalid';
 export const ERR_IN_USE = 'in_use';
 
+function sameProfileSummary(a: ProfileSummary | undefined, b: ProfileSummary | undefined): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a === undefined || b === undefined) {
+    return false;
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 @Concurrent
 function buildShareProfileWork(definitions: ProxyDefinition[]): ShareProfileSource {
   return buildShareProfile(definitions);
@@ -753,7 +763,12 @@ export class ProfileStore {
     try { snapshot = await readProfileSnapshot(this.filesDir); }
     catch (e) { if (generation !== this.refreshGeneration) { return; } throw e as Error; }
     if (generation !== this.refreshGeneration) { return; }
-    this.items = snapshot.items.map((fresh: ProfileItem): ProfileItem => mergeProfileItem(this.find(fresh.id), fresh));
+    const nextItems = snapshot.items.map((fresh: ProfileItem): ProfileItem => mergeProfileItem(this.find(fresh.id), fresh));
+    // 列表成员与顺序均未变化时不替换数组引用，避免唤醒离屏 ProfilesPage 重建列表。
+    if (nextItems.length !== this.items.length ||
+      nextItems.some((item: ProfileItem, index: number): boolean => item !== this.items[index])) {
+      this.items = nextItems;
+    }
     this.current = snapshot.list.current;
     if (this.coreReady && this.active()?.state.error === 'apply_failed') { this.applyError = 'apply_failed'; }
     this.loadError = '';
@@ -778,7 +793,9 @@ export class ProfileStore {
         this.summaryPending = false;
         if (id === (this.coreReady ? this.running : this.current)) {
           this.summaryProfile = id;
-          this.summary = summary;
+          if (!sameProfileSummary(this.summary, summary)) {
+            this.summary = summary;
+          }
         }
       }
     }).catch((error: Error): void => {

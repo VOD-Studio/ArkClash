@@ -36,6 +36,8 @@ export struct DashboardTab {
   @Local nodeGroup: string = '';
   @Local latencyTesting: boolean = false;
   @Local latencyRevision: number = 0;
+  // 仅在首页可见时同步 routeRevision 给 HomePage，避免其他页触发内核重载时驱动离屏首页重算。
+  @Local private activeRouteRevision: string = connection.routeRevision;
   private latencyGeneration: number = 0;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   // 首屏点延迟只测主代理组当前选中的节点；结果进内核的测速历史，首屏随后重读。
@@ -50,14 +52,24 @@ export struct DashboardTab {
     }
   });
 
+  aboutToAppear(): void {
+    this.activeRouteRevision = this.conn.routeRevision;
+  }
+
   aboutToDisappear(): void {
     this.cancelLatency();
   }
 
-  @Monitor('visible', 'conn.state', 'conn.bootId', 'conn.configRevision', 'activeProfile')
+  @Monitor('visible', 'conn.state', 'conn.bootId', 'conn.configRevision', 'conn.routeRevision', 'activeProfile')
   resetTransient(): void {
     this.cancelLatency();
-    if (!this.visible) { this.nodeShown = false; }
+    if (this.visible) {
+      if (this.activeRouteRevision !== this.conn.routeRevision) {
+        this.activeRouteRevision = this.conn.routeRevision;
+      }
+    } else {
+      this.nodeShown = false;
+    }
   }
 
   private cancelLatency(): void {
@@ -142,7 +154,7 @@ export struct DashboardTab {
             profileProxyCount: this.store.summary?.proxies ?? -1,
             profileRuleCount: this.store.summary?.rules ?? -1,
             profileSource: this.activeProfile?.isSubscription === true ? 'url' : 'local',
-            routeRevision: this.conn.routeRevision,
+            routeRevision: this.activeRouteRevision,
             onOpenProfile: (): void => {
               this.detailItem = this.activeProfile;
               this.detailShown = this.detailItem !== undefined;
