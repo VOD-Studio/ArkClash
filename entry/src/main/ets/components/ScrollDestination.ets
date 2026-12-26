@@ -64,6 +64,8 @@ export struct DestinationToolbar {
   @Param leadingPadding: number = PAGE_GUTTER + HEADER_ACTION_SIZE;
   @Param trailingPadding: number = PAGE_GUTTER;
   @Param motionEnabled: boolean = true;
+  // 无标题栏搜索的页面关闭响应全局搜索态，避免其他抽屉或栈下页面激活搜索时顶掉本页右侧按钮。
+  @Param searchable: boolean = true;
   @BuilderParam heading: () => void = emptyActions;
   @BuilderParam actions: () => void = emptyActions;
   @Local private appStyle: AppearanceState = appAppearance;
@@ -74,7 +76,7 @@ export struct DestinationToolbar {
   build() {
     Row() {
       Row() { this.heading() }.layoutWeight(1).height('100%')
-      if (this.search.active) {
+      if (this.searchable && this.search.active) {
         // 搜索展开：右侧只留一枚 ✕，其余操作键让位；标题区随之变宽，搜索框跟着长。
         Row() {
           Button({ type: ButtonType.Circle }) {
@@ -116,6 +118,7 @@ export struct DestinationToolbar {
 export struct ScrollDestination {
   @Param @Require heading: () => void;
   @Param actions: () => void = emptyActions;
+  @Param searchable: boolean = true;
   @BuilderParam content: () => void = emptyActions;
   @Event pageShown: (reason: VisibilityChangeReason) => void = () => {};
   @Event pageHidden: (reason: VisibilityChangeReason) => void = () => {};
@@ -178,6 +181,7 @@ export struct ScrollDestination {
     // 隐藏返回键时，扣除 DestinationTitle 内置的 12vp 返回间距，使标题左缘与下方卡片（PAGE_GUTTER）对齐。
     DestinationToolbar({
       leadingPadding: this.hideBack() ? PAGE_GUTTER - 12 : PAGE_GUTTER + HEADER_ACTION_SIZE,
+      searchable: this.searchable,
       heading: this.heading,
       actions: this.actions
     })

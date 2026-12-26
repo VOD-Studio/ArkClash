@@ -17,9 +17,9 @@ import { ListRow } from '../../components/ListRow';
 import { ValueDropdownRow } from '../../components/ValueDropdown';
 import { uiResourceText } from '../../components/ResourceText';
 import {
-  PrimaryButton, SecondaryButton, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS, SheetTitleBar
+  PrimaryButton, SecondaryButton, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS, SheetIconButton, SheetTitleBar
 } from '../../components/SheetParts';
-import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
+import { HEADER_GAP, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
 import { registerMemoryTrimmer } from '../../shared/MemoryTrim';
@@ -201,6 +201,8 @@ export struct DnsOverridesPage {
 
   aboutToAppear(): void {
     this.mounted = true;
+    // 在进入过渡期间提前读盘，冷启或低内存清缓存后不再等 pageShown 结束才弹出顶部加号。
+    this.load();
   }
 
   aboutToDisappear(): void {
@@ -345,8 +347,12 @@ export struct DnsOverridesPage {
       this.filteredPickerFields(section, index).length > 0);
   }
 
+  private showHeaderAdd(): boolean {
+    return !this.loading && !this.loadFailed && this.overrideOn;
+  }
+
   private openPicker(): void {
-    if (this.saving) {
+    if (!this.showHeaderAdd() || this.availableCount <= 0) {
       return;
     }
     this.pickerQuery = '';
@@ -738,21 +744,23 @@ export struct DnsOverridesPage {
 
   @Builder
   HeaderMenus() {
-    if (!this.loading && !this.loadFailed && this.entryCount > 0) {
-      Row() {
-        Button({ type: ButtonType.Circle }) {
-          SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
-        }
-        .attributeModifier(HEADER_ACTION)
-        .systemMaterial(this.appStyle.headerMaterial())
-        .accessibilityText($r('app.string.dns_override_add'))
-        .enabled(this.availableCount > 0)
-        .onClick((): void => { this.openPicker(); })
-      }
-      .height('100%')
-      .alignItems(VerticalAlign.Center)
-      .padding({ right: PAGE_GUTTER })
+    // 保持恒定的右侧按钮位并以 Visibility.Hidden 隐藏，避免系统玻璃材质动态卸载重挂载导致底色丢失与标题栏跳动。
+    Row({ space: HEADER_GAP }) {
+      SheetIconButton({
+        icon: $r('sys.symbol.plus'),
+        iconSize: HEADER_ICON_SIZE,
+        iconColor: $r('sys.color.font_primary'),
+        label: $r('app.string.dns_override_add'),
+        available: this.showHeaderAdd() && this.availableCount > 0,
+        motionEnabled: !this.reduceMotion,
+        onPress: (): void => { this.openPicker(); }
+      })
+        .visibility(this.showHeaderAdd() ? Visibility.Visible : Visibility.Hidden)
+        .accessibilityLevel(this.showHeaderAdd() ? 'auto' : 'no-hide-descendants')
     }
+    .height('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ right: PAGE_GUTTER })
   }
 
   @Builder
@@ -1362,6 +1370,7 @@ export struct DnsOverridesPage {
 
   build() {
     ScrollDestination({
+      searchable: false,
       heading: (): void => this.HeaderTitle(),
       actions: (): void => this.HeaderMenus(),
       pageShown: (): void => { this.shown = true; if (!this.saving) { this.load(); } },

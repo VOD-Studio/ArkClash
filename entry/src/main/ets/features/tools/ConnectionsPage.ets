@@ -10,7 +10,7 @@ import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
 import { TieredMenu, TieredRow } from '../../components/TieredMenu';
 import { HeaderSearch } from '../../components/HeaderSearch';
-import { ScrollDestination } from '../../components/ScrollDestination';
+import { DestinationSearchState, destinationSearch, ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
 import { ScrollSheet } from '../../components/ScrollSheet';
@@ -58,6 +58,8 @@ export struct ConnectionsPage {
   private confirmationOpen: boolean = false;
   private pendingConfirmKind: 'closeAll' | 'clearRecent' | undefined = undefined;
   private moreMenu: MenuSwitch = new MenuSwitch();
+  // 抽屉内打开连接记录时隔离搜索状态，避免在宽屏分栏下覆写工具详情页标题栏的右侧操作键。
+  private readonly sheetSearch: DestinationSearchState = new DestinationSearchState();
   private runtimeBoot: string = '';
   private runtimeRevision: number = 0;
   private runtimeReady: boolean = false;
@@ -467,6 +469,7 @@ export struct ConnectionsPage {
   @Builder
   SearchHeading() {
     HeaderSearch({
+      dest: this.inSheet ? this.sheetSearch : destinationSearch,
       title: (): void => this.PageTitle(),
       open: this.searchShown || this.store.query !== '',
       query: this.store.query,
