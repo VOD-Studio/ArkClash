@@ -40,10 +40,16 @@ export class PressRippleState {
   private pressed: boolean = false;
 
   resize(width: number, height: number): void {
+    if (Math.abs(width - this.width) <= 0.5 && Math.abs(height - this.height) <= 0.5) {
+      return;
+    }
     this.width = width;
     this.height = height;
-    this.boxWidth = width;
-    this.boxHeight = height;
+    // 未按下时不写 @Trace 尺寸，避免列表行首帧 onSizeChange 触发二次重算。
+    if (this.visible) {
+      this.boxWidth = width;
+      this.boxHeight = height;
+    }
   }
 
   recycle(): void {
@@ -65,6 +71,8 @@ export class PressRippleState {
         this.pressed = true;
         this.originX = point.x;
         this.originY = point.y;
+        this.boxWidth = this.width;
+        this.boxHeight = this.height;
         this.flat = true;
         this.visible = true;
         this.inkOpacity = 1;
@@ -89,6 +97,8 @@ export class PressRippleState {
         UIUtils.applySync((): void => {
           this.flat = false;
           this.visible = true;
+          this.boxWidth = this.width;
+          this.boxHeight = this.height;
           this.originX = point.x;
           this.originY = point.y;
           this.diameter = radius * 2;

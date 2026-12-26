@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, UIUtils } from '@kit.ArkUI';
 import {
   DnsOverrideSettings, DnsOverrideValue, DnsPolicyRow, dnsPolicyText, emptyDnsOverrides, isDnsOverrideEnabled,
   parseDnsPolicyText, readDnsOverrides, saveDnsOverrides
@@ -9,13 +9,16 @@ import { AppearanceState, appAppearance } from '../../components/AppearanceState
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DelayedBusy } from '../../components/DelayedBusy';
 import { DestinationTitle } from '../../components/DestinationTitle';
-import { ExpandChevron, InlineExpand } from '../../components/InlineExpand';
+import { ExpandChevron } from '../../components/InlineExpand';
+import { INTERACTIVE_FRAME_RATE } from '../../components/Motion';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { EmptyState } from '../../components/EmptyState';
 import { ListRow } from '../../components/ListRow';
-import { ValueDropdownOption, ValueDropdownRow } from '../../components/ValueDropdown';
+import { ValueDropdownRow } from '../../components/ValueDropdown';
 import { uiResourceText } from '../../components/ResourceText';
-import { PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetTitleBar } from '../../components/SheetParts';
+import {
+  PrimaryButton, SecondaryButton, sectionTransition, SETTLE_SPRING, SHEET_CARD_RADIUS, SheetTitleBar
+} from '../../components/SheetParts';
 import { HEADER_ACTION, HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet, sheetKeyboardBottom, WindowInsets, windowInsets } from '../../components/WindowInsets';
 import { DNS_OVERRIDE_SECTIONS, DnsFieldKind, DnsOverrideField, DnsOverrideSection } from './DnsOverrideFields';
@@ -81,6 +84,71 @@ function dnsKindLabel(kind: DnsFieldKind): Resource {
 let cachedDnsOverrides: DnsOverrideSettings | undefined = undefined;
 let dnsOverridesTrimmerRegistered: boolean = false;
 
+function enhancedModeIndexOf(entries: Record<string, DnsOverrideValue>): number {
+  const mode = entries['enhanced-mode'];
+  return mode === 'normal' || mode === 'redir-host' ? 1 : 0;
+}
+
+function serverListOf(entries: Record<string, DnsOverrideValue>, key: string): string[] {
+  const value = entries[key];
+  return Array.isArray(value) ? (value as string[]) : [];
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function countAvailableFields(entries: Record<string, DnsOverrideValue>): number {
+  let count = 0;
+  for (const section of DNS_OVERRIDE_SECTIONS) {
+    for (const field of section.fields) {
+      if (entries[field.key] === undefined) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+function sameOverrideEntries(a: Record<string, DnsOverrideValue>, b: Record<string, DnsOverrideValue>): boolean {
+  if (a === b) {
+    return true;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  for (const key of keysA) {
+    if (b[key] === undefined) {
+      return false;
+    }
+    const left = a[key];
+    const right = b[key];
+    if (left !== right) {
+      if (typeof left !== 'object' || typeof right !== 'object' || JSON.stringify(left) !== JSON.stringify(right)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function initialDnsOverrides(): DnsOverrideSettings {
+  return cachedDnsOverrides ?? emptyDnsOverrides();
+}
+
 function setCachedDnsOverrides(settings: DnsOverrideSettings): void {
   cachedDnsOverrides = settings;
   if (!dnsOverridesTrimmerRegistered) {
@@ -96,7 +164,15 @@ export struct DnsOverridesPage {
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private insets: WindowInsets = windowInsets();
   @Local private general: GeneralSettingsState = generalSettingsState;
-  @Local private settings: DnsOverrideSettings = cachedDnsOverrides ?? emptyDnsOverrides();
+  // 非响应式基准快照：仅在真正保存或加载后更新，避免 revision 变更触发全页重绘。
+  private persistedSettings: DnsOverrideSettings = initialDnsOverrides();
+  @Local private overrideOn: boolean = isDnsOverrideEnabled(initialDnsOverrides());
+  @Local private enhancedMode: number = enhancedModeIndexOf(initialDnsOverrides().entries);
+  @Local private upstreamServers: string[] = serverListOf(initialDnsOverrides().entries, 'nameserver');
+  @Local private fallbackServers: string[] = serverListOf(initialDnsOverrides().entries, 'fallback');
+  @Local private entryCount: number = Object.keys(initialDnsOverrides().entries).length;
+  @Local private availableCount: number = countAvailableFields(initialDnsOverrides().entries);
+  @Local private overrideEntries: Record<string, DnsOverrideValue> = initialDnsOverrides().entries;
   @Local private loading: boolean = cachedDnsOverrides === undefined;
   @Local private loadFailed: boolean = false;
   @Local private saving: boolean = false;
@@ -117,10 +193,18 @@ export struct DnsOverridesPage {
   @Local private draft: string = '';
   @Local private editorError: ResourceStr = '';
   private pendingEditor?: DnsOverrideField;
+  private pendingMasterToggle: boolean | undefined = undefined;
+  private loadInFlight: boolean = false;
+  private mounted: boolean = false;
   private shown: boolean = false;
   private savingIndicator: DelayedBusy = new DelayedBusy();
 
+  aboutToAppear(): void {
+    this.mounted = true;
+  }
+
   aboutToDisappear(): void {
+    this.mounted = false;
     this.savingIndicator.reset();
   }
 
@@ -133,7 +217,63 @@ export struct DnsOverridesPage {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
   }
 
-  private async load(): Promise<void> {
+  private syncViewFromEntries(entries: Record<string, DnsOverrideValue>): void {
+    const mode = enhancedModeIndexOf(entries);
+    if (this.enhancedMode !== mode) {
+      this.enhancedMode = mode;
+    }
+    const upstream = serverListOf(entries, 'nameserver');
+    if (!sameStringArray(this.upstreamServers, upstream)) {
+      this.upstreamServers = upstream;
+    }
+    const fallback = serverListOf(entries, 'fallback');
+    if (!sameStringArray(this.fallbackServers, fallback)) {
+      this.fallbackServers = fallback;
+    }
+    const count = Object.keys(entries).length;
+    if (this.entryCount !== count) {
+      this.entryCount = count;
+    }
+    const available = countAvailableFields(entries);
+    if (this.availableCount !== available) {
+      this.availableCount = available;
+    }
+    if (!sameOverrideEntries(this.overrideEntries, entries)) {
+      this.overrideEntries = entries;
+    }
+  }
+
+  private syncViewFromSettings(settings: DnsOverrideSettings): void {
+    this.persistedSettings = settings;
+    const enabled = isDnsOverrideEnabled(settings);
+    if (this.overrideOn !== enabled) {
+      this.overrideOn = enabled;
+      if (!enabled) {
+        this.moreOpen = false;
+      }
+    }
+    this.syncViewFromEntries(settings.entries);
+  }
+
+  private runPanelAnimation(apply: () => void): void {
+    if (this.mounted && this.shown && this.foreground && !this.reduceMotion) {
+      this.getUIContext().animateTo({
+        curve: SETTLE_SPRING,
+        expectedFrameRateRange: INTERACTIVE_FRAME_RATE
+      }, (): void => {
+        apply();
+        UIUtils.flushUIUpdates();
+      });
+    } else {
+      apply();
+    }
+  }
+
+  private async load(force: boolean = false): Promise<void> {
+    if (this.loadInFlight || (this.saving && !force)) {
+      return;
+    }
+    this.loadInFlight = true;
     const silent = cachedDnsOverrides !== undefined;
     if (!silent) {
       this.loading = true;
@@ -141,20 +281,26 @@ export struct DnsOverridesPage {
     try {
       const loaded = await readDnsOverrides(this.context().filesDir);
       setCachedDnsOverrides(loaded);
-      this.settings = loaded;
+      if (!this.mounted || (this.saving && !force)) {
+        return;
+      }
+      this.syncViewFromSettings(loaded);
       this.loadFailed = false;
       this.general.load(this.context()).catch((): void => {});
     } catch (_error) {
-      if (!silent) {
+      if (this.mounted && !silent) {
         this.loadFailed = true;
       }
     } finally {
-      this.loading = false;
+      this.loadInFlight = false;
+      if (this.mounted) {
+        this.loading = false;
+      }
     }
   }
 
   private toast(message: ResourceStr): void {
-    if (this.shown && this.foreground) {
+    if (this.mounted && this.shown && this.foreground) {
       this.getUIContext().getPromptAction().showToast({ message: message });
     }
   }
@@ -171,7 +317,7 @@ export struct DnsOverridesPage {
   }
 
   private entry(key: string): DnsOverrideValue | undefined {
-    return this.settings.entries[key];
+    return this.overrideEntries[key];
   }
 
   private fields(section: DnsOverrideSection, added: boolean): DnsOverrideField[] {
@@ -192,14 +338,6 @@ export struct DnsOverridesPage {
       const label = uiResourceText(ui, field.label).toLowerCase();
       return label.includes(query) || field.key.toLowerCase().includes(query);
     });
-  }
-
-  private totalAvailable(): number {
-    let count = 0;
-    for (const section of DNS_OVERRIDE_SECTIONS) {
-      count += this.fields(section, false).length;
-    }
-    return count;
   }
 
   private hasPickerMatches(): boolean {
@@ -225,18 +363,8 @@ export struct DnsOverridesPage {
     return typeof entry === 'string' && entry !== '' ? entry : $r('app.string.dns_override_empty_value');
   }
 
-  private overrideEnabled(): boolean {
-    return isDnsOverrideEnabled(this.settings);
-  }
-
-  private enhancedModeIndex(): number {
-    const mode = this.settings.entries['enhanced-mode'];
-    return mode === 'normal' || mode === 'redir-host' ? 1 : 0;
-  }
-
   private serverList(key: string): string[] {
-    const value = this.settings.entries[key];
-    return Array.isArray(value) ? (value as string[]) : [];
+    return key === 'fallback' ? this.fallbackServers : this.upstreamServers;
   }
 
   private hostsCount(): number {
@@ -244,52 +372,145 @@ export struct DnsOverridesPage {
     return hosts === null ? 0 : Object.keys(hosts).length;
   }
 
+  private drainPendingMasterToggle(): void {
+    if (this.saving || this.pendingMasterToggle === undefined) {
+      return;
+    }
+    const queued = this.pendingMasterToggle;
+    this.pendingMasterToggle = undefined;
+    if (queued !== isDnsOverrideEnabled(this.persistedSettings)) {
+      this.persistMasterToggle(queued);
+    } else if (this.mounted) {
+      this.syncViewFromSettings(this.persistedSettings);
+    }
+  }
+
   private async saveEntries(entries: Record<string, DnsOverrideValue>, enabled?: boolean): Promise<boolean> {
     if (this.loading || this.loadFailed || this.saving) {
       return false;
     }
     this.saving = true;
-    const previous = this.settings;
-    const nextEnabled = enabled !== undefined ? enabled : this.overrideEnabled();
+    const previous = this.persistedSettings;
+    const nextEnabled = enabled !== undefined ? enabled : this.overrideOn;
+    let conflict = false;
     try {
       const saved = await saveDnsOverrides(this.context(), previous.revision, entries, nextEnabled);
       setCachedDnsOverrides(saved);
-      this.settings = saved;
+      this.persistedSettings = saved;
+      if (this.mounted && this.pendingMasterToggle === undefined) {
+        this.syncViewFromSettings(saved);
+      }
       return true;
     } catch (error) {
-      this.settings = previous;
       const failure = error as Error;
-      if (failure.message === 'dns_override_conflict') {
-        await this.load();
+      conflict = failure.message === 'dns_override_conflict';
+      if (conflict) {
+        this.pendingMasterToggle = undefined;
+      }
+      if (this.mounted && this.pendingMasterToggle === undefined) {
+        this.syncViewFromSettings(previous);
       }
       this.toast(this.errorText(failure));
       return false;
     } finally {
       this.saving = false;
+      if (conflict && this.mounted) {
+        this.load(true);
+      } else {
+        this.drainPendingMasterToggle();
+      }
     }
   }
 
   private cloneEntries(excludeKey?: string): Record<string, DnsOverrideValue> {
     const copy: Record<string, DnsOverrideValue> = {};
-    for (const key of Object.keys(this.settings.entries)) {
+    for (const key of Object.keys(this.persistedSettings.entries)) {
       if (key !== excludeKey) {
-        copy[key] = this.settings.entries[key];
+        copy[key] = this.persistedSettings.entries[key];
       }
     }
     return copy;
   }
 
   private toggleOverrideMaster(isOn: boolean): void {
-    const entries = this.cloneEntries();
-    if (isOn && Object.keys(entries).length === 0) {
-      entries['enhanced-mode'] = 'fake-ip';
+    // 幂等守卫：过滤首次加载、冲突重载或失败回滚导致的 Toggle.onChange 回流。
+    if (this.loading || this.loadFailed || isOn === this.overrideOn) {
+      return;
     }
-    this.saveEntries(entries, isOn);
+    const seededEmpty = isOn && Object.keys(this.overrideEntries).length === 0;
+    this.runPanelAnimation((): void => {
+      this.overrideOn = isOn;
+      if (!isOn) {
+        this.moreOpen = false;
+      }
+      if (seededEmpty) {
+        const seeded: Record<string, DnsOverrideValue> = { 'enhanced-mode': 'fake-ip' };
+        this.syncViewFromEntries(seeded);
+      }
+    });
+    if (this.saving) {
+      this.pendingMasterToggle = isOn;
+      return;
+    }
+    this.persistMasterToggle(isOn);
+  }
+
+  // 串行持久化总开关的乐观变更，并在快速连续切换时合并到最终目标状态。
+  private async persistMasterToggle(initialTarget: boolean): Promise<void> {
+    this.saving = true;
+    let target: boolean | undefined = initialTarget;
+    let conflict = false;
+    try {
+      while (target !== undefined) {
+        const currentTarget = target;
+        target = undefined;
+        const previous = this.persistedSettings;
+        const entries = this.cloneEntries();
+        if (currentTarget && Object.keys(entries).length === 0) {
+          entries['enhanced-mode'] = 'fake-ip';
+        }
+        const saved = await saveDnsOverrides(this.context(), previous.revision, entries, currentTarget);
+        setCachedDnsOverrides(saved);
+        this.persistedSettings = saved;
+        if (this.pendingMasterToggle !== undefined) {
+          const queued = this.pendingMasterToggle;
+          this.pendingMasterToggle = undefined;
+          if (queued !== isDnsOverrideEnabled(saved)) {
+            target = queued;
+          }
+        }
+      }
+    } catch (error) {
+      this.pendingMasterToggle = undefined;
+      const failure = error as Error;
+      conflict = failure.message === 'dns_override_conflict';
+      if (this.mounted) {
+        const rollback = this.persistedSettings;
+        this.runPanelAnimation((): void => {
+          this.syncViewFromSettings(rollback);
+        });
+      }
+      this.toast(this.errorText(failure));
+    } finally {
+      this.saving = false;
+      if (conflict && this.mounted) {
+        this.load(true);
+      } else {
+        this.drainPendingMasterToggle();
+        if (!this.saving && this.mounted) {
+          // 状态已在点击首帧对齐，仅作兜底校验；无差异时不触发任何 @Local 写入。
+          this.syncViewFromSettings(this.persistedSettings);
+        }
+      }
+    }
   }
 
   private selectDnsMode(index: number): void {
+    if (this.saving || this.enhancedMode === index) {
+      return;
+    }
     const mode = index === 1 ? 'normal' : 'fake-ip';
-    if (this.settings.entries['enhanced-mode'] === mode) {
+    if (this.overrideEntries['enhanced-mode'] === mode) {
       return;
     }
     const entries = this.cloneEntries();
@@ -330,7 +551,7 @@ export struct DnsOverridesPage {
     if (current.length > 0) {
       entries[listKey] = current;
     }
-    this.saveEntries(entries, this.overrideEnabled());
+    this.saveEntries(entries, this.overrideOn);
   }
 
   private openHostsEditor(): void {
@@ -354,11 +575,12 @@ export struct DnsOverridesPage {
       this.hostsError = $r('app.string.dns_hosts_invalid');
     } finally {
       this.saving = false;
+      this.drainPendingMasterToggle();
     }
   }
 
   private async toggleAppendSystemDns(isOn: boolean): Promise<void> {
-    if (this.saving) {
+    if (this.saving || isOn === (this.general.saved.appendSystemDns === true)) {
       return;
     }
     this.saving = true;
@@ -370,6 +592,7 @@ export struct DnsOverridesPage {
       this.toast($r('app.string.network_save_failed'));
     } finally {
       this.saving = false;
+      this.drainPendingMasterToggle();
     }
   }
 
@@ -385,7 +608,7 @@ export struct DnsOverridesPage {
     }
     this.saving = true;
     this.savingKey = field.key;
-    const previous = this.settings;
+    const previous = this.persistedSettings;
     const entries: Record<string, DnsOverrideValue> = {};
     for (const key of Object.keys(previous.entries)) {
       if (key !== field.key) {
@@ -397,28 +620,41 @@ export struct DnsOverridesPage {
     }
     // 开关的系统控件先更新状态，失败时将旧值写回。
     if (typeof entry === 'boolean' && this.entry(field.key) !== undefined) {
-      this.settings = { revision: previous.revision, enabled: previous.enabled, entries: entries };
+      this.syncViewFromEntries(entries);
     }
+    let conflict = false;
     try {
-      const saved = await saveDnsOverrides(this.context(), previous.revision, entries, this.overrideEnabled());
+      const saved = await saveDnsOverrides(this.context(), previous.revision, entries, this.overrideOn);
       setCachedDnsOverrides(saved);
-      if (this.shown && this.foreground && !this.reduceMotion) {
-        this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => { this.settings = saved; });
-      } else {
-        this.settings = saved;
+      this.persistedSettings = saved;
+      if (!this.mounted) {
+        return;
+      }
+      if (this.pendingMasterToggle === undefined) {
+        if (this.shown && this.foreground && !this.reduceMotion) {
+          this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
+            this.syncViewFromSettings(saved);
+            UIUtils.flushUIUpdates();
+          });
+        } else {
+          this.syncViewFromSettings(saved);
+        }
       }
       this.editorShown = false;
       if (this.pickerSection >= 0 && this.fields(DNS_OVERRIDE_SECTIONS[this.pickerSection], false).length === 0) {
         this.pickerSection = -1;
       }
-      if (this.totalAvailable() === 0) {
+      if (this.availableCount === 0) {
         this.pickerShown = false;
       }
     } catch (error) {
-      this.settings = previous;
       const failure = error as Error;
-      if (failure.message === 'dns_override_conflict') {
-        await this.load();
+      conflict = failure.message === 'dns_override_conflict';
+      if (conflict) {
+        this.pendingMasterToggle = undefined;
+      }
+      if (this.mounted && this.pendingMasterToggle === undefined) {
+        this.syncViewFromSettings(previous);
       }
       if (this.editorShown) {
         this.editorError = this.errorText(failure);
@@ -428,6 +664,11 @@ export struct DnsOverridesPage {
     } finally {
       this.saving = false;
       this.savingKey = '';
+      if (conflict && this.mounted) {
+        this.load(true);
+      } else {
+        this.drainPendingMasterToggle();
+      }
     }
   }
 
@@ -497,7 +738,7 @@ export struct DnsOverridesPage {
 
   @Builder
   HeaderMenus() {
-    if (!this.loading && !this.loadFailed && Object.keys(this.settings.entries).length > 0) {
+    if (!this.loading && !this.loadFailed && this.entryCount > 0) {
       Row() {
         Button({ type: ButtonType.Circle }) {
           SymbolIcon({ symbol: $r('sys.symbol.plus'), iconSize: HEADER_ICON_SIZE, iconColor: $r('sys.color.font_primary') })
@@ -505,7 +746,7 @@ export struct DnsOverridesPage {
         .attributeModifier(HEADER_ACTION)
         .systemMaterial(this.appStyle.headerMaterial())
         .accessibilityText($r('app.string.dns_override_add'))
-        .enabled(this.totalAvailable() > 0)
+        .enabled(this.availableCount > 0)
         .onClick((): void => { this.openPicker(); })
       }
       .height('100%')
@@ -544,12 +785,16 @@ export struct DnsOverridesPage {
         Toggle({ type: ToggleType.Switch, isOn: this.entry(field.key) === true })
           .accessibilityText(uiResourceText(this.getUIContext(), field.label))
           .selectedColor(this.appStyle.palette.brand)
-          .onChange((checked: boolean): void => { this.commit(field, checked); })
+          .onChange((checked: boolean): void => {
+            if (checked !== (this.entry(field.key) === true)) {
+              this.commit(field, checked);
+            }
+          })
           .margin({ right: 16 })
       } else if (field.kind === 'choice' && field.choices.length <= 8) {
         ValueDropdownRow({
           title: field.label,
-          options: field.choices.map((choice: string): ValueDropdownOption => ({ key: choice, label: choice })),
+          options: field.choiceOptions,
           selectedKey: typeof this.entry(field.key) === 'string' ? this.entry(field.key) as string :
             String(field.initial),
           busy: this.savingKey === field.key,
@@ -565,13 +810,12 @@ export struct DnsOverridesPage {
     .width('100%')
     .constraintSize({ minHeight: 56 })
     .padding({ left: 8 })
-    .transition(this.reduceMotion ? TransitionEffect.IDENTITY : TransitionEffect.OPACITY)
   }
 
   @Builder
   AddedSectionRows(section: DnsOverrideSection) {
-    ForEach(this.fields(section, true), (field: DnsOverrideField) => {
-      if (this.fields(section, true)[0]?.key !== field.key) {
+    ForEach(this.fields(section, true), (field: DnsOverrideField, index: number) => {
+      if (index > 0) {
         this.DividerLine(60)
       }
       this.SettingRow(field)
@@ -620,7 +864,7 @@ export struct DnsOverridesPage {
         Row({ space: 8 }) {
           DnsSectionChip({
             label: $r('app.string.dns_override_all_sections'),
-            count: this.totalAvailable(),
+            count: this.availableCount,
             selected: this.pickerSection === -1,
             onSelect: (): void => { this.pickerSection = -1; }
           })
@@ -774,7 +1018,7 @@ export struct DnsOverridesPage {
         .fontSize(16)
         .fontColor($r('sys.color.font_primary'))
         .layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: this.overrideEnabled() })
+      Toggle({ type: ToggleType.Switch, isOn: this.overrideOn })
         .accessibilityText(uiResourceText(this.getUIContext(), $r('app.string.dns_override_master')))
         .selectedColor(this.appStyle.palette.brand)
         .onChange((isOn: boolean): void => this.toggleOverrideMaster(isOn))
@@ -783,11 +1027,14 @@ export struct DnsOverridesPage {
     .constraintSize({ minHeight: 56 })
     .padding({ left: 16, right: 16 })
 
-    InlineExpand({
-      expanded: this.overrideEnabled(),
-      reduceMotion: this.reduceMotion,
-      content: (): void => this.ModeSegmentBody()
-    })
+    // 用原生 animateTo + sectionTransition 替代 InlineExpand 的逐帧 JS 高度回调，消除切换首帧 16ms 同步布局刷新。
+    if (this.overrideOn) {
+      Column() {
+        this.ModeSegmentBody()
+      }
+      .width('100%')
+      .transition(sectionTransition(!this.reduceMotion))
+    }
   }
 
   @Builder
@@ -802,7 +1049,7 @@ export struct DnsOverridesPage {
         .width('100%')
       CapsuleSeg({
         options: DNS_MODE_OPTIONS,
-        selectedIndex: this.enhancedModeIndex(),
+        selectedIndex: this.enhancedMode,
         reduceMotion: this.reduceMotion,
         onSelect: (index: number): void => this.selectDnsMode(index)
       })
@@ -907,7 +1154,7 @@ export struct DnsOverridesPage {
           .fontSize(16)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
-        Text($r('app.string.dns_override_count', Object.keys(this.settings.entries).length))
+        Text($r('app.string.dns_override_count', this.entryCount))
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .fontColor($r('sys.color.font_secondary'))
@@ -922,7 +1169,10 @@ export struct DnsOverridesPage {
     .padding(0)
     .borderRadius(0)
     .backgroundColor(Color.Transparent)
-    .onClick((): void => { this.moreOpen = !this.moreOpen; })
+    .onClick((): void => {
+      const next = !this.moreOpen;
+      this.runPanelAnimation((): void => { this.moreOpen = next; });
+    })
   }
 
   @Builder
@@ -1060,29 +1310,36 @@ export struct DnsOverridesPage {
       Scroll() {
         Column({ space: 16 }) {
           SettingsSection({ rows: (): void => this.MasterRows() })
-          if (this.overrideEnabled()) {
-            SettingsSection({
-              heading: $r('app.string.dns_section_upstream'),
-              rows: (): void => this.ServerListRows('nameserver')
-            })
-            SettingsSection({
-              heading: $r('app.string.dns_section_fallback'),
-              rows: (): void => this.ServerListRows('fallback')
-            })
-            SettingsSection({
-              rows: (): void => this.HostsAndSystemRows()
-            })
-            Column() {
+          if (this.overrideOn) {
+            Column({ space: 16 }) {
               SettingsSection({
-                rows: (): void => this.MoreOverridesHeader()
+                heading: $r('app.string.dns_section_upstream'),
+                rows: (): void => this.ServerListRows('nameserver')
               })
-              InlineExpand({
-                expanded: this.moreOpen,
-                reduceMotion: this.reduceMotion,
-                content: (): void => this.AddedSections()
+              SettingsSection({
+                heading: $r('app.string.dns_section_fallback'),
+                rows: (): void => this.ServerListRows('fallback')
               })
+              SettingsSection({
+                rows: (): void => this.HostsAndSystemRows()
+              })
+              Column() {
+                SettingsSection({
+                  rows: (): void => this.MoreOverridesHeader()
+                })
+                // 未展开时不挂载 AddedSections，避免开启总开关的首帧构造大量隐藏的 ValueDropdownRow 与 ListRow。
+                if (this.moreOpen) {
+                  Column() {
+                    this.AddedSections()
+                  }
+                  .width('100%')
+                  .transition(sectionTransition(!this.reduceMotion))
+                }
+              }
+              .width('100%')
             }
             .width('100%')
+            .transition(sectionTransition(!this.reduceMotion))
           }
           Text($r('app.string.dns_override_description'))
             .fontFamily(this.appStyle.fontFamily)

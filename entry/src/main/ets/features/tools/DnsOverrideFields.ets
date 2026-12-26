@@ -1,4 +1,5 @@
 import { DnsOverrideValue } from '../../client/DnsOverrides';
+import { ValueDropdownOption } from '../../components/ValueDropdown';
 
 export type DnsFieldKind = 'toggle' | 'text' | 'number' | 'choice' | 'list' | 'policy';
 
@@ -8,6 +9,8 @@ export class DnsOverrideField {
   readonly kind: DnsFieldKind;
   readonly initial: DnsOverrideValue;
   readonly choices: string[];
+  // 预构建下拉选项数组，避免每次 SettingRow 重绘重新 map 分配对象。
+  readonly choiceOptions: ValueDropdownOption[];
 
   constructor(key: string, label: ResourceStr, kind: DnsFieldKind, initial: DnsOverrideValue, choices: string[] = []) {
     this.key = key;
@@ -15,6 +18,7 @@ export class DnsOverrideField {
     this.kind = kind;
     this.initial = initial;
     this.choices = choices;
+    this.choiceOptions = choices.map((choice: string): ValueDropdownOption => ({ key: choice, label: choice }));
   }
 }
 

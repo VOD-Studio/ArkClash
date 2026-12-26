@@ -47,14 +47,19 @@ export struct ValueDropdownRow {
   private mounted: boolean = false;
   private press: PressRippleState = new PressRippleState();
   private indicator: DelayedBusy = new DelayedBusy();
+  private listeningAccessibility: boolean = false;
   private readonly reduceMotionChanged = (enabled: boolean): void => { this.systemReduceMotion = enabled; };
 
   aboutToAppear(): void {
     this.mounted = true;
     this.displayedKey = this.selectedKey;
     this.indicator.sync(this.busy);
-    this.systemReduceMotion = accessibility.isAnimationReduceEnabledSync();
-    accessibility.onAnimationReduceStateChange(this.reduceMotionChanged);
+    // 调用方已显式传入 motionEnabled 时不再执行同步系统无障碍查询与监听注册。
+    if (this.motionEnabled === undefined) {
+      this.systemReduceMotion = accessibility.isAnimationReduceEnabledSync();
+      accessibility.onAnimationReduceStateChange(this.reduceMotionChanged);
+      this.listeningAccessibility = true;
+    }
   }
 
   aboutToDisappear(): void {
@@ -62,7 +67,10 @@ export struct ValueDropdownRow {
     this.clearDismissTimer();
     this.indicator.reset();
     this.press.reset();
-    accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
+    if (this.listeningAccessibility) {
+      accessibility.offAnimationReduceStateChange(this.reduceMotionChanged);
+      this.listeningAccessibility = false;
+    }
   }
 
   @Monitor('busy')
