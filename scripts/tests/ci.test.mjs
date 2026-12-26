@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -614,5 +614,17 @@ test('override-release-version.py 精确改写发版 PR 文件与标题正文并
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('build-hap 引用的客户端宿主单测名称均存在于 scripts/tests', () => {
+  const action = readFileSync(path.join(ROOT, '.github/actions/build-hap/action.yml'), 'utf8');
+  const matches = [...action.matchAll(/make test TESTS="([^"$]+)"/g)];
+  assert.ok(matches.length > 0, 'build-hap 应包含静态宿主单测列表');
+  for (const match of matches) {
+    for (const suite of match[1].trim().split(/\s+/)) {
+      const target = path.join(ROOT, 'scripts/tests', `${suite}.test.mjs`);
+      assert.equal(existsSync(target), true, `build-hap 引用的宿主用例不存在：${suite}`);
+    }
   }
 });

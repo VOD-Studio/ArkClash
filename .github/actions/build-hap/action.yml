@@ -128,7 +128,7 @@ runs:
       shell: bash
       env:
         SKIP_OHPM: "1"
-      run: make test TESTS="contracts tools runtime crash-report"
+      run: make test TESTS="contracts tools runtime"
     - name: 打包未签名 HAP（通用包与平板/PC 专用包）
       shell: bash
       env:
