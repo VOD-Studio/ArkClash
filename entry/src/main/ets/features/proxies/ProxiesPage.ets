@@ -112,6 +112,7 @@ export struct ProxiesPage {
     this.browser.configure({
       context: this.getUIContext().getHostContext() as common.UIAbilityContext,
       profile: this.profileId, summary: this.summary, ready: this.profileReady, visible: this.visible,
+      foreground: this.foreground,
       online: this.link.coreReady, offlineWritable: this.offlineWritable,
       bootId: this.link.bootId, mode: this.link.mode === '' ? 'rule' : this.link.mode,
       configRevision: this.link.configRevision,

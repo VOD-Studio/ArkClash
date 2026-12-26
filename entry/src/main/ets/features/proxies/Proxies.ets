@@ -69,18 +69,32 @@ export class ProxyBrowser {
   private snapshotEpoch: number = -1;
   private loginRequest?: RuntimeProxyTarget;
   private mutation: number = 0;
+  private delaySyncPending: boolean = false;
+  private delayRebuildPending: boolean = false;
   private selection: ProxySelectionSession = new ProxySelectionSession((): void => {
     this.mutation++;
     this.rebuild();
   }, (notice: string): void => { this.notice = notice; }, (): void => { this.refresh(); },
     (clearPin: boolean, groupType: string): void => this.announceSelection(clearPin, groupType));
   private tests: ProxyTestSession = new ProxyTestSession((rebuild: boolean): void => {
+    if (this.input?.visible !== true) {
+      // 离屏期间不改隐藏列表的 @Trace 字段，避免触发隐藏 Repeat 重排或跨页掉帧；切回时再同步视图。
+      this.delaySyncPending = true;
+      if (rebuild) {
+        this.delayRebuildPending = true;
+      }
+      return;
+    }
     if (rebuild) {
       this.rebuild();
     } else {
       applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
     }
-  }, (notice: string): void => { this.notice = notice; });
+  }, (notice: string): void => {
+    if (this.input?.visible === true) {
+      this.notice = notice;
+    }
+  });
   private events: ProfileEvents = new ProfileEvents((event: ProfileEvent): void => {
     if ((event.type === 'updated' && event.ok === true) ||
       ((event.type === 'reloaded' || event.type === 'providers') && event.profile === this.input?.profile)) {
@@ -123,6 +137,8 @@ export class ProxyBrowser {
     if (changedContext) {
       this.contextEpoch++;
       this.refreshSequence++;
+      this.delaySyncPending = false;
+      this.delayRebuildPending = false;
       this.tests.cancel(true);
       this.selection.clear();
     } else if (changedTestUrl) {
@@ -159,7 +175,10 @@ export class ProxyBrowser {
     if (!input.visible) {
       this.refreshSequence++;
       this.loading = false;
-      this.tests.cancel();
+      // 应用内切页或进子页时保留进行中的延迟测试，避免切回后未测完节点变成「—」；仅在关闭抽屉或退后台时取消。
+      if (input.picker || input.foreground === false) {
+        this.tests.cancel();
+      }
       this.schedulePreload();
       return;
     }
@@ -169,11 +188,19 @@ export class ProxyBrowser {
       this.snapshot !== undefined && this.snapshotEpoch === this.contextEpoch &&
       this.snapshot.online === input.online && previous?.mode === input.mode &&
       previous?.summary === input.summary && previous?.ready === input.ready;
-    if (returningTab) {
-      if (this.snapshot !== undefined) {
-        this.tests.seed(this.snapshot, this.defaultTestUrl());
+    if (this.snapshot !== undefined && this.snapshotEpoch === this.contextEpoch) {
+      this.tests.flushPending();
+      this.tests.seed(this.snapshot, this.defaultTestUrl());
+      if (this.delayRebuildPending) {
+        this.delayRebuildPending = false;
+        this.delaySyncPending = false;
+        this.rebuild();
+      } else if (returningTab || this.delaySyncPending) {
+        this.delaySyncPending = false;
         applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
       }
+    }
+    if (returningTab) {
       this.refreshTimer = setTimeout((): void => {
         this.refreshTimer = -1;
         if (this.input?.visible !== true) {
@@ -250,6 +277,8 @@ export class ProxyBrowser {
     this.cancelPreload();
     this.clearLocated();
     this.refreshSequence++;
+    this.delaySyncPending = false;
+    this.delayRebuildPending = false;
     this.loginRequest = undefined;
     this.selection.unobserve();
     this.events.stop();
@@ -350,10 +379,13 @@ export class ProxyBrowser {
       this.snapshot = snapshot;
       this.snapshotEpoch = previewOnly ? -1 : this.contextEpoch;
       this.view = validProxyView(this.view, names, snapshot.mode);
+      this.tests.flushPending();
       this.tests.seed(snapshot, this.defaultTestUrl());
       this.loadError = false;
       this.stale = false;
       this.settled = true;
+      this.delaySyncPending = false;
+      this.delayRebuildPending = false;
       this.rebuild();
     } catch (e) {
       if (!silent && sequence === this.refreshSequence) {
@@ -564,12 +596,13 @@ export class ProxyBrowser {
       if (this.input !== undefined && this.input.visible) {
         this.configure({
           context: this.input.context, profile: this.input.profile, summary: this.input.summary,
-          ready: this.input.ready, visible: true, online: connection.coreReady,
+          ready: this.input.ready, visible: true, foreground: this.input.foreground, online: connection.coreReady,
           offlineWritable: connection.offlineWritable, bootId: connection.bootId,
           configRevision: connection.configRevision,
           mode: connection.mode === '' ? 'rule' : connection.mode,
           picker: this.input.picker, initialGroup: this.input.initialGroup,
-          defaultTestUrl: this.input.defaultTestUrl
+          defaultTestUrl: this.input.defaultTestUrl,
+          resolving: this.input.resolving
         });
         await this.refresh();
       }

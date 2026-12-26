@@ -2018,6 +2018,153 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   assert.equal(group.floating, 0);
 });
 
+test('应用内切页不中断进行中的组/单节点测速，离屏不刷隐藏列表，切回首帧立刻呈现结果与进行态', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure({ ...input, foreground: true });
+  await browser.refresh();
+  const main = browser.groups.find(group => group.name === 'Main');
+  const nodeById = id => main.nodes.find(node => node.id === id);
+
+  // 1. 整组测速中切到其他页签（visible=false, foreground=true）：请求不得取消。
+  browser.test('Main');
+  await drainConsumers();
+  assert.equal(harness.native.requests.length, 3);
+  const byId = new Map(harness.native.requests.map(req => [new URL(req.url).searchParams.get('id'), req]));
+
+  browser.configure({ ...input, visible: false, foreground: true });
+  // 离屏期间先完成一个节点（尚在 300ms 缓冲窗内）：隐藏视图不被改写、不发离屏通知。
+  byId.get('Alpha US').reply(200, '{"delay":68}');
+  await drainConsumers();
+  assert.equal(nodeById('Alpha US').delay, 0, '离屏期间不应改动隐藏节点的视图字段');
+  assert.equal(browser.notice, '');
+
+  // 立即切回代理页（早于 300ms 缓冲定时器）：首帧立刻刷出已完成延迟，且未测完节点保留进行态不退化成 0。
+  browser.configure({ ...input, visible: true, foreground: true });
+  assert.equal(nodeById('Alpha US').delay, 68);
+  assert.equal(nodeById('Alpha US').phase, 'idle');
+  assert.equal(nodeById('beta HK').phase, 'running');
+  assert.equal(nodeById('Gamma JP').phase, 'running');
+  assert.equal(main.testing, true);
+
+  // 剩余请求继续完成，不产生任何退化为 0 的节点。
+  byId.get('beta HK').reply(200, '{"delay":115}');
+  byId.get('Gamma JP').reply(504);
+  await drainConsumers();
+  assert.equal(nodeById('Alpha US').delay, 68);
+  assert.equal(nodeById('beta HK').delay, 115);
+  assert.equal(nodeById('Gamma JP').delay, -1);
+  assert.equal(main.testing, false);
+  assert.equal(browser.notice, 'tested');
+
+  // 2. 单节点测速跨页签同样不中断，且完成后直接呈现新延迟。
+  browser.test('Main', 'Gamma JP');
+  await drainConsumers();
+  const singleReq = harness.native.requests.at(-1);
+  assert.equal(new URL(singleReq.url).searchParams.get('id'), 'Gamma JP');
+  browser.configure({ ...input, visible: false, foreground: true });
+  singleReq.reply(200, '{"delay":92}');
+  await drainConsumers();
+  assert.equal(nodeById('Gamma JP').delay, -1, '离屏期间单节点完成结果先缓存在会话中');
+  browser.configure({ ...input, visible: true, foreground: true });
+  assert.equal(nodeById('Gamma JP').delay, 92);
+  assert.equal(nodeById('Gamma JP').phase, 'idle');
+});
+
+test('离屏期间整组测速完成在按延迟排序/隐藏超时下切回首帧重建，且不弹过时完成提示', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure({ ...input, foreground: true });
+  await browser.refresh();
+  const style = logic.copyProxyStyle(browser.style);
+  style.sortType = 'delay';
+  style.hideTimeoutProxies = true;
+  browser.changeStyle(style);
+  await drainConsumers();
+
+  browser.test('Main');
+  await drainConsumers();
+  const byId = new Map(harness.native.requests.map(req => [new URL(req.url).searchParams.get('id'), req]));
+  browser.configure({ ...input, visible: false, foreground: true });
+  const groupsBefore = browser.groups;
+
+  byId.get('Alpha US').reply(200, '{"delay":220}');
+  byId.get('beta HK').reply(504);
+  byId.get('Gamma JP').reply(200, '{"delay":45}');
+  await drainConsumers();
+  assert.equal(browser.groups, groupsBefore, '离屏完成批次不应在后台重建隐藏分组');
+  assert.equal(browser.notice, '', '离屏完成测速不得记录待弹提示');
+
+  browser.configure({ ...input, visible: true, foreground: true });
+  const main = browser.groups.find(group => group.name === 'Main');
+  assert.deepEqual(main.nodes.map(node => node.id), ['Gamma JP', 'Alpha US', 'REJECT']);
+  assert.equal(main.testing, false);
+});
+
+test('退后台或关闭节点抽屉取消剩余测速，同时保留 300ms 缓冲窗内已测完节点的结果', async t => {
+  for (const mode of ['background', 'picker']) {
+    const { harness, browser, input } = await warmBrowserHarness();
+    t.after(() => browser.suspend());
+    const baseInput = { ...input, picker: mode === 'picker', foreground: true };
+    browser.configure(baseInput);
+    await browser.refresh();
+    browser.test('Main');
+    await drainConsumers();
+    const byId = new Map(harness.native.requests.map(req => [new URL(req.url).searchParams.get('id'), req]));
+    // 先完成 Alpha US（仍在 300ms 缓冲窗内），其余两个请求尚在途。
+    byId.get('Alpha US').reply(200, '{"delay":77}');
+    await drainConsumers();
+    browser.configure({ ...baseInput, visible: false, foreground: mode === 'background' ? false : true });
+    assert.equal(browser.tests.activeBatches.size, 0, `${mode} 场景应取消剩余测速任务`);
+    assert.equal(browser.tests.phases.size, 0);
+
+    // 切回可见时 Alpha US 刚测完的 77ms 必须完整保留在 latest 与 completed 中。
+    browser.configure({ ...baseInput, visible: true, foreground: true });
+    const main = browser.groups.find(group => group.name === 'Main');
+    assert.equal(main.nodes.find(node => node.id === 'Alpha US').delay, 77);
+    assert.equal(browser.tests.completed.get(main.nodes.find(node => node.id === 'Alpha US').delayKey), 77);
+  }
+});
+
+test('测速进行中 seed 吸收其他组的共享延迟，不覆盖进行中节点或破坏冻结排序快照', async () => {
+  const harness = await consumerHarness();
+  const current = snapshot();
+  current.online = true;
+  current.bootId = 'boot.seed';
+  current.configRevision = 3;
+  current.nodes.Main.members = ['Alpha US', 'Gamma JP'];
+  current.nodes.Main.now = 'Alpha US';
+  current.nodes.Main.nowId = 'Alpha US';
+  current.selected.Main = 'Alpha US';
+  current.nodes.Auto.members = ['beta HK'];
+  current.nodes.Auto.now = 'beta HK';
+  current.nodes.Auto.nowId = 'beta HK';
+  current.nodes['Alpha US'].extra = { [client.PROXY_TEST_URL]: { history: [{ delay: 333 }] } };
+
+  const session = new harness.ProxyTestSession(() => {}, () => {});
+  session.start('/fixture', current, 'Main', '');
+  await drainConsumers();
+  const betaUrl = current.nodes.Auto.url;
+  harness.client.recordSharedProxyDelay('boot.seed', 3, betaUrl, 'beta HK', 88);
+
+  // Main 仍在测速（Gamma JP 尚在途、Alpha US 已完成为 -1），seed 应同步 Auto 的 88ms 且不覆盖 Main 的进行态和冻结快照。
+  const alphaReq = harness.native.requests.find(req => new URL(req.url).searchParams.get('id') === 'Alpha US');
+  alphaReq.reply(504);
+  await drainConsumers();
+  session.flushPending();
+  session.seed(current);
+
+  const alphaKey = logic.proxyDelayKey(current, logic.resolveProxyLeaf(current, 'Alpha US', current.nodes.Main.url, 'Main'));
+  const gammaKey = logic.proxyDelayKey(current, logic.resolveProxyLeaf(current, 'Gamma JP', current.nodes.Main.url, 'Main'));
+  const betaKey = logic.proxyDelayKey(current, logic.resolveProxyLeaf(current, 'beta HK', betaUrl, 'Auto'));
+  assert.equal(session.latest.get(betaKey), 88);
+  assert.equal(session.completed.get(betaKey), 88);
+  assert.equal(session.latest.get(alphaKey), -1, 'seed 不得用旧内核历史覆写已测得的超时结果');
+  assert.equal(session.phases.get(gammaKey), 'running', '进行中节点的 phase 不得被 seed 清除');
+  assert.equal(session.completedFor('Main').has(alphaKey), false, '冻结组排序快照在批次完成前不得提前写入');
+  session.cancel();
+});
+
 test('代理页切出应用内页签或子页时收起搜索、清空关键词并清除焦点，退后台保留搜索态', async () => {
   const indexSource = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
   const pageSource = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxiesPage.ets', import.meta.url), 'utf8');

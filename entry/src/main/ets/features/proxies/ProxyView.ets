@@ -17,6 +17,8 @@ export interface ProxyBrowserInput {
   summary: ProfileSummary | undefined;
   ready: boolean;
   visible: boolean;
+  /** 应用整体是否在前台；未传时按前台处理，用于区分应用内切页与退后台。 */
+  foreground?: boolean;
   online: boolean;
   offlineWritable: boolean;
   bootId: string;

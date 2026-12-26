@@ -17,6 +17,7 @@ export class ProxyTestSession {
   readonly testingGroups: Set<string> = new Set<string>();
   private owner: string = newId('proxy.page.');
   private activeBatches: Set<string> = new Set<string>();
+  private batchKeys: Map<string, string[]> = new Map<string, string[]>();
   private buffered: Map<string, ProxyDelayUpdate> = new Map<string, ProxyDelayUpdate>();
   private groupHolds: Map<string, number> = new Map<string, number>();
   private frozenCompleted: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
@@ -41,24 +42,33 @@ export class ProxyTestSession {
   }
 
   seed(snapshot: ProxySnapshot, defaultTestUrl: string = PROXY_TEST_URL): void {
-    if (this.activeBatches.size > 0) {
-      return;
-    }
     for (const name of proxyGroupNames(snapshot)) {
       const group = snapshot.nodes[name];
+      const held = this.groupHolds.has(name);
       for (const member of group.members) {
         const leaf = resolveProxyLeaf(snapshot, member, group.url, group.name, defaultTestUrl);
         if (!leaf.resolved) {
           continue;
         }
         const key = proxyDelayKey(snapshot, leaf);
-        const shared = getSharedProxyDelay(snapshot.bootId, snapshot.configRevision, leaf.url, leaf.id);
-        const history = proxyMemberNode(snapshot, leaf.group, leaf.id)?.extra[leaf.url]?.history ?? [];
-        const historyDelay = history[history.length - 1]?.delay ?? 0;
-        const delay = shared !== undefined ? shared : historyDelay;
-        if (delay !== 0) {
+        // 正在排队/测速或等待缓冲落盘的节点不覆盖，避免回填旧历史冲掉进行中的状态。
+        if (this.phases.has(key) || this.buffered.has(key)) {
+          continue;
+        }
+        const shared: number | undefined = getSharedProxyDelay(snapshot.bootId, snapshot.configRevision, leaf.url, leaf.id);
+        let delay: number | undefined = shared;
+        if (delay === undefined && !this.latest.has(key)) {
+          const history = proxyMemberNode(snapshot, leaf.group, leaf.id)?.extra[leaf.url]?.history ?? [];
+          const historyDelay = history[history.length - 1]?.delay ?? 0;
+          if (historyDelay !== 0) {
+            delay = historyDelay;
+          }
+        }
+        if (delay !== undefined && delay !== 0) {
           this.remember(key, delay);
-          this.completed.set(key, delay);
+          if (!held) {
+            this.completed.set(key, delay);
+          }
         }
       }
     }
@@ -104,6 +114,7 @@ export class ProxyTestSession {
     const keys = Array.from<string>(targets.keys());
     this.holdGroup(snapshot, groupName, defaultTestUrl);
     this.activeBatches.add(batchKey);
+    this.batchKeys.set(batchKey, keys);
     if (nodeName === '') {
       this.testingGroups.add(groupName);
     }
@@ -120,7 +131,7 @@ export class ProxyTestSession {
           if (generation !== this.generation) {
             return;
           }
-          this.flush();
+          this.drainBuffered(false);
           for (const key of keys) {
             const delay = this.latest.get(key);
             if (delay !== undefined) {
@@ -128,6 +139,7 @@ export class ProxyTestSession {
             }
           }
           this.activeBatches.delete(batchKey);
+          this.batchKeys.delete(batchKey);
           if (nodeName === '') {
             this.testingGroups.delete(groupName);
           }
@@ -141,12 +153,19 @@ export class ProxyTestSession {
       this.onChange(false);
     } catch (e) {
       this.activeBatches.delete(batchKey);
+      this.batchKeys.delete(batchKey);
       if (nodeName === '') {
         this.testingGroups.delete(groupName);
       }
       this.releaseGroup(groupName);
       this.onNotice('capacity');
       this.onChange(false);
+    }
+  }
+
+  flushPending(): void {
+    if (this.buffered.size > 0 || this.timer !== -1) {
+      this.drainBuffered(false);
     }
   }
 
@@ -157,9 +176,27 @@ export class ProxyTestSession {
       clearTimeout(this.timer);
       this.timer = -1;
     }
+    if (!clearResults) {
+      // 保留 300ms 缓冲窗内及已完成部分节点的结果，避免取消剩余任务时丢失刚测完的延迟。
+      this.buffered.forEach((update: ProxyDelayUpdate): void => {
+        if (update.delay !== undefined) {
+          this.remember(update.key, update.delay);
+          this.completed.set(update.key, update.delay);
+        }
+      });
+      this.batchKeys.forEach((keys: string[]): void => {
+        for (const key of keys) {
+          const delay = this.latest.get(key);
+          if (delay !== undefined) {
+            this.completed.set(key, delay);
+          }
+        }
+      });
+    }
     this.buffered.clear();
     this.phases.clear();
     this.activeBatches.clear();
+    this.batchKeys.clear();
     this.testingGroups.clear();
     this.groupHolds.clear();
     this.frozenCompleted.clear();
@@ -172,6 +209,10 @@ export class ProxyTestSession {
   }
 
   private flush(): void {
+    this.drainBuffered(true);
+  }
+
+  private drainBuffered(notify: boolean): void {
     if (this.timer !== -1) {
       clearTimeout(this.timer);
       this.timer = -1;
@@ -193,7 +234,9 @@ export class ProxyTestSession {
       this.inconclusive++;
       this.onNotice('noConclusion');
     }
-    this.onChange(false);
+    if (notify) {
+      this.onChange(false);
+    }
   }
 
   private holdGroup(snapshot: ProxySnapshot, groupName: string, defaultTestUrl: string): void {
