@@ -3,7 +3,12 @@ import { RoutedProbeRequest } from './RoutedProbe';
 import { RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
 import { EXIT_IP_QUALITY_SOURCES, ExitIpQuality, exitIpQualityUrl, parseExitIpQuality } from './ExitIpQuality';
 
-const LOOKUP_URLS: string[] = ['https://ipwho.is/', 'https://api.ip.sb/geoip'];
+const LOOKUP_URLS: string[] = [
+  'https://ipwho.is/',
+  'https://api.ip.sb/geoip',
+  'https://ident.me/json',
+  'https://ipinfo.io/json'
+];
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 60000;
 const QUALITY_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -22,9 +27,12 @@ interface ExitLookupResponse {
   ip?: string;
   country?: string;
   country_code?: string;
+  cc?: string;
   connection?: ExitIpConnection;
   organization?: string;
   asn_organization?: string;
+  aso?: string;
+  org?: string;
   asn?: number;
 }
 
@@ -159,13 +167,21 @@ export class ExitIpProbe {
           if (body.success === false || !validExitAddress(address)) {
             continue;
           }
+          const rawCountry = body.country ?? '';
+          const isIsoCode = new RegExp('^[A-Za-z]{2}$').test(rawCountry);
+          const countryCode = body.country_code ?? body.cc ?? (isIsoCode ? rawCountry : '');
+          const rawOrg = body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
+            body.organization ?? body.aso ?? body.org ?? '';
+          const asnMatch = new RegExp('^AS([0-9]+)\\s*(.*)$').exec(rawOrg);
+          const asn = body.connection?.asn !== undefined ? `AS${body.connection.asn}` :
+            (body.asn !== undefined ? `AS${body.asn}` : (asnMatch !== null ? `AS${asnMatch[1]}` : ''));
+          const org = asnMatch !== null && asnMatch[2] !== '' ? asnMatch[2] : rawOrg;
           this.result = {
             ip: address,
-            country: body.country ?? '',
-            countryCode: body.country_code ?? '',
-            org: body.connection?.org ?? body.connection?.isp ?? body.asn_organization ?? body.organization ?? '',
-            asn: body.connection?.asn !== undefined ? `AS${body.connection.asn}` :
-              (body.asn !== undefined ? `AS${body.asn}` : ''),
+            country: rawCountry,
+            countryCode: countryCode,
+            org: org,
+            asn: asn,
             source: source,
             checkedAt: Date.now(),
             route: route,
