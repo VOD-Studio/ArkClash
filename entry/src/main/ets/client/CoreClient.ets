@@ -73,10 +73,45 @@ async function fetchStatus(secret: string, timeoutMs: number): Promise<RuntimeSt
   }
 }
 
+const PROBE_TIMEOUT_MS = 2500;
+const PROBE_RETRY_DELAY_MS = 200;
+
 /** 只读取核心提交后的运行事实，controller 可达不等于转发已就绪。 */
 export async function probeCore(context: common.Context): Promise<RuntimeStatus | undefined> {
+  const generation = hostGeneration;
   const runtime = await readRuntime(context.filesDir);
-  return runtime === undefined ? undefined : fetchCurrentStatus(context.filesDir, runtime.secret, 1000);
+  if (runtime === undefined) {
+    return undefined;
+  }
+  const initialInstance = await readRuntimeInstance(context.filesDir);
+  if (initialInstance === undefined || initialInstance.secret !== runtime.secret) {
+    return undefined;
+  }
+  const first = await fetchCurrentStatus(context.filesDir, runtime.secret, PROBE_TIMEOUT_MS);
+  if (first !== undefined) {
+    return first;
+  }
+  if (generation !== hostGeneration) {
+    return undefined;
+  }
+  const afterFirst = await readRuntimeInstance(context.filesDir);
+  if (afterFirst === undefined || afterFirst.secret !== initialInstance.secret ||
+    afterFirst.instance !== initialInstance.instance) {
+    return undefined;
+  }
+  // 并发测速或切页瞬时可能占满本机 HTTP 调度线程，短暂退避后复查一次再判未知。
+  await sleep(PROBE_RETRY_DELAY_MS);
+  if (generation !== hostGeneration) {
+    return undefined;
+  }
+  const latest = await readRuntime(context.filesDir);
+  const latestInstance = await readRuntimeInstance(context.filesDir);
+  if (latest === undefined || latest.secret !== runtime.secret ||
+    latestInstance === undefined || latestInstance.secret !== initialInstance.secret ||
+    latestInstance.instance !== initialInstance.instance) {
+    return undefined;
+  }
+  return fetchCurrentStatus(context.filesDir, latest.secret, PROBE_TIMEOUT_MS);
 }
 
 async function fetchCurrentStatus(filesDir: string, secret: string,

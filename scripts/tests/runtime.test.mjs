@@ -54,7 +54,7 @@ const kits = {
             if (state.commandTimeout) throw new Error('HTTP timeout');
             return { responseCode: 200, result: JSON.stringify(state.status) };
           }
-          const status = state.status;
+          const status = typeof state.status === 'function' ? state.status() : state.status;
           state.requestingStatus = true;
           await state.statusGate;
           if (status === undefined) { throw new Error('controller unavailable'); }
@@ -735,6 +735,15 @@ test('晚到HTTP运行快照不能越过secret或实例换代', async () => {
     releaseStatus();
     assert.equal(await pending, undefined);
   }
+});
+
+test('probeCore 首轮瞬态超时后同实例退避复查成功', async () => {
+  let attempts = 0;
+  state.instance = { secret: state.runtime.secret, instance: 'instance.retry' };
+  state.status = () => (++attempts === 1 ? undefined : ready);
+  const result = await core.probeCore(context);
+  assert.equal(attempts, 2);
+  assert.deepEqual(result, ready);
 });
 
 test('已发出的就绪请求在取消后返回成功也不能成为连接成功', async () => {
