@@ -122,6 +122,7 @@ function loadCloudBackup(options = {}) {
     './AddedRules': { async readAddedRules() { return { rules: env.rules }; } },
     './BackupService': {
       async exportBackupToFile(_ctx, scope, targetPath) {
+        options.beforeExport?.(env.files.get(targetPath));
         env.exported.push({ scope, targetPath });
         env.files.set(targetPath, { size: 4096, mtime: Math.floor(Date.now() / 1000), location: 1 });
       }
@@ -381,6 +382,51 @@ test('prepareRestoreFile 对仅云端归档自动调用 CloudFileCache 下载后
   const path = await state.prepareRestoreFile(context);
   assert.equal(path, target);
   assert.equal(state.archiveCloudOnly, false);
+});
+
+test('仅云端的旧归档先缓存再覆写，下载失败或仍只有占位文件时停止写入', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const files = { [target]: { size: 48128, mtime: 1700000000, location: 2 } };
+  const ok = loadCloudBackup({
+    saved: { cloudSyncUserEnabled: true },
+    files,
+    beforeExport: old => assert.equal(old.location, 3)
+  });
+  assert.equal(await ok.state.syncNow(ok.context), 'synced');
+  assert.equal(ok.env.exported.length, 1);
+  for (const state of [1, 2, 3]) {
+    const failed = loadCloudBackup({
+      saved: { cloudSyncUserEnabled: true },
+      files,
+      downloadAction: async (uri, emit) => emit({ uri, state })
+    });
+    assert.equal(await failed.state.syncNow(failed.context), 'failed');
+    assert.equal(failed.env.exported.length, 0);
+    assert.equal(failed.env.syncStarts, 0);
+    assert.equal(failed.env.files.get(target), files[target]);
+  }
+});
+
+test('归档文件不存在或无权限时不误报云同步开关关闭', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const missing = loadCloudBackup({
+    saved: { cloudSyncUserEnabled: true },
+    files: { [target]: { size: 48128, mtime: 1700000000, location: 2 } }
+  });
+  await missing.state.refresh(missing.context);
+  missing.env.files.delete(target);
+  assert.equal(await missing.state.syncNow(missing.context), 'failed');
+  assert.equal(missing.state.lastError, 'io');
+  assert.equal(missing.env.exported.length, 0);
+  for (const code of [13900001, 13900002, 13900012]) {
+    const { state, context, env } = loadCloudBackup({
+      saved: { cloudSyncUserEnabled: true },
+      beforeExport() { throw Object.assign(new Error('io'), { code }); }
+    });
+    assert.equal(await state.syncNow(context), 'failed');
+    assert.equal(state.lastError, 'io');
+    assert.equal(env.syncStarts, 0);
+  }
 });
 
 test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，失败回退系统设置首页且绝不传无效 uri', async () => {

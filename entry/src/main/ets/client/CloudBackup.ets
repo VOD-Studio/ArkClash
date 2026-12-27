@@ -45,9 +45,7 @@ const DOWNLOAD_TIMEOUT_MS = 60000;
 const ERR_CLOUD_NOT_READY = 22400001;
 const ERR_CLOUD_NO_NETWORK = 22400002;
 const ERR_CLOUD_LOW_BATTERY = 22400003;
-const ERR_FS_PERM = 13900001;
 const ERR_FS_NOENT = 13900002;
-const ERR_FS_ACCES = 13900012;
 // 对应 @ohos.file.fs 顶层环境枚举 LocationType（未挂载在 fileIo 命名空间下）。
 const FILE_LOCATION_LOCAL = 1;
 const FILE_LOCATION_CLOUD = 2;
@@ -73,7 +71,7 @@ export function mapCloudErrorType(error: cloudSync.ErrorType): CloudSyncErrorKey
 }
 
 function mapStartExceptionCode(code: number): CloudSyncErrorKey {
-  if (code === ERR_CLOUD_NOT_READY || code === ERR_FS_PERM || code === ERR_FS_NOENT || code === ERR_FS_ACCES) {
+  if (code === ERR_CLOUD_NOT_READY) {
     return 'switch_off';
   }
   if (code === ERR_CLOUD_NO_NETWORK) {
@@ -388,6 +386,7 @@ export class CloudBackupState {
     }
     this.busy = true;
     this.lastError = '';
+    let stage = 'preferences';
     try {
       this.prefs = this.prefs ?? await preferences.getPreferences(context, { name: 'settings' });
       const wasEnabled = await this.prefs.get(PREF_CLOUD_ENABLED, false) as boolean;
@@ -395,6 +394,7 @@ export class CloudBackupState {
       const targetPath = `${dir}/${CLOUD_ARCHIVE_NAME}`;
 
       if (!wasEnabled && !allowOverwrite) {
+        stage = 'preflight';
         await this.inspectArchive(targetPath);
         if (!this.archiveExists && !this.cloudMetadataChecked) {
           const preflight = await this.runFileSync(PULL_NO_ACTIVITY_SETTLE_MS);
@@ -413,13 +413,21 @@ export class CloudBackupState {
         }
       }
 
-      if (!(await fs.access(dir).catch((): boolean => false))) {
+      stage = 'directory';
+      if (!(await fs.access(dir))) {
         await fs.mkdir(dir);
       }
+      // 云端占位文件只有元数据，覆盖失败时需要可读取的旧归档才能回滚。
+      stage = 'inspect';
+      await this.inspectArchive(targetPath, true);
+      stage = 'cache';
+      await this.ensureLocalArchive(targetPath);
+      stage = 'export';
       await exportBackupToFile(context, scope, targetPath, control);
       await this.inspectArchive(targetPath);
       const uploadedBeforeSync = this.archiveUploaded;
 
+      stage = 'sync';
       const result = await this.runFileSync();
       await this.inspectArchive(targetPath);
 
@@ -429,6 +437,8 @@ export class CloudBackupState {
         this.status = wasEnabled ? 'pending' : 'disabled';
         return 'failed';
       }
+
+      stage = 'save';
 
       this.localEnabled = true;
       this.restoreOfferPending = false;
@@ -462,7 +472,7 @@ export class CloudBackupState {
         return 'canceled';
       }
       const code = (error as BusinessError).code ?? 0;
-      hilog.warn(DOMAIN, TAG, 'cloud backup sync failed %{public}d', code);
+      hilog.warn(DOMAIN, TAG, 'cloud backup sync failed stage=%{public}s code=%{public}d', stage, code);
       this.lastError = code !== 0 ? mapStartExceptionCode(code) : 'io';
       this.status = this.archiveExists && this.localEnabled ? 'pending' : 'disabled';
       return 'failed';
@@ -493,14 +503,19 @@ export class CloudBackupState {
         throw new Error('backup_cloud_empty');
       }
     }
+    await this.ensureLocalArchive(path);
+    return path;
+  }
+
+  private async ensureLocalArchive(path: string): Promise<void> {
     if (this.archiveCloudOnly) {
       await this.downloadCloudFile(path);
-      await this.inspectArchive(path);
-      if (this.archiveCloudOnly) {
+      const info = await fs.stat(path);
+      if (info.size <= 0 || (Number(info.location) & FILE_LOCATION_LOCAL) === 0) {
         throw new Error('backup_cloud_download');
       }
+      this.archiveCloudOnly = false;
     }
-    return path;
   }
 
   /** 优先通过官方 DeepLink 拉起华为云空间应用，失败时回退到系统设置首页（不传无效 uri）。 */
@@ -551,7 +566,7 @@ export class CloudBackupState {
     }
   }
 
-  private async inspectArchive(path: string): Promise<void> {
+  private async inspectArchive(path: string, beforeWrite: boolean = false): Promise<void> {
     try {
       const info = await fs.stat(path);
       if (info.size <= 0) {
@@ -578,7 +593,10 @@ export class CloudBackupState {
       }
       hilog.info(DOMAIN, TAG, 'inspect archive size=%{public}d loc=%{public}d state=%{public}d uploaded=%{public}d',
         info.size, loc, fileState, this.archiveUploaded ? 1 : 0);
-    } catch (_error) {
+    } catch (error) {
+      if (beforeWrite && ((error as BusinessError).code !== ERR_FS_NOENT || this.archiveExists)) {
+        throw error as Error;
+      }
       this.clearArchiveState();
     }
   }
