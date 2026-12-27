@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ark_config::mitm::{check_script_path, check_validated_modules, resolve_module_rules};
+use ark_config::options::StartOptions;
 use ark_ctrl::ApiError;
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
@@ -258,7 +259,7 @@ fn clear_tunnel(tunnel: &Tunnel) {
 /// 全程不修改旧 `MitmHost` 与旧 `Tunnel`，取消或出错时可直接丢弃返回值。
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn prepare_mitm(
-    home: &Path,
+    options: &StartOptions,
     raw: &RawConfig,
     spec: &MitmSpec,
     existing_ca: Option<ActiveCa>,
@@ -270,6 +271,7 @@ pub(crate) async fn prepare_mitm(
     if spec.is_inactive(raw) {
         return Ok(PreparedMitm::Disabled);
     }
+    let home = options.home_dir.as_path();
 
     let default_max_body = spec
         .http_engine
@@ -296,7 +298,9 @@ pub(crate) async fn prepare_mitm(
                 check_script_path(home, &item.source_label).map_err(str::to_owned)?;
             }
         }
-        resolve_module_rules(&mut bundle, |name| target_tunnel.get_proxy(name).is_some());
+        resolve_module_rules(&mut bundle, options, |name| {
+            target_tunnel.get_proxy(name).is_some()
+        });
         Some(bundle)
     } else {
         None
@@ -525,7 +529,7 @@ impl Engine {
             .map_err(|_| (500, "module validation aborted".to_owned()))??;
 
         let prepared = prepare_mitm(
-            &home,
+            &view.options,
             &raw,
             &spec,
             state.mitm.current_ca(),

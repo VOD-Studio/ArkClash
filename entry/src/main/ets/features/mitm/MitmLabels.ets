@@ -256,6 +256,8 @@ export function mitmErrorText(code: string): ResourceStr {
   switch (code) {
     case 'mitm_settings_conflict': return $r('app.string.mitm_err_conflict');
     case 'mitm_settings_invalid': return $r('app.string.mitm_err_invalid');
+    case 'mitm_policy_invalid': return $r('app.string.mitm_policy_invalid');
+    case 'mitm_policy_duplicate': return $r('app.string.mitm_policy_duplicate');
     case 'mitm_invalid_path': return $r('app.string.mitm_err_invalid_path');
     case 'mitm_ca_custom': return $r('app.string.mitm_err_ca_custom');
     case 'mitm_ca_load_failed':

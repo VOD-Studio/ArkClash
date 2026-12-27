@@ -9541,6 +9541,46 @@
       "value": "Arguments (key = value per line)"
     },
     {
+      "name": "mitm_policy_title",
+      "value": "Policy mapping"
+    },
+    {
+      "name": "mitm_policy_scope",
+      "value": "Only for profile “%s”. Remove a mapping to use the module’s original policy name."
+    },
+    {
+      "name": "mitm_policy_inactive",
+      "value": "Managed overrides are off. Saved mappings take effect when you turn them on."
+    },
+    {
+      "name": "mitm_policy_source",
+      "value": "Module policy"
+    },
+    {
+      "name": "mitm_policy_target",
+      "value": "Target policy or node"
+    },
+    {
+      "name": "mitm_policy_group",
+      "value": "Group"
+    },
+    {
+      "name": "mitm_policy_add",
+      "value": "Add mapping"
+    },
+    {
+      "name": "mitm_policy_invalid",
+      "value": "Enter both policy names without commas or line breaks."
+    },
+    {
+      "name": "mitm_policy_duplicate",
+      "value": "Each module policy can only have one target."
+    },
+    {
+      "name": "mitm_policy_saved",
+      "value": "Policy mappings saved"
+    },
+    {
       "name": "mitm_modules_empty_title",
       "value": "No Modules Yet"
     },

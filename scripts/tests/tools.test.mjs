@@ -1448,6 +1448,45 @@ test('满载日志一批只裁去末尾和添加首行，重置中变化的同�
   } finally { h.cleanup(); }
 });
 
+test('模块策略只更新当前配置和模块，忽略未填的建议并拦截重复或非法目标', () => {
+  const h = createToolsHarness({
+    '@kit.ArkTS': { util: { TextEncoder: class { encodeInto(text) { return Buffer.from(text); } } } },
+    '@kit.CoreFileKit': {}, '@kit.CryptoArchitectureKit': {}, '@kit.PerformanceAnalysisKit': {}
+  });
+  try {
+    const { MitmPolicyDraft } = h.load('features/mitm/MitmPolicyDraft.ets');
+    const { cloneMitmSettings, emptyMitmSettings } = h.load('client/MitmSettings.ets');
+    const previous = emptyMitmSettings();
+    delete previous.policyMappings;
+    const settings = cloneMitmSettings(previous);
+    const store = { module: 'store', profile: 'home', source: 'PROXY', target: 'Gone' };
+    settings.policyMappings.push({ ...store, module: 'other' }, { ...store, profile: 'work' }, store);
+    const warnings = ['Gone', 'Video', 'News'].map(directive => ({ reason: 'unknown_rule_policy', directive }));
+    const draft = new MitmPolicyDraft('home', '家', 'store', settings, warnings);
+    assert.deepEqual(Array.from(draft.rows, row => row.source), ['PROXY', 'Video', 'News']);
+    assert.equal(draft.isDirty(), false);
+    draft.rows[0].target = ' 节点选择 ';
+    draft.rows[1].target = 'REJECT';
+    assert.equal(draft.isDirty(), true);
+    const next = cloneMitmSettings(settings);
+    next.policyMappings = draft.updatedMappings(next.policyMappings);
+    assert.deepEqual(JSON.parse(JSON.stringify(cloneMitmSettings(next).policyMappings)), [
+      ...settings.policyMappings.slice(0, 2), { ...store, target: '节点选择' },
+      { ...store, source: 'Video', target: 'REJECT' }
+    ]);
+    assert.equal(settings.policyMappings[2].target, 'Gone');
+    draft.remove(draft.rows[0].id);
+    assert.deepEqual(Array.from(draft.updatedMappings([]), m => m.source), ['Video']);
+    next.policyMappings.push(store);
+    assert.throws(() => cloneMitmSettings(next), /mitm_policy_duplicate/);
+    next.policyMappings.pop();
+    for (const invalid of ['', 'DIRECT,no-resolve', '日本'.repeat(171)]) {
+      next.policyMappings[2].target = invalid;
+      assert.throws(() => cloneMitmSettings(next), /mitm_policy_invalid/);
+    }
+  } finally { h.cleanup(); }
+});
+
 test('日志中文搜索、详情快照和单条复制独立于完整实时导出', async () => {
   let exported = '';
   const h = createToolsHarness({

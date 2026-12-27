@@ -1,7 +1,9 @@
 import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { writeTextAsync } from '../shared/Files';
-import { newId } from '../shared/profiles/Store';
+import { newId, validProfileId } from '../shared/profiles/Store';
+import { validRuleTargetName } from './AddedRules';
 import { ProfileSettingsFile, readProfileSettings, saveProfileSettings } from './ProfileSettingsFile';
 
 export interface MitmHttpEngineSettings {
@@ -83,6 +85,13 @@ export interface MitmManagedModule {
   format?: string;
 }
 
+export interface MitmPolicyMapping {
+  profile: string;
+  module: string;
+  source: string;
+  target: string;
+}
+
 export interface MitmSettings {
   revision: string;
   enabled: boolean;
@@ -99,6 +108,7 @@ export interface MitmSettings {
   mapLocals: MitmManagedMapLocal[];
   scripts: MitmManagedScript[];
   modules: MitmManagedModule[];
+  policyMappings: MitmPolicyMapping[];
 }
 
 export function defaultMitmHttpEngineSettings(): MitmHttpEngineSettings {
@@ -140,7 +150,8 @@ export function emptyMitmSettings(): MitmSettings {
     rewrites: [],
     mapLocals: [],
     scripts: [],
-    modules: []
+    modules: [],
+    policyMappings: []
   };
 }
 
@@ -174,6 +185,27 @@ function cleanRecord(input: Record<string, string> | undefined): Record<string, 
     }
   }
   return out;
+}
+
+function checkedPolicyMappings(input: MitmPolicyMapping[] = []): MitmPolicyMapping[] {
+  if (!Array.isArray(input) || input.length > 256) {
+    throw new Error('mitm_policy_invalid');
+  }
+  if (input.length === 0) { return []; }
+  const seen = new Set<string>();
+  const encoder = new util.TextEncoder();
+  return input.map<MitmPolicyMapping>((m: MitmPolicyMapping): MitmPolicyMapping => {
+    if (!validProfileId(m.profile) || m.module.trim() === '' || /[\x00\r\n]/.test(m.module) ||
+      !validRuleTargetName(m.source) || !validRuleTargetName(m.target) ||
+      encoder.encodeInto(m.module).byteLength > 1024 || encoder.encodeInto(m.source).byteLength > 1024 ||
+      encoder.encodeInto(m.target).byteLength > 1024) {
+      throw new Error('mitm_policy_invalid');
+    }
+    const key = `${m.profile}\x00${m.module}\x00${m.source}`;
+    if (seen.has(key)) { throw new Error('mitm_policy_duplicate'); }
+    seen.add(key);
+    return { profile: m.profile, module: m.module, source: m.source, target: m.target };
+  });
 }
 
 function normalizeMitmSettings(raw: MitmSettings): MitmSettings {
@@ -296,7 +328,8 @@ function normalizeMitmSettings(raw: MitmSettings): MitmSettings {
     rewrites: rewrites,
     mapLocals: mapLocals,
     scripts: scripts,
-    modules: modules
+    modules: modules,
+    policyMappings: checkedPolicyMappings(raw.policyMappings)
   };
 }
 

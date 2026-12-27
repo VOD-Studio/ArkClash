@@ -9521,6 +9521,46 @@
       "value": "模块参数（每行 key = value）"
     },
     {
+      "name": "mitm_policy_title",
+      "value": "策略映射"
+    },
+    {
+      "name": "mitm_policy_scope",
+      "value": "仅对配置「%s」生效。删除映射后，规则恢复使用模块中的策略名。"
+    },
+    {
+      "name": "mitm_policy_inactive",
+      "value": "托管覆写已关闭。映射会保存，开启托管覆写后生效。"
+    },
+    {
+      "name": "mitm_policy_source",
+      "value": "模块策略"
+    },
+    {
+      "name": "mitm_policy_target",
+      "value": "目标策略或节点"
+    },
+    {
+      "name": "mitm_policy_group",
+      "value": "选组"
+    },
+    {
+      "name": "mitm_policy_add",
+      "value": "添加映射"
+    },
+    {
+      "name": "mitm_policy_invalid",
+      "value": "请填全策略名，名称不能包含逗号或换行。"
+    },
+    {
+      "name": "mitm_policy_duplicate",
+      "value": "同一个模块策略只能指定一个目标。"
+    },
+    {
+      "name": "mitm_policy_saved",
+      "value": "已保存策略映射"
+    },
+    {
       "name": "mitm_modules_empty_title",
       "value": "还没有模块"
     },

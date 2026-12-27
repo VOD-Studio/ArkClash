@@ -572,6 +572,145 @@ rules:
 }
 
 #[tokio::test]
+async fn module_policy_mapping_is_scoped_and_rechecked_on_refresh_and_reload() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    fs::create_dir_all(root.join("mitm/modules")).unwrap();
+    let source = "[Rule]\nDOMAIN-SUFFIX,store.test,PROXY\nDOMAIN,api.test,PROXY\n\
+                  DOMAIN-REGEX,^a{1,3}\\.test$,PROXY\nIP-CIDR,192.0.2.0/24,PROXY,no-resolve\n";
+    let file = root.join("mitm/modules/store.sgmodule");
+    fs::write(&file, source).unwrap();
+    fs::write(
+        root.join("mitm/modules/other.sgmodule"),
+        "[Rule]\nDOMAIN,other.test,PROXY\n",
+    )
+    .unwrap();
+    let profile = root.join("profiles/one.yaml");
+    let other = root.join("profiles/two.yaml");
+    let base = "mode: rule\nmodules: [{name: other, path: mitm/modules/other.sgmodule}]\n\
+                rules: ['MATCH,DIRECT']\n";
+    fs::write(
+        &profile,
+        format!("{base}proxy-groups: [{{name: 节点选择, type: select, proxies: [REJECT]}}]\n"),
+    )
+    .unwrap();
+    fs::write(&other, base).unwrap();
+    let options = StartOptions {
+        home_dir: root.into(),
+        controller: "127.0.0.1:0".into(),
+        secret: "internal".into(),
+        profile: "one".into(),
+        config_path: profile,
+        ..Default::default()
+    };
+    let server = Server::start(options, Arc::new(Commands::default()))
+        .await
+        .unwrap();
+    let addr = server.local_addr();
+    let boot = server.engine.view().status.boot_id.clone();
+    let mut settings = json!({
+        "revision": "mapped",
+        "enabled": true,
+        "tlsEnabled": false,
+        "modules": [{"name":"store","path":"mitm/modules/store.sgmodule","enabled":true}],
+        "policyMappings": [
+            {"profile":"one","module":"store","source":"PROXY","target":"节点选择"},
+            {"profile":"one","module":"store","source":"节点选择","target":"DIRECT"},
+            {"profile":"two","module":"store","source":"PROXY","target":"REJECT"}
+        ]
+    });
+    http_json(
+        addr,
+        "POST /arkclash/mitm/settings",
+        "internal",
+        json!({"bootId":boot,"expectedRevision":"default","settings":settings}),
+        204,
+    )
+    .await;
+    let loaded = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+    assert_eq!(loaded["modules"][0]["warnings"][0]["directive"], "PROXY");
+    assert_eq!(loaded["modules"][1]["warnings"], json!([]));
+    let rules = server.engine.view().tunnel.rules_info();
+    assert_eq!(rules.len(), 5);
+    assert!(rules[..4].iter().all(|r| r.proxy == "节点选择"));
+    assert_eq!(rules[2].payload, r"^a{1,3}\.test$");
+    assert_eq!(rules[4].proxy, "DIRECT");
+    #[cfg(target_os = "linux")]
+    {
+        let matched = server
+            .engine
+            .view()
+            .tunnel
+            .dry_run_match(Metadata {
+                network: Network::Tcp,
+                inbound_type: InboundType::Tun,
+                host: "www.store.test".into(),
+                dst_port: 443,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(matched.adapter, "节点选择");
+        assert!(matched.blocked);
+    }
+    assert!(!root.join("mitm-ca.crt").exists());
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+
+    settings["revision"] = json!("bad");
+    settings["policyMappings"][0]["target"] = json!("DIRECT,no-resolve");
+    http_json(
+        addr,
+        "POST /arkclash/mitm/settings",
+        "internal",
+        json!({"bootId":boot,"expectedRevision":"mapped","settings":settings}),
+        400,
+    )
+    .await;
+    let refreshed = http_json(
+        addr,
+        "PUT /mitm/modules/store",
+        "internal",
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(refreshed["warnings"], json!([]));
+    assert_eq!(
+        server.engine.view().tunnel.rules_info()[0].proxy,
+        "节点选择"
+    );
+
+    http_json(
+        addr,
+        "POST /arkclash/reload",
+        "internal",
+        json!({"path":other,"profile":"two"}),
+        204,
+    )
+    .await;
+    assert_eq!(server.engine.view().tunnel.rules_info()[0].proxy, "REJECT");
+    settings["revision"] = json!("missing");
+    settings["policyMappings"][0]["target"] = json!("节点选择");
+    settings["policyMappings"][2]["target"] = json!("Gone");
+    http_json(
+        addr,
+        "POST /arkclash/mitm/settings",
+        "internal",
+        json!({"bootId":boot,"expectedRevision":"mapped","settings":settings}),
+        204,
+    )
+    .await;
+    let loaded = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+    assert_eq!(loaded["modules"][1]["warnings"][0]["directive"], "Gone");
+    assert_eq!(
+        server.engine.view().tunnel.rules_info()[0].rule_type,
+        "Match"
+    );
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn managed_mitm_settings_hot_apply_and_ca_regeneration() {
     timeout(Duration::from_secs(12), async {
         let home = tempfile::tempdir().unwrap();

@@ -1,12 +1,15 @@
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Connection, connection } from '../../client/Connection';
+import { getMainGroup, getRunningProfile } from '../../client/Controller';
+import { findProfile, readListAsync } from '../../shared/profiles/Store';
+import { readSummary, SummaryGroup } from '../../shared/profiles/Summary';
 import { documentFileName, pickDocumentFile } from '../../client/DocumentPicker';
 import {
   fetchMitmModules, MitmModuleSummary, MitmModuleWarning, mitmSummary, refreshMitmModule, toggleMitmModule
 } from '../../client/Mitm';
 import {
-  cloneMitmSettings, emptyMitmSettings, importMitmSandboxAsset, MitmManagedModule, MitmSettings,
+  cloneMitmSettings, emptyMitmSettings, importMitmSandboxAsset, MitmManagedModule, MitmPolicyMapping, MitmSettings,
   readImportedDocumentText, readMitmSettings, saveMitmSettings
 } from '../../client/MitmSettings';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
@@ -31,6 +34,8 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 import { CARD_RADIUS, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { mitmErrorText, mitmModuleFormatShort } from './MitmLabels';
+import { MitmPolicyDraft } from './MitmPolicyDraft';
+import { MitmPolicySheet } from './MitmPolicySheet';
 
 function moduleWarningText(warning: MitmModuleWarning): ResourceStr {
   switch (warning.reason) {
@@ -80,6 +85,7 @@ struct MitmModuleCard {
   @Event onCopy: (text: string) => void = (_text: string): void => {};
   @Event onRefresh: () => void = (): void => {};
   @Event onEdit: () => void = (): void => {};
+  @Event onPolicies: () => void = (): void => {};
   @Event onDelete: () => void = (): void => {};
 
   @Builder
@@ -244,6 +250,16 @@ struct MitmModuleCard {
               .borderRadius(10)
               .backgroundColor($r('app.color.warning_soft'))
             }
+
+            Button($r('app.string.mitm_policy_title'), { buttonStyle: ButtonStyleMode.NORMAL })
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(14)
+              .fontColor(this.appStyle.palette.brand)
+              .backgroundColor(this.appStyle.palette.brandSoft)
+              .width('100%')
+              .height(40)
+              .enabled(!this.anyBusy)
+              .onClick((): void => this.onPolicies())
 
             Row({ space: 8 }) {
               if (this.item.isRemote && this.coreReady) {
@@ -534,6 +550,8 @@ export struct MitmModulesPage {
   @Local private importedLocalPath: string = '';
   @Local private importedLocalName: string = '';
   @Local private editorIssue: ResourceStr = '';
+  @Local private policyDraft?: MitmPolicyDraft = undefined;
+  @Local private policyShown: boolean = false;
   @Local private actionTarget: MitmModuleViewItem | undefined = undefined;
   @Local private actionShown: boolean = false;
   // 按模块名持久复用同一份 @ObservedV2 对象，ForEach 保留卡片实例，@Trace 字段原位更新。
@@ -769,6 +787,11 @@ export struct MitmModulesPage {
       const idx = draft.modules.findIndex((m: MitmManagedModule): boolean =>
         m.name === (oldName !== '' ? oldName : mod.name));
       if (idx >= 0) {
+        if (oldName !== '' && oldName !== mod.name) {
+          for (const mapping of draft.policyMappings) {
+            if (mapping.module === oldName) { mapping.module = mod.name; }
+          }
+        }
         draft.modules[idx] = mod;
       } else {
         draft.modules.push(mod);
@@ -792,6 +815,7 @@ export struct MitmModulesPage {
     try {
       const draft = cloneMitmSettings(this.settings);
       draft.modules = draft.modules.filter((m: MitmManagedModule): boolean => m.name !== name);
+      draft.policyMappings = draft.policyMappings.filter((m: MitmPolicyMapping): boolean => m.module !== name);
       const saved = await saveMitmSettings(this.context(), this.settings.revision, draft);
       this.settings = saved;
       this.syncItems();
@@ -802,6 +826,65 @@ export struct MitmModulesPage {
     } finally {
       this.saving = false;
     }
+  }
+
+  private async openPolicies(item: MitmModuleViewItem): Promise<void> {
+    if (this.busyName !== '' || this.saving || this.policyShown) { return; }
+    const filesDir = this.context().filesDir;
+    const gen = this.generation;
+    const online = this.conn.coreReady;
+    this.busyName = item.name;
+    try {
+      const list = await readListAsync(filesDir);
+      const profile = online ? await getRunningProfile(filesDir) : list.current;
+      if (gen !== this.generation || !this.shown || !this.foreground) { return; }
+      const record = findProfile(list, profile);
+      if (record === undefined) {
+        this.toast($r('app.string.home_no_profile'));
+        return;
+      }
+      const draft = new MitmPolicyDraft(profile, record.name, item.name, this.settings, item.warnings);
+      this.policyDraft = draft;
+      this.editorIssue = '';
+      this.policyShown = true;
+      // 组名仅作快捷选项；内核未运行时也能按名称保存，加载时再核对实际出口。
+      const names = online ? (await getMainGroup(filesDir))?.groups :
+        (await readSummary(filesDir, profile))?.groups.map((group: SummaryGroup): string => group.name);
+      if (gen === this.generation && names !== undefined) {
+        draft.groups = names;
+      }
+    } catch (_error) {
+      if (!this.policyShown) { this.toast($r('app.string.mitm_err_unavailable')); }
+    } finally {
+      this.busyName = '';
+    }
+  }
+
+  private async savePolicies(draft: MitmPolicyDraft): Promise<void> {
+    if (this.saving) { return; }
+    this.saving = true;
+    this.editorIssue = '';
+    try {
+      const next = cloneMitmSettings(this.settings);
+      next.policyMappings = draft.updatedMappings(next.policyMappings);
+      this.settings = await saveMitmSettings(this.context(), draft.revision, next);
+      this.policyShown = false;
+      this.toast($r('app.string.mitm_policy_saved'));
+      await this.refresh();
+    } catch (error) {
+      this.editorIssue = mitmErrorText((error as Error).message);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  private canDismissPolicies(): boolean {
+    if (this.saving) { return false; }
+    if (this.policyDraft !== undefined && this.policyDraft.isDirty()) {
+      this.policyDraft.confirmDiscard = true;
+      return false;
+    }
+    return true;
   }
 
   private toggleExpand(name: string): void {
@@ -911,6 +994,21 @@ export struct MitmModulesPage {
       onSave: (mod: MitmManagedModule, oldName: string): void => { this.saveManagedModule(mod, oldName); },
       onClose: (): void => { this.editorShown = false; }
     })
+  }
+
+  @Builder
+  PolicySheetBuilder() {
+    if (this.policyDraft !== undefined) {
+      MitmPolicySheet({
+        draft: this.policyDraft,
+        saving: this.saving,
+        issue: this.editorIssue,
+        reduceMotion: this.reduceMotion,
+        onSave: (draft: MitmPolicyDraft): void => { this.savePolicies(draft); },
+        onClose: (): void => { if (this.canDismissPolicies()) { this.policyShown = false; } },
+        onDiscard: (): void => { this.policyShown = false; }
+      })
+    }
   }
 
   @Builder
@@ -1040,6 +1138,7 @@ export struct MitmModulesPage {
                   onToggle: (val: boolean): void => { this.toggleModule(item, val); },
                   onCopy: (text: string): void => { this.copyText(text); },
                   onRefresh: (): void => { this.refreshOne(item); },
+                  onPolicies: (): void => { this.openPolicies(item); },
                   onEdit: (): void => {
                     this.editingModule = item.managedDef;
                     this.importedLocalPath = '';
@@ -1070,6 +1169,17 @@ export struct MitmModulesPage {
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           systemMaterial: this.appStyle.sheetMaterial(),
           onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
+        }, true))
+
+        Column().bindSheet($$this.policyShown, this.PolicySheetBuilder, adaptiveSheet({
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          height: SheetSize.LARGE,
+          dragBar: false,
+          showClose: false,
+          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+          systemMaterial: this.appStyle.sheetMaterial(),
+          onWillDismiss: (action: DismissSheetAction): void => { if (this.canDismissPolicies()) { action.dismiss(); } },
+          onDisappear: (): void => { this.policyDraft = undefined; }
         }, true))
 
         Column().bindSheet($$this.actionShown, this.ActionSheetBuilder, adaptiveSheet({

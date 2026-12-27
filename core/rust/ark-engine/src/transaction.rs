@@ -215,7 +215,7 @@ impl Engine {
                 // 远端模块/脚本抓取借用旧 Tunnel 通道，但运行期拨号绑定到新 Tunnel；
                 // 失败发生在暂停和换端口之前，不会破坏旧运行态。
                 let prepared = prepare_mitm(
-                    &candidate_view.options.home_dir,
+                    &candidate_view.options,
                     &candidate_view.raw,
                     &mitm_spec,
                     state.mitm.current_ca(),

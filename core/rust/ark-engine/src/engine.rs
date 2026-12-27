@@ -335,7 +335,7 @@ impl Engine {
             .await;
         view.tunnel.initialize_providers().await;
         let prepared_mitm = match crate::mitm::prepare_mitm(
-            &view.options.home_dir,
+            &view.options,
             &view.raw,
             &mitm_spec,
             state.mitm.current_ca(),

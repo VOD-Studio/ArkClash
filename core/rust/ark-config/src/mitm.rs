@@ -194,6 +194,15 @@ pub struct MitmManagedModule {
     pub format: Option<String>,
 }
 
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MitmPolicyMapping {
+    pub profile: String,
+    pub module: String,
+    pub source: String,
+    pub target: String,
+}
+
 /// UI 托管的 MITM 覆写设置，持久化在 `mitm-settings.json`。
 /// `enabled = false` 时不修改配置文档，完全保留配置 YAML 自身声明。
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -220,6 +229,8 @@ pub struct MitmSettings {
     pub scripts: Vec<MitmManagedScript>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<MitmManagedModule>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub policy_mappings: Vec<MitmPolicyMapping>,
 }
 
 impl Default for MitmSettings {
@@ -246,6 +257,7 @@ impl MitmSettings {
             map_locals: Vec::new(),
             scripts: Vec::new(),
             modules: Vec::new(),
+            policy_mappings: Vec::new(),
         }
     }
 
@@ -278,8 +290,20 @@ impl MitmSettings {
             || self.map_locals.len() > MAX_LIST_ITEMS
             || self.scripts.len() > MAX_LIST_ITEMS
             || self.modules.len() > MAX_LIST_ITEMS
+            || self.policy_mappings.len() > MAX_LIST_ITEMS
         {
             return Err(INVALID);
+        }
+        let mut policies = HashSet::new();
+        for m in &self.policy_mappings {
+            if !crate::options::valid_profile_id(&m.profile)
+                || !valid_token(&m.module, 1024)
+                || !crate::rules::valid_target(&m.source)
+                || !crate::rules::valid_target(&m.target)
+                || !policies.insert((&m.profile, &m.module, &m.source))
+            {
+                return Err(INVALID);
+            }
         }
         let mut seen_ids = HashSet::new();
         for rule in &self.rewrites {
@@ -676,18 +700,35 @@ pub fn apply(
 
 /// Mahoro 按模块顺序拼接路由规则，摘要中的数量是各模块的原始分界。
 /// 在候选隧道上检查出口，不把无法使用的规则计入已装载数量。
-pub fn resolve_module_rules(bundle: &mut ResolvedMitmBundle, available: impl Fn(&str) -> bool) {
+pub fn resolve_module_rules(
+    bundle: &mut ResolvedMitmBundle,
+    options: &crate::options::StartOptions,
+    available: impl Fn(&str) -> bool,
+) {
     if bundle.rules.is_empty() {
         return;
     }
+    let mappings: BTreeMap<_, _> = options
+        .mitm
+        .policy_mappings
+        .iter()
+        .filter(|m| options.mitm.enabled && m.profile == options.profile)
+        .map(|m| ((m.module.as_str(), m.source.as_str()), m.target.as_str()))
+        .collect();
     let mut lines = bundle.rules.iter_mut();
     for mut module in bundle.module_registry.summaries() {
         let count = module.rules;
         let mut missing = HashSet::new();
         for line in lines.by_ref().take(count) {
-            let target = ark_ruleset::rule_target_range(line);
-            let policy = target.map_or("", |range| &line[range]);
+            let range = ark_ruleset::rule_target_range(line);
+            let source = range.as_ref().map_or("", |r| &line[r.clone()]);
+            // 只替换一次，不递归解析映射，也不把未知策略解释为 MATCH。
+            let mapped = mappings.get(&(module.name.as_str(), source)).copied();
+            let policy = mapped.unwrap_or(source);
             if !policy.is_empty() && available(policy) {
+                if let (Some(range), Some(mapped)) = (range, mapped) {
+                    line.replace_range(range, mapped);
+                }
                 continue;
             }
             // 同一策略可能被成千上万条规则引用；也要限制不可信模块产生的不同告警数。
