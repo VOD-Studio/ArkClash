@@ -9585,6 +9585,18 @@
       "value": "%d warnings"
     },
     {
+      "name": "mitm_module_unknown_policy",
+      "value": "Policy “%s” is missing from this profile. Rules that use it were skipped."
+    },
+    {
+      "name": "mitm_module_missing_policy",
+      "value": "Rules without a policy were skipped."
+    },
+    {
+      "name": "mitm_module_more_unknown_policies",
+      "value": "Rules for additional missing policies were also skipped."
+    },
+    {
       "name": "mitm_rewrites_title",
       "value": "Rewrites & Map Local"
     },

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path};
 
 use mahoro_core::config::{ValidatedModule, ValidatedModuleSource};
+use mahoro_core::script::{ModuleWarning, ResolvedMitmBundle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -671,6 +672,50 @@ pub fn apply(
     }
 
     Ok(())
+}
+
+/// Mahoro 按模块顺序拼接路由规则，摘要中的数量是各模块的原始分界。
+/// 在候选隧道上检查出口，不把无法使用的规则计入已装载数量。
+pub fn resolve_module_rules(bundle: &mut ResolvedMitmBundle, available: impl Fn(&str) -> bool) {
+    if bundle.rules.is_empty() {
+        return;
+    }
+    let mut lines = bundle.rules.iter_mut();
+    for mut module in bundle.module_registry.summaries() {
+        let count = module.rules;
+        let mut missing = HashSet::new();
+        for line in lines.by_ref().take(count) {
+            let target = ark_ruleset::rule_target_range(line);
+            let policy = target.map_or("", |range| &line[range]);
+            if !policy.is_empty() && available(policy) {
+                continue;
+            }
+            // 同一策略可能被成千上万条规则引用；也要限制不可信模块产生的不同告警数。
+            const LIMIT: usize = 32;
+            if missing.len() <= LIMIT && !missing.contains(policy) {
+                missing.insert(policy.to_owned());
+                let (reason, directive) = if missing.len() > LIMIT {
+                    ("more_unknown_rule_policies", "")
+                } else if policy.is_empty() {
+                    ("missing_rule_policy", "")
+                } else {
+                    ("unknown_rule_policy", policy)
+                };
+                module.warnings.push(ModuleWarning {
+                    module: module.name.clone(),
+                    line: 0,
+                    directive: directive.into(),
+                    reason: reason.into(),
+                });
+            }
+            module.rules -= 1;
+            line.clear();
+        }
+        if module.rules != count {
+            bundle.module_registry.replace_entry(module);
+        }
+    }
+    bundle.rules.retain(|line| !line.is_empty());
 }
 
 fn is_inline_pem(value: &str) -> bool {

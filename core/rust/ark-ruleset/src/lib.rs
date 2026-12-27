@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use mahoro_rules::cidr::IpPrefix;
 use mahoro_rules::mrs::{RuleBehavior, RuleFormat};
 use mahoro_rules::provider::ProviderRules;
-use mahoro_rules::rule::parser::{parse_rule_payload, parse_rule_with_subrules};
+use mahoro_rules::rule::parser::{RuleFields, parse_rule_payload, parse_rule_with_subrules};
 use mahoro_rules::trie::valid_and_split_domain;
 use regex::{Regex, bytes::Regex as BytesRegex};
 
@@ -228,6 +228,17 @@ impl Compiled {
         self.count += 1;
         Ok(())
     }
+}
+
+/// 返回原行中的出口字段范围。逻辑和正则载荷可含逗号，普通规则的出口后还可能有参数。
+pub fn rule_target_range(line: &str) -> Option<std::ops::Range<usize>> {
+    let target = RuleFields::parse(line, true).target();
+    if target.is_empty() {
+        return None;
+    }
+    // 非空 target 一定借用原行。工作区最低 Rust 版本尚无 str::substr_range。
+    let start = target.as_ptr().addr() - line.as_ptr().addr();
+    Some(start..start + target.len())
 }
 
 /// 输入为附加规则拼好出口和参数的完整行；规则集存在性和可移植性由配置层检查。

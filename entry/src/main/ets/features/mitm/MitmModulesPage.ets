@@ -32,6 +32,15 @@ import { CARD_RADIUS, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { mitmErrorText, mitmModuleFormatShort } from './MitmLabels';
 
+function moduleWarningText(warning: MitmModuleWarning): ResourceStr {
+  switch (warning.reason) {
+    case 'unknown_rule_policy': return $r('app.string.mitm_module_unknown_policy', warning.directive);
+    case 'missing_rule_policy': return $r('app.string.mitm_module_missing_policy');
+    case 'more_unknown_rule_policies': return $r('app.string.mitm_module_more_unknown_policies');
+    default: return warning.line > 0 ? `L${warning.line}: ${warning.reason}` : warning.reason;
+  }
+}
+
 /** 按模块名复用的视图模型：运行时元数据、开关与告警变化时原地刷新卡片，不打断展开状态。 */
 @ObservedV2
 class MitmModuleViewItem {
@@ -218,7 +227,7 @@ struct MitmModuleCard {
                     Row({ space: 6 }) {
                       SymbolIcon({ symbol: $r('sys.symbol.exclamationmark_triangle'), iconSize: 14,
                         iconColor: $r('app.color.warning') })
-                      Text(ri.item.section ? `[${ri.item.section}] ${ri.item.message}` : ri.item.message)
+                      Text(moduleWarningText(ri.item))
                         .fontFamily(this.appStyle.fontFamily)
                         .fontSize(12)
                         .lineHeight(17)
@@ -228,7 +237,7 @@ struct MitmModuleCard {
                     .width('100%')
                     .alignItems(VerticalAlign.Top)
                   })
-                  .key((w: MitmModuleWarning, idx: number): string => `${idx}:${w.message}`)
+                  .key((w: MitmModuleWarning, idx: number): string => `${idx}:${w.line}:${w.reason}:${w.directive}`)
               }
               .width('100%')
               .padding(10)
@@ -553,7 +562,7 @@ export struct MitmModulesPage {
   private sameWarnings(a: MitmModuleWarning[], b: MitmModuleWarning[]): boolean {
     if (a.length !== b.length) { return false; }
     for (let i = 0; i < a.length; i++) {
-      if (a[i].section !== b[i].section || a[i].message !== b[i].message) {
+      if (a[i].line !== b[i].line || a[i].reason !== b[i].reason || a[i].directive !== b[i].directive) {
         return false;
       }
     }

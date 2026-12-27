@@ -388,6 +388,70 @@ rules:
 }
 
 #[tokio::test]
+async fn missing_module_policy_warns_once_and_recovers_with_the_profile() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    fs::create_dir_all(root.join("mitm/modules")).unwrap();
+    fs::write(
+        root.join("mitm/modules/store.sgmodule"),
+        "[Rule]\nDOMAIN-SUFFIX,store.test,PROXY\nDOMAIN,api.test,PROXY\nDOMAIN,blocked.test,REJECT\n[Unsupported]\n",
+    )
+    .unwrap();
+    let profile = root.join("profiles/store.yaml");
+    let base =
+        "modules: [{name: store, path: mitm/modules/store.sgmodule}]\nrules: ['MATCH,DIRECT']\n";
+    fs::write(&profile, base).unwrap();
+    let options = StartOptions {
+        home_dir: root.into(),
+        controller: "127.0.0.1:0".into(),
+        secret: "internal".into(),
+        profile: "store".into(),
+        config_path: profile.clone(),
+        ..Default::default()
+    };
+    let server = Server::start(options, Arc::new(Commands::default()))
+        .await
+        .unwrap();
+    let addr = server.local_addr();
+    let result = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+    let module = &result["modules"][0];
+    assert_eq!(module["rules"], 1);
+    let warnings = module["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings[0]["line"], 5);
+    assert_eq!(warnings[1]["reason"], "unknown_rule_policy");
+    assert_eq!(warnings[1]["directive"], "PROXY");
+    let rules = server.engine.view().tunnel.rules_info();
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].payload, "blocked.test");
+    assert_eq!(rules[1].rule_type, "Match");
+
+    fs::write(
+        &profile,
+        format!("{base}proxy-groups: [{{name: PROXY, type: select, proxies: [DIRECT]}}]\n"),
+    )
+    .unwrap();
+    http_json(
+        addr,
+        "POST /arkclash/reload",
+        "internal",
+        json!({"path": profile, "profile": "store"}),
+        204,
+    )
+    .await;
+    let result = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+    let module = &result["modules"][0];
+    assert_eq!(module["rules"], 3);
+    assert_eq!(module["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        server.engine.view().tunnel.rules_info()[0].payload,
+        "store.test"
+    );
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn mitm_module_toggle_rebuilds_runtime_through_engine_controller() {
     timeout(Duration::from_secs(10), async {
         let home = tempfile::tempdir().unwrap();

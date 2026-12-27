@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ark_config::mitm::{check_script_path, check_validated_modules};
+use ark_config::mitm::{check_script_path, check_validated_modules, resolve_module_rules};
 use ark_ctrl::ApiError;
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
@@ -277,8 +277,8 @@ pub(crate) async fn prepare_mitm(
         .map_or(raw.http_engine.max_body_size, |he| he.max_body_size)
         .max(1);
 
-    let resolved_bundle = if !spec.modules.is_empty() || !spec.scripts.is_empty() {
-        let bundle = tokio::select! {
+    let mut resolved_bundle = if !spec.modules.is_empty() || !spec.scripts.is_empty() {
+        let mut bundle = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err("mitm_canceled".into()),
             result = resolve_modules_and_scripts(
@@ -296,6 +296,7 @@ pub(crate) async fn prepare_mitm(
                 check_script_path(home, &item.source_label).map_err(str::to_owned)?;
             }
         }
+        resolve_module_rules(&mut bundle, |name| target_tunnel.get_proxy(name).is_some());
         Some(bundle)
     } else {
         None
@@ -343,17 +344,8 @@ pub(crate) async fn prepare_mitm(
     };
 
     let scripts = resolved_bundle
-        .as_ref()
-        .map_or_else(Vec::new, |b| b.scripts.clone());
-    let module_registry = resolved_bundle
-        .as_ref()
-        .map(|b| Arc::clone(&b.module_registry));
-    let module_rules = resolved_bundle
-        .as_ref()
-        .map_or_else(Vec::new, |b| b.rules.clone());
-    let module_hosts = resolved_bundle
-        .as_ref()
-        .map_or_else(BTreeMap::new, |b| b.hosts.clone());
+        .as_mut()
+        .map_or_else(Vec::new, |b| std::mem::take(&mut b.scripts));
 
     let script_manager = if scripts.is_empty() {
         None
@@ -473,6 +465,10 @@ pub(crate) async fn prepare_mitm(
         None
     };
 
+    let (module_registry, module_rules, module_hosts) = match resolved_bundle {
+        Some(bundle) => (Some(bundle.module_registry), bundle.rules, bundle.hosts),
+        None => (None, Vec::new(), BTreeMap::new()),
+    };
     Ok(PreparedMitm::Active(Box::new(PreparedActive {
         active_ca,
         ca_generated,

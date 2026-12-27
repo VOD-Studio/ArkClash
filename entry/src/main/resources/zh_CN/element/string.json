@@ -9565,6 +9565,18 @@
       "value": "%d 条警告"
     },
     {
+      "name": "mitm_module_unknown_policy",
+      "value": "当前配置没有策略「%s」，已跳过引用它的规则。"
+    },
+    {
+      "name": "mitm_module_missing_policy",
+      "value": "已跳过未指定策略的规则。"
+    },
+    {
+      "name": "mitm_module_more_unknown_policies",
+      "value": "还有其他策略不存在，相关规则也已跳过。"
+    },
+    {
       "name": "mitm_rewrites_title",
       "value": "重写与本地映射"
     },

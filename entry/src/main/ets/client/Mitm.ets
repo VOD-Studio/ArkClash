@@ -40,9 +40,10 @@ export interface MitmRuleSummary {
 }
 
 export interface MitmModuleWarning {
-  section?: string;
-  line?: number;
-  message: string;
+  module: string;
+  line: number;
+  directive: string;
+  reason: string;
 }
 
 export interface MitmModuleSummary {
