@@ -4,6 +4,7 @@ import { getRuntimeStatus, prefetchProfile, reloadProfile, RuntimeStatus } from 
 import { connection } from '../../client/Connection';
 import { decodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { addViaVpn, notifyListChanged, ProfileEvent, ProfileEvents, updateViaVpn } from '../../client/ProfileCommands';
+import { cancelAllProxyDelays } from '../../client/Proxies';
 import { DirectDownloader, hostOf, validSubscriptionUrl } from '../../shared/profiles/Download';
 import { EventValue, logEvent } from '../../shared/EventLog';
 import { errorString, ProfileError } from '../../shared/profiles/Errors';
@@ -335,6 +336,8 @@ export class ProfileStore {
       if (this.find(id) === undefined) { return 'not_found'; }
       this.pending = id;
       ownsPending = true;
+      // 切换配置前立即取消在途节点测速，释放本机 HTTP 调度线程，避免状态校验被拥堵超时误判。
+      cancelAllProxyDelays();
       await this.recheckRoute();
       const generation = this.routeGeneration;
       this.applyError = '';

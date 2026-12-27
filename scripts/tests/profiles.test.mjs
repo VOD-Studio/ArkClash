@@ -599,6 +599,7 @@ async function actualProfileConsumer(filesDir,
       if (name === 'yaml') { return require(path.resolve(scriptDir, '../../entry/oh_modules/yaml/dist/index.js')); }
       const target = path.resolve(path.dirname(absolute), `${name}.ets`);
       if (target === path.join(etsDir, 'client/Connection.ets')) { return { connection: connectionInput }; }
+      if (target === path.join(etsDir, 'client/Proxies.ets')) { return { cancelAllProxyDelays: () => {} }; }
       if (target === path.join(etsDir, 'shared/Runtime.ets')) {
         return { CONTROLLER_ADDRESS: '127.0.0.1:19090', readRuntime: async () => ({ secret: 'profile.fixture.token' }) };
       }

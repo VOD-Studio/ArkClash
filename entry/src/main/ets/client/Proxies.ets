@@ -622,7 +622,19 @@ class ProxyDelayScheduler {
         owned.push(batch);
       }
     });
-    for (const batch of owned) {
+    this.cancelBatches(owned);
+  }
+
+  cancelAll(): void {
+    const all: ProxyDelayBatch[] = [];
+    this.batches.forEach((batch: ProxyDelayBatch): void => {
+      all.push(batch);
+    });
+    this.cancelBatches(all);
+  }
+
+  private cancelBatches(targetBatches: ProxyDelayBatch[]): void {
+    for (const batch of targetBatches) {
       batch.cancelled = true;
       for (const key of batch.pending) {
         const job = this.jobs.get(key);
@@ -721,4 +733,8 @@ export function testProxyDelays(filesDir: string, owner: string, targets: ProxyD
 
 export function cancelProxyDelayOwner(owner: string): void {
   proxyDelayScheduler.cancelOwner(owner);
+}
+
+export function cancelAllProxyDelays(): void {
+  proxyDelayScheduler.cancelAll();
 }
