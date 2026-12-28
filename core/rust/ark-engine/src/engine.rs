@@ -1,7 +1,7 @@
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use ark_backup_core::store;
@@ -21,8 +21,9 @@ use mahoro_inbound::{CurrentTunnel, embed::Listeners};
 use tokio::{
     sync::Mutex,
     task::{JoinHandle, spawn_blocking},
+    time::{self, MissedTickBehavior},
 };
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::{
     CaptureMemoryStats, EngineMemoryModules, GeoMemoryStats, Status, View,
@@ -59,9 +60,29 @@ pub(crate) struct Resources {
     pub(crate) tun_pool: Arc<ArcSwapOption<BufferPool>>,
     pub(crate) listeners: Option<Listeners>,
     pub(crate) panel: Option<Panel>,
+    pub(crate) traffic: Option<AbortOnDropHandle<()>>,
     pub(crate) routes: Option<JoinHandle<()>>,
     pub(crate) mitm: MitmHost,
     pub(crate) failure: Option<String>,
+}
+
+// 热重载复用同一个统计管理器。tick 会清空当前秒的计数，不能让每个 /traffic 订阅各自调用。
+fn sample_traffic(
+    stats: Arc<ConnectionManager>,
+    shutdown: CancellationToken,
+) -> AbortOnDropHandle<()> {
+    let second = Duration::from_secs(1);
+    let mut ticks = time::interval_at(time::Instant::now() + second, second);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    AbortOnDropHandle::new(tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => break,
+                _ = ticks.tick() => { stats.tick(); }
+            }
+        }
+    }))
 }
 
 impl Engine {
@@ -298,6 +319,7 @@ impl Engine {
         .await
         .map_err(|_| "usage_io")?;
         let diagnostics = ark_diagnostics::Hub::with_observer(usage.observer());
+        let traffic = sample_traffic(view.tunnel.stats().clone(), shutdown.clone());
         let latest = Arc::new(ArcSwap::from_pointee(view));
         let tun_pool = Arc::new(ArcSwapOption::empty());
         let this = Arc::new(Self {
@@ -320,6 +342,7 @@ impl Engine {
                 tun_pool,
                 listeners: None,
                 panel: None,
+                traffic: Some(traffic),
                 routes: None,
                 mitm: MitmHost::default(),
                 failure: None,

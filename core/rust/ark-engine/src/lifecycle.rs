@@ -265,6 +265,7 @@ impl Engine {
         }
         state.close_listeners().await;
         state.close_tun(&view).await;
+        let traffic = state.traffic.take();
         let routes = state.routes.take();
         view.tunnel.stats().close_all();
         view.tunnel.stop_provider_updates();
@@ -285,6 +286,9 @@ impl Engine {
             self.events.shutdown(),
             flush,
             async {
+                if let Some(task) = traffic {
+                    let _ = task.await;
+                }
                 if let Some(task) = routes {
                     let _ = task.await;
                 }

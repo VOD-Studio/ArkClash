@@ -3,6 +3,7 @@ use std::{fs, net::IpAddr, path::Path, sync::Arc};
 use ark_config::{
     Authentication, CoreOverrides, GeneralSettings, Ports, SettingsRequest,
     dns::{self, DnsSettings},
+    mitm::MitmSettings,
     options::StartOptions,
     rulesets::{RuleSetCatalog, RuleSetRequest},
     scripts::ScriptApplyRequest,
@@ -256,6 +257,47 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
     assert!(engine.usage.snapshot().is_ok());
 
     engine.stop().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn traffic_rates_survive_mitm_reload_without_usage_history() {
+    let home = tempdir().unwrap();
+    let engine = start(home.path()).await;
+    engine.usage.set_enabled(false).await.unwrap();
+    // 虚拟时钟越过整秒边界，避免断言和采样任务在同一时刻唤醒。
+    let window = std::time::Duration::from_millis(1050);
+    let stats = engine.view().tunnel.stats().clone();
+
+    for (previous, revision, enabled) in [("default", "on", true), ("on", "off", false)] {
+        let settings = MitmSettings {
+            revision: revision.into(),
+            enabled,
+            hostname: vec!["managed.test".into()],
+            ..Default::default()
+        };
+        engine
+            .update_mitm_settings(request(&engine, previous, settings))
+            .await
+            .unwrap();
+        let view = engine.view();
+        let current = view.tunnel.stats();
+        let down = if enabled { 4096 } else { 8192 };
+        current.push_uploaded(1024);
+        current.push_downloaded(down);
+        tokio::time::sleep(window).await;
+        let rate = current.now();
+        assert_eq!((rate.up, rate.down), (1024, down));
+    }
+
+    tokio::time::sleep(window).await;
+    let idle = stats.now();
+    assert_eq!((idle.up, idle.down), (0, 0));
+    assert_eq!(stats.total(), (2048, 12288));
+
+    engine.stop().await.unwrap();
+    stats.push_downloaded(512);
+    tokio::time::sleep(window).await;
+    assert_eq!(stats.now().down, 0);
 }
 
 fn rules(value: Value) -> AddedRulesUpdate {
