@@ -138,7 +138,7 @@ export function createToolsHarness(extraKits = {}) {
     const absolute = path.resolve(etsDir, relative);
     if (modules.has(absolute)) return modules.get(absolute).exports;
     const source = fs.readFileSync(absolute, 'utf8')
-      .replace(/^\s*@ObservedV2\s*$/gm, '').replace(/@Trace\s+/g, '');
+      .replace(/^\s*@(ObservedV2|Computed)\s*$/gm, '').replace(/@Trace\s+/g, '');
     const compiled = ts.transpileModule(source, {
       fileName: absolute.replace(/\.ets$/, '.ts'),
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
@@ -1445,6 +1445,60 @@ test('满载日志一批只裁去末尾和添加首行，重置中变化的同�
     source.replace([{ key: 'g' }, f, changed, d], undefined, true);
     assert.strictEqual(source.getData(2), changed);
     assert.ok(notices.some(({ operations }) => operations.some(op => op.type === 'change' && op.index === 2)));
+  } finally { h.cleanup(); }
+});
+
+test('模块策略只推荐唯一的大小写匹配组，点选后才提交该行', () => {
+  const h = createToolsHarness();
+  try {
+    const { MitmPolicyDraft } = h.load('features/mitm/MitmPolicyDraft.ets');
+    const settings = { enabled: true, revision: 'r1', policyMappings: [] };
+    const warnings = ['PROXY', 'Video', 'News', 'Music', 'Work'].map(directive =>
+      ({ reason: 'unknown_rule_policy', directive }));
+    const draft = new MitmPolicyDraft('home', '家', 'store', settings, warnings);
+    const proxy = draft.rows[0];
+    assert.equal(draft.recommendedGroup(proxy), '');
+    draft.groups = ['proxy', 'VIDEO', 'video', 'ViDeO', 'NEWS', 'News', 'Music Plus', 'wOrK'];
+    assert.deepEqual(Array.from(draft.rows, row => draft.recommendedGroup(row)), ['proxy', '', '', '', 'wOrK']);
+    assert.equal(draft.isDirty(), false);
+    assert.deepEqual(plain(draft.updatedMappings([])), []);
+    draft.useRecommendedGroup(proxy);
+    assert.equal(draft.recommendedGroup(proxy), '');
+    assert.equal(draft.isDirty(), true);
+    assert.deepEqual(plain(draft.updatedMappings([])), [
+      { profile: 'home', module: 'store', source: 'PROXY', target: 'proxy' }
+    ]);
+    proxy.target = '';
+    assert.equal(draft.isDirty(), false);
+    draft.groups = ['PROXY', 'Work'];
+    assert.deepEqual(Array.from(draft.rows, row => draft.recommendedGroup(row)), ['', '', '', '', '']);
+  } finally { h.cleanup(); }
+});
+
+test('分组晚到时不覆盖手填目标、改名的策略或已有映射', () => {
+  const h = createToolsHarness();
+  try {
+    const { MitmPolicyDraft } = h.load('features/mitm/MitmPolicyDraft.ets');
+    const saved = { profile: 'home', module: 'store', source: 'Video', target: 'Choice' };
+    const settings = { enabled: true, revision: 'r1', policyMappings: [saved] };
+    const warnings = ['PROXY', 'News'].map(directive => ({ reason: 'unknown_rule_policy', directive }));
+    const draft = new MitmPolicyDraft('home', '家', 'store', settings, warnings);
+    const [video, proxy, news] = draft.rows;
+    proxy.target = 'Manual';
+    news.source = 'Music';
+    draft.groups = ['video', 'proxy', 'news', 'music'];
+    for (const row of draft.rows) {
+      assert.equal(draft.recommendedGroup(row), '');
+      draft.useRecommendedGroup(row);
+    }
+    assert.equal(video.target, 'Choice');
+    assert.equal(proxy.target, 'Manual');
+    assert.equal(news.target, '');
+    news.source = 'News';
+    assert.equal(draft.recommendedGroup(news), 'news');
+    assert.deepEqual(plain(draft.updatedMappings(settings.policyMappings)), [
+      saved, { ...saved, source: 'PROXY', target: 'Manual' }
+    ]);
   } finally { h.cleanup(); }
 });
 

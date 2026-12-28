@@ -9565,6 +9565,10 @@
       "value": "Group"
     },
     {
+      "name": "mitm_policy_recommend_group",
+      "value": "Use %s"
+    },
+    {
       "name": "mitm_policy_add",
       "value": "Add mapping"
     },

@@ -1,6 +1,8 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { ScrollSheet } from '../../components/ScrollSheet';
-import { NoteCard, PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton } from '../../components/SheetParts';
+import {
+  ChoiceChip, NoteCard, PrimaryButton, SecondaryButton, SHEET_CARD_RADIUS, SheetIconButton
+} from '../../components/SheetParts';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { MitmPolicyDraft, MitmPolicyRow } from './MitmPolicyDraft';
 
@@ -70,13 +72,25 @@ export struct MitmPolicySheet {
                 }
                 .width('100%')
                 Row({ space: 8 }) {
-                  TextInput({ text: row.target, placeholder: $r('app.string.mitm_policy_target') })
+                  TextInput({
+                    text: row.target,
+                    placeholder: this.draft.recommendedGroup(row) === '' ?
+                      $r('app.string.mitm_policy_target') : $r('app.string.custom_rule_target')
+                  })
                     .layoutWeight(1)
                     .fontSize(15)
                     .caretColor(this.appStyle.palette.brand)
                     .backgroundColor(this.appStyle.palette.surfaceBlock)
                     .borderRadius(12)
                     .onChange((text: string): void => { row.target = text; })
+                  if (this.draft.recommendedGroup(row) !== '') {
+                    ChoiceChip({
+                      label: $r('app.string.mitm_policy_recommend_group', this.draft.recommendedGroup(row)),
+                      tone: 'brand', mono: false, motion: !this.reduceMotion,
+                      onTap: (): void => this.draft.useRecommendedGroup(row)
+                    })
+                      .constraintSize({ maxWidth: '45%' })
+                  }
                   if (this.groupOptions.length > 0) {
                     Select(this.groupOptions)
                       .selected(this.draft.groups.indexOf(row.target))

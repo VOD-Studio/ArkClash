@@ -4,7 +4,7 @@ import { MitmPolicyMapping, MitmSettings } from '../../client/MitmSettings';
 @ObservedV2
 export class MitmPolicyRow {
   readonly id: number;
-  readonly suggestion: string;
+  readonly missingSource: string;
   @Trace source: string;
   @Trace target: string;
 
@@ -12,7 +12,7 @@ export class MitmPolicyRow {
     this.id = id;
     this.source = source;
     this.target = target;
-    this.suggestion = target === '' ? source : '';
+    this.missingSource = target === '' ? source : '';
   }
 }
 
@@ -57,6 +57,29 @@ export class MitmPolicyDraft {
     this.rows = this.rows.filter((row: MitmPolicyRow): boolean => row.id !== id);
   }
 
+  @Computed
+  private get uniqueGroupsByCase(): Map<string, string> {
+    const groups = new Map<string, string>();
+    for (const name of this.groups) {
+      const key = name.toLowerCase();
+      const previous = groups.get(key);
+      // 不同组名折叠到同一个键后保留歧义标记，不按配置顺序挑选出口。
+      groups.set(key, previous === undefined || previous === name ? name : '');
+    }
+    return groups;
+  }
+
+  recommendedGroup(row: MitmPolicyRow): string {
+    if (row.target !== '' || row.missingSource === '' || row.source !== row.missingSource) { return ''; }
+    const group = this.uniqueGroupsByCase.get(row.source.toLowerCase()) ?? '';
+    return group === row.source ? '' : group;
+  }
+
+  useRecommendedGroup(row: MitmPolicyRow): void {
+    const group = this.recommendedGroup(row);
+    if (group !== '') { row.target = group; }
+  }
+
   private inScope(mapping: MitmPolicyMapping): boolean {
     return mapping.profile === this.profile && mapping.module === this.moduleName;
   }
@@ -67,7 +90,7 @@ export class MitmPolicyDraft {
       const source = row.source.trim();
       const target = row.target.trim();
       // 未填目标的自动建议不参与提交，允许分次修复不同的缺失策略。
-      if (target === '' && (source === '' || source === row.suggestion)) { continue; }
+      if (target === '' && (source === '' || source === row.missingSource)) { continue; }
       next.push({ profile: this.profile, module: this.moduleName, source: source, target: target });
     }
     return next;
