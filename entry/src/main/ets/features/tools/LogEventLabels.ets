@@ -4,6 +4,7 @@ import { EventValue } from '../../shared/EventLog';
 export function eventFieldTitle(key: string): ResourceStr {
   switch (key) {
     case 'stage': return $r('app.string.event_field_stage');
+    case 'state': return $r('app.string.event_field_state');
     case 'reason': return $r('app.string.event_field_reason');
     case 'via': return $r('app.string.event_field_via');
     case 'host': return $r('app.string.event_field_host');
@@ -103,7 +104,21 @@ function eventStageValue(value: string): ResourceStr | undefined {
     case 'apply_config': return $r('app.string.event_value_stage_apply_config');
     case 'geo_manager': return $r('app.string.event_value_stage_geo_manager');
     case 'providers': return $r('app.string.event_value_stage_providers');
+    case 'usage': return $r('app.string.event_value_stage_usage');
+    case 'diagnostics': return $r('app.string.event_value_stage_diagnostics');
+    case 'mitm_assets': return $r('app.string.event_value_stage_mitm_assets');
+    case 'mitm_runtime': return $r('app.string.event_value_stage_mitm_runtime');
+    case 'publish': return $r('app.string.event_value_stage_publish');
     case 'host_not_started': return $r('app.string.event_value_stage_host_not_started');
+    default: return undefined;
+  }
+}
+
+function eventStateValue(value: string): ResourceStr | undefined {
+  switch (value) {
+    case 'begin': return $r('app.string.event_value_state_begin');
+    case 'done': return $r('app.string.event_value_step_done');
+    case 'failed': return $r('app.string.event_value_state_failed');
     default: return undefined;
   }
 }
@@ -187,6 +202,9 @@ export function eventValueLabel(key: string, value: EventValue): ResourceStr {
       break;
     case 'stage':
       label = eventStageValue(text);
+      break;
+    case 'state':
+      label = eventStateValue(text);
       break;
     case 'step':
       label = eventStepValue(text);

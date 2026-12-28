@@ -8,7 +8,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use ark_config::options::StartOptions;
 use ark_ctrl::{ApiError, Commands, SocketSessions};
-use ark_diagnostics::events::EventLog;
+use ark_diagnostics::events::{EventLog, StartupStages};
 use ark_engine::{
     Engine,
     controller::{HttpServer, engine_router},
@@ -49,7 +49,9 @@ impl Server {
         {
             return Err("invalid internal controller".into());
         }
-        let engine = Engine::start_with_log(options, commands, log).await?;
+        let engine = Engine::start_with_log(options, commands, log.clone()).await?;
+        let mut stages = StartupStages::new(&log);
+        stages.enter("controller").await;
         let sockets = Arc::new(SocketSessions::default());
         let router = router(engine.clone(), sockets.clone());
         let bind = match router {
@@ -58,6 +60,7 @@ impl Server {
                 .map_err(|_| "controller unavailable"),
             Err(error) => Err(error),
         };
+        stages.finish(bind.is_ok()).await;
         let http = match bind {
             Ok(server) => server,
             Err(error) => {

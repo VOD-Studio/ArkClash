@@ -7,6 +7,7 @@ use std::sync::Arc;
 use ark_config::mitm::{check_script_path, check_validated_modules, resolve_module_rules};
 use ark_config::options::StartOptions;
 use ark_ctrl::ApiError;
+use ark_diagnostics::events::StartupStages;
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
 use mahoro_core::config::{
@@ -267,6 +268,7 @@ pub(crate) async fn prepare_mitm(
     fetch_tunnel: &Arc<Tunnel>,
     target_tunnel: &Arc<Tunnel>,
     cancel: &CancellationToken,
+    mut stages: Option<&mut StartupStages<'_>>,
 ) -> Result<PreparedMitm, String> {
     if spec.is_inactive(raw) {
         return Ok(PreparedMitm::Disabled);
@@ -280,6 +282,9 @@ pub(crate) async fn prepare_mitm(
         .max(1);
 
     let mut resolved_bundle = if !spec.modules.is_empty() || !spec.scripts.is_empty() {
+        if let Some(progress) = stages.as_deref_mut() {
+            progress.enter("mitm_assets").await;
+        }
         let mut bundle = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err("mitm_canceled".into()),
@@ -307,6 +312,9 @@ pub(crate) async fn prepare_mitm(
         None
     };
 
+    if let Some(progress) = stages {
+        progress.enter("mitm_runtime").await;
+    }
     let rules: Option<Arc<MitmRules>> = match &resolved_bundle {
         Some(bundle) if !spec.modules.is_empty() => compile_mitm_rules(
             &bundle.rewrites,
@@ -529,6 +537,7 @@ impl Engine {
             &view.tunnel,
             &view.tunnel,
             &self.shutdown,
+            None,
         )
         .await
         .map_err(|e| (502, e))?;

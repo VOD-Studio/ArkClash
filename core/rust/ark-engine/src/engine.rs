@@ -7,7 +7,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use ark_backup_core::store;
 use ark_config::{compose, options::StartOptions};
 use ark_ctrl::{ApiError, Commands, EventBus};
-use ark_diagnostics::events::{EventFields, EventLog};
+use ark_diagnostics::events::{EventFields, EventLog, StartupStages};
 use ark_geo::{Manager, Outcome};
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
@@ -227,7 +227,9 @@ impl Engine {
         )
         .await;
         let warnings = log.capture_warnings("core_start_log");
-        let result = Box::pin(Self::boot(opts, commands, log.clone())).await;
+        let mut stages = StartupStages::new(&log);
+        let result = Box::pin(Self::boot(opts, commands, log.clone(), &mut stages)).await;
+        stages.finish(result.is_ok()).await;
         warnings.finish().await;
         record(
             &log,
@@ -244,15 +246,18 @@ impl Engine {
         opts: StartOptions,
         commands: Arc<Commands>,
         log: EventLog,
+        stages: &mut StartupStages<'_>,
     ) -> Result<Arc<Self>, String> {
         if !opts.home_dir.is_absolute() {
             return Err("invalid home directory".into());
         }
         let deadline = time::Instant::now() + STARTUP_ASSET_BUDGET;
         let shutdown = CancellationToken::new();
+        stages.enter("parse_config").await;
         let candidate = compose::load(opts, &shutdown)
             .await
             .map_err(|e| e.to_string())?;
+        stages.enter("apply_config").await;
         let (mut view, mitm_spec) = spawn_blocking(move || {
             let compose::Candidate {
                 options,
@@ -293,6 +298,7 @@ impl Engine {
         pause.allow_internal();
         let owner: Arc<OnceLock<Weak<Self>>> = Arc::default();
         let commit = owner.clone();
+        stages.enter("geo_manager").await;
         let geo = Manager::with_committer(
             &view.options.home_dir,
             &view.status.boot_id,
@@ -314,6 +320,7 @@ impl Engine {
         )
         .await
         .map_err(|e| e.to_string())?;
+        stages.enter("usage").await;
         let usage = ark_usage::Recorder::start(
             &view.options.home_dir,
             view.tunnel.stats().clone(),
@@ -356,11 +363,13 @@ impl Engine {
         let mut state = this.lifecycle.lock().await;
         let _ = owner.set(Arc::downgrade(&this));
         let view = this.view();
+        stages.enter("diagnostics").await;
         this.activate_dns(&view);
         this.diagnostics
             .start(view.diagnostics(), &view.tunnel)
             .wait()
             .await;
+        stages.enter("providers").await;
         view.tunnel.initialize_providers().await;
         let prepared_mitm = match crate::mitm::prepare_mitm(
             &view.options,
@@ -371,6 +380,7 @@ impl Engine {
             &view.tunnel,
             &view.tunnel,
             &this.shutdown,
+            Some(stages),
         )
         .await
         {
@@ -378,11 +388,13 @@ impl Engine {
             Err(error) => {
                 // 释放生命周期锁后再调用 stop，避免与退出清理争同一把锁。
                 drop(state);
+                stages.finish(false).await;
                 let _ = this.stop().await;
                 return Err(error);
             }
         };
         state.mitm.install(&view.tunnel, prepared_mitm, false);
+        stages.enter("publish").await;
         this.refresh_panel(&mut state, &view).await;
         let view = this.publish(&mut state, (*view).clone());
         this.observe(&mut state, &view).await;

@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
+use tokio::time::Instant;
 
 use crate::crash::CrashOutput;
 use crate::logs::{LogLevel, RawLog, Registration, describe_record, sanitize_event_field};
@@ -222,6 +223,62 @@ impl EventLog {
             registration,
             worker,
         }
+    }
+}
+
+/// 进入阶段前先持久化，宿主被系统回收时也能看出哪一步没有结束。
+pub struct StartupStages<'a> {
+    log: &'a EventLog,
+    current: Option<(&'static str, Instant)>,
+}
+
+impl<'a> StartupStages<'a> {
+    pub fn new(log: &'a EventLog) -> Self {
+        Self { log, current: None }
+    }
+
+    pub async fn enter(&mut self, stage: &'static str) {
+        self.transition(Some(stage), true).await;
+    }
+
+    pub async fn finish(&mut self, success: bool) {
+        if self.current.is_some() {
+            self.transition(None, success).await;
+        }
+    }
+
+    async fn transition(&mut self, next: Option<&'static str>, success: bool) {
+        let previous = self.current.take().map(|(name, at)| (name, at.elapsed()));
+        let writer = self.log.writer.clone();
+        // 相邻阶段的结束和开始共用一次阻塞任务，写盘时间不计入任一阶段。
+        let _ = spawn_blocking(move || {
+            let mut writer = writer.lock();
+            if let Some((stage, duration)) = previous {
+                let (level, state) = if success {
+                    (LogLevel::Info, "done")
+                } else {
+                    (LogLevel::Error, "failed")
+                };
+                writer.record(level, "core_stage", stage_fields(stage, state, duration));
+            }
+            if let Some(stage) = next {
+                writer.record(
+                    LogLevel::Info,
+                    "core_stage",
+                    stage_fields(stage, "begin", Duration::ZERO),
+                );
+            }
+        })
+        .await;
+        self.current = next.map(|stage| (stage, Instant::now()));
+    }
+}
+
+fn stage_fields(stage: &str, state: &str, duration: Duration) -> EventFields {
+    EventFields {
+        duration,
+        values: [("stage", stage.into()), ("state", state.into())].into(),
+        ..Default::default()
     }
 }
 

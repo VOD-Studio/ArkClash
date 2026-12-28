@@ -224,6 +224,7 @@ impl Engine {
                     &old.tunnel,
                     &candidate_view.tunnel,
                     &self.shutdown,
+                    None,
                 )
                 .await
                 .map_err(mitm_apply_error)?;

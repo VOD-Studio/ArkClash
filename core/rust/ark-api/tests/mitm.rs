@@ -15,7 +15,7 @@ use mahoro_common::metadata::{InboundType, Metadata, Network};
 use mahoro_tls::{ca::build_root_store, client::TlsClient};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     time::timeout,
 };
@@ -87,6 +87,233 @@ async fn https_via_tunnel(server: &Server, ca_pem: &str, host: &str, path: &str)
     drop(stream);
     let _ = handle.await;
     response
+}
+
+async fn accept_asset(listener: &TcpListener, path: &str) -> (TcpStream, String) {
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let mut input = BufReader::new(&mut socket);
+    let mut headers = String::new();
+    while !headers.ends_with("\r\n\r\n") {
+        assert_ne!(input.read_line(&mut headers).await.unwrap(), 0);
+    }
+    assert!(headers.starts_with(&format!("GET {path} HTTP/1.1\r\n")));
+    (socket, headers.to_ascii_lowercase())
+}
+
+async fn send_asset(mut socket: TcpStream, body: &str, etag: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\n{etag}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(response.as_bytes()).await.unwrap();
+}
+
+async fn remote_profile(home: &tempfile::TempDir) -> (StartOptions, TcpListener, String) {
+    let root = home.path();
+    fs::create_dir(root.join("profiles")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let profile = root.join("profiles/remote.yaml");
+    fs::write(
+        &profile,
+        format!(
+            "etag-support: true\nmodules: [{{name: demo, url: 'http://{addr}/demo.sgmodule'}}]\nrules: ['MATCH,DIRECT']\n"
+        ),
+    )
+    .unwrap();
+    let options = StartOptions {
+        home_dir: root.into(),
+        controller: "127.0.0.1:0".into(),
+        secret: "internal".into(),
+        profile: "remote".into(),
+        config_path: profile,
+        trace: "remote-start".into(),
+        ..Default::default()
+    };
+    let module = format!(
+        "#!name=demo\n[Rule]\nDOMAIN,old.test,REJECT\n[Script]\ncheck = type=http-request,pattern=^https://old\\.test/,script-path=http://{addr}/check.js\n"
+    );
+    (options, listener, module)
+}
+
+#[tokio::test]
+async fn cached_module_and_nested_script_boot_offline_and_refresh_on_request() {
+    timeout(Duration::from_secs(10), async {
+        let home = tempfile::tempdir().unwrap();
+        let (options, listener, module) = remote_profile(&home).await;
+        let start = || Server::start(options.clone(), Arc::new(Commands::default()));
+        let (first, ()) = tokio::join!(start(), async {
+            let (socket, _) = accept_asset(&listener, "/demo.sgmodule").await;
+            send_asset(socket, &module, "ETag: \"v1\"\r\n").await;
+            let (socket, _) = accept_asset(&listener, "/check.js").await;
+            send_asset(socket, "$done({});", "").await;
+        });
+        let first = first.unwrap();
+        first.stop().await.unwrap();
+        drop(first);
+
+        // 保留监听器但不返回响应，误发请求不能借网络失败回退来通过本次冷启动。
+        let second = tokio::select! {
+            result = start() => result.unwrap(),
+            _ = listener.accept() => panic!("warm assets triggered a startup request"),
+        };
+        let addr = second.local_addr();
+        let scripts = http_json(addr, "GET /mitm/scripts", "internal", Value::Null, 200).await;
+        assert_eq!(scripts["scripts"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            second.engine.view().tunnel.rules_info()[0].payload,
+            "old.test"
+        );
+        let reload = http_json(
+            addr,
+            "POST /arkclash/reload",
+            "internal",
+            json!({"path": options.config_path, "profile":"remote"}),
+            204,
+        );
+        let (_, ()) = tokio::join!(reload, async {
+            let (mut socket, headers) = accept_asset(&listener, "/demo.sgmodule").await;
+            assert!(headers.contains("if-none-match: \"v1\""));
+            socket
+                .write_all(b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let (socket, _) = accept_asset(&listener, "/check.js").await;
+            send_asset(socket, "$done({});", "").await;
+        });
+        let refresh = |expected| {
+            http_json(
+                addr,
+                "PUT /mitm/modules/demo",
+                "internal",
+                Value::Null,
+                expected,
+            )
+        };
+        let (_, ()) = tokio::join!(refresh(502), async {
+            let (mut socket, _) = accept_asset(&listener, "/demo.sgmodule").await;
+            socket
+                .write_all(b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        assert_eq!(
+            second.engine.view().tunnel.rules_info()[0].payload,
+            "old.test"
+        );
+        let (_, ()) = tokio::join!(refresh(200), async {
+            let (socket, headers) = accept_asset(&listener, "/demo.sgmodule").await;
+            assert!(!headers.contains("if-none-match"));
+            send_asset(socket, "#!name=demo\n[Rule]\nDOMAIN,new.test,REJECT\n", "").await;
+        });
+        assert_eq!(
+            second.engine.view().tunnel.rules_info()[0].payload,
+            "new.test"
+        );
+        second.stop().await.unwrap();
+        drop(second);
+        let third = tokio::select! {
+            result = start() => result.unwrap(),
+            _ = listener.accept() => panic!("missing cache metadata without an ETag"),
+        };
+        assert_eq!(
+            third.engine.view().tunnel.rules_info()[0].payload,
+            "new.test"
+        );
+        third.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+fn startup_events(home: &tempfile::TempDir) -> Vec<Value> {
+    fs::read_to_string(home.path().join("logs/core.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|event: &Value| event["ev"] == "core_stage" && event["run"] == "remote-start")
+        .collect()
+}
+
+#[tokio::test]
+async fn slow_module_and_script_share_deadline_and_report_the_pending_stage() {
+    let home = tempfile::tempdir().unwrap();
+    let (options, listener, module) = remote_profile(&home).await;
+    let startup = Server::start(options, Arc::new(Commands::default()));
+    tokio::pin!(startup);
+    for path in ["/demo.sgmodule", "/check.js"] {
+        let (socket, _) = tokio::select! {
+            result = timeout(Duration::from_secs(4), accept_asset(&listener, path)) => result.unwrap(),
+            result = &mut startup => panic!("unexpected early completion: {:?}", result.err()),
+        };
+        let events = startup_events(&home);
+        let pending = events.last().unwrap();
+        assert_eq!(
+            pending["kv"],
+            json!({"stage":"mitm_assets","state":"begin"})
+        );
+        assert!(pending.get("ms").is_none());
+        // 只推进网络请求期间的时钟，文件 I/O 和本地响应仍在真实时间下执行。
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(11)).await;
+        tokio::time::resume();
+        if path == "/demo.sgmodule" {
+            send_asset(socket, &module, "").await;
+        } else {
+            let error = timeout(Duration::from_secs(3), &mut startup)
+                .await
+                .unwrap()
+                .err()
+                .unwrap();
+            assert!(error.contains("mitm_module_load_failed"), "{error}");
+            assert!(error.contains("timed out"), "{error}");
+        }
+    }
+    let events = startup_events(&home);
+    let failed = events.last().unwrap();
+    assert_eq!(
+        failed["kv"],
+        json!({"stage":"mitm_assets","state":"failed"})
+    );
+    assert_eq!(failed["lv"], "error");
+    assert!(failed["ms"].as_u64().unwrap() >= 20_000);
+    assert!(
+        events
+            .iter()
+            .any(|e| e["kv"] == json!({"stage":"providers","state":"done"}) && e["ms"].is_number())
+    );
+}
+
+#[tokio::test]
+async fn startup_logs_distinguish_controller_bind_failure_from_engine_success() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut options, listener, _) = remote_profile(&home).await;
+    fs::write(&options.config_path, "rules: ['MATCH,DIRECT']\n").unwrap();
+    options.controller = listener.local_addr().unwrap().to_string();
+    let error = Server::start(options, Arc::new(Commands::default()))
+        .await
+        .err()
+        .unwrap();
+    assert!(error.contains("controller unavailable"), "{error}");
+    let events = startup_events(&home);
+    for stage in [
+        "parse_config",
+        "apply_config",
+        "providers",
+        "publish",
+        "controller",
+    ] {
+        let mut steps = events.iter().filter(|e| e["kv"]["stage"] == stage);
+        assert_eq!(steps.next().unwrap()["kv"]["state"], "begin");
+        let end = steps.next().unwrap();
+        let expected = if stage == "controller" {
+            "failed"
+        } else {
+            "done"
+        };
+        assert_eq!(end["kv"]["state"], expected);
+        assert!(end["ms"].is_number());
+    }
 }
 
 #[tokio::test]

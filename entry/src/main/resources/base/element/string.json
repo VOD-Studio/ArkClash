@@ -6421,6 +6421,10 @@
       "value": "Step"
     },
     {
+      "name": "event_field_state",
+      "value": "Step status"
+    },
+    {
       "name": "event_field_reason",
       "value": "Reason"
     },
@@ -6675,6 +6679,34 @@
     {
       "name": "event_value_stage_providers",
       "value": "Init providers"
+    },
+    {
+      "name": "event_value_stage_usage",
+      "value": "Load traffic statistics"
+    },
+    {
+      "name": "event_value_stage_diagnostics",
+      "value": "Initialize DNS and diagnostics"
+    },
+    {
+      "name": "event_value_stage_mitm_assets",
+      "value": "Load MITM modules and scripts"
+    },
+    {
+      "name": "event_value_stage_mitm_runtime",
+      "value": "Initialize MITM rules and certificates"
+    },
+    {
+      "name": "event_value_stage_publish",
+      "value": "Publish runtime status"
+    },
+    {
+      "name": "event_value_state_begin",
+      "value": "Started"
+    },
+    {
+      "name": "event_value_state_failed",
+      "value": "Failed"
     },
     {
       "name": "event_value_stage_host_not_started",

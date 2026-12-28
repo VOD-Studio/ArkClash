@@ -6401,6 +6401,10 @@
       "value": "阶段"
     },
     {
+      "name": "event_field_state",
+      "value": "阶段状态"
+    },
+    {
       "name": "event_field_reason",
       "value": "原因"
     },
@@ -6655,6 +6659,34 @@
     {
       "name": "event_value_stage_providers",
       "value": "初始化 Provider"
+    },
+    {
+      "name": "event_value_stage_usage",
+      "value": "加载流量统计"
+    },
+    {
+      "name": "event_value_stage_diagnostics",
+      "value": "初始化 DNS 与诊断"
+    },
+    {
+      "name": "event_value_stage_mitm_assets",
+      "value": "加载 MITM 模块与脚本"
+    },
+    {
+      "name": "event_value_stage_mitm_runtime",
+      "value": "初始化 MITM 规则与证书"
+    },
+    {
+      "name": "event_value_stage_publish",
+      "value": "发布运行状态"
+    },
+    {
+      "name": "event_value_state_begin",
+      "value": "开始"
+    },
+    {
+      "name": "event_value_state_failed",
+      "value": "失败"
     },
     {
       "name": "event_value_stage_host_not_started",
