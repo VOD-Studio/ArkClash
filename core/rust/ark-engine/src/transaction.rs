@@ -11,6 +11,7 @@ use mahoro_common::constant::{LogLevel, TunnelMode};
 use mahoro_core::{
     config::RawConfig,
     logging::emit_log,
+    script::MitmAssetPolicy,
     tunnel::{RuntimeUpdate, Tunnel},
 };
 use subtle::ConstantTimeEq;
@@ -219,7 +220,7 @@ impl Engine {
                     &candidate_view.raw,
                     &mitm_spec,
                     state.mitm.current_ca(),
-                    candidate_view.tunnel.cache().cloned(),
+                    MitmAssetPolicy::Revalidate,
                     &old.tunnel,
                     &candidate_view.tunnel,
                     &self.shutdown,

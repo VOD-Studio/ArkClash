@@ -14,6 +14,7 @@ use mahoro_common::constant::LogLevel;
 use mahoro_core::{
     cache::CacheStore,
     logging::emit_log,
+    script::MitmAssetPolicy,
     stats::ConnectionManager,
     tunnel::{ForwardingPause, Tunnel},
 };
@@ -35,6 +36,9 @@ use crate::{
     tun::{BufferPool, Tun},
     tun_pool_idle_bytes,
 };
+
+// UI 的就绪期限是 30 秒，保留时间给宿主交接、失败清理和错误回传。
+const STARTUP_ASSET_BUDGET: Duration = Duration::from_secs(20);
 
 pub struct Engine {
     pub commands: Arc<Commands>,
@@ -244,6 +248,7 @@ impl Engine {
         if !opts.home_dir.is_absolute() {
             return Err("invalid home directory".into());
         }
+        let deadline = time::Instant::now() + STARTUP_ASSET_BUDGET;
         let shutdown = CancellationToken::new();
         let candidate = compose::load(opts, &shutdown)
             .await
@@ -362,7 +367,7 @@ impl Engine {
             &view.raw,
             &mitm_spec,
             state.mitm.current_ca(),
-            view.tunnel.cache().cloned(),
+            MitmAssetPolicy::PreferCache { deadline },
             &view.tunnel,
             &view.tunnel,
             &this.shutdown,

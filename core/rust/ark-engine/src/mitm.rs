@@ -9,7 +9,6 @@ use ark_config::options::StartOptions;
 use ark_ctrl::ApiError;
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
-use mahoro_core::cache::{CacheStore, EtagWithHash};
 use mahoro_core::config::{
     DEFAULT_HTTP_ENGINE_MAX_BODY_SIZE, RawConfig, RawMitm, ValidatedCapture, ValidatedConfig,
     ValidatedHttpEngine, ValidatedMitm, ValidatedModule, ValidatedScriptRule, compile_mitm_rules,
@@ -20,7 +19,8 @@ use mahoro_core::mitm::{
     CaptureInterceptor, CaptureStore, HttpEngineRuntime, MitmRules, MitmRuntime,
 };
 use mahoro_core::script::{
-    LifecycleEvent, ModuleRegistry, ModuleSummary, ScriptManager, resolve_modules_and_scripts,
+    LifecycleEvent, MitmAssetPolicy, ModuleRegistry, ModuleSummary, ScriptManager,
+    resolve_modules_and_scripts,
 };
 use mahoro_core::tunnel::Tunnel;
 use mahoro_mitm::ca::{
@@ -263,7 +263,7 @@ pub(crate) async fn prepare_mitm(
     raw: &RawConfig,
     spec: &MitmSpec,
     existing_ca: Option<ActiveCa>,
-    cache: Option<Arc<CacheStore>>,
+    policy: MitmAssetPolicy<'_>,
     fetch_tunnel: &Arc<Tunnel>,
     target_tunnel: &Arc<Tunnel>,
     cancel: &CancellationToken,
@@ -289,7 +289,8 @@ pub(crate) async fn prepare_mitm(
                 &spec.modules,
                 &spec.scripts,
                 fetch_tunnel,
-                cache.as_ref(),
+                target_tunnel.cache(),
+                policy,
             ) => result.map_err(|e| format!("mitm_module_load_failed: {e}"))?,
         };
         // 远程模块也可能内嵌本地 script-path，必须二次校验防止逃出脚本隔离目录。
@@ -357,7 +358,7 @@ pub(crate) async fn prepare_mitm(
         Some(Arc::new(ScriptManager::new(
             raw,
             target_tunnel,
-            cache,
+            target_tunnel.cache().cloned(),
             scripts,
         )?))
     };
@@ -501,39 +502,30 @@ impl Engine {
             return Err((503, "core is not running".into()));
         }
         let mut raw = (*view.raw).clone();
-        let Some(entry) = raw.modules.iter_mut().find(|m| m.name == name) else {
+        let Some(index) = raw.modules.iter().position(|m| m.name == name) else {
             return Err((404, format!("module {name:?} not found")));
         };
         if let Some(en) = enabled {
-            entry.enabled = en;
+            raw.modules[index].enabled = en;
         }
-        let refresh_url = refresh.then(|| entry.url.clone()).flatten();
-
         let home = view.options.home_dir.clone();
-        let cache = view.tunnel.cache().cloned();
-        if let (Some(url), Some(store)) = (&refresh_url, &cache) {
-            let _ = store.set_etag_with_hash(
-                url,
-                &EtagWithHash {
-                    etag: String::new(),
-                    hash: [0u8; 32],
-                    updated_unix_secs: 0,
-                },
-            );
-        }
-
-        let validate_raw = raw.clone();
-        let validate_home = home.clone();
-        let spec = spawn_blocking(move || validate_spec(&validate_raw, &validate_home))
-            .await
-            .map_err(|_| (500, "module validation aborted".to_owned()))??;
+        let (raw, spec) = spawn_blocking(move || {
+            let spec = validate_spec(&raw, &home)?;
+            Ok::<_, (u16, String)>((raw, spec))
+        })
+        .await
+        .map_err(|_| (500, "module validation aborted".to_owned()))??;
+        let policy = match raw.modules[index].url.as_deref() {
+            Some(url) if refresh => MitmAssetPolicy::Refresh(url),
+            _ => MitmAssetPolicy::Revalidate,
+        };
 
         let prepared = prepare_mitm(
             &view.options,
             &raw,
             &spec,
             state.mitm.current_ca(),
-            cache,
+            policy,
             &view.tunnel,
             &view.tunnel,
             &self.shutdown,
