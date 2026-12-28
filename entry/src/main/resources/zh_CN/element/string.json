@@ -2854,7 +2854,7 @@
     },
     {
       "name": "added_rules_stun_hint",
-      "value": "防止 WebRTC 暴露真实 IP"
+      "value": "拦截常用 STUN 端口，降低 WebRTC 泄露真实 IP 的风险"
     },
     {
       "name": "added_rules_dot_hint",

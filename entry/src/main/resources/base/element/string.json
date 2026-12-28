@@ -2874,7 +2874,7 @@
     },
     {
       "name": "added_rules_stun_hint",
-      "value": "Keep WebRTC from leaking your IP"
+      "value": "Block common STUN ports to reduce WebRTC IP leak risk"
     },
     {
       "name": "added_rules_dot_hint",
