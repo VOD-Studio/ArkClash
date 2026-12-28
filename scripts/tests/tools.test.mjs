@@ -2193,6 +2193,11 @@ test('工具一级页设置搜索索引按关键词命中并精确拆分高亮�
     .some(item => item.id === 'net_vpn_address');
   assert.equal(addressHits('cidr'), true);
   assert.equal(addressHits('IPv4 地址'), true);
+  const { ToolRoute } = h.load('features/tools/ToolRoutes.ets');
+  for (const keyword of ['WebRTC', 'STUN', 'IP 泄露', 'IP泄露', 'IP leak']) {
+    const hits = filterToolSearchItems(items, keyword, item => item.id, () => '');
+    assert.ok(hits.some(item => item.route === ToolRoute.AddedRules), keyword);
+  }
   const timeoutHits = filterToolSearchItems(items, '超时', item => item.id, () => '');
   assert.ok(timeoutHits.some(item => item.id === 'speed_timeout'));
   const webdavHits = filterToolSearchItems(items, 'webdav', item => item.id, () => '');

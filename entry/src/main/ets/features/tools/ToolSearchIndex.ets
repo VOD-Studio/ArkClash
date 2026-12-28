@@ -95,7 +95,7 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
     {
       id: 'added_rules', title: $r('app.string.added_rules_title'), section: $r('app.string.tools_group_rules'),
       route: ToolRoute.AddedRules, icon: $r('sys.symbol.route'),
-      keywords: ['附加规则', '自定义规则', '规则', 'added rules', 'rules']
+      keywords: ['附加规则', '自定义规则', '规则', 'WebRTC', 'STUN', 'IP 泄露', 'IP泄露', 'added rules', 'rules', 'ip leak']
     },
     {
       id: 'rule_test', title: $r('app.string.tools_rule_test'), section: $r('app.string.tools_group_rules'),
