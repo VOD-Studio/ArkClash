@@ -84,10 +84,12 @@ rules: ['MATCH,REJECT']
     let error = result.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NetworkDown);
     assert!(!error.to_string().contains("private interface"));
+    #[cfg(unix)]
+    std::fs::File::open(&state).unwrap().try_lock().unwrap();
 
     #[cfg(target_env = "ohos")]
     {
-        // 实验开关和 Network Kit 都可能拒绝，必须分别观测，不能把缺工厂误判成平台拒绝。
+        // 单独探测 Network Kit，再核对同一节点重试登录的结果，不能把缺少工厂当成平台拒绝。
         let network = previous.expect("OHOS network provider")().unwrap();
         let (shutdown, watch) = tokio::sync::watch::channel(false);
         match network.monitor.watch(watch) {
@@ -99,6 +101,12 @@ rules: ['MATCH,REJECT']
                 })
                 .await
                 .unwrap();
+                // 回环端口不提供控制服务，等待注册的设备仍须独占身份目录。
+                let _events = node.watch_tailscale_login(&ctx).await.unwrap();
+                assert!(matches!(
+                    std::fs::File::open(&state).unwrap().try_lock(),
+                    Err(std::fs::TryLockError::WouldBlock)
+                ));
             }
             Err(e) => {
                 // 裸 shell 的注册接口可能只报内部错误。须独立验证查询确实无权限，
@@ -126,15 +134,14 @@ rules: ['MATCH,REJECT']
                     (network.interface_addrs)().unwrap_err().kind(),
                     ErrorKind::NotConnected
                 );
+                let error = node.tailscale_login(&ctx).await.unwrap_err();
+                assert_eq!(error.kind(), e.kind());
+                assert!(!error.to_string().contains("OH_NetConn_"));
+                std::fs::File::open(state).unwrap().try_lock().unwrap();
                 println!("Network Kit refused Tailscale discovery: {e}");
             }
         }
-        let error = node.tailscale_login(&ctx).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-        assert!(error.to_string().contains("TS_RS_EXPERIMENT"));
     }
-    #[cfg(unix)]
-    std::fs::File::open(state).unwrap().try_lock().unwrap();
 }
 
 #[tokio::test]
