@@ -2,11 +2,13 @@ package usage
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -412,5 +414,310 @@ func TestLoadDocumentClampsInflatedLegacyBreakdowns(t *testing.T) {
 	}
 	if sum != 1000 {
 		t.Fatalf("sanitized sum = %d, want 1000 (%+v)", sum, doc.HourBreakdowns[0].Outbounds)
+	}
+}
+
+func TestSessionSaveDoesNotBlockConnectionCallbacksDuringDiskWrite(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*8, 0)
+	m := &meter{upload: 100, download: 200, now: now}
+	r := m.recorder()
+	r.Start(home, false)
+	defer func() { r.Stop()() }()
+
+	s := r.session()
+	// 启用本地队列以验证 recordOpened 不会因 mu.TryLock 失败而静默丢弃应用归属。
+	s.mu.Lock()
+	s.attribution = &appAttribution{
+		queue:  make(chan appLookup, appQueueSize),
+		cancel: func() {},
+		done:   make(chan struct{}),
+	}
+	close(s.attribution.done)
+	s.mu.Unlock()
+
+	m.upload, m.download = 150, 350
+
+	writeStarted := make(chan struct{})
+	releaseWrite := make(chan struct{})
+	var writeOnce sync.Once
+	s.saveMu.Lock()
+	s.writeFn = func(path string, doc document) error {
+		writeOnce.Do(func() {
+			close(writeStarted)
+			<-releaseWrite
+		})
+		return write(path, doc)
+	}
+	s.saveMu.Unlock()
+
+	saveDone := make(chan struct{})
+	go func() {
+		defer close(saveDone)
+		s.save()
+	}()
+
+	select {
+	case <-writeStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for save to enter writeFn")
+	}
+
+	openTracker := &fakeUsageTracker{
+		id: "conn-open-during-flush",
+		info: &statistic.TrackerInfo{
+			Chain:         C.Chain{"东京 01"},
+			UploadTotal:   atomic.NewInt64(0),
+			DownloadTotal: atomic.NewInt64(0),
+			Metadata: &C.Metadata{
+				Host:       "open.example",
+				Type:       C.TUN,
+				NetWork:    C.TCP,
+				RawSrcAddr: &net.TCPAddr{IP: net.IPv4(198, 18, 0, 1), Port: 54321},
+				RawDstAddr: &net.TCPAddr{IP: net.IPv4(1, 1, 1, 1), Port: 443},
+			},
+		},
+	}
+	closeTracker := &fakeUsageTracker{
+		id: "conn-close-during-flush",
+		info: &statistic.TrackerInfo{
+			Chain:         C.Chain{"香港 01"},
+			UploadTotal:   atomic.NewInt64(40),
+			DownloadTotal: atomic.NewInt64(160),
+			Metadata:      &C.Metadata{Host: "close.example"},
+		},
+	}
+
+	callbacksDone := make(chan struct{})
+	go func() {
+		defer close(callbacksDone)
+		s.recordOpened(openTracker)
+		s.recordClosed(closeTracker)
+	}()
+
+	select {
+	case <-callbacksDone:
+	case <-time.After(500 * time.Millisecond):
+		close(releaseWrite)
+		t.Fatal("recordOpened/recordClosed blocked while disk write was in progress")
+	}
+
+	s.mu.Lock()
+	queueLen := len(s.attribution.queue)
+	_, hasOpened := s.seenTrackers[openTracker.ID()]
+	_, hasClosed := s.seenTrackers[closeTracker.ID()]
+	s.mu.Unlock()
+	if queueLen != 1 || !hasOpened {
+		t.Fatalf("recordOpened dropped attribution during flush: queueLen=%d hasOpened=%v", queueLen, hasOpened)
+	}
+	if !hasClosed {
+		t.Fatal("recordClosed did not record tracker during flush")
+	}
+
+	close(releaseWrite)
+	select {
+	case <-saveDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for save to finish")
+	}
+}
+
+func TestSessionSavePreservesDirtyFlagForConcurrentUpdatesDuringFlush(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*9, 0)
+	m := &meter{upload: 0, download: 0, now: now}
+	r := m.recorder()
+	r.Start(home, false)
+	defer func() { r.Stop()() }()
+
+	s := r.session()
+	firstTracker := &fakeUsageTracker{
+		id: "conn-before-flush",
+		info: &statistic.TrackerInfo{
+			Chain:         C.Chain{"新加坡 01"},
+			UploadTotal:   atomic.NewInt64(10),
+			DownloadTotal: atomic.NewInt64(90),
+			Metadata:      &C.Metadata{Host: "first.example"},
+		},
+	}
+	s.recordClosed(firstTracker)
+
+	writeStarted := make(chan struct{})
+	releaseWrite := make(chan struct{})
+	var writeOnce sync.Once
+	s.saveMu.Lock()
+	s.writeFn = func(path string, doc document) error {
+		writeOnce.Do(func() {
+			close(writeStarted)
+			<-releaseWrite
+		})
+		return write(path, doc)
+	}
+	s.saveMu.Unlock()
+
+	saveDone := make(chan struct{})
+	go func() {
+		defer close(saveDone)
+		s.save()
+	}()
+
+	<-writeStarted
+
+	// 写盘期间发生并发连接关闭与异步应用归属回调，不应丢失脏标记且不能触发数据竞态。
+	secondTracker := &fakeUsageTracker{
+		id: "conn-during-flush",
+		info: &statistic.TrackerInfo{
+			Chain:         C.Chain{"新加坡 02"},
+			UploadTotal:   atomic.NewInt64(25),
+			DownloadTotal: atomic.NewInt64(75),
+			Metadata:      &C.Metadata{Host: "second.example"},
+		},
+	}
+	s.recordClosed(secondTracker)
+	_ = s.snapshot()
+
+	close(releaseWrite)
+	<-saveDone
+
+	s.mu.Lock()
+	stillDirty := s.dirty
+	s.mu.Unlock()
+	if !stillDirty {
+		t.Fatal("expected dirty flag to remain true after concurrent update during flush")
+	}
+
+	// 再次落盘应写入写盘期间新增的明细，并清除脏标记。
+	s.save()
+	s.mu.Lock()
+	dirtyAfterSecondSave := s.dirty
+	s.mu.Unlock()
+	if dirtyAfterSecondSave {
+		t.Fatal("expected dirty flag to be false after second save")
+	}
+
+	doc, _ := loadDocument(filepath.Join(home, FileName))
+	if len(doc.HourBreakdowns) != 1 {
+		t.Fatalf("persisted hourBreakdowns = %+v", doc.HourBreakdowns)
+	}
+	gotDomains := map[string]int64{}
+	for _, item := range doc.HourBreakdowns[0].Domains {
+		gotDomains[item.Name] = item.Upload + item.Download
+	}
+	if gotDomains["first.example"] != 100 || gotDomains["second.example"] != 100 {
+		t.Fatalf("persisted domains = %+v, want both first.example and second.example = 100", gotDomains)
+	}
+}
+
+func TestSessionSaveRestoresDirtyFlagOnWriteError(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*10, 0)
+	m := &meter{upload: 0, download: 0, now: now}
+	r := m.recorder()
+	r.Start(home, false)
+	defer func() { r.Stop()() }()
+
+	s := r.session()
+	m.upload, m.download = 50, 200
+
+	s.saveMu.Lock()
+	s.writeFn = func(string, document) error {
+		return errors.New("simulated disk full")
+	}
+	s.saveMu.Unlock()
+
+	s.save()
+
+	s.mu.Lock()
+	dirtyAfterError := s.dirty
+	s.mu.Unlock()
+	if !dirtyAfterError {
+		t.Fatal("expected dirty flag to be restored to true when write fails")
+	}
+	if _, err := os.Stat(filepath.Join(home, FileName)); !os.IsNotExist(err) {
+		t.Fatalf("unexpected file created on failed write: %v", err)
+	}
+
+	// 恢复正常写盘后，下一次 save 应重试并成功持久化。
+	s.saveMu.Lock()
+	s.writeFn = write
+	s.saveMu.Unlock()
+
+	s.save()
+
+	s.mu.Lock()
+	dirtyAfterRetry := s.dirty
+	s.mu.Unlock()
+	if dirtyAfterRetry {
+		t.Fatal("expected dirty flag to be false after retry succeeds")
+	}
+	hours := stored(t, home)
+	wantHour := now.Unix() / 3600
+	if len(hours) != 1 || hours[0] != (Hour{Hour: wantHour, Upload: 50, Download: 200}) {
+		t.Fatalf("persisted hours after retry = %+v", hours)
+	}
+}
+
+func TestSessionSaveAndSnapshotRaceFreeWithAppBreakdown(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(86400*20500+3600*11, 0)
+	m := &meter{upload: 0, download: 0, now: now}
+	r := m.recorder()
+	r.Start(home, false)
+	defer func() { r.Stop()() }()
+
+	s := r.session()
+	hour := now.Unix() / 3600
+	pendingApp := &trackerApp{deadline: now.Add(time.Second)}
+
+	s.mu.Lock()
+	acc := newBreakdownAccumulator()
+	acc.outbounds["DIRECT"] = trafficPair{upload: 10, download: 20}
+	acc.domains["example.com"] = trafficPair{upload: 10, download: 20}
+	acc.recordApp("example.com", pendingApp, trafficPair{upload: 10, download: 20})
+	s.hourBreakdowns[hour] = acc
+	s.dirty = true
+	s.mu.Unlock()
+
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for range 10 {
+			s.mu.Lock()
+			s.dirty = true
+			s.mu.Unlock()
+			s.save()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 10 {
+			_ = s.snapshot()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		s.finishAppLookup(pendingApp, "com.example.browser", false)
+		for i := range 20 {
+			tr := &fakeUsageTracker{
+				id: "race-conn-" + strconv.Itoa(i),
+				info: &statistic.TrackerInfo{
+					Chain:         C.Chain{"DIRECT"},
+					UploadTotal:   atomic.NewInt64(int64(i + 1)),
+					DownloadTotal: atomic.NewInt64(int64((i + 1) * 2)),
+					Metadata:      &C.Metadata{Host: "example.com"},
+				},
+			}
+			s.recordClosed(tr)
+		}
+	}()
+	wg.Wait()
+
+	s.save()
+	doc, _ := loadDocument(filepath.Join(home, FileName))
+	if len(doc.HourBreakdowns) != 1 || len(doc.HourBreakdowns[0].Domains) != 1 ||
+		len(doc.HourBreakdowns[0].Domains[0].Apps) != 1 ||
+		doc.HourBreakdowns[0].Domains[0].Apps[0].Bundle != "com.example.browser" {
+		t.Fatalf("unexpected persisted app breakdown = %+v", doc.HourBreakdowns)
 	}
 }

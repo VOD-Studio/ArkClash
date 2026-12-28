@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -150,6 +151,7 @@ type session struct {
 	options        Options
 	path           string
 	useCloseHook   bool
+	saveMu         sync.Mutex // 串行化落盘，避免并发写盘互相覆盖；加锁顺序永远先 saveMu 再 mu。
 	mu             sync.Mutex
 	stopped        bool
 	hours          []Hour
@@ -164,6 +166,7 @@ type session struct {
 	stop           chan struct{}
 	done           chan struct{}
 	attribution    *appAttribution
+	writeFn        func(string, document) error
 }
 
 // New 创建未启动的记录器。
@@ -217,6 +220,7 @@ func (r *Recorder) Start(home string, appAttribution bool) {
 		flush:          make(chan struct{}, 1),
 		stop:           make(chan struct{}),
 		done:           make(chan struct{}),
+		writeFn:        write,
 	}
 	s.upload, s.download = r.options.Total()
 	if appAttribution && s.useCloseHook && ctrl.Commands.HasDispatcher() {
@@ -481,28 +485,69 @@ func (s *session) pruneBreakdownsLocked(currentHour, currentDay int64) {
 	}
 }
 
-func (s *session) buildDocumentLocked() document {
-	return document{
-		Version:          1,
-		BreakdownVersion: currentBreakdownVersion,
-		Hours:            slices.Clone(s.hours),
-		HourBreakdowns:   s.exportHourBreakdownsLocked(),
-		Days:             s.exportLegacyDaysLocked(),
+type documentSnapshot struct {
+	hours          []Hour
+	hourBreakdowns map[int64]*breakdownAccumulator
+	legacyDays     map[int64]*breakdownAccumulator
+}
+
+func cloneBreakdownMap(src map[int64]*breakdownAccumulator, includeApps bool) map[int64]*breakdownAccumulator {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[int64]*breakdownAccumulator, len(src))
+	for key, acc := range src {
+		if acc == nil {
+			continue
+		}
+		cloned := &breakdownAccumulator{
+			outbounds: maps.Clone(acc.outbounds),
+			domains:   maps.Clone(acc.domains),
+		}
+		if includeApps && len(acc.apps) > 0 {
+			cloned.apps = make(map[string]*domainAppUsage, len(acc.apps))
+			for domain, group := range acc.apps {
+				if group == nil || len(group.traffic) == 0 {
+					continue
+				}
+				cloned.apps[domain] = &domainAppUsage{traffic: maps.Clone(group.traffic)}
+			}
+		}
+		dst[key] = cloned
+	}
+	return dst
+}
+
+func (s *session) rawSnapshotLocked() documentSnapshot {
+	return documentSnapshot{
+		hours:          slices.Clone(s.hours),
+		hourBreakdowns: cloneBreakdownMap(s.hourBreakdowns, true),
+		legacyDays:     cloneBreakdownMap(s.legacyDays, false),
 	}
 }
 
-func (s *session) exportHourBreakdownsLocked() []HourBreakdown {
-	if len(s.hourBreakdowns) == 0 {
+func buildDocument(snap documentSnapshot) document {
+	return document{
+		Version:          1,
+		BreakdownVersion: currentBreakdownVersion,
+		Hours:            snap.hours,
+		HourBreakdowns:   exportHourBreakdowns(snap.hourBreakdowns),
+		Days:             exportLegacyDays(snap.legacyDays),
+	}
+}
+
+func exportHourBreakdowns(hourBreakdowns map[int64]*breakdownAccumulator) []HourBreakdown {
+	if len(hourBreakdowns) == 0 {
 		return nil
 	}
-	keys := make([]int64, 0, len(s.hourBreakdowns))
-	for hour := range s.hourBreakdowns {
+	keys := make([]int64, 0, len(hourBreakdowns))
+	for hour := range hourBreakdowns {
 		keys = append(keys, hour)
 	}
 	slices.Sort(keys)
 	result := make([]HourBreakdown, 0, len(keys))
 	for _, hour := range keys {
-		acc := s.hourBreakdowns[hour]
+		acc := hourBreakdowns[hour]
 		outbounds := topNamedUsage(acc.outbounds, maxHourOutbounds)
 		domains := topNamedUsage(acc.domains, maxHourDomains)
 		for i := range domains {
@@ -516,18 +561,18 @@ func (s *session) exportHourBreakdownsLocked() []HourBreakdown {
 	return result
 }
 
-func (s *session) exportLegacyDaysLocked() []DayBreakdown {
-	if len(s.legacyDays) == 0 {
+func exportLegacyDays(legacyDays map[int64]*breakdownAccumulator) []DayBreakdown {
+	if len(legacyDays) == 0 {
 		return nil
 	}
-	keys := make([]int64, 0, len(s.legacyDays))
-	for day := range s.legacyDays {
+	keys := make([]int64, 0, len(legacyDays))
+	for day := range legacyDays {
 		keys = append(keys, day)
 	}
 	slices.Sort(keys)
 	result := make([]DayBreakdown, 0, len(keys))
 	for _, day := range keys {
-		acc := s.legacyDays[day]
+		acc := legacyDays[day]
 		outbounds := topNamedUsage(acc.outbounds, maxLegacyDayOutbounds)
 		domains := topNamedUsage(acc.domains, maxLegacyDayDomains)
 		if len(outbounds) == 0 && len(domains) == 0 {
@@ -540,9 +585,10 @@ func (s *session) exportLegacyDaysLocked() []DayBreakdown {
 
 func (s *session) snapshot() document {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.sampleLocked()
-	return s.buildDocumentLocked()
+	snap := s.rawSnapshotLocked()
+	s.mu.Unlock()
+	return buildDocument(snap)
 }
 
 func (s *session) streamSnapshot() streamFrame {
@@ -625,15 +671,29 @@ func (s *session) breakdown(startHour, endHour int64, outboundLimit, domainLimit
 }
 
 // 只有流量变化时才写盘，空闲时不产生 I/O。写入失败保留脏标记，下次重试。
+// 解锁 mu 前先清零 dirty，确保写盘期间新到达的流量能重新置脏而不被覆盖丢失。
 func (s *session) save() {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.sampleLocked()
 	if !s.dirty {
+		s.mu.Unlock()
 		return
 	}
-	if write(s.path, s.buildDocumentLocked()) == nil {
-		s.dirty = false
+	snap := s.rawSnapshotLocked()
+	s.dirty = false
+	s.mu.Unlock()
+
+	writeFn := s.writeFn
+	if writeFn == nil {
+		writeFn = write
+	}
+	if writeFn(s.path, buildDocument(snap)) != nil {
+		s.mu.Lock()
+		s.dirty = true
+		s.mu.Unlock()
 	}
 }
 
