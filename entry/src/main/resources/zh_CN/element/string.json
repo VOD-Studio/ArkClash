@@ -10135,6 +10135,70 @@
     {
       "name": "tools_search_item_traffic_stats",
       "value": "流量统计"
+    },
+    {
+      "name": "proxy_multi_test",
+      "value": "多选测速"
+    },
+    {
+      "name": "proxy_multi_cancel",
+      "value": "退出多选"
+    },
+    {
+      "name": "proxy_multi_count",
+      "value": "已选 %d 项"
+    },
+    {
+      "name": "proxy_multi_select_all",
+      "value": "全选"
+    },
+    {
+      "name": "proxy_multi_clear",
+      "value": "清空"
+    },
+    {
+      "name": "proxy_multi_delay",
+      "value": "测延迟"
+    },
+    {
+      "name": "proxy_multi_download",
+      "value": "测下载"
+    },
+    {
+      "name": "proxy_speed_test_node",
+      "value": "下载测速"
+    },
+    {
+      "name": "proxy_speed_testing",
+      "value": "下载测速中"
+    },
+    {
+      "name": "proxy_speed_connecting",
+      "value": "连接中…"
+    },
+    {
+      "name": "proxy_speed_progress_multi",
+      "value": "下载测速 %d/%d"
+    },
+    {
+      "name": "proxy_speed_stop",
+      "value": "停止"
+    },
+    {
+      "name": "proxy_toast_speed_tested",
+      "value": "下载测速完成"
+    },
+    {
+      "name": "proxy_toast_speed_stopped",
+      "value": "已停止下载测速"
+    },
+    {
+      "name": "proxy_toast_speed_batch_hint",
+      "value": "开始逐个下载测速，将消耗一定流量"
+    },
+    {
+      "name": "proxy_toast_pick_empty",
+      "value": "请先选择要测试的节点"
     }
   ]
 }

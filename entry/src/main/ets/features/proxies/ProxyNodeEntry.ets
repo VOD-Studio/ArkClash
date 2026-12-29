@@ -6,7 +6,9 @@ import { NodeTagChip } from '../../components/NodeTagChip';
 import { LeafBadge } from '../../components/LeafBadge';
 import { uiResourceText } from '../../components/ResourceText';
 import { ProxyDelay } from './ProxyDelay';
-import { proxyBadgeCode, proxyBadgeGlyph, proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
+import {
+  proxyBadgeCode, proxyBadgeGlyph, proxyNodeProtocol, proxyNodeRestriction, proxySpeedInk, proxySpeedText
+} from './ProxyLabels';
 import { ProxyDensity, ProxyIconStyle } from './ProxyLogic';
 import { proxyEntryHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
@@ -74,6 +76,38 @@ export struct ProxyNodeEntry {
 
   private chosen(): boolean {
     return this.node.selected || this.node.pinned;
+  }
+
+  private highlighted(): boolean {
+    return this.env.multiSelect ? this.node.picked : this.chosen();
+  }
+
+  private canInteract(): boolean {
+    return this.env.multiSelect ? this.node.testable : this.node.selectable;
+  }
+
+  private showSpeed(): boolean {
+    return this.node.speedPhase !== 'idle' || this.node.speedBps !== 0;
+  }
+
+  private speedLabel(): ResourceStr {
+    if (this.node.speedPhase === 'queued') {
+      return $r('app.string.proxy_test_queued');
+    }
+    if (this.node.speedPhase === 'running') {
+      return this.node.speedBps > 0 ? proxySpeedText(this.node.speedBps) : $r('app.string.proxy_speed_testing');
+    }
+    return proxySpeedText(this.node.speedBps);
+  }
+
+  private speedColor(): ResourceColor {
+    if (this.node.speedPhase === 'queued') {
+      return $r('sys.color.font_tertiary');
+    }
+    if (this.node.speedPhase === 'running') {
+      return this.appStyle.palette.brand;
+    }
+    return proxySpeedInk(this.node.speedBps);
   }
 
   private badgeSize(): number {
@@ -148,8 +182,8 @@ export struct ProxyNodeEntry {
         .height('100%')
         .padding(0)
         // 选中底色 brandSoft 为半透明；波纹扩满 300ms 前暂不叠加宿主底色，到点同一帧切走波纹避免双层变深。
-        .backgroundColor(this.chosen() && !this.pendingSelect ? this.appStyle.palette.brandSoft : Color.Transparent)
-        .animation(this.env.motionEnabled && !this.chosen() ? { duration: 200, curve: Curve.EaseOut } : { duration: 0 })
+        .backgroundColor(this.highlighted() && !this.pendingSelect ? this.appStyle.palette.brandSoft : Color.Transparent)
+        .animation(this.env.motionEnabled && !this.highlighted() ? { duration: 200, curve: Curve.EaseOut } : { duration: 0 })
         .borderRadius(this.rowRadius())
         .clip(true)
         .stateEffect(false)
@@ -162,7 +196,7 @@ export struct ProxyNodeEntry {
             return;
           }
           if (event.type === TouchType.Down) {
-            this.downWasChosen = this.chosen();
+            this.downWasChosen = this.highlighted();
             if (this.downWasChosen) {
               this.press.reset();
               return;
@@ -190,10 +224,10 @@ export struct ProxyNodeEntry {
         })
         .accessibilityText(this.node.name)
         .accessibilityDescription(this.accessibleState())
-        .accessibilitySelected(this.chosen())
-        .enabled(this.node.selectable)
+        .accessibilitySelected(this.highlighted())
+        .enabled(this.canInteract())
         .onClick(() => {
-          if (this.env.active && this.node.selectable) {
+          if (this.env.active && this.canInteract()) {
             this.onChoose();
           }
         })
@@ -230,8 +264,15 @@ export struct ProxyNodeEntry {
             }
             .layoutWeight(1)
             .alignItems(VerticalAlign.Center)
-            // 隐藏徽章时，选中/待定标记紧贴首行右侧。
-            if (this.iconStyle === 'hidden' && (this.chosen() || this.node.pending)) {
+            if (this.env.multiSelect) {
+              SymbolGlyph(this.node.picked ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
+                .fontSize(20)
+                .fontColor([this.node.picked ? this.appStyle.palette.brand : $r('sys.color.icon_tertiary')])
+                .width(20)
+                .height(20)
+                .opacity(this.node.testable ? 1 : 0.3)
+            } else if (this.iconStyle === 'hidden' && (this.chosen() || this.node.pending)) {
+              // 隐藏徽章时，选中/待定标记紧贴首行右侧。
               ProxyNodeMark({ node: this.node, env: this.env, markSize: this.markSize() })
             }
           }
@@ -289,6 +330,18 @@ export struct ProxyNodeEntry {
             .alignItems(VerticalAlign.Center)
             .hitTestBehavior(HitTestMode.None)
 
+            if (this.showSpeed()) {
+              Text(this.speedLabel())
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(this.subSize())
+                .lineHeight(this.subLeading())
+                .fontWeight(600)
+                .fontFeature('"tnum" on')
+                .fontColor(this.speedColor())
+                .maxLines(1)
+                .hitTestBehavior(HitTestMode.None)
+            }
+
             if (this.node.testable || this.node.phase !== 'idle' || this.node.delay !== 0) {
               Row() {
                 ProxyDelay({
@@ -329,7 +382,7 @@ export struct ProxyNodeEntry {
     .animation({ duration: this.env.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
     // 长按优先于行自身的点击，松手早于阈值时仍按点击处理。
     .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {
-      if (this.env.active) {
+      if (this.env.active && !this.env.multiSelect) {
         this.press.reset();
         this.onActions();
       }

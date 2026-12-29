@@ -10,6 +10,11 @@ import {
 const DELAY_FLUSH_MS = 300;
 const MAX_DELAY_RESULTS = 8192;
 
+export interface ProxyNodeTarget {
+  group: string;
+  node: string;
+}
+
 export class ProxyTestSession {
   readonly latest: Map<string, number> = new Map<string, number>();
   readonly completed: Map<string, number> = new Map<string, number>();
@@ -109,14 +114,56 @@ export class ProxyTestSession {
       this.onNotice('unresolved');
       return;
     }
+    this.launchBatch(filesDir, snapshot, batchKey, targets, [groupName], nodeName === '', defaultTestUrl);
+  }
+
+  /** 对用户多选的一组节点发起批量延迟测速，可跨多个代理组并自动去重同一出口实例。 */
+  startTargets(filesDir: string, snapshot: ProxySnapshot, picked: ProxyNodeTarget[],
+    defaultTestUrl: string = PROXY_TEST_URL): boolean {
+    if (!snapshot.online) {
+      this.onNotice('offline');
+      return false;
+    }
+    const targets: Map<string, ProxyDelayTarget> = new Map<string, ProxyDelayTarget>();
+    const affectedGroups: Set<string> = new Set<string>();
+    for (const item of picked) {
+      const group = snapshot.nodes[item.group];
+      if (group === undefined || !group.members.includes(item.node)) {
+        continue;
+      }
+      const leaf = resolveProxyLeaf(snapshot, item.node, group.url, group.name, defaultTestUrl);
+      const leafNode = proxyMemberNode(snapshot, leaf.group, leaf.id);
+      if (leaf.resolved && !leaf.retired && leafNode !== undefined && canTestProxy(leafNode)) {
+        const key = proxyDelayKey(snapshot, leaf);
+        targets.set(key, {
+          key: key, profile: snapshot.profile, name: leaf.name, id: leaf.id, group: leaf.group, url: leaf.url,
+          expectedBootId: snapshot.bootId, expectedRevision: snapshot.configRevision
+        });
+        affectedGroups.add(item.group);
+      }
+    }
+    if (targets.size === 0) {
+      this.onNotice('unresolved');
+      return false;
+    }
+    return this.launchBatch(filesDir, snapshot, newId('batch.'), targets,
+      Array.from<string>(affectedGroups), true, defaultTestUrl);
+  }
+
+  private launchBatch(filesDir: string, snapshot: ProxySnapshot, batchKey: string,
+    targets: Map<string, ProxyDelayTarget>, heldGroups: string[], announceFinish: boolean,
+    defaultTestUrl: string): boolean {
     const generation = this.generation;
     const inconclusive = this.inconclusive;
     const keys = Array.from<string>(targets.keys());
-    this.holdGroup(snapshot, groupName, defaultTestUrl);
+    const markGroup = announceFinish && heldGroups.length === 1 && !batchKey.startsWith('batch.');
+    for (const groupName of heldGroups) {
+      this.holdGroup(snapshot, groupName, defaultTestUrl);
+    }
     this.activeBatches.add(batchKey);
     this.batchKeys.set(batchKey, keys);
-    if (nodeName === '') {
-      this.testingGroups.add(groupName);
+    if (markGroup) {
+      this.testingGroups.add(heldGroups[0]);
     }
     try {
       testProxyDelays(filesDir, this.owner, Array.from<ProxyDelayTarget>(targets.values()),
@@ -140,26 +187,32 @@ export class ProxyTestSession {
           }
           this.activeBatches.delete(batchKey);
           this.batchKeys.delete(batchKey);
-          if (nodeName === '') {
-            this.testingGroups.delete(groupName);
+          if (markGroup) {
+            this.testingGroups.delete(heldGroups[0]);
           }
-          this.releaseGroup(groupName);
+          for (const groupName of heldGroups) {
+            this.releaseGroup(groupName);
+          }
           this.onChange(true);
-          // 整组测完报一声；有节点没得出结论时保留那条提示。
-          if (nodeName === '' && inconclusive === this.inconclusive) {
+          // 整组或批量测完报一声；有节点没得出结论时保留那条提示。
+          if (announceFinish && inconclusive === this.inconclusive) {
             this.onNotice('tested');
           }
         });
       this.onChange(false);
+      return true;
     } catch (e) {
       this.activeBatches.delete(batchKey);
       this.batchKeys.delete(batchKey);
-      if (nodeName === '') {
-        this.testingGroups.delete(groupName);
+      if (markGroup) {
+        this.testingGroups.delete(heldGroups[0]);
       }
-      this.releaseGroup(groupName);
+      for (const groupName of heldGroups) {
+        this.releaseGroup(groupName);
+      }
       this.onNotice('capacity');
       this.onChange(false);
+      return false;
     }
   }
 

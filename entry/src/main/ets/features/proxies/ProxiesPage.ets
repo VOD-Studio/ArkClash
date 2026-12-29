@@ -12,6 +12,7 @@ import { proxyNoticeLabel, showProxyToast } from './ProxyNotice';
 import { ProfileSummary } from '../../shared/profiles/Summary';
 import { ProxyBrowser, ProxyLane } from './Proxies';
 import { PROXY_GROUP_GAP, PROXY_LANE_GAP, PROXY_WIDE_GUTTER, ProxyScrollAnchor, proxyTextScale } from './ProxyMetrics';
+import { ProxyBatchBar } from './ProxyBatchBar';
 import { ProxyEmpty, ProxyEmptyKind } from './ProxyEmpty';
 import { ProxyGroupList } from './ProxyGroupList';
 import { ProxyNodeMenu, ProxyNodeMenuState } from './ProxyNodeMenu';
@@ -52,6 +53,9 @@ export struct ProxiesPage {
   /** 系统返回时由宿主递增，搜索开着就先收起搜索。 */
   @Param closeSearchSignal: number = 0;
   @Event onSearchingChanged: (searching: boolean) => void = (_searching: boolean): void => {};
+  /** 系统返回时由宿主递增，多选态开着就退出多选。 */
+  @Param closeSelectSignal: number = 0;
+  @Event onSelectingChanged: (selecting: boolean) => void = (_selecting: boolean): void => {};
   @Local browser: ProxyBrowser = new ProxyBrowser();
   @Local link: Connection = connection;
   @Local general: GeneralSettingsState = generalSettingsState;
@@ -344,6 +348,18 @@ export struct ProxiesPage {
     }
   }
 
+  @Monitor('closeSelectSignal')
+  closeSelectOnBack(): void {
+    if (this.browser.selecting) {
+      this.browser.exitMultiSelect();
+    }
+  }
+
+  @Monitor('browser.selecting')
+  notifySelecting(): void {
+    this.onSelectingChanged(this.browser.selecting);
+  }
+
   private setSearchShown(shown: boolean): void {
     if (this.searchShown !== shown) {
       this.searchShown = shown;
@@ -384,84 +400,90 @@ export struct ProxiesPage {
 
   @Builder
   private pageContent() {
-    Stack({ alignContent: Alignment.Top }) {
-    Column() {
-      if (this.browser.groups.length === 0) {
-        List({ scroller: this.scroller }) {
-          ListItem() {
-            if (this.showingSkeleton()) {
-              Row({ space: PROXY_LANE_GAP }) {
-                ProxySkeleton({ motionEnabled: this.motionEnabled() }).layoutWeight(1)
-                if (this.insets.large) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        if (this.browser.groups.length === 0) {
+          List({ scroller: this.scroller }) {
+            ListItem() {
+              if (this.showingSkeleton()) {
+                Row({ space: PROXY_LANE_GAP }) {
                   ProxySkeleton({ motionEnabled: this.motionEnabled() }).layoutWeight(1)
+                  if (this.insets.large) {
+                    ProxySkeleton({ motionEnabled: this.motionEnabled() }).layoutWeight(1)
+                  }
                 }
+                .width('100%')
+              } else {
+                Column() {
+                  ProxyEmpty({
+                    kind: this.emptyKind(), motion: this.motionEnabled(),
+                    available: !this.link.coreStarting,
+                    onProfiles: (): void => this.onOpenProfiles(),
+                    onStart: (): void => { this.browser.startCore(); },
+                    onRetry: (): void => { this.browser.refresh(); }
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .padding({ top: this.contentInset(), bottom: this.emptyBottomInset() })
               }
-              .width('100%')
-            } else {
-              Column() {
-                ProxyEmpty({
-                  kind: this.emptyKind(), motion: this.motionEnabled(),
-                  available: !this.link.coreStarting,
-                  onProfiles: (): void => this.onOpenProfiles(),
-                  onStart: (): void => { this.browser.startCore(); },
-                  onRetry: (): void => { this.browser.refresh(); }
-                })
-              }
-              .width('100%')
-              .height('100%')
-              .padding({ top: this.contentInset(), bottom: this.emptyBottomInset() })
             }
           }
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .padding({ left: this.gutter(), right: this.gutter() })
-        .safeAreaPadding({ top: this.showingSkeleton() ? this.contentInset() : 0 })
-        .contentStartOffset(0)
-        .contentEndOffset(this.showingSkeleton() ? this.emptyBottomInset() : 0)
-        .clipContent(ContentClipMode.BOUNDARY)
-        .enableScrollInteraction(this.showingSkeleton())
-        .edgeEffect(this.showingSkeleton() ? EdgeEffect.Spring : EdgeEffect.None)
-        .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
-          if (this.listOwner === 'empty') { this.didScroll(offset, source); }
-        })
-        .onAppear((): void => this.listReady('empty'))
-        .onDisAppear((): void => this.listRelease('empty'))
-      } else {
-        Row() {
-          ProxyGroupList({
-            browser: this.browser, lane: this.browser.primary, scroller: this.scroller, active: this.visible,
-            gutter: this.gutter(), onInteract: (): void => this.interact(false),
-            contentInset: this.contentInset(),
-            showDirectMode: this.link.mode === 'direct',
-            modeBusy: this.link.modePending || this.link.busy,
-            onRuleMode: (): void => { this.useRuleMode(); },
-            motionEnabled: !this.reduceMotion,
-            onNodeActions: (group: string, node: string): void => { this.nodeMenu.open(this.browser, group, node); },
-            onScrollerReady: (): void => this.listReady('groups'),
-            onScrollerRelease: (): void => this.listRelease('groups'),
-            onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source)
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: this.gutter(), right: this.gutter() })
+          .safeAreaPadding({ top: this.showingSkeleton() ? this.contentInset() : 0 })
+          .contentStartOffset(0)
+          .contentEndOffset(this.showingSkeleton() ? this.emptyBottomInset() : 0)
+          .clipContent(ContentClipMode.BOUNDARY)
+          .enableScrollInteraction(this.showingSkeleton())
+          .edgeEffect(this.showingSkeleton() ? EdgeEffect.Spring : EdgeEffect.None)
+          .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
+            if (this.listOwner === 'empty') { this.didScroll(offset, source); }
           })
-            .layoutWeight(1)
-          if (this.browser.split) {
+          .onAppear((): void => this.listReady('empty'))
+          .onDisAppear((): void => this.listRelease('empty'))
+        } else {
+          Row() {
             ProxyGroupList({
-              browser: this.browser, lane: this.browser.secondary, scroller: this.rightScroller, active: this.visible,
-              gutter: this.gutter(), onInteract: (): void => this.interact(true),
-              contentInset: this.contentInset(), motionEnabled: !this.reduceMotion,
+              browser: this.browser, lane: this.browser.primary, scroller: this.scroller, active: this.visible,
+              gutter: this.gutter(), onInteract: (): void => this.interact(false),
+              contentInset: this.contentInset(),
+              showDirectMode: this.link.mode === 'direct',
+              modeBusy: this.link.modePending || this.link.busy,
+              onRuleMode: (): void => { this.useRuleMode(); },
+              motionEnabled: !this.reduceMotion,
               onNodeActions: (group: string, node: string): void => { this.nodeMenu.open(this.browser, group, node); },
-              onScrollerReady: (): void => this.rightReady(),
-              onScrollerRelease: (): void => { this.rightBound = false; },
-              onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source, true)
+              onScrollerReady: (): void => this.listReady('groups'),
+              onScrollerRelease: (): void => this.listRelease('groups'),
+              onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source)
             })
               .layoutWeight(1)
+            if (this.browser.split) {
+              ProxyGroupList({
+                browser: this.browser, lane: this.browser.secondary, scroller: this.rightScroller, active: this.visible,
+                gutter: this.gutter(), onInteract: (): void => this.interact(true),
+                contentInset: this.contentInset(), motionEnabled: !this.reduceMotion,
+                onNodeActions: (group: string, node: string): void => { this.nodeMenu.open(this.browser, group, node); },
+                onScrollerReady: (): void => this.rightReady(),
+                onScrollerRelease: (): void => { this.rightBound = false; },
+                onListScroll: (offset: number, source: ScrollSource) => this.didScroll(offset, source, true)
+              })
+                .layoutWeight(1)
+            }
           }
+          .layoutWeight(1)
+          .width('100%')
         }
-        .layoutWeight(1)
-        .width('100%')
       }
-    }
-    .width('100%')
-    .height('100%')
+      .width('100%')
+      .height('100%')
+      ProxyBatchBar({
+        browser: this.browser,
+        gutter: this.gutter(),
+        bottomInset: this.appStyle.floating ? FLOATING_BAR_INSET : 12,
+        active: this.visible
+      })
     }
     .width('100%')
     .height('100%')
@@ -484,7 +506,10 @@ export struct ProxiesPage {
         titleContent: (): void => this.titleToolbar(),
         content: (): void => this.pageContent()
       })
-      ProxyNodeMenu({ menu: this.nodeMenu, browser: this.browser, visible: this.visible, profileId: this.profileId })
+      ProxyNodeMenu({
+        menu: this.nodeMenu, browser: this.browser, visible: this.visible, profileId: this.profileId,
+        allowMultiSelect: true
+      })
     }
     .width('100%')
     .height('100%')

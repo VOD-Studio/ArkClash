@@ -10155,6 +10155,70 @@
     {
       "name": "tools_search_item_traffic_stats",
       "value": "Traffic statistics"
+    },
+    {
+      "name": "proxy_multi_test",
+      "value": "Batch test"
+    },
+    {
+      "name": "proxy_multi_cancel",
+      "value": "Exit batch"
+    },
+    {
+      "name": "proxy_multi_count",
+      "value": "%d selected"
+    },
+    {
+      "name": "proxy_multi_select_all",
+      "value": "Select all"
+    },
+    {
+      "name": "proxy_multi_clear",
+      "value": "Clear"
+    },
+    {
+      "name": "proxy_multi_delay",
+      "value": "Latency"
+    },
+    {
+      "name": "proxy_multi_download",
+      "value": "Speed"
+    },
+    {
+      "name": "proxy_speed_test_node",
+      "value": "Download speed test"
+    },
+    {
+      "name": "proxy_speed_testing",
+      "value": "Testing speed"
+    },
+    {
+      "name": "proxy_speed_connecting",
+      "value": "Connecting..."
+    },
+    {
+      "name": "proxy_speed_progress_multi",
+      "value": "Speed test %d/%d"
+    },
+    {
+      "name": "proxy_speed_stop",
+      "value": "Stop"
+    },
+    {
+      "name": "proxy_toast_speed_tested",
+      "value": "Download speed test finished"
+    },
+    {
+      "name": "proxy_toast_speed_stopped",
+      "value": "Download speed test stopped"
+    },
+    {
+      "name": "proxy_toast_speed_batch_hint",
+      "value": "Running serial download speed tests; this uses data"
+    },
+    {
+      "name": "proxy_toast_pick_empty",
+      "value": "Select nodes to test first"
     }
   ]
 }

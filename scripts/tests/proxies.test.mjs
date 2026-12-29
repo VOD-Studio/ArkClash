@@ -28,7 +28,7 @@ const viewUrl = await sourceModule('../../entry/src/main/ets/features/proxies/Pr
   `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
   `import { nodeRegionCode } from ${JSON.stringify(regionUrl)};\n` +
   `import { isProxyGroup, proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(clientUrl)};\n` +
-  `import { canTestProxy, proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup } from ${JSON.stringify(logicUrl)};\n`);
+  `import { canTestProxy, proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, proxySpeedKey, resolveProxyLeaf, selectableProxyGroup } from ${JSON.stringify(logicUrl)};\n`);
 const view = await import(viewUrl);
 const proxyMetrics = await import(await sourceModule('../../entry/src/main/ets/features/proxies/ProxyMetrics.ets'));
 
@@ -98,6 +98,7 @@ async function consumerHarness() {
     export { readSelected, writeSelected } from ${JSON.stringify(storeUrl)};
     export const commands = [];
     export const requests = [];
+    export const sockets = [];
     export const CONTROLLER_ADDRESS = '127.0.0.1:19090';
     export function newId(prefix) { return prefix + fixtureId + '.' + (++nextId); }
     export async function readRuntime() { return { secret: 'fixture-only' }; }
@@ -129,6 +130,40 @@ async function consumerHarness() {
       }
     };
     export const preferences = { async getPreferences() { return prefs; } };
+    export const webSocket = {
+      createWebSocket() {
+        const handlers = new Map();
+        const entry = {
+          url: '',
+          options: undefined,
+          closed: false,
+          emit(event, ...args) {
+            const fn = handlers.get(event);
+            if (fn) { fn(...args); }
+          },
+          sendFrame(frame) {
+            this.emit('message', undefined, typeof frame === 'string' ? frame : JSON.stringify(frame));
+          },
+          drop() {
+            this.emit('close', undefined, { code: 1000, reason: '' });
+          }
+        };
+        return {
+          on(event, fn) { handlers.set(event, fn); },
+          off(event) { handlers.delete(event); },
+          async connect(url, options) {
+            entry.url = url;
+            entry.options = options;
+            sockets.push(entry);
+            return true;
+          },
+          async close() {
+            entry.closed = true;
+            return true;
+          }
+        };
+      }
+    };
     export const http = {
       RequestMethod: { GET: 'GET', POST: 'POST' },
       HttpDataType: { STRING: 0 },
@@ -164,6 +199,8 @@ async function consumerHarness() {
   const native = await import(fixtureUrl);
   const boundClientUrl = await sourceModule('../../entry/src/main/ets/client/Proxies.ets',
     `import { http, CONTROLLER_ADDRESS, readRuntime, newId, readSelected, writeSelected, call, getMode, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
+  const speedClientUrl = await sourceModule('../../entry/src/main/ets/client/SpeedTest.ets',
+    `import { webSocket, CONTROLLER_ADDRESS, readRuntime, newId, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
   const preferencesUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyPreferences.ets',
     `import { preferences } from ${JSON.stringify(fixtureUrl)};\n` +
     `import { copyProxyStyle, defaultProxyStyle } from ${JSON.stringify(logicUrl)};\n`);
@@ -178,9 +215,15 @@ async function consumerHarness() {
     `import { cancelProxyDelayOwner, getSharedProxyDelay, proxyMemberNode, PROXY_TEST_URL, testProxyDelays } from ${JSON.stringify(boundClientUrl)};\n` +
     `import { newId } from ${JSON.stringify(fixtureUrl)};\n` +
     `import { canTestProxy, defaultProxyStyle, proxyDelayKey, proxyGroupNames, proxyMembers, resolveProxyLeaf } from ${JSON.stringify(logicUrl)};\n`);
-  return { fixtureUrl, native, client: await import(boundClientUrl), preferences: await import(preferencesUrl),
-    selectionUrl, appearanceUrl, probesUrl,
-    ...await import(selectionUrl), ...await import(appearanceUrl), ...await import(probesUrl) };
+  const speedSessionUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxySpeedTests.ets',
+    `import { proxyMemberNode, PROXY_TEST_URL } from ${JSON.stringify(boundClientUrl)};\n` +
+    `import { cancelProxySpeedOwner, getSharedProxySpeed, testProxySpeeds } from ${JSON.stringify(speedClientUrl)};\n` +
+    `import { newId } from ${JSON.stringify(fixtureUrl)};\n` +
+    `import { canTestProxy, proxyGroupNames, proxySpeedKey, resolveProxyLeaf } from ${JSON.stringify(logicUrl)};\n`);
+  return { fixtureUrl, native, client: await import(boundClientUrl), speedClient: await import(speedClientUrl),
+    preferences: await import(preferencesUrl),
+    selectionUrl, appearanceUrl, probesUrl, speedSessionUrl,
+    ...await import(selectionUrl), ...await import(appearanceUrl), ...await import(probesUrl), ...await import(speedSessionUrl) };
 }
 
 async function drainConsumers() {
@@ -221,9 +264,10 @@ test('独立定位和测速操作保留重复失败通知', async () => {
     `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
     `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
+    `import { ProxySpeedSession } from ${JSON.stringify(harness.speedSessionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
     `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n` +
-    `import { syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n`);
+    `import { applyProxyPickedViews, applyProxySpeedViews, proxyPickKey, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n`);
   const { ProxyBrowser } = await import(browserUrl);
   const browser = new ProxyBrowser();
   browser.groups = view.buildProxyViews({
@@ -1130,9 +1174,10 @@ async function warmBrowserHarness() {
     `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
     `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
+    `import { ProxySpeedSession } from ${JSON.stringify(harness.speedSessionUrl)};\n` +
     `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
     `import { proxyColumnCount, proxyGroupNames, validProxyView } from ${JSON.stringify(logicUrl)};\n` +
-    `import { applyProxyDelayViews, buildProxyViews, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n` +
+    `import { applyProxyDelayViews, applyProxyPickedViews, applyProxySpeedViews, buildProxyViews, proxyPickKey, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
     `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
     `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
@@ -2238,3 +2283,162 @@ test('代理页切出应用内页签或子页时收起搜索、清空关键词�
   assert.equal(page.searchShown, true);
   assert.equal(page.browser.query, 'US');
 });
+
+test('多选测速支持跨组勾选、全选清空、过滤不可测节点并批量测延迟', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure(input);
+  await browser.refresh();
+  await drainConsumers();
+
+  const main = browser.groups.find(group => group.name === 'Main');
+  const auto = browser.groups.find(group => group.name === 'Auto');
+  assert.ok(main && auto);
+  // 展开 Main 和 Auto 分组以验证全选范围。
+  browser.toggleGroup('Main');
+  browser.toggleGroup('Auto');
+
+  // 从节点菜单进入多选并预选 Alpha US。
+  browser.enterMultiSelect('Main', 'Alpha US');
+  assert.equal(browser.selecting, true);
+  assert.equal(browser.pickedCount, 1);
+  assert.equal(main.allNodes.get('Alpha US').picked, true);
+
+  // REJECT 不可测，勾选应被忽略。
+  browser.togglePick('Main', 'REJECT');
+  assert.equal(browser.pickedCount, 1);
+  assert.equal(main.allNodes.get('REJECT').picked, false);
+
+  // 全选展开组内所有可测节点（Main 3 个 + Auto 2 个 = 5 个），再点一次清空。
+  browser.toggleSelectAllVisible();
+  assert.equal(browser.pickedCount, 5);
+  assert.equal(browser.allVisiblePicked(), true);
+  browser.toggleSelectAllVisible();
+  assert.equal(browser.pickedCount, 0);
+  assert.equal(browser.allVisiblePicked(), false);
+
+  // 空选直接发起测速给出提示且保持多选态。
+  browser.testPickedDelays();
+  assert.equal(browser.notice, 'pickEmpty');
+  assert.equal(browser.selecting, true);
+
+  // 跨组勾选 Main/Alpha US 与 Auto/beta HK，发起批量延迟测速后自动退出多选。
+  browser.togglePick('Main', 'Alpha US');
+  browser.togglePick('Auto', 'beta HK');
+  assert.equal(browser.pickedCount, 2);
+  browser.testPickedDelays();
+  assert.equal(browser.selecting, false);
+  assert.equal(browser.pickedCount, 0);
+
+  await drainConsumers();
+  assert.equal(harness.native.requests.length, 2);
+  harness.native.requests[0].reply(200, JSON.stringify({ delay: 42 }));
+  harness.native.requests[1].reply(200, JSON.stringify({ delay: 88 }));
+  await drainConsumers();
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(main.allNodes.get('Alpha US').delay, 42);
+  assert.equal(auto.allNodes.get('beta HK').delay, 88);
+  assert.equal(browser.notice, 'tested');
+
+  // 应用内切走页签（visible=false, foreground=true）自动退出多选态。
+  browser.enterMultiSelect('Main', 'Gamma JP');
+  assert.equal(browser.selecting, true);
+  browser.configure({ ...input, visible: false, foreground: true });
+  assert.equal(browser.selecting, false);
+  assert.equal(browser.pickedCount, 0);
+});
+
+test('下载测速严格单并发串行执行，实时更新速率并支持中途取消立即关闭套接字', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure(input);
+  await browser.refresh();
+  await drainConsumers();
+
+  const main = browser.groups.find(group => group.name === 'Main');
+  const alpha = main.allNodes.get('Alpha US');
+  const beta = main.allNodes.get('beta HK');
+
+  browser.enterMultiSelect('Main', 'Alpha US');
+  browser.togglePick('Main', 'beta HK');
+  browser.speedTestPicked();
+  assert.equal(browser.selecting, false);
+  assert.equal(browser.speedTesting, true);
+  assert.equal(browser.speedTotal, 2);
+  assert.equal(browser.speedDone, 0);
+  assert.equal(browser.notice, 'speedBatchStarted');
+
+  await drainConsumers();
+  // 严格单并发：同时只建立 1 条 WebSocket。
+  assert.equal(harness.native.sockets.length, 1);
+  const firstSocket = harness.native.sockets[0];
+  assert.match(firstSocket.url, /\/arkclash\/speedtest\?/);
+  assert.match(firstSocket.url, /id=Alpha%20US/);
+  assert.match(firstSocket.url, /expectedBootId=warm/);
+  assert.match(firstSocket.url, /expectedRevision=7/);
+  assert.equal(firstSocket.options.header.Authorization, 'Bearer fixture-only');
+  assert.equal(alpha.speedPhase, 'running');
+  assert.equal(beta.speedPhase, 'queued');
+
+  // 实时进度帧刷新瞬时速率。
+  firstSocket.sendFrame({ bytes: 5242880, elapsedMs: 500, instantBps: 10485760, avgBps: 10485760, done: false });
+  assert.equal(browser.speedCurrentBps, 10485760);
+  assert.equal(alpha.speedBps, 10485760);
+
+  // 首节点终帧到达后关闭首套接字，立即串行启动第二个节点。
+  firstSocket.sendFrame({ bytes: 10485760, elapsedMs: 1000, instantBps: 10485760, avgBps: 12582912, done: true });
+  await drainConsumers();
+  assert.equal(firstSocket.closed, true);
+  assert.equal(alpha.speedPhase, 'idle');
+  assert.equal(alpha.speedBps, 12582912);
+  assert.equal(browser.speedDone, 1);
+  assert.equal(harness.native.sockets.length, 2);
+  const secondSocket = harness.native.sockets[1];
+  assert.match(secondSocket.url, /id=beta%20HK/);
+  assert.equal(beta.speedPhase, 'running');
+
+  // 中途取消立即关闭当前 WebSocket，保留已完成节点结果。
+  browser.stopSpeedTest();
+  assert.equal(secondSocket.closed, true);
+  assert.equal(browser.speedTesting, false);
+  assert.equal(beta.speedPhase, 'idle');
+  assert.equal(alpha.speedBps, 12582912);
+  assert.equal(browser.notice, 'speedStopped');
+});
+
+test('下载测速离屏立即取消，速率格式化与超时失败状态映射正确', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure(input);
+  await browser.refresh();
+  await drainConsumers();
+
+  assert.equal(logic.formatProxySpeed(0), '');
+  assert.equal(logic.formatProxySpeed(512), '512 B/s');
+  assert.equal(logic.formatProxySpeed(204800), '200 KB/s');
+  assert.equal(logic.formatProxySpeed(15.5 * 1024 * 1024), '15.5 MB/s');
+  assert.equal(logic.formatProxySpeed(120 * 1024 * 1024), '120 MB/s');
+  assert.equal(harness.speedClient.speedTestErrorCode('speedtest_timeout'), -1);
+  assert.equal(harness.speedClient.speedTestErrorCode('speedtest_failed'), -2);
+  assert.equal(harness.speedClient.parseSpeedTestFrame('not-json'), undefined);
+
+  const main = browser.groups.find(group => group.name === 'Main');
+  const alpha = main.allNodes.get('Alpha US');
+  browser.speedTest('Main', 'Alpha US');
+  await drainConsumers();
+  assert.equal(harness.native.sockets.length, 1);
+  harness.native.sockets[0].sendFrame({ bytes: 0, elapsedMs: 8000, instantBps: 0, avgBps: 0, done: true, error: 'speedtest_timeout' });
+  await drainConsumers();
+  assert.equal(alpha.speedBps, -1);
+  assert.equal(browser.speedTesting, false);
+
+  // 再次启动后切离代理页，立即中止下载并关闭套接字。
+  browser.speedTest('Main', 'Alpha US');
+  await drainConsumers();
+  assert.equal(harness.native.sockets.length, 2);
+  assert.equal(browser.speedTesting, true);
+  browser.configure({ ...input, visible: false, foreground: true });
+  assert.equal(browser.speedTesting, false);
+  assert.equal(harness.native.sockets[1].closed, true);
+});
+

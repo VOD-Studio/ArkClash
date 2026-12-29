@@ -4,11 +4,12 @@ import { ProfileSummary } from '../../shared/profiles/Summary';
 import {
   ProxyDelayPhase, ProxyNodeSnapshot, ProxySnapshot, PROXY_TEST_URL, isProxyGroup, proxyMemberNode
 } from '../../client/Proxies';
+import { ProxySpeedPhase } from '../../client/SpeedTest';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { nodeRegionCode } from '../../components/NodeRegion';
 import {
   canTestProxy, ProxyDensity, ProxyIconStyle, ProxyStyle, ProxyViewState,
-  proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup
+  proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, proxySpeedKey, resolveProxyLeaf, selectableProxyGroup
 } from './ProxyLogic';
 
 export interface ProxyBrowserInput {
@@ -41,6 +42,10 @@ export interface ProxyLocateTarget {
   rowIndex: number;
 }
 
+export function proxyPickKey(group: string, nodeId: string): string {
+  return JSON.stringify([group, nodeId]);
+}
+
 /** 列表级运行态：静止节点只在测速或交互回调里读取 active，避免切页时批量重绘。 */
 @ObservedV2
 export class ProxyListEnv {
@@ -49,6 +54,7 @@ export class ProxyListEnv {
   @Trace motionEnabled: boolean = false;
   @Trace textScale: number = 1;
   @Trace dimDelay: boolean = false;
+  @Trace multiSelect: boolean = false;
 }
 
 
@@ -77,7 +83,11 @@ export class ProxyNodeView {
   @Trace testable: boolean = false;
   @Trace delay: number = 0;
   @Trace phase: ProxyDelayPhase = 'idle';
+  @Trace picked: boolean = false;
+  @Trace speedBps: number = 0;
+  @Trace speedPhase: ProxySpeedPhase = 'idle';
   delayKey: string = '';
+  speedKey: string = '';
 
   constructor(key: string, id: string, name: string) {
     this.key = key;
@@ -224,6 +234,10 @@ export interface ProxyViewBuild {
   previous: ProxyGroupView[];
   picker: boolean;
   defaultTestUrl?: string;
+  pickedKeys?: Set<string>;
+  speeds?: Map<string, number>;
+  liveSpeeds?: Map<string, number>;
+  speedPhases?: Map<string, ProxySpeedPhase>;
 }
 
 function proxyRegion(card: ProxyNodeView): string {
@@ -389,6 +403,12 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       card.delayKey = leaf.resolved ? proxyDelayKey(input.snapshot, leaf) : '';
       card.delay = input.latest.get(card.delayKey) ?? 0;
       card.phase = input.phases.get(card.delayKey) ?? 'idle';
+      card.picked = input.pickedKeys?.has(proxyPickKey(name, node.id)) ?? false;
+      card.speedKey = leaf.resolved ? proxySpeedKey(input.snapshot, leaf) : '';
+      card.speedPhase = input.speedPhases?.get(card.speedKey) ?? 'idle';
+      const liveSpeed = input.liveSpeeds?.get(card.speedKey) ?? 0;
+      card.speedBps = card.speedPhase === 'running' && liveSpeed > 0 ?
+        liveSpeed : (input.speeds?.get(card.speedKey) ?? 0);
       return card;
     });
     const present = new Set<string>(source.members);
@@ -412,6 +432,34 @@ export function applyProxyDelayViews(groups: ProxyGroupView[], latest: Map<strin
     for (const card of group.nodes) {
       card.delay = latest.get(card.delayKey) ?? 0;
       card.phase = phases.get(card.delayKey) ?? 'idle';
+    }
+  }
+}
+
+export function applyProxyPickedViews(groups: ProxyGroupView[], pickedKeys: Set<string>): void {
+  for (const group of groups) {
+    for (const card of group.nodes) {
+      const next = pickedKeys.has(proxyPickKey(group.name, card.id));
+      if (card.picked !== next) {
+        card.picked = next;
+      }
+    }
+  }
+}
+
+export function applyProxySpeedViews(groups: ProxyGroupView[], speeds: Map<string, number>,
+  liveSpeeds: Map<string, number>, speedPhases: Map<string, ProxySpeedPhase>): void {
+  for (const group of groups) {
+    for (const card of group.nodes) {
+      const phase = speedPhases.get(card.speedKey) ?? 'idle';
+      const live = liveSpeeds.get(card.speedKey) ?? 0;
+      const bps = phase === 'running' && live > 0 ? live : (speeds.get(card.speedKey) ?? 0);
+      if (card.speedPhase !== phase) {
+        card.speedPhase = phase;
+      }
+      if (card.speedBps !== bps) {
+        card.speedBps = bps;
+      }
     }
   }
 }
