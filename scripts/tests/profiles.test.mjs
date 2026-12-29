@@ -473,6 +473,75 @@ test('startup checks immediately, runs serially, and retries failures after a 20
   });
 });
 
+test('reschedule triggers immediate due check when idle and queues a follow-up check while busy', { timeout: 3000 }, async () => {
+  await sandbox(async (dir) => {
+    const file = path.join(etsDir, 'shared/profiles/Updater.ets');
+    const text = fs.readFileSync(file, 'utf8');
+    const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const declaration = ast.statements.find((node) => ts.isClassDeclaration(node) && node.name?.text === 'UpdateScheduler');
+    assert.ok(declaration);
+    const scheduleDeclarations = ast.statements.filter((node) =>
+      (ts.isVariableStatement(node) && node.declarationList.declarations.some((entry) =>
+        ['MINUTE_MS', 'CHECK_INTERVAL_MS'].includes(entry.name.getText(ast)))) ||
+      (ts.isFunctionDeclaration(node) && node.name?.text === 'nextDue'))
+      .map((node) => node.getText(ast)).join('\n');
+    let now = 10000;
+    let finishRound;
+    const timers = [];
+    let cleared = 0;
+    const prelude = "import { checkProfileCommit, readListAsync, readStateAsync, findSubscription, intervalMinutes } from './Store';\nimport { ProfileError } from './Errors';";
+    const Scheduler = load(file, `${prelude}\n${scheduleDeclarations}\n${declaration.getText(ast)}`, {
+      Date: { now: () => now },
+      setTimeout(callback, delay) { timers.push({ callback, delay }); finishRound?.(); return timers.length; },
+      clearTimeout() { cleared++; }
+    }, false).UpdateScheduler;
+    await store.writeList(dir, {
+      version: 1, current: 'p1',
+      profiles: [{ id: 'p1', name: 'p1', nameEdited: false, subscription: 's1' }],
+      subscriptions: [{ id: 's1', url: 'https://s1.invalid/config', autoUpdate: true, intervalHours: 24 }]
+    });
+    await store.writeState(dir, 's1', { updatedAt: now, failures: 0 });
+    const calls = [];
+    let holdFirst;
+    let enteredFirst;
+    const firstEntered = new Promise((resolve) => { enteredFirst = resolve; });
+    const firstGate = new Promise((resolve) => { holdFirst = resolve; });
+    class ControlledScheduler extends Scheduler {
+      async update(subscription) {
+        calls.push(subscription);
+        if (calls.length === 1) {
+          enteredFirst();
+          await firstGate;
+          return { subscription, ok: false, error: 'network', state: await store.readStateAsync(dir, subscription) };
+        }
+        const state = { updatedAt: now, failures: 0 };
+        await store.writeState(dir, subscription, state);
+        return { subscription, ok: true, state };
+      }
+    }
+    const scheduler = new ControlledScheduler({ filesDir: dir, downloader: {} }, () => {});
+    const initialDone = new Promise((resolve) => { finishRound = resolve; });
+    scheduler.start();
+    await initialDone;
+    assert.equal(calls.length, 0);
+    assert.equal(timers.length, 1);
+
+    // 超过更新周期后，reschedule 应立即取消原 20 分钟定时并立刻发起检查，且检查期间再次 reschedule 会排入下一轮。
+    now += 24 * 60 * 60000;
+    const afterFollowUp = new Promise((resolve) => { finishRound = resolve; });
+    scheduler.reschedule();
+    await firstEntered;
+    assert.ok(cleared >= 1);
+    scheduler.reschedule();
+    holdFirst();
+    await afterFollowUp;
+    assert.deepEqual(calls, ['s1', 's1']);
+    assert.equal((await store.readStateAsync(dir, 's1')).updatedAt, now);
+    assert.equal(timers.length, 2);
+    scheduler.stop(true);
+  });
+});
+
 const flushProfileCallbacks = async () => { for (let index = 0; index < 24; index++) { await Promise.resolve(); } };
 
 async function waitForProfileFixture(predicate) {
@@ -1194,6 +1263,23 @@ test('real foreground handoff rejects the old query and keeps the same-boot runt
       assert.equal(fixture.view.running, '');
       fixture.emit({ type: 'runtime', status: profileRuntime('p3', 7) });
       assert.equal(fixture.view.running, 'p3');
+    } finally { await fixture.close(); }
+  });
+});
+
+test('returning to foreground while coreReady notifies VPN scheduler to recheck due subscriptions', { timeout: 5000 }, async () => {
+  await sandbox(async (dir) => {
+    const fixture = await actualProfileConsumer(dir, { subscription: true, autoUpdate: true });
+    try {
+      await fixture.connect(profileRuntime('p1', 1));
+      fixture.view.setForeground(false);
+      fixture.view.setForeground(true);
+      const changed = await fixture.take('/arkclash/profiles/changed');
+      changed.respond({ ok: true });
+      const resumed = await fixture.take('/arkclash/status');
+      resumed.respond(profileRuntime('p1', 1));
+      await flushProfileCallbacks();
+      assert.equal(fixture.requests.filter((request) => request.path === '/arkclash/profiles/changed').length, 1);
     } finally { await fixture.close(); }
   });
 });

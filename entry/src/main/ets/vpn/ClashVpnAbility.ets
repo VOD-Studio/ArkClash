@@ -721,6 +721,8 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       this.tunnelMonitor.start();
       if (!recovering) { this.showSpeed = false; }
       if (this.showSpeed) { this.speed.start(this.context); }
+      // 预热阶段的自动更新只走直连；转发就绪后立即复检，避免需走代理的到期订阅再等下一轮定时。
+      this.scheduler?.reschedule();
       return ready;
     } catch (error) {
       const platformError = error instanceof PlatformVpnError ? error : undefined;

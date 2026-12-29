@@ -146,7 +146,11 @@ export class ProfileStore {
     this.foreground = foreground;
     if (foreground && this.filesDir !== '') {
       this.refresh().catch((error: Error): void => { this.loadError = errorString(error); });
-      if (changed && this.coreReady) { this.refreshRunning(); }
+      if (changed && this.coreReady) {
+        this.refreshRunning();
+        // 长时间连接待机后 VPN 进程的定时器可能被系统休眠延后，回到前台时主动通知复检到期订阅。
+        notifyListChanged(this.filesDir).catch((): void => {});
+      }
     }
     this.syncLifecycle();
   }
