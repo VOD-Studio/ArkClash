@@ -54,6 +54,8 @@ make hap
 
 - **完成标准**：`make log` 里出现 `core ... started`，并能看到一条命中代理节点的 `[TCP]` 连接。
 
+Apple Silicon Mac 上需要用模拟器调试域名转发时，见[复建 ArkClash VPN 模拟器](vpn-emulator.md)。使用 ARM64 调试包，另建测试实例，不代替真机验收。
+
 ## 5. CI
 
 没有私有的 Command Line Tools 时，CI 也能跑检查和内核编译，只是 HAP 任务会跳过。要启用完整的 CI/CD，按 `docs/ci.md`「一次性准备」完成：
