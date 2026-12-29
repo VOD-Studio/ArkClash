@@ -1328,6 +1328,14 @@ test('单一原生命令注册仍路由真实profiles/changed处理器，普通�
   assert.equal(f.schedulers[0].running, true);
 });
 
+test('VPN 转发就绪后立即通知调度器复检到期订阅', async t => {
+  const f = fixture(t);
+  await f.warm();
+  assert.equal(f.schedulers[0].reschedules, 0);
+  await connect(f);
+  assert.equal(f.schedulers[0].reschedules, 1);
+});
+
 test('在线图标集命令经 VPN 下载，成功提交后只返回回执', async t => {
   const f = fixture(t);
   await f.warm();

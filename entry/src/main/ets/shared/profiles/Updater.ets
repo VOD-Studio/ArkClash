@@ -156,6 +156,7 @@ export class UpdateScheduler {
   private stopped: boolean = true;
   private generation: number = 0;
   private checking: boolean = false;
+  private pendingCheck: boolean = false;
   private inFlight: Map<string, Promise<UpdateOutcome>> = new Map<string, Promise<UpdateOutcome>>();
   private inFlightSources: Map<string, string> = new Map<string, string>();
   private inFlightGenerations: Map<string, number> = new Map<string, number>();
@@ -175,6 +176,7 @@ export class UpdateScheduler {
 
   stop(abort: boolean): void {
     this.stopped = true;
+    this.pendingCheck = false;
     if (abort) {
       this.generation++;
     }
@@ -185,7 +187,7 @@ export class UpdateScheduler {
   operationGeneration(): number { return this.generation; }
   acceptsGeneration(generation: number): boolean { return generation === this.generation; }
 
-  reschedule(): void {
+  private scheduleNext(): void {
     if (this.stopped || this.checking) {
       return;
     }
@@ -194,6 +196,19 @@ export class UpdateScheduler {
       this.timer = -1;
       this.runDue().catch((): void => {});
     }, CHECK_INTERVAL_MS);
+  }
+
+  reschedule(): void {
+    if (this.stopped || this.env.eligible?.() === false) {
+      return;
+    }
+    if (this.checking) {
+      this.pendingCheck = true;
+      return;
+    }
+    clearTimeout(this.timer);
+    this.timer = -1;
+    this.runDue().catch((): void => {});
   }
 
   async update(subscription: string, source?: string): Promise<UpdateOutcome> {
@@ -271,9 +286,13 @@ export class UpdateScheduler {
       if (eligible()) { await this.env.updateResources?.(eligible); }
     } finally {
       this.checking = false;
-      if (generation !== this.generation && !this.stopped && this.env.eligible?.() !== false) {
+      const recheck = this.pendingCheck;
+      this.pendingCheck = false;
+      if ((recheck || generation !== this.generation) && !this.stopped && this.env.eligible?.() !== false) {
         this.runDue().catch((): void => {});
-      } else { this.reschedule(); }
+      } else {
+        this.scheduleNext();
+      }
     }
   }
 }
