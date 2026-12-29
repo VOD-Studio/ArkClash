@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ark_ruletunnel::{Error, HeaderDelay, RuleTransport};
+use ark_ruletunnel::{Error, HeaderDelay, ProbeConnection, ProbePool, RuleTransport};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use http::{Request, Response, StatusCode, Version};
 use http_body_util::{BodyExt, Empty, Full};
@@ -310,10 +310,7 @@ async fn explicit_proxy_overrides_reject_and_shares_the_subscription_deadline() 
     assert!(tunnel.rules_info().iter().all(|rule| rule.hit_count == 0));
 }
 
-#[tokio::test]
-async fn tls_uses_current_custom_roots_and_negotiates_h2() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+fn h2_identity() -> (TlsAcceptor, String) {
     let identity = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
     let cert = format!(
         "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
@@ -326,6 +323,73 @@ async fn tls_uses_current_custom_roots_and_negotiates_h2() {
     let acceptor = TlsAcceptor::from(
         build_server_config(cert.as_bytes(), key.as_bytes(), vec![b"h2".to_vec()]).unwrap(),
     );
+    (acceptor, cert)
+}
+
+#[tokio::test]
+async fn h2_probe_reuses_one_tls_session_without_reading_the_previous_response() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (acceptor, cert) = h2_identity();
+    let (tunnel, mut raw) = configured(DIRECT);
+    raw.tls.custom_certificates.push(cert);
+    let retired = CancellationToken::new();
+    let server = async {
+        let (peer, _) = listener.accept().await.unwrap();
+        let tls = acceptor.accept(peer).await.unwrap();
+        let mut connection = h2::server::handshake(tls).await.unwrap();
+        let (first, mut response) = connection.accept().await.unwrap().unwrap();
+        assert_eq!(first.uri().path(), "/title");
+        let _partial = response.send_response(Response::new(()), false).unwrap();
+        let (second, mut response) = connection.accept().await.unwrap().unwrap();
+        assert_eq!(second.uri().path(), "/trace");
+        let mut body = response.send_response(Response::new(()), false).unwrap();
+        body.send_data(Bytes::from_static(b"second"), true).unwrap();
+        assert!(!matches!(connection.accept().await, Some(Ok(_))));
+    };
+    let client = async {
+        let pool = ProbePool::new(retired.clone(), CancellationToken::new());
+        let transport = RuleTransport::new(&tunnel, &raw, || true);
+        let cancel = CancellationToken::new();
+        for path in ["title", "trace"] {
+            let req = Request::get(format!("https://{address}/{path}"))
+                .body(Full::default())
+                .unwrap();
+            let response = transport
+                .probe(&pool, req, &cancel, true, None)
+                .await
+                .unwrap();
+            assert_eq!(response.version(), Version::HTTP_2);
+            assert_eq!(
+                response
+                    .extensions()
+                    .get::<ProbeConnection>()
+                    .unwrap()
+                    .reused,
+                path == "trace"
+            );
+            if path == "title" {
+                response.into_body().discard();
+            } else {
+                assert_eq!(
+                    response.into_body().collect().await.unwrap().to_bytes(),
+                    "second"
+                );
+            }
+        }
+        retired.cancel();
+    };
+    timeout(LIMIT, async { tokio::join!(server, client) })
+        .await
+        .unwrap();
+    assert!(tunnel.stats().is_empty());
+}
+
+#[tokio::test]
+async fn tls_uses_current_custom_roots_and_negotiates_h2() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (acceptor, cert) = h2_identity();
     let (tunnel, mut raw) = configured(DIRECT);
     let cancel = CancellationToken::new();
     let url = format!("https://{address}/tls?query=1");
@@ -370,18 +434,7 @@ async fn tls_uses_current_custom_roots_and_negotiates_h2() {
 async fn h2_accepts_response_header_lists_above_16k() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let identity = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
-    let cert = format!(
-        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
-        STANDARD.encode(identity.cert.der())
-    );
-    let key = format!(
-        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
-        STANDARD.encode(identity.signing_key.serialize_der())
-    );
-    let acceptor = TlsAcceptor::from(
-        build_server_config(cert.as_bytes(), key.as_bytes(), vec![b"h2".to_vec()]).unwrap(),
-    );
+    let (acceptor, cert) = h2_identity();
     let (tunnel, mut raw) = configured(DIRECT);
     raw.tls.custom_certificates.push(cert);
     let cancel = CancellationToken::new();

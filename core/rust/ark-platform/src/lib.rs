@@ -23,4 +23,4 @@ pub use memory::{
 };
 
 #[cfg(target_env = "ohos")]
-pub use ohos::{install_network_hooks, set_tun_subnets};
+pub use ohos::{install_network_hooks, network_generation, set_tun_subnets};

@@ -19,6 +19,10 @@ impl DefaultNetwork {
         }
     }
 
+    pub(crate) fn generation(&self) -> u32 {
+        (self.entry.load(Ordering::Acquire) >> 32) as u32
+    }
+
     pub(crate) fn invalidate(&self) {
         // 系统可在注册或查询期间同步回调；这里不能取锁或重入 Network Kit。
         self.entry
@@ -115,6 +119,20 @@ mod tests {
         });
         assert_eq!(queries.into_inner(), 1);
         assert_eq!(binds.into_inner(), 8);
+    }
+
+    #[test]
+    fn reused_net_id_cannot_reuse_connections_from_before_the_callback() {
+        let network = DefaultNetwork::new();
+        let bind = || network.protect(true, || Ok(91), |_| Ok(())).unwrap();
+        let initial = network.generation();
+        bind();
+        assert_eq!(network.generation(), initial);
+        network.invalidate();
+        let next = network.generation();
+        assert_ne!(next, initial);
+        bind();
+        assert_eq!(network.generation(), next);
     }
 
     #[test]
