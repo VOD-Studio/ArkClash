@@ -1,28 +1,32 @@
 import { ServiceCheckTask, ServiceResult, ServiceTarget } from '../../client/ServiceCheck';
-import { RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol';
+import { ProbeStamp, RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol';
+import { PROBE_CONFIRM_MS, PROBE_SETTLE_MS, PROBE_SLOTS, PROBE_THROTTLE_MS,
+  transientProbeFailure } from '../../client/RoutedProbe';
 import { serviceInfo } from './Services';
 
 const RESULT_TTL_MS = 60000;
 const TRANSIENT_FAILURE_TTL_MS = 10000;
+const RECHECK_MS: number[] = [60000, 120000, 300000];
 
-// 短暂断流后，回到首页或展开列表时尽早补测；停留在原页不轮询。
-function resultTtl(result: ServiceResult): number {
-  const failure = result.failure;
-  return failure === 'tlsClosed' || failure === 'dial' || failure === 'timeout' || failure === 'transport' ?
-    TRANSIENT_FAILURE_TTL_MS : RESULT_TTL_MS;
+interface Retry {
+  timer: number;
+  step: number;
+}
+
+function recoverable(result: ServiceResult): boolean {
+  return result.httpCode === 0 && (result.failure === 'timeout' || transientProbeFailure(result.failure));
 }
 
 @ObservedV2
 export class DashboardServiceState {
   @Trace results: Record<string, ServiceResult> = {};
   @Trace busy: boolean = false;
-  // 仅点击顶部「全部检测」时置位，让顶部按钮进入 loading 并可取消；单项点击与自动补测只在对应行显示 loading。
   @Trace bulkBusy: boolean = false;
   @Trace busyIds: string[] = [];
   @Trace failure: RoutedProbeFailure | '' = '';
-  private generation: number = 0;
   private filesDir: string = '';
   private route: string = '';
+  private stamp?: ProbeStamp;
   private routed: boolean = false;
   private visible: boolean = false;
   private task?: ServiceCheckTask;
@@ -30,56 +34,61 @@ export class DashboardServiceState {
   private singleTasks: Map<string, ServiceCheckTask> = new Map<string, ServiceCheckTask>();
   private watchedIds: string[] = [];
   private attempted: Set<string> = new Set<string>();
+  private retries: Map<string, Retry> = new Map<string, Retry>();
   private automaticPaused: boolean = false;
-  // 首页不可见期间发生路由变更时延后清空 @Trace results，避免离屏页签重绘拖慢当前页动画。
+  private lastStartedAt: number = 0;
+  private settle: number = -1;
+  // 离屏时只记失效，不让旧页签重绘拖慢当前页动画。
   private staleRouteResults: boolean = false;
 
-  private clearResultsIfNeeded(): void {
-    if (Object.keys(this.results).length > 0) {
-      this.results = {};
-    }
-    this.failure = '';
-  }
-
-  observe(filesDir: string, route: string, routed: boolean, visible: boolean, ids: string[]): void {
-    const routeChanged = filesDir !== this.filesDir || route !== this.route || routed !== this.routed;
+  observe(filesDir: string, route: string, routed: boolean, visible: boolean, ids: string[], stamp?: ProbeStamp): void {
+    const transition = filesDir !== this.filesDir || routed !== this.routed || stamp?.scope !== this.stamp?.scope;
+    const changed = transition || route !== this.route;
+    const moving = changed && !transition && stamp !== undefined;
     const entering = visible && !this.visible;
     const targetsChanged = ids.length !== this.watchedIds.length ||
       ids.some((id: string, index: number): boolean => id !== this.watchedIds[index]);
-    if (routeChanged) {
+    if (changed) {
       this.abort();
-      if (visible) {
-        this.staleRouteResults = false;
-        this.clearResultsIfNeeded();
+      this.staleRouteResults = true;
+      if (!moving) { this.lastStartedAt = 0; }
+    } else if (visible && targetsChanged) {
+      // 收起抽屉时只取消离开观察范围的单项，首屏正在检测的服务不重来。
+      if (this.task !== undefined && this.busyIds.some((id: string): boolean => !ids.includes(id))) {
+        this.abort();
       } else {
-        this.staleRouteResults = true;
+        for (const id of this.watchedIds) {
+          if (ids.includes(id)) { continue; }
+          this.singleTasks.get(id)?.cancel();
+          this.singleTasks.delete(id);
+          this.clearRetry(id);
+        }
       }
-    } else if (visible && this.staleRouteResults) {
+    }
+    if (visible && this.staleRouteResults) {
       this.staleRouteResults = false;
-      this.clearResultsIfNeeded();
-    } else if (visible && targetsChanged && this.busyIds.some((id: string): boolean => !ids.includes(id))) {
-      this.abort();
+      if (Object.keys(this.results).length > 0) { this.results = {}; }
+      this.failure = '';
     }
-    if (routeChanged || entering) {
-      this.automaticPaused = false;
-    }
-    if (routeChanged || entering || targetsChanged) {
-      this.attempted.clear();
-      for (const id of this.busyIds) {
-        this.attempted.add(id);
-      }
-    }
+    if (changed || entering) { this.automaticPaused = false; }
+    if (changed || entering || targetsChanged) { this.attempted.clear(); }
     this.filesDir = filesDir;
     this.route = route;
+    this.stamp = stamp;
     this.routed = routed;
     this.visible = visible;
     this.watchedIds = ids;
-    // 离页不中断已有的一次性检测，避免切页再切回重新加载；仅在断开/路由变更时中止，且离页后不新起检测。
-    if (!routed) {
-      this.abort();
-    } else if (visible) {
-      this.startPending();
+    if (!routed) { this.abort(); return; }
+    if (!visible) { this.suspend(); return; }
+    if (moving) {
+      const elapsed = Date.now() - this.lastStartedAt;
+      const delay = Math.max(PROBE_SETTLE_MS, elapsed < 0 ? 0 : PROBE_THROTTLE_MS - elapsed);
+      this.settle = setTimeout((): void => {
+        this.settle = -1;
+        this.startPending();
+      }, delay);
     }
+    this.startPending();
   }
 
   cancel(): void {
@@ -89,186 +98,175 @@ export class DashboardServiceState {
 
   suspend(): void {
     this.visible = false;
-    if (!this.routed) {
-      this.abort();
-    }
+    // 允许已经发出的一次性请求收尾，不启动下一行或后台复查。
+    this.task?.finishActive();
+    this.clearTimers();
+    this.syncBusyState();
   }
 
-  private syncBusyState(): void {
-    const active = this.task !== undefined || this.singleTasks.size > 0;
-    if (this.busy !== active) {
-      this.busy = active;
-    }
-    const nextIds: string[] = [];
-    for (const id of this.batchBusyIds) {
-      nextIds.push(id);
-    }
-    for (const id of this.singleTasks.keys()) {
-      if (!nextIds.includes(id)) {
-        nextIds.push(id);
-      }
-    }
-    // 没有进行中的检测时不换数组：换成新的空数组也会让读它的服务格全部重算，断开那一帧白白多出约 4ms。
-    if (nextIds.length === 0) {
-      if (this.busyIds.length > 0) {
-        this.busyIds = [];
-      }
-      return;
-    }
-    if (nextIds.length !== this.busyIds.length ||
-      nextIds.some((id: string, index: number): boolean => id !== this.busyIds[index])) {
-      this.busyIds = nextIds;
-    }
+  private clearRetry(id: string): void {
+    const retry = this.retries.get(id);
+    if (retry === undefined) { return; }
+    clearTimeout(retry.timer);
+    this.retries.delete(id);
+  }
+
+  private clearTimers(): void {
+    clearTimeout(this.settle);
+    this.settle = -1;
+    for (const retry of this.retries.values()) { clearTimeout(retry.timer); }
+    this.retries.clear();
   }
 
   private abort(): void {
-    this.generation++;
+    this.clearTimers();
     this.task?.cancel();
     this.task = undefined;
     this.batchBusyIds.clear();
-    for (const task of this.singleTasks.values()) {
-      task.cancel();
-    }
+    for (const task of this.singleTasks.values()) { task.cancel(); }
     this.singleTasks.clear();
     this.bulkBusy = false;
     this.syncBusyState();
   }
 
-  private fail(error: Error): void {
-    this.failure = error instanceof RoutedProbeError ? error.reason : 'transport';
-    if (this.failure === 'routeChanged') {
-      // 单项检测也可能先收到旧出口的 409；同代其他任务不再有权回填。
-      this.abort();
-      this.results = {};
+  private syncBusyState(): void {
+    const next: string[] = [];
+    for (const id of this.batchBusyIds) { next.push(id); }
+    for (const id of this.singleTasks.keys()) { next.push(id); }
+    for (const id of this.retries.keys()) {
+      if (this.retries.get(id)?.step === 0 && !next.includes(id)) { next.push(id); }
     }
-    for (const id of this.watchedIds) {
-      this.attempted.add(id);
+    if (this.settle !== -1) {
+      for (const id of this.watchedIds) {
+        if (!this.attempted.has(id) && !next.includes(id)) { next.push(id); }
+      }
+    }
+    this.busy = this.task !== undefined || next.length > 0;
+    // 不重复替换空数组，尤其避免在断开那一帧重算整个服务卡。
+    if (next.length !== this.busyIds.length || next.some((id: string, i: number): boolean => id !== this.busyIds[i])) {
+      this.busyIds = next;
     }
   }
 
-  private publishResult(result: ServiceResult): void {
-    const merged: Record<string, ServiceResult> = {};
-    for (const id of Object.keys(this.results)) {
-      merged[id] = this.results[id];
+  private fail(error: Error): void {
+    this.failure = error instanceof RoutedProbeError ? error.reason : 'transport';
+    if (this.failure === 'routeChanged') {
+      this.abort();
+      this.results = {};
     }
+    for (const id of this.watchedIds) { this.attempted.add(id); }
+  }
+
+  // 第 0 步是瞬断确认，不发布第一次失败。超时已经在协议层重试过，直接进入分钟级复查。
+  private scheduleRetry(id: string, step: number): void {
+    if (step > RECHECK_MS.length || this.retries.has(id)) { return; }
+    const delay = step === 0 ? PROBE_CONFIRM_MS : RECHECK_MS[step - 1];
+    const timer = setTimeout((): void => {
+      this.retries.delete(id);
+      if (this.visible && this.watchedIds.includes(id) && !this.automaticPaused) {
+        this.checkOne(id, step);
+      }
+    }, delay);
+    this.retries.set(id, { timer: timer, step: step });
+  }
+
+  private receive(result: ServiceResult, step: number): void {
+    this.attempted.add(result.id);
+    if (recoverable(result) && this.visible && this.watchedIds.includes(result.id) && !this.automaticPaused) {
+      if (step < 0 && result.failure !== 'timeout') {
+        this.scheduleRetry(result.id, 0);
+        return;
+      }
+      this.scheduleRetry(result.id, Math.max(1, step + 1));
+    }
+    const merged: Record<string, ServiceResult> = {};
+    for (const id of Object.keys(this.results)) { merged[id] = this.results[id]; }
     merged[result.id] = result;
     this.results = merged;
   }
 
   private startPending(): void {
-    if (!this.visible || this.busy || this.automaticPaused) {
-      return;
-    }
-    const now = Date.now();
-    const pending: string[] = [];
-    for (const id of this.watchedIds) {
-      if (this.attempted.has(id)) {
-        continue;
-      }
-      const result = this.results[id];
-      if (result === undefined || now < result.checkedAt || now - result.checkedAt >= resultTtl(result)) {
-        pending.push(id);
-      } else {
-        // 本次展示已经命中缓存，不因后续状态通知或其他检测完成而再次补测。
+    if (this.visible && !this.automaticPaused && !this.bulkBusy && this.settle === -1) {
+      const now = Date.now();
+      for (const id of this.watchedIds) {
+        if (this.singleTasks.size >= PROBE_SLOTS) { break; }
+        if (this.attempted.has(id) || this.singleTasks.has(id) || this.retries.get(id)?.step === 0) { continue; }
         this.attempted.add(id);
+        const result = this.results[id];
+        const ttl = result !== undefined && recoverable(result) ? TRANSIENT_FAILURE_TTL_MS : RESULT_TTL_MS;
+        if (result === undefined || now < result.checkedAt || now - result.checkedAt >= ttl) {
+          this.checkOne(id, -1, true);
+        } else if (recoverable(result)) {
+          this.scheduleRetry(id, 1);
+        }
       }
     }
-    if (pending.length > 0) {
-      this.run(pending, false);
-    }
+    this.syncBusyState();
   }
 
   async runSingle(id: string): Promise<void> {
-    if (!this.visible || this.bulkBusy || this.singleTasks.has(id) || this.batchBusyIds.has(id)) {
-      return;
-    }
+    if (!this.visible || !this.routed || this.bulkBusy || this.retries.get(id)?.step === 0) { return; }
+    await this.checkOne(id, -1);
+  }
+
+  private async checkOne(id: string, step: number, grouped: boolean = false): Promise<void> {
+    if (this.singleTasks.has(id) || this.batchBusyIds.has(id)) { return; }
     const info = serviceInfo(id);
-    if (info === undefined) {
-      return;
-    }
+    if (info === undefined) { return; }
+    this.clearRetry(id);
     this.attempted.add(id);
-    const generation = this.generation;
+    this.lastStartedAt = Date.now();
     const task = new ServiceCheckTask();
     this.singleTasks.set(id, task);
     this.failure = '';
-    this.syncBusyState();
+    if (!grouped) { this.syncBusyState(); }
     try {
-      await task.run(this.filesDir, [{ id: id, url: info.url }], this.route, this.routed, (result: ServiceResult): void => {
-        if (generation !== this.generation || this.singleTasks.get(id) !== task) {
-          return;
-        }
-        this.publishResult(result);
-      });
+      const results = await task.run(this.filesDir, [{ id: id, url: info.url }], this.route, this.routed,
+        undefined, this.stamp);
+      if (this.singleTasks.get(id) === task) { this.receive(results[0], step); }
     } catch (e) {
-      if (generation === this.generation && this.singleTasks.get(id) === task) {
-        this.fail(e as Error);
-      }
+      if (this.singleTasks.get(id) === task) { this.fail(e as Error); }
     } finally {
-      if (generation === this.generation && this.singleTasks.get(id) === task) {
+      if (this.singleTasks.get(id) === task) {
         this.singleTasks.delete(id);
-        this.syncBusyState();
-        if (!this.busy) {
-          this.startPending();
-        }
+        this.startPending();
       }
     }
   }
 
-  async run(ids: string[], bulk: boolean = true): Promise<void> {
-    if (!this.visible) {
-      return;
-    }
-    if (bulk) {
-      if (this.bulkBusy) {
-        return;
-      }
-      // 发起全量检测前取消尚未完成的单项/自动任务，避免双路抢占探测槽位。
-      if (this.busy) {
-        this.abort();
-      }
-    } else if (this.busy) {
-      return;
-    }
+  async run(ids: string[]): Promise<void> {
+    if (!this.visible || !this.routed || this.bulkBusy) { return; }
+    this.abort();
+    this.automaticPaused = false;
     const targets: ServiceTarget[] = [];
     for (const id of ids) {
-      this.attempted.add(id);
       const info = serviceInfo(id);
-      if (info !== undefined) {
-        targets.push({ id: id, url: info.url });
-      }
+      if (info === undefined || this.batchBusyIds.has(id)) { continue; }
+      this.attempted.add(id);
+      this.batchBusyIds.add(id);
+      targets.push({ id: id, url: info.url });
     }
-    if (targets.length === 0) {
-      return;
-    }
-    const generation = ++this.generation;
+    if (targets.length === 0) { return; }
     const task = new ServiceCheckTask();
     this.task = task;
-    this.bulkBusy = bulk;
+    this.lastStartedAt = Date.now();
+    this.bulkBusy = true;
     this.failure = '';
-    this.batchBusyIds.clear();
-    for (const target of targets) {
-      this.batchBusyIds.add(target.id);
-    }
     this.syncBusyState();
     try {
       await task.run(this.filesDir, targets, this.route, this.routed, (result: ServiceResult): void => {
-        if (generation !== this.generation) {
-          return;
-        }
-        this.publishResult(result);
+        if (this.task !== task) { return; }
         this.batchBusyIds.delete(result.id);
+        this.receive(result, -1);
         this.syncBusyState();
-      });
+      }, this.stamp);
     } catch (e) {
-      if (generation === this.generation) {
-        this.fail(e as Error);
-      }
+      if (this.task === task) { this.fail(e as Error); }
     } finally {
-      if (generation === this.generation) {
+      if (this.task === task) {
         this.task = undefined;
         this.bulkBusy = false;
         this.batchBusyIds.clear();
-        this.syncBusyState();
         this.startPending();
       }
     }

@@ -107,9 +107,9 @@ const context = vm.createContext({
   Curve: { EaseOut: 'EaseOut', Linear: 'Linear' },
   PlayMode: { Alternate: 'Alternate', Normal: 'Normal' },
   $r: (key) => key,
-  setInterval: (callback) => { timers.set(++timerId, callback); return timerId; },
+  setInterval: (callback, ms) => scheduleTimer(callback, ms, true),
   clearInterval: (id) => timers.delete(id),
-  setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
+  setTimeout: (callback, ms) => scheduleTimer(callback, ms, false),
   clearTimeout: (id) => timers.delete(id)
 });
 let uiFlushes = 0;
@@ -178,6 +178,29 @@ function load(file) {
 }
 const plain = (subject) => JSON.parse(JSON.stringify(subject));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+const stamped = revision => ({ bootId: 'host-boot', scope: 'wifi:config-1', revision });
+function scheduleTimer(callback, ms, repeat) {
+  const fire = () => callback();
+  fire.due = clock.now + ms;
+  fire.repeat = repeat ? ms : 0;
+  timers.set(++timerId, fire);
+  return timerId;
+}
+async function advance(ms) {
+  const end = clock.now + ms;
+  for (;;) {
+    const next = [...timers.entries()].filter(([, fire]) => fire.due <= end).sort((a, b) => a[1].due - b[1].due)[0];
+    if (!next) break;
+    const [id, fire] = next;
+    clock.now = Math.max(clock.now, fire.due);
+    if (fire.repeat) fire.due = clock.now + fire.repeat;
+    else timers.delete(id);
+    fire();
+    await flush();
+  }
+  clock.now = end;
+  await flush();
+}
 async function startUpdateDownload(updates, context, name) {
   const started = once(transferEvents, 'started');
   const finished = updates.download(context, name);
@@ -915,10 +938,11 @@ try {
   await flush(); const automaticGoogle = requests.at(-1);
   assertCoreRequest(automaticGoogle, 'https://www.google.com/generate_204', 'GET', 10000);
   automatic.observe('/unused', 'auto-a', true, true, ['google', 'github']);
-  await flush(); assert.equal(requests.at(-1), automaticGoogle);
-  respondProbe(automaticGoogle, {}, 204); await flush();
+  await flush();
   const automaticGithub = requests.at(-1);
   assertCoreRequest(automaticGithub, 'https://github.com/', 'GET', 10000);
+  assert.equal(requests.length, beforeAutomatic + 2, '展开抽屉补测新服务，不等待或重复在途的行');
+  respondProbe(automaticGoogle, {}, 204); await flush();
   assert.equal(automatic.results.google.httpCode, 204);
   automatic.observe('/unused', 'auto-a', true, true, ['google']);
   assert.equal(automaticGithub.destroyed, true);
@@ -983,6 +1007,12 @@ try {
   respondProbe(restrictedGithub, {}, 403);
   respond(busyYoutube, {}, 429);
   await flush();
+  assert.equal(recoveringServices.results.google, undefined, '首次断流不立即显示失败');
+  assert.deepEqual(plain(recoveringServices.busyIds), ['google']);
+  await advance(999); assert.equal(requests.at(-1), busyYoutube);
+  await advance(1);
+  assertCoreRequest(requests.at(-1), 'https://www.google.com/generate_204', 'GET', 10000);
+  respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); await flush();
   assert.equal(recoveringServices.results.google.failure, 'tlsClosed');
   assert.equal(recoveringServices.results.github.httpCode, 403);
   assert.equal(recoveringServices.results.youtube.failure, 'capacity');
@@ -1003,6 +1033,105 @@ try {
   watchRecovery(false); watchRecovery(true); await flush();
   assert.equal(requests.at(-1), retryGoogle, '恢复后的检测结果沿用正常缓存');
   recoveringServices.suspend();
+
+  const changingServices = new DashboardServiceState();
+  const watchServices = (revision, ids = ['google'], network = 'wifi:config-1') =>
+    changingServices.observe('/unused', `rev-${revision}`, true, true, ids, { ...stamped(revision), scope: network });
+  watchServices(7); await flush();
+  const oldGoogle = requests.at(-1);
+  watchServices(7, ['google', 'github']); await flush();
+  const oldGithub = requests.at(-1);
+  watchServices(7); await flush();
+  assert.equal(oldGithub.destroyed, true);
+  assert.equal(oldGoogle.destroyed, false, '收起抽屉保留仍在首屏的在途行');
+  respondProbe(oldGithub); respondProbe(oldGoogle, {}, 204); await flush();
+  watchServices(8); await advance(100); watchServices(9);
+  assert.equal(changingServices.results.google, undefined);
+  await advance(4899); assert.equal(requests.at(-1), oldGithub, '自动组连续变化应聚合，五秒内不重复发包');
+  await advance(1); const settledGoogle = requests.at(-1);
+  assertCoreRequest(settledGoogle, 'https://www.google.com/generate_204', 'GET', 10000);
+  respondProbe(settledGoogle, {}, 204, 9); await flush();
+  assert.equal(changingServices.results.google.route, 'rev-9');
+  await advance(5000);
+  watchServices(10); await advance(299); assert.equal(requests.at(-1), settledGoogle);
+  await advance(1); const mixedGoogle = requests.at(-1);
+  respondProbe(mixedGoogle, {}, 204, 9); await flush();
+  assert.equal(changingServices.failure, 'routeChanged'); assert.equal(changingServices.results.google, undefined);
+  watchServices(11); await advance(50);
+  const pickedGoogle = changingServices.runSingle('google'); await flush();
+  const pickedRequest = requests.at(-1);
+  assert.notEqual(pickedRequest, mixedGoogle, '手动检测不等自动节流');
+  respondProbe(pickedRequest, {}, 204, 11); await pickedGoogle;
+  await advance(5000); assert.equal(requests.at(-1), pickedRequest);
+  watchServices(12, ['google'], 'cellular:config-1'); await flush();
+  const cellular = requests.at(-1);
+  assert.notEqual(cellular, pickedRequest, '物理网络切换不沿用上个网络的冷却');
+  respond(cellular, { message: 'probe_dial_failed' }, 503); await flush();
+  changingServices.suspend();
+  await advance(60000); assert.equal(requests.at(-1), cellular, '离页取消待确认的失败');
+
+  const slowServices = new DashboardServiceState();
+  const watchSlow = (ids = ['google', 'github']) => slowServices.observe('/unused', 'slow', true, true, ids);
+  watchSlow(); await flush();
+  const [transientGoogle, slowGithub] = requests.slice(-2);
+  respond(transientGoogle, { message: 'probe_tls_closed' }, 503); await flush();
+  await advance(1000); const recoveredGoogle = requests.at(-1);
+  respondProbe(recoveredGoogle, {}, 204); await flush();
+  assert.equal(slowServices.results.google.httpCode, 204, '瞬断确认不等其他慢服务结束');
+  assert.deepEqual(plain(slowServices.busyIds), ['github']);
+  respond(slowGithub, {}, 504); await flush();
+  const timeoutRetry = requests.at(-1);
+  assertCoreRequest(timeoutRetry, 'https://github.com/', 'GET', 10000);
+  respond(timeoutRetry, {}, 504); await flush();
+  assert.equal(slowServices.results.github.failure, 'timeout');
+  for (const delay of [60000, 120000, 300000]) {
+    const before = requests.length;
+    await advance(delay - 1); assert.equal(requests.length, before);
+    await advance(1); assert.equal(requests.length, before + 1, '逐级复查只发给持续失败的服务');
+    assertCoreRequest(requests.at(-1), 'https://github.com/', 'GET', 10000);
+    assert.ok(slowServices.results.github.failure, '复查时保留最近一次真实失败');
+    respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); await flush();
+  }
+  const afterBackoff = requests.length;
+  await advance(600000); assert.equal(requests.length, afterBackoff, '用尽预算不继续轮询');
+  slowServices.suspend();
+
+  const retryControls = new DashboardServiceState();
+  const watchRetry = (route, ids) => retryControls.observe('/unused', route, true, true, ids);
+  watchRetry('first', ['google', 'github']); await flush();
+  for (const r of requests.slice(-2)) respond(r, { message: 'probe_tls_closed' }, 503);
+  await flush(); await advance(1000);
+  for (const r of requests.slice(-2)) respond(r, { message: 'probe_tls_closed' }, 503);
+  await flush();
+  watchRetry('first', ['google']);
+  const beforeAutoRecovery = requests.length;
+  await advance(60000); assert.equal(requests.length, beforeAutoRecovery + 1);
+  respondProbe(requests.at(-1), {}, 204); await flush();
+  assert.equal(retryControls.results.google.httpCode, 204);
+  await advance(300000); assert.equal(requests.length, beforeAutoRecovery + 1, '恢复后取消复查，移出首屏的行也不再请求');
+  watchRetry('second', ['google']); await flush();
+  respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); await flush();
+  watchRetry('third', ['google']); await flush();
+  const switchedService = requests.at(-1);
+  respondProbe(switchedService, {}, 204); await flush();
+  await advance(1000); assert.equal(requests.at(-1), switchedService);
+  assert.equal(retryControls.results.google.route, 'third');
+  watchRetry('fourth', ['google']); await flush();
+  respond(requests.at(-1), { message: 'probe_dial_failed' }, 503); await flush();
+  const beforeCancel = requests.length; retryControls.cancel();
+  await advance(60000); assert.equal(requests.length, beforeCancel);
+  assert.deepEqual(plain(retryControls.busyIds), []);
+
+  const fourServices = new DashboardServiceState();
+  const fourStart = requests.length;
+  fourServices.observe('/unused', 'four', true, true, ['google', 'github', 'youtube', 'claude', 'chatgpt']);
+  await flush(); assert.equal(requests.length, fourStart + 4, '四个独立服务并行');
+  await fourServices.runSingle('google'); await flush();
+  assert.equal(requests.length, fourStart + 4, '自动与单项点击不能重复检测同一服务');
+  fourServices.suspend();
+  for (const r of requests.slice(fourStart)) respondProbe(r, 'loc=JP\n', 200);
+  await flush(); assert.equal(requests.length, fourStart + 4, '切离首页不再启动第五个服务');
+  fourServices.cancel();
 
   const suspendedServices = new DashboardServiceState();
   suspendedServices.observe('/unused', 'suspend-a', true, true, ['google']);
@@ -1035,7 +1164,7 @@ try {
   await singleGoogle;
   assert.deepEqual(plain(singleClick.busyIds), ['github']);
   assert.equal(singleClick.busy, true);
-  const bulkRun = singleClick.run(['google', 'github'], true);
+  const bulkRun = singleClick.run(['google', 'github']);
   await flush();
   assert.equal(singleGithubReq.destroyed, true, '触发顶部全量检测会中止未完单项任务');
   respondProbe(singleGithubReq, {}, 200);

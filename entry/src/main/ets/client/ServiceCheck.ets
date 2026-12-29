@@ -1,12 +1,10 @@
-import { RoutedProbeRequest } from './RoutedProbe';
-import { ProbeRequestOptions, RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
+import { PROBE_SLOTS, RoutedProbeRequest } from './RoutedProbe';
+import { ProbeRequestOptions, ProbeStamp, RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
 import { checkService } from './ServiceRules';
 import { ServiceAvailability, ServiceProbeReply, ServiceProbeSession } from './ServiceRuleTypes';
 
 const TIMEOUT_MS = 10000;
 const SWEEP_TIMEOUT_MS = 6 * TIMEOUT_MS;
-// 给出口查询保留一个执行槽，服务批次与出口合计不超过核心的四槽预算。
-const CONCURRENCY = 3;
 
 export type ServiceReachability = 'reachable' | 'restricted' | 'unreachable' | 'timeout' | 'failed' | 'notChecked';
 
@@ -44,12 +42,17 @@ export function serviceReachability(httpCode: number): ServiceReachability {
 /** HTTP 连通性与服务解锁是不同事实；没有服务专用判据时 availability 必须为 unknown。 */
 export class ServiceCheckTask implements ServiceProbeSession {
   private cancelled: boolean = false;
+  private draining: boolean = false;
   private requests: Set<RoutedProbeRequest> = new Set<RoutedProbeRequest>();
   private filesDir: string = '';
   private routed: boolean = false;
   private deadline: number = 0;
   private bootId: string = '';
   private revision: number = 0;
+
+  finishActive(): void {
+    this.draining = true;
+  }
 
   cancel(): void {
     this.cancelled = true;
@@ -60,19 +63,19 @@ export class ServiceCheckTask implements ServiceProbeSession {
   }
 
   async run(filesDir: string, targets: ServiceTarget[], route: string, routed: boolean,
-    onResult?: (result: ServiceResult) => void): Promise<ServiceResult[]> {
+    onResult?: (result: ServiceResult) => void, stamp?: ProbeStamp): Promise<ServiceResult[]> {
     if (this.cancelled) {
       throw new RoutedProbeError('cancelled');
     }
     this.filesDir = filesDir;
     this.routed = routed;
     this.deadline = Date.now() + SWEEP_TIMEOUT_MS;
-    this.bootId = '';
-    this.revision = 0;
+    this.bootId = stamp?.bootId ?? '';
+    this.revision = stamp?.revision ?? 0;
     const results: ServiceResult[] = [];
     let next = 0;
     const worker = async (): Promise<void> => {
-      while (!this.cancelled && next < targets.length) {
+      while (!this.cancelled && !this.draining && next < targets.length) {
         const target = targets[next++];
         const result = await this.probe(target, route);
         if (!this.cancelled) {
@@ -84,7 +87,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
       }
     };
     const workers: Promise<void>[] = [];
-    for (let index = 0; index < Math.min(CONCURRENCY, targets.length); index++) {
+    for (let index = 0; index < Math.min(PROBE_SLOTS, targets.length); index++) {
       workers.push(worker());
     }
     try {
