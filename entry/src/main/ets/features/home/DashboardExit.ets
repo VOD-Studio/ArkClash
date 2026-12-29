@@ -7,7 +7,8 @@ import { ScrollSheet } from '../../components/ScrollSheet';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
-import { DashboardIpQuality, exitFailureLabel } from './DashboardIpQuality';
+import { DashboardIpQuality } from './DashboardIpQuality';
+import { exitFailureLabel, exitQualityFailureLabel } from './DashboardProbe';
 import { dashboardLink, DashboardLink } from './DashboardLink';
 import { LeafBadge } from '../../components/LeafBadge';
 import { regionDisplayName } from '../../components/NodeRegion';
@@ -27,6 +28,7 @@ export struct DashboardExit {
   @Local details: boolean = false;
   private detailScroller: Scroller = new Scroller();
   private appeared: boolean = false;
+  private sheetShown: boolean = false;
   private refreshGeneration: number = 0;
 
   aboutToAppear(): void {
@@ -36,11 +38,20 @@ export struct DashboardExit {
   aboutToDisappear(): void {
     this.appeared = false;
     this.refreshGeneration++;
+    this.sheetShown = false;
+    this.probe.showDetails(false);
   }
 
-  @Monitor('visible')
-  hideDetails(): void {
+  @Monitor('visible', 'details', 'interactive', 'conn.modePending', 'conn.state', 'conn.forward', 'conn.coreReady',
+    'conn.vpnCreated', 'conn.tunAttached', 'link.connected')
+  syncDetails(): void {
     if (!this.visible) { this.details = false; }
+    this.probe.showDetails(this.appeared && this.visible && this.interactive && this.details && this.sheetShown &&
+      this.link.connected && this.conn.connected && !this.conn.modePending);
+  }
+
+  private openDetails(): void {
+    if (this.visible && this.interactive) { this.details = true; }
   }
 
   private address(): ResourceStr {
@@ -80,7 +91,7 @@ export struct DashboardExit {
     if (this.probe.failed) {
       this.showError(exitFailureLabel(this.probe));
     } else if (this.probe.qualityFailed) {
-      this.showError($r('app.string.dash_ip_quality_failed'));
+      this.showError(exitQualityFailureLabel(this.probe));
     }
   }
 
@@ -104,12 +115,22 @@ export struct DashboardExit {
 
   build() {
     Column() {
-      DashboardCardHeader({
-        title: $r('app.string.card_exit'),
-        glyph: 'locate',
-        chevron: true,
-        chevronVisible: this.interactive
-      })
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: false }) {
+        DashboardCardHeader({
+          title: $r('app.string.card_exit'),
+          glyph: 'locate',
+          chevron: true,
+          chevronVisible: this.interactive
+        })
+      }
+      .id('arkclash_exit_details')
+      .width('100%')
+      .height(18)
+      .padding(0)
+      .borderRadius(0)
+      .accessibilityText($r('app.string.dash_exit_details'))
+      .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)
+      .onClick((): void => { this.openDetails(); })
       Row({ space: 12 }) {
         Column() {
           if (this.loadingExit() && !this.settings.hideIp) {
@@ -190,7 +211,7 @@ export struct DashboardExit {
         if (!this.probe.failed) {
           DashboardIpQuality({ quality: this.probe.stale ? undefined : this.probe.quality,
             busy: (this.probe.stale || this.probe.quality === undefined) && this.probe.busy,
-            failed: this.probe.qualityFailed })
+            failureLabel: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe) : '' })
         }
       }
       .width('100%')
@@ -200,11 +221,17 @@ export struct DashboardExit {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .onClick((): void => { if (this.interactive) { this.details = true; } })
+    .onClick((): void => { this.openDetails(); })
     .accessibilityDescription(this.probe.failed ? $r('app.string.dash_exit_retry_hint') : $r('app.string.dash_exit_hint'))
     .bindSheet($$this.details, this.Details, adaptiveSheet({
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-      systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false
+      systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false,
+      onAppear: (): void => { this.sheetShown = true; this.syncDetails(); },
+      onWillDisappear: (): void => {
+        this.sheetShown = false;
+        this.refreshGeneration++;
+        this.probe.showDetails(false);
+      }
     }))
   }
 }

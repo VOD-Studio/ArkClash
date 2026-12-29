@@ -2,13 +2,16 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { http } from '@kit.NetworkKit';
 import { CONTROLLER_ADDRESS, readRuntime } from '../shared/Runtime';
 import { DirectProbeRequest } from './DirectProbe';
-import { ProbeRequestOptions, ProbeResponse, RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
+import { ExitIpv6Status, ProbeRequestOptions, ProbeResponse, ProbeStamp, RoutedProbeError,
+  RoutedProbeFailure } from './ProbeProtocol';
 import { RuleTestPayload, RuleTestResult } from './RuleTest';
 
 export const PROBE_SLOTS = 4;
 export const PROBE_SETTLE_MS = 300;
 export const PROBE_THROTTLE_MS = 5000;
 export const PROBE_CONFIRM_MS = 1000;
+// 内核对连续断流的节点暂停新拨号约 10 秒；留一秒余量，不抢在恢复前再次探测。
+export const PROBE_RESUME_MS = 11000;
 
 export function transientProbeFailure(reason: RoutedProbeFailure | ''): boolean {
   return reason === 'tlsClosed' || reason === 'dial' || reason === 'transport' || reason === 'http';
@@ -27,6 +30,18 @@ interface RoutedProbeWire {
   url?: string;
   location?: string;
   delay?: number;
+}
+
+interface ExitIpv6Command {
+  url: string;
+  bootId: string;
+  revision: number;
+}
+
+interface ExitIpv6Reply {
+  status: ExitIpv6Status;
+  bootId: string;
+  revision: number;
 }
 
 interface ProbeWireRequest extends ProbeRequestOptions {
@@ -55,6 +70,9 @@ function routedProbeFailure(status: number, body: string): RoutedProbeFailure {
       catch (e) { return 'transport'; }
       switch (error?.message) {
         case 'probe_dial_failed': return 'dial';
+        case 'probe_proxy_eof': return 'proxyEof';
+        case 'probe_proxy_closed': return 'proxyClosed';
+        case 'probe_cooldown': return 'cooldown';
         case 'probe_tls_closed': return 'tlsClosed';
         case 'probe_tls_failed': return 'tls';
         case 'probe_http_failed': return 'http';
@@ -79,6 +97,10 @@ export class RoutedProbeRequest {
   // 首个出口任务可在连续失败补位时沿用同一槽位，避免四个慢服务在两次请求之间占满队列。
   constructor(primary: boolean = false) {
     this.primary = primary;
+  }
+
+  cancelPending(): void {
+    if (this.request === undefined && this.direct === undefined) { this.cancel(); }
   }
 
   cancel(): void {
@@ -124,7 +146,8 @@ export class RoutedProbeRequest {
     }
   }
 
-  private async post(filesDir: string, path: string, command: Object, timeoutMs: number): Promise<string> {
+  private async post(filesDir: string, path: string, command: Object, timeoutMs: number,
+    expiresAt?: number): Promise<string> {
     let request: http.HttpRequest | undefined = undefined;
     this.sending = true;
     try {
@@ -133,6 +156,7 @@ export class RoutedProbeRequest {
       const runtime = await readRuntime(filesDir);
       if (runtime === undefined || runtime.secret === '') { throw new RoutedProbeError('controller'); }
       if (this.cancelled) { throw new RoutedProbeError('cancelled'); }
+      if (expiresAt !== undefined && Date.now() >= expiresAt) { throw new RoutedProbeError('timeout'); }
       const header: Record<string, string> = {
         'Authorization': `Bearer ${runtime.secret}`, 'Accept': 'application/json', 'Content-Type': 'application/json'
       };
@@ -156,6 +180,10 @@ export class RoutedProbeRequest {
         throw new RoutedProbeError(reason, response.responseCode);
       }
       return response.result as string;
+    } catch (e) {
+      if (e instanceof RoutedProbeError) { throw e; }
+      if (this.cancelled) { throw new RoutedProbeError('cancelled'); }
+      throw new RoutedProbeError((e as BusinessError).code === 2300028 ? 'timeout' : 'controller');
     } finally {
       if (request !== undefined && this.request === request) {
         this.request = undefined;
@@ -165,6 +193,21 @@ export class RoutedProbeRequest {
       this.sending = false;
       if (!this.primary || this.cancelled) { this.release(); }
     }
+  }
+
+  async ipv6(filesDir: string, url: string, stamp: ProbeStamp, expiresAt: number): Promise<ExitIpv6Status> {
+    const command: ExitIpv6Command = { url: url, bootId: stamp.bootId, revision: stamp.revision };
+    const response = await this.post(filesDir, '/arkclash/probe/ipv6', command, 11500, expiresAt);
+    let reply: ExitIpv6Reply;
+    try { reply = JSON.parse(response) as ExitIpv6Reply; }
+    catch (e) { throw new RoutedProbeError('invalidResponse'); }
+    if (reply?.bootId !== stamp.bootId || reply.revision !== stamp.revision) {
+      throw new RoutedProbeError('routeChanged');
+    }
+    if (reply.status !== 'available' && reply.status !== 'unreachable' && reply.status !== 'unknown') {
+      throw new RoutedProbeError('invalidResponse');
+    }
+    return reply.status;
   }
 
   // 规则预判与实测共用名额。只读现有选路，不额外请求目标站点或解析其地址。

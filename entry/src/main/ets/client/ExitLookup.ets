@@ -25,6 +25,13 @@ function sourceFailure(index: number, reason: RoutedProbeFailure, httpCode: numb
   return { source: EXIT_SOURCES[index].split('/', 3)[2], reason: reason, httpCode: httpCode };
 }
 
+export function probeExitSource(request: RoutedProbeRequest, filesDir: string, source: string,
+  routed: boolean, timeoutMs: number = LOOKUP_TIMEOUT_MS): Promise<RoutedProbeResult> {
+  return request.run(filesDir, {
+    url: source, method: 'GET', bodyMode: source === EXIT_SOURCES[0] ? 'small' : 'json', headers: LOOKUP_HEADERS
+  }, timeoutMs, routed);
+}
+
 // 每轮查询独占一个实例。排队也计入总时限，取消后不等待底层请求回调。
 export class ExitLookup {
   failures: ExitLookupFailure[] = [];
@@ -84,9 +91,7 @@ export class ExitLookup {
       let response: RoutedProbeResult | undefined = undefined;
       let error: RoutedProbeError | undefined = undefined;
       try {
-        response = await request.run(filesDir, {
-          url: source, method: 'GET', bodyMode: index === 0 ? 'small' : 'json', headers: LOOKUP_HEADERS
-        }, remaining, routed);
+        response = await probeExitSource(request, filesDir, source, routed, remaining);
       } catch (e) {
         error = e as RoutedProbeError;
       }

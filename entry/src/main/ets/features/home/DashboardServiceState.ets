@@ -1,6 +1,6 @@
 import { ServiceCheckTask, ServiceResult, ServiceTarget } from '../../client/ServiceCheck';
-import { ProbeStamp, RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol';
-import { PROBE_CONFIRM_MS, PROBE_SETTLE_MS, PROBE_SLOTS, PROBE_THROTTLE_MS,
+import { ProbeStamp, proxyProbeInterrupted, RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol';
+import { PROBE_CONFIRM_MS, PROBE_RESUME_MS, PROBE_SETTLE_MS, PROBE_SLOTS, PROBE_THROTTLE_MS,
   transientProbeFailure } from '../../client/RoutedProbe';
 import { serviceInfo } from './Services';
 
@@ -10,11 +10,12 @@ const RECHECK_MS: number[] = [60000, 120000, 300000];
 
 interface Retry {
   timer: number;
-  step: number;
+  confirming: boolean;
 }
 
 function recoverable(result: ServiceResult): boolean {
-  return result.httpCode === 0 && (result.failure === 'timeout' || transientProbeFailure(result.failure));
+  return result.httpCode === 0 && (result.failure === 'timeout' || transientProbeFailure(result.failure) ||
+    proxyProbeInterrupted(result.failure));
 }
 
 @ObservedV2
@@ -43,7 +44,8 @@ export class DashboardServiceState {
 
   observe(filesDir: string, route: string, routed: boolean, visible: boolean, ids: string[], stamp?: ProbeStamp): void {
     const transition = filesDir !== this.filesDir || routed !== this.routed || stamp?.scope !== this.stamp?.scope;
-    const changed = transition || route !== this.route;
+    const changed = transition || route !== this.route || stamp?.bootId !== this.stamp?.bootId ||
+      stamp?.revision !== this.stamp?.revision;
     const moving = changed && !transition && stamp !== undefined;
     const entering = visible && !this.visible;
     const targetsChanged = ids.length !== this.watchedIds.length ||
@@ -100,6 +102,7 @@ export class DashboardServiceState {
     this.visible = false;
     // 允许已经发出的一次性请求收尾，不启动下一行或后台复查。
     this.task?.finishActive();
+    for (const task of this.singleTasks.values()) { task.finishActive(); }
     this.clearTimers();
     this.syncBusyState();
   }
@@ -134,7 +137,7 @@ export class DashboardServiceState {
     for (const id of this.batchBusyIds) { next.push(id); }
     for (const id of this.singleTasks.keys()) { next.push(id); }
     for (const id of this.retries.keys()) {
-      if (this.retries.get(id)?.step === 0 && !next.includes(id)) { next.push(id); }
+      if (this.retries.get(id)?.confirming && !next.includes(id)) { next.push(id); }
     }
     if (this.settle !== -1) {
       for (const id of this.watchedIds) {
@@ -157,27 +160,32 @@ export class DashboardServiceState {
     for (const id of this.watchedIds) { this.attempted.add(id); }
   }
 
-  // 第 0 步是瞬断确认，不发布第一次失败。超时已经在协议层重试过，直接进入分钟级复查。
-  private scheduleRetry(id: string, step: number): void {
+  // 代理断流先展示原因，等节点冷却后再复查。只有普通瞬断的首次确认才保持加载态。
+  private scheduleRetry(id: string, step: number, resumeMs: number = 0): void {
     if (step > RECHECK_MS.length || this.retries.has(id)) { return; }
-    const delay = step === 0 ? PROBE_CONFIRM_MS : RECHECK_MS[step - 1];
+    const confirming = step === 0 && resumeMs === 0;
+    const delay = resumeMs || (confirming ? PROBE_CONFIRM_MS : RECHECK_MS[step - 1]);
     const timer = setTimeout((): void => {
+      if (this.retries.get(id)?.timer !== timer) { return; }
       this.retries.delete(id);
       if (this.visible && this.watchedIds.includes(id) && !this.automaticPaused) {
         this.checkOne(id, step);
       }
     }, delay);
-    this.retries.set(id, { timer: timer, step: step });
+    this.retries.set(id, { timer: timer, confirming: confirming });
   }
 
   private receive(result: ServiceResult, step: number): void {
     this.attempted.add(result.id);
     if (recoverable(result) && this.visible && this.watchedIds.includes(result.id) && !this.automaticPaused) {
-      if (step < 0 && result.failure !== 'timeout') {
+      if (step < 0 && proxyProbeInterrupted(result.failure)) {
+        this.scheduleRetry(result.id, 0, PROBE_RESUME_MS);
+      } else if (step < 0 && result.failure !== 'timeout') {
         this.scheduleRetry(result.id, 0);
         return;
+      } else {
+        this.scheduleRetry(result.id, Math.max(1, step + 1));
       }
-      this.scheduleRetry(result.id, Math.max(1, step + 1));
     }
     const merged: Record<string, ServiceResult> = {};
     for (const id of Object.keys(this.results)) { merged[id] = this.results[id]; }
@@ -190,12 +198,16 @@ export class DashboardServiceState {
       const now = Date.now();
       for (const id of this.watchedIds) {
         if (this.singleTasks.size >= PROBE_SLOTS) { break; }
-        if (this.attempted.has(id) || this.singleTasks.has(id) || this.retries.get(id)?.step === 0) { continue; }
+        if (this.attempted.has(id) || this.singleTasks.has(id) || this.retries.has(id)) { continue; }
         this.attempted.add(id);
         const result = this.results[id];
-        const ttl = result !== undefined && recoverable(result) ? TRANSIENT_FAILURE_TTL_MS : RESULT_TTL_MS;
+        const interrupted = result !== undefined && proxyProbeInterrupted(result.failure);
+        const ttl = interrupted ? PROBE_RESUME_MS :
+          result !== undefined && recoverable(result) ? TRANSIENT_FAILURE_TTL_MS : RESULT_TTL_MS;
         if (result === undefined || now < result.checkedAt || now - result.checkedAt >= ttl) {
           this.checkOne(id, -1, true);
+        } else if (interrupted) {
+          this.scheduleRetry(id, 0, result.checkedAt + ttl - now);
         } else if (recoverable(result)) {
           this.scheduleRetry(id, 1);
         }
@@ -205,7 +217,7 @@ export class DashboardServiceState {
   }
 
   async runSingle(id: string): Promise<void> {
-    if (!this.visible || !this.routed || this.bulkBusy || this.retries.get(id)?.step === 0) { return; }
+    if (!this.visible || !this.routed || this.bulkBusy || this.retries.get(id)?.confirming) { return; }
     await this.checkOne(id, -1);
   }
 
@@ -223,7 +235,7 @@ export class DashboardServiceState {
     try {
       const results = await task.run(this.filesDir, [{ id: id, url: info.url }], this.route, this.routed,
         undefined, this.stamp);
-      if (this.singleTasks.get(id) === task) { this.receive(results[0], step); }
+      if (this.singleTasks.get(id) === task && results.length > 0) { this.receive(results[0], step); }
     } catch (e) {
       if (this.singleTasks.get(id) === task) { this.fail(e as Error); }
     } finally {

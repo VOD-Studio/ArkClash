@@ -826,9 +826,13 @@ try {
     assert.equal(failed.failure, code === 429 ? 'capacity' : code === 504 ? 'timeout' : code === 503 ? 'transport' : 'controller');
     if (code === 429) { assert.equal(failed.reachability, 'notChecked'); }
   }
-  const { probeFailureLabel } = load(path.join(homeSource, 'DashboardProbe.ets'));
+  const { probeFailureLabel, exitFailureLabel, exitSourceError, exitIpv6Label, exitQualityFailureLabel } =
+    load(path.join(homeSource, 'DashboardProbe.ets'));
   const google = [{ id: 'google', url: probeTarget }];
-  for (const [message, reason, short] of [
+  for (const [message, reason, short, detail] of [
+    ['probe_proxy_eof', 'proxyEof', 'dash_svc_proxy_eof', 'dash_probe_proxy_eof'],
+    ['probe_proxy_closed', 'proxyClosed', 'dash_svc_proxy_closed', 'dash_probe_proxy_closed'],
+    ['probe_cooldown', 'cooldown', 'dash_svc_cooldown', 'dash_probe_cooldown'],
     ['probe_tls_closed', 'tlsClosed', 'dash_svc_tls_closed'], ['probe_tls_failed', 'tls', 'dash_svc_tls'],
     ['probe_dial_failed', 'dial', 'dash_svc_dial'], ['probe_http_failed', 'http', 'dash_probe_http'],
     ['untrusted error text', 'transport', 'dash_probe_network']
@@ -838,7 +842,23 @@ try {
     const [result] = await pending;
     assert.equal(result.failure, reason); assert.equal(result.controlStatus, 503);
     assert.equal(result.httpCode, 0); assert.equal(probeFailureLabel(result.failure, true), `app.string.${short}`);
+    if (detail) assert.equal(probeFailureLabel(result.failure), `app.string.${detail}`);
+    if (reason === 'cooldown') {
+      assert.equal(result.availability, 'unknown');
+      assert.equal(result.reachability, 'notChecked');
+    }
     assert.equal(JSON.stringify(result).includes(message), false);
+  }
+  for (const id of ['chatgpt', 'netflix']) {
+    const paused = new checks.ServiceCheckTask().run('/unused', [{ id, url: '' }], 'route-a', true);
+    await flush();
+    const primaryCheck = requests.at(-1);
+    respond(primaryCheck, { message: 'probe_cooldown' }, 503);
+    await flush();
+    assert.equal(requests.at(-1), primaryCheck, '主判据未执行，不能立即发辅助请求或把熔断判成地区受限');
+    const [item] = await paused;
+    assert.equal(item.failure, 'cooldown');
+    assert.equal(item.availability, 'unknown');
   }
   const siteError = new checks.ServiceCheckTask().run('/unused', google, 'route-a', true);
   await flush(); respondProbe(requests.at(-1), { message: 'probe_tls_closed' }, 503);
@@ -997,6 +1017,62 @@ try {
   assert.equal(rejectedBatch[1].destroyed, true);
   assert.equal(requests.at(-1), rejectedBatch[1]);
   automatic.observe('/unused', 'auto-d', true, false, ['google']);
+
+  const pausedServices = new DashboardServiceState();
+  const watchPaused = (visible, ids = ['google', 'github']) =>
+    pausedServices.observe('/unused', 'shared-route', true, visible, ids, stamped(7));
+  watchPaused(true); await flush();
+  const [earlyGoogle, pausedGithub] = requests.slice(-2);
+  respond(earlyGoogle, { message: 'probe_proxy_eof' }, 503);
+  respond(pausedGithub, { message: 'probe_cooldown' }, 503);
+  await flush();
+  assert.equal(pausedServices.results.google.failure, 'proxyEof');
+  assert.equal(pausedServices.results.github.reachability, 'notChecked');
+  assert.equal(pausedServices.busy, false, '等冷却时展示真实原因，不让服务格转圈');
+  const beforeCooldown = requests.length;
+  await advance(1000);
+  watchPaused(false); watchPaused(true, ['google', 'github', 'youtube']); await flush();
+  assert.equal(requests.length, beforeCooldown + 1);
+  const otherNode = requests.at(-1);
+  assertCoreRequest(otherNode, 'https://www.youtube.com/premium?hl=en', 'GET', 10000);
+  respondProbe(otherNode, 'YouTube Premium'); await flush();
+  assert.equal(pausedServices.results.youtube.availability, 'available');
+  await advance(9999); assert.equal(requests.at(-1), otherNode, '切回首页不能绕过节点冷却');
+  await advance(1);
+  assert.equal(requests.length, beforeCooldown + 3);
+  const [resumedGoogle, resumedGithub] = requests.slice(-2);
+  respondProbe(resumedGoogle, {}, 204);
+  respond(resumedGithub, { message: 'probe_proxy_closed' }, 503); await flush();
+  assert.equal(pausedServices.results.google.availability, 'available');
+  assert.equal(pausedServices.results.github.failure, 'proxyClosed');
+  await advance(59999); assert.equal(requests.at(-1), resumedGithub, '短延迟复查只做一次');
+  await advance(1); assertCoreRequest(requests.at(-1), 'https://github.com/', 'GET', 10000);
+  respond(requests.at(-1), { message: 'probe_cooldown' }, 503); await flush();
+  watchPaused(false); await advance(300000);
+  assert.equal(requests.length, beforeCooldown + 4, '离屏后剩余复查均取消');
+
+  const draining = new DashboardServiceState();
+  draining.observe('/unused', 'drain', true, true, ['chatgpt', 'google']);
+  await flush();
+  const [firstStep, timedOut] = requests.slice(-2);
+  draining.suspend();
+  respondProbe(firstStep, 'Request is not allowed. Please try again later.', 403);
+  respond(timedOut, {}, 504); await flush();
+  assert.equal(requests.at(-1), timedOut, '后台不能继续多步协议或重试超时请求');
+  assert.deepEqual(plain(draining.results), {});
+  assert.equal(draining.busy, false);
+  const occupying = new DashboardServiceState();
+  const queuedService = new DashboardServiceState();
+  const startOccupying = requests.length;
+  occupying.observe('/unused', 'occupy', true, true, ['google', 'github', 'youtube', 'claude']);
+  await flush();
+  queuedService.observe('/unused', 'queued', true, true, ['google']);
+  await flush(); queuedService.suspend();
+  for (const request of requests.slice(startOccupying)) respondProbe(request, 'loc=JP\n');
+  await flush();
+  assert.equal(requests.length, startOccupying + 4, '页面离开后不能发送排队的服务请求');
+  assert.equal(queuedService.busy, false);
+  occupying.suspend();
 
   const recoveringServices = new DashboardServiceState();
   const watchRecovery = visible =>
@@ -1526,6 +1602,49 @@ try {
   const exhausted = requests.length; await advance(60000); assert.equal(requests.length, exhausted);
   confirmingExit.cancel();
 
+  const pausedExit = new exits.ExitIpProbe();
+  const watchPausedExit = visible => pausedExit.observe('/unused', 'paused-exit', true, visible);
+  async function interruptLookups() {
+    await flush();
+    for (const [index, url] of EXIT_SOURCES.entries()) {
+      const lookup = requests.at(-1);
+      assertCoreRequest(lookup, url, 'GET', 6000);
+      const message = ['probe_proxy_eof', 'probe_proxy_closed'][index] ?? 'probe_cooldown';
+      respond(lookup, { message }, 503);
+      await flush();
+    }
+  }
+  watchPausedExit(true);
+  await interruptLookups();
+  const interruptedAt = requests.length;
+  assert.equal(pausedExit.busy, false);
+  assert.equal(exitFailureLabel(pausedExit), 'app.string.dash_probe_cooldown');
+  assert.equal(exitSourceError(pausedExit.lookupFailures[0]), 'app.string.dash_probe_proxy_eof');
+  assert.equal(exitSourceError(pausedExit.lookupFailures[1]), 'app.string.dash_probe_proxy_closed');
+  await advance(1000);
+  watchPausedExit(false); watchPausedExit(true);
+  await advance(9999);
+  assert.equal(requests.length, interruptedAt, '出口断流不能按普通 TLS 断开立即重试');
+  await advance(1);
+  await interruptLookups();
+  const afterExitRetry = requests.length;
+  await advance(600000); assert.equal(requests.length, afterExitRetry, '出口冷却恢复没有后台轮询');
+  const manualCheck = pausedExit.refresh();
+  await interruptLookups(); await manualCheck;
+  watchPausedExit(false);
+  const afterLeaving = requests.length;
+  await advance(11000); assert.equal(requests.length, afterLeaving);
+  watchPausedExit(true); await flush();
+  respond(requests.at(-1), { message: 'probe_cooldown' }, 503); await flush();
+  respondProbe(requests.at(-1), { ip: sourceIp }); await flush();
+  assert.equal(pausedExit.current.ip, sourceIp, '不同来源可能走其他节点，不能对全部出口来源熔断');
+  for (let i = 0; i < 4; i++) {
+    respond(requests.at(-1), { message: 'probe_cooldown' }, 503); await flush();
+  }
+  assert.equal(exitQualityFailureLabel(pausedExit), 'app.string.dash_probe_cooldown');
+  assert.equal(pausedExit.failed, false);
+  pausedExit.cancel();
+
   const routeExit = new exits.ExitIpProbe();
   const setExitRoute = (revision, id = 'instance-a', scope = 'wifi:config-1') => {
     const key = `revision-${revision}`;
@@ -1569,6 +1688,15 @@ try {
   assert.equal(routeExit.current.ip, '192.0.2.15'); assert.equal(routeExit.current.revision, 17);
   assert.equal(routeExit.current.checkedAt, originalMeasurement, '复用不能伪造新检测时间');
   assert.equal(routeExit.quality, initialQuality);
+  routeExit.showDetails(true); await flush();
+  const crossRevisionSource = requests.at(-1);
+  assertCoreRequest(crossRevisionSource, traceUrl, 'GET', 6000);
+  respondTrace(crossRevisionSource, routeExit.current.ip, 'JP', 17); await flush();
+  assertIpv6Request(requests.at(-1), 17);
+  respond(requests.at(-1), { status: 'available', bootId: 'host-boot', revision: 17 }); await flush();
+  assert.equal(routeExit.ipv6, 'available', '跨代复用 IP 仍须以新代的同源实测为准');
+  assert.equal(routeExit.current.checkedAt, originalMeasurement);
+  routeExit.showDetails(false);
   setExitRoute(18, 'instance-b'); await advance(300);
   const differentInstance = requests.at(-1);
   replyRule(differentInstance, 18); await advance(4299);
@@ -1596,6 +1724,166 @@ try {
   setExitRoute(23, 'instance-b', 'cellular:config-1'); await advance(300);
   await answerExit(23, '192.0.2.23'); assert.equal(routeExit.current.ip, '192.0.2.23');
   routeExit.cancel();
+
+  const ipv6Exit = new exits.ExitIpProbe();
+  const ipv6Reply = (status, revision = 7, bootId = 'host-boot') => ({ status, revision, bootId });
+  function assertIpv6Request(request, revision = 7, url = traceUrl) {
+    assert.equal(request.url, 'http://127.0.0.1:19090/arkclash/probe/ipv6');
+    assert.equal(request.options.method, 'POST');
+    assert.deepEqual(JSON.parse(request.options.extraData), { url, bootId: 'host-boot', revision });
+    assert.equal(request.options.header.Authorization, `Bearer ${probeToken}`);
+    assert.equal(request.options.usingProxy, false);
+    assert.equal(request.options.maxRedirects, 0);
+  }
+  const ipv6Start = requests.length;
+  ipv6Exit.observe('/unused', 'ipv6', true, true, stamped(7)); await flush();
+  await answerExit(7, sourceIp);
+  assert.equal(requests.length, ipv6Start + 3, '首页只有出口、规则和质量请求');
+  ipv6Exit.showDetails(true);
+  ipv6Exit.showDetails(true); await flush();
+  assert.equal(requests.length, ipv6Start + 4);
+  assertIpv6Request(requests.at(-1));
+  assert.equal(ipv6Exit.ipv6, 'checking');
+  respond(requests.at(-1), ipv6Reply('available')); await flush();
+  assert.equal(exitIpv6Label(ipv6Exit), 'app.string.dash_ipv6_available');
+  ipv6Exit.showDetails(false); await advance(59999);
+  ipv6Exit.showDetails(true); await flush();
+  assert.equal(requests.length, ipv6Start + 4, '同出口短时重入复用已完成的独立判定');
+  await advance(60000);
+  assert.equal(requests.length, ipv6Start + 4, '详情停留不轮询');
+  ipv6Exit.showDetails(false); ipv6Exit.showDetails(true); await flush();
+  const renewedSource = requests.at(-1);
+  assertCoreRequest(renewedSource, traceUrl, 'GET', 6000);
+  respondTrace(renewedSource, sourceIp); await flush();
+  const expiredIpv6 = requests.at(-1);
+  assertIpv6Request(expiredIpv6);
+  ipv6Exit.showDetails(false);
+  assert.equal(expiredIpv6.destroyed, true);
+  ipv6Exit.showDetails(true); await flush();
+  const reopenedIpv6 = requests.at(-1);
+  assert.notEqual(reopenedIpv6, expiredIpv6);
+  respond(reopenedIpv6, ipv6Reply('unreachable')); await flush();
+  respond(expiredIpv6, ipv6Reply('available')); await flush();
+  assert.equal(exitIpv6Label(ipv6Exit), 'app.string.dash_ipv6_unreachable', '旧抽屉的响应不能覆盖本次实测');
+
+  ipv6Exit.showDetails(false); await advance(75000);
+  ipv6Exit.showDetails(true); await flush();
+  const mismatchSource = requests.at(-1);
+  assertCoreRequest(mismatchSource, traceUrl, 'GET', 6000);
+  respondTrace(mismatchSource, '203.0.113.254'); await flush();
+  assert.equal(requests.at(-1), mismatchSource);
+  assert.equal(ipv6Exit.ipv6, 'unknown', '复核来源返回其他地址时不能把新节点的 IPv6 能力关联给旧地址');
+  assert.equal(ipv6Exit.current.ip, sourceIp);
+  assert.equal(ipv6Exit.quality.type, 'business');
+  ipv6Exit.showDetails(false); await advance(11000); ipv6Exit.showDetails(true); await flush();
+  const verifyingSource = requests.at(-1);
+  assertCoreRequest(verifyingSource, traceUrl, 'GET', 6000);
+  ipv6Exit.showDetails(false);
+  assert.equal(verifyingSource.destroyed, true);
+  respondTrace(verifyingSource, sourceIp); await flush();
+  assert.equal(requests.at(-1), verifyingSource, '收起详情取消来源复核，不能继续发 IPv6 请求');
+  ipv6Exit.showDetails(true); await flush();
+  respondTrace(requests.at(-1), sourceIp); await flush();
+  assertIpv6Request(requests.at(-1));
+  respond(requests.at(-1), ipv6Reply('available')); await flush();
+
+  const refreshIpv6 = async () => {
+    const start = requests.length;
+    const pending = ipv6Exit.refresh();
+    await flush();
+    assert.equal(ipv6Exit.ipv6, '', '重查期间旧地址不能作为 IPv6 判定依据');
+    await answerExit(7, sourceIp); await pending;
+    const result = requests.slice(start).filter(r => r.url.endsWith('/probe/ipv6'));
+    assert.equal(result.length, 1);
+    assertIpv6Request(result[0]);
+    return result[0];
+  };
+  const supersededIpv6 = await refreshIpv6();
+  const currentIpv6 = await refreshIpv6();
+  assert.ok(supersededIpv6.destroyed);
+  respond(supersededIpv6, ipv6Reply('unreachable')); await flush();
+  assert.equal(ipv6Exit.ipv6, 'checking');
+  respond(currentIpv6, ipv6Reply('unknown')); await flush();
+  assert.equal(exitIpv6Label(ipv6Exit), 'app.string.dash_ipv6_unknown');
+  for (const [payload, code, reason] of [
+    [ipv6Reply('available', 6), 200, 'routeChanged'], [ipv6Reply('available', 7, 'old'), 200, 'routeChanged'],
+    [ipv6Reply('unsupported'), 200, 'invalidResponse'], [{}, 409, 'routeChanged'], [{}, 429, 'capacity'],
+    [{ message: 'probe_cooldown' }, 503, 'cooldown'], [{}, 504, 'timeout']
+  ]) {
+    const request = await refreshIpv6();
+    respond(request, payload, code); await flush();
+    assert.equal(ipv6Exit.ipv6, 'unknown');
+    assert.equal(ipv6Exit.ipv6Failure, reason);
+    assert.equal(ipv6Exit.current.ip, sourceIp);
+    assert.equal(ipv6Exit.quality.type, 'business');
+    assert.equal(ipv6Exit.failed || ipv6Exit.qualityFailed, false);
+  }
+  const previousPath = await refreshIpv6();
+  ipv6Exit.observe('/unused', 'ipv6-new', true, true, { ...stamped(8), scope: 'cellular:config-1' });
+  assert.equal(previousPath.destroyed, true);
+  respond(previousPath, ipv6Reply('available')); await flush();
+  assert.equal(ipv6Exit.ipv6, '');
+  await answerExit(8, '203.0.113.88');
+  const newIpv6 = requests.findLast(r => r.url.endsWith('/probe/ipv6'));
+  assertIpv6Request(newIpv6, 8);
+  ipv6Exit.observe('/unused', 'ipv6-new', true, false, { ...stamped(8), scope: 'cellular:config-1' });
+  assert.equal(newIpv6.destroyed, true);
+  respond(newIpv6, ipv6Reply('available', 8)); await flush();
+  assert.equal(ipv6Exit.ipv6, '');
+  ipv6Exit.showDetails(false);
+  ipv6Exit.cancel();
+
+  const fallbackIpv6 = new exits.ExitIpProbe();
+  fallbackIpv6.observe('/unused', 'other-source', true, true, stamped(7));
+  fallbackIpv6.showDetails(true);
+  const querySource = 'https://api.ipquery.io/?format=json';
+  const selectedSource = await fallThrough(querySource);
+  const afterSelection = requests.length;
+  respondProbe(selectedSource, { ip: sourceIp }); await flush();
+  const afterFallback = requests.slice(afterSelection);
+  const otherIpv6 = afterFallback.find(r => r.url.endsWith('/probe/ipv6'));
+  assertIpv6Request(otherIpv6, 7, querySource);
+  respond(afterFallback.find(r => r.url.endsWith('/rule-test')), {}, 429);
+  respondProbe(afterFallback.find(r => r.url.endsWith('/probe')), { ip: sourceIp, type: 'isp' });
+  await flush();
+  assert.equal(fallbackIpv6.quality.type, 'residential', 'IPv6 在途不能阻塞质量结果');
+  fallbackIpv6.cancel();
+  respond(otherIpv6, ipv6Reply('available')); await flush();
+  assert.equal(fallbackIpv6.ipv6, '');
+  fallbackIpv6.observe('/unused', 'other-source', true, true, stamped(7)); await flush();
+  assert.equal(requests.length, afterSelection + 3, '中止后未重开详情，恢复首页不启动 IPv6 检测');
+  const occupiedStart = requests.length;
+  const heldSlots = new DashboardServiceState();
+  heldSlots.observe('/unused', 'held', true, true, ['google', 'github', 'youtube', 'claude']);
+  await flush();
+  fallbackIpv6.showDetails(true); await flush();
+  assert.equal(requests.length, occupiedStart + 4);
+  await advance(85000);
+  for (const request of requests.slice(occupiedStart)) respondProbe(request, 'loc=JP\n');
+  await flush();
+  assert.equal(requests.length, occupiedStart + 4, '排队至来源证据过期，不能再向内核发送关联请求');
+  assert.equal(fallbackIpv6.ipv6Failure, 'timeout');
+  assert.equal(fallbackIpv6.current.ip, sourceIp);
+  heldSlots.suspend();
+  fallbackIpv6.cancel();
+
+  const redirectExit = new exits.ExitIpProbe();
+  redirectExit.observe('/unused', 'redirect', true, true, stamped(7));
+  redirectExit.showDetails(true); await flush();
+  const beforeRedirect = requests.length;
+  respond(requests.at(-1), { status: 200, body: traceBody(sourceIp), url: 'https://elsewhere.example/trace',
+    location: '', delay: 30, bootId: 'host-boot', revision: 7 });
+  await flush();
+  respondProbe(requests.at(-1), { ip: sourceIp, type: 'isp' }); await flush();
+  assert.equal(redirectExit.current.ip, sourceIp);
+  assert.equal(redirectExit.ipv6, '');
+  assert.equal(requests.length, beforeRedirect + 1, '跳转后的出口不能关联到原目标的选路');
+  redirectExit.observe('/unused', 'offline', false, true); await flush();
+  const beforeOffline = requests.length;
+  respondTrace(requests.at(-1), sourceIp); await flush();
+  assert.equal(redirectExit.current.routed, false);
+  assert.equal(requests.length, beforeOffline, '本机直连测出的地址不触发节点 IPv6 检测');
+  redirectExit.cancel();
 
   const contest = new DashboardServiceState();
   const lane = new ExitLookup();

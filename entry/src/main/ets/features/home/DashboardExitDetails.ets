@@ -4,8 +4,10 @@ import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { ExitLookupFailure } from '../../client/ExitLookup';
 import { regionDisplayName } from '../../components/NodeRegion';
 import { PAGE_GUTTER } from '../../components/Theme';
+import { uiResourceText } from '../../components/ResourceText';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
-import { exitFailureLabel, exitIpQualityLabel, exitIpTypeLabel, exitSourceError } from './DashboardIpQuality';
+import { exitIpQualityLabel, exitIpTypeLabel } from './DashboardIpQuality';
+import { exitFailureLabel, exitIpv6Label, exitQualityFailureLabel, exitSourceError } from './DashboardProbe';
 
 interface DashboardExitDetailField {
   label: ResourceStr;
@@ -36,6 +38,14 @@ export struct DashboardExitDetails {
   private checkedAtLabel(): ResourceStr {
     if (this.probe.failed) { return $r('app.string.dash_probe_checked_at_failed'); }
     return this.probe.stale ? $r('app.string.dash_probe_checked_at_stale') : $r('app.string.dash_probe_checked_at');
+  }
+
+  private refreshDescription(): string {
+    if (this.probe.failed) { return uiResourceText(this.getUIContext(), exitFailureLabel(this.probe)); }
+    if (this.probe.ipv6 === '') { return ''; }
+    const label = uiResourceText(this.getUIContext(), $r('app.string.dash_exit_ipv6'));
+    const status = this.probe.ipv6 === 'checking' ? $r('app.string.dash_ip_checking') : exitIpv6Label(this.probe);
+    return `${label} · ${uiResourceText(this.getUIContext(), status)}`;
   }
 
   private address(): ResourceStr {
@@ -76,9 +86,9 @@ export struct DashboardExitDetails {
   }
 
   @Builder
-  DetailField(field: DashboardExitDetailField) {
+  DetailField($$: DashboardExitDetailField) {
     Row({ space: 16 }) {
-      Text(field.label)
+      Text($$.label)
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(13)
         .lineHeight(18)
@@ -86,7 +96,7 @@ export struct DashboardExitDetails {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ maxWidth: '38%' })
-      if (field.loading) {
+      if ($$.loading) {
         Blank().layoutWeight(1)
         Row() {
           Row()
@@ -99,12 +109,12 @@ export struct DashboardExitDetails {
         .height(20)
         .alignItems(VerticalAlign.Center)
       } else {
-        Text(field.content)
+        Text($$.content)
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(14)
           .lineHeight(20)
           .fontFeature('"tnum" on')
-          .fontColor(field.failed ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+          .fontColor($$.failed ? $r('app.color.status_error') : $r('sys.color.font_primary'))
           .textAlign(TextAlign.End)
           .wordBreak(WordBreak.BREAK_ALL)
           .layoutWeight(1)
@@ -183,13 +193,22 @@ export struct DashboardExitDetails {
             this.DetailField({ label: $r('app.string.dash_ip_asn'),
               content: this.probe.result?.asn || '—',
               loading: this.probe.result === undefined && this.probe.busy })
+            if (this.probe.routed) {
+              Row() {
+                this.DetailField({ label: $r('app.string.dash_exit_ipv6'), content: exitIpv6Label(this.probe),
+                  loading: this.probe.ipv6 === 'checking' })
+              }
+              .width('100%')
+              .height(20)
+              .visibility(this.probe.ipv6 === '' ? Visibility.Hidden : Visibility.Visible)
+            }
             this.DetailField({ label: $r('app.string.dash_ip_type'),
-              content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
+              content: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe, true) :
                 exitIpTypeLabel(this.probe.quality, false),
               loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
               failed: this.probe.qualityFailed })
             this.DetailField({ label: $r('app.string.dash_ip_quality'),
-              content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
+              content: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe, true) :
                 exitIpQualityLabel(this.probe.quality, false),
               loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
               failed: this.probe.qualityFailed })
@@ -246,10 +265,12 @@ export struct DashboardExitDetails {
             .onClick((): void => { this.copyExit(); })
         }
         Button(this.probe.busy ? $r('app.string.dash_ip_checking') : $r('app.string.dash_exit_refresh'))
+          .id('arkclash_exit_refresh')
           .fontFamily(this.appStyle.fontFamily)
           .layoutWeight(1)
           .height(40)
           .accessibilityText($r('app.string.dash_retry_exit'))
+          .accessibilityDescription(this.refreshDescription())
           .enabled(this.visible && this.canRefresh && !this.probe.busy)
           .onClick((): void => { this.onRefresh(); })
       }

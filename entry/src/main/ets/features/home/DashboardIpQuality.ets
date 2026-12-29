@@ -1,26 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ExitIpProbe } from '../../client/ExitIp';
-import { ExitLookupFailure } from '../../client/ExitLookup';
 import { ExitIpQuality } from '../../client/ExitIpQuality';
 import { uiResourceText } from '../../components/ResourceText';
-import { probeFailureLabel } from './DashboardProbe';
-
-export function exitSourceError(failure: ExitLookupFailure): ResourceStr {
-  if (failure.httpCode === 429) { return $r('app.string.dash_exit_throttled'); }
-  if (failure.reason === 'http' && failure.httpCode > 0) {
-    return $r('app.string.dash_service_unreachable', failure.httpCode);
-  }
-  return probeFailureLabel(failure.reason);
-}
-
-export function exitFailureLabel(probe: ExitIpProbe): ResourceStr {
-  const failures = probe.lookupFailures;
-  if (failures.length === 0) { return probeFailureLabel(probe.failure); }
-  const first = failures[0];
-  return failures.every((item: ExitLookupFailure): boolean =>
-    item.reason === first.reason && item.httpCode === first.httpCode) ?
-    exitSourceError(first) : $r('app.string.dash_exit_sources_failed');
-}
 
 export function exitIpTypeLabel(quality: ExitIpQuality | undefined, busy: boolean = false): ResourceStr {
   if (quality === undefined) {
@@ -50,7 +30,7 @@ export struct DashboardIpQuality {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param quality: ExitIpQuality | undefined = undefined;
   @Param busy: boolean = false;
-  @Param failed: boolean = false;
+  @Param failureLabel: ResourceStr = '';
 
   private qualityTextColor(): ResourceColor {
     switch (this.quality?.level) {
@@ -73,8 +53,8 @@ export struct DashboardIpQuality {
   @Builder
   Labels() {
     Row({ space: 6 }) {
-      Text(this.quality === undefined && !this.busy && this.failed ?
-        $r('app.string.dash_ip_quality_failed') : exitIpTypeLabel(this.quality, this.busy))
+      Text(this.quality === undefined && !this.busy && this.failureLabel !== '' ?
+        this.failureLabel : exitIpTypeLabel(this.quality, this.busy))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(11.5)
         .fontWeight(600)

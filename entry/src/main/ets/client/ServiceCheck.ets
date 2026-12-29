@@ -52,6 +52,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
 
   finishActive(): void {
     this.draining = true;
+    for (const request of this.requests) { request.cancelPending(); }
   }
 
   cancel(): void {
@@ -78,6 +79,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
       while (!this.cancelled && !this.draining && next < targets.length) {
         const target = targets[next++];
         const result = await this.probe(target, route);
+        if (result === undefined) { return; }
         if (!this.cancelled) {
           results.push(result);
           if (onResult !== undefined) {
@@ -106,7 +108,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
   }
 
   async send(options: ProbeRequestOptions): Promise<ServiceProbeReply> {
-    if (this.cancelled) { throw new RoutedProbeError('cancelled'); }
+    if (this.cancelled || this.draining) { throw new RoutedProbeError('cancelled'); }
     const request = new RoutedProbeRequest();
     this.requests.add(request);
     try {
@@ -135,7 +137,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
     }
   }
 
-  private async probe(target: ServiceTarget, route: string): Promise<ServiceResult> {
+  private async probe(target: ServiceTarget, route: string): Promise<ServiceResult | undefined> {
     try {
       let result = await checkService(target.id, target.url, this);
       if (result.availability === 'timeout' && !this.cancelled && this.deadline - Date.now() >= TIMEOUT_MS) {
@@ -145,12 +147,13 @@ export class ServiceCheckTask implements ServiceProbeSession {
       const reachability = ruleReachability(availability, result.httpCode);
       // 辅助查询失败不能覆盖主判据；反过来，地区判据也可能取代第一步的网络错误。
       const error = availability === 'timeout' || availability === 'failed' ? result.error : undefined;
+      const paused = error?.reason === 'cooldown';
       return {
         id: target.id,
         delay: result.delay,
         httpCode: result.httpCode,
-        reachability: reachability,
-        availability: availability,
+        reachability: paused ? 'notChecked' : reachability,
+        availability: paused ? 'unknown' : availability,
         region: result.region,
         checkedAt: Date.now(),
         route: route,
@@ -161,6 +164,7 @@ export class ServiceCheckTask implements ServiceProbeSession {
         controlStatus: error?.controlStatus ?? 0
       };
     } catch (e) {
+      if (this.draining && e instanceof RoutedProbeError && e.reason === 'cancelled') { return undefined; }
       if (e instanceof RoutedProbeError && (e.reason === 'routeChanged' || e.reason === 'cancelled')) { throw e; }
       const reason: RoutedProbeFailure = e instanceof RoutedProbeError ? e.reason : 'transport';
       return {

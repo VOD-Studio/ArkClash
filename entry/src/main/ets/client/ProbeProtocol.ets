@@ -27,7 +27,13 @@ export interface ProbeResponse {
 }
 
 export type RoutedProbeFailure = 'cancelled' | 'capacity' | 'routeChanged' | 'timeout' | 'transport' | 'controller' |
-  'dial' | 'tls' | 'tlsClosed' | 'http' | 'invalidResponse';
+  'dial' | 'proxyEof' | 'proxyClosed' | 'cooldown' | 'tls' | 'tlsClosed' | 'http' | 'invalidResponse';
+
+export function proxyProbeInterrupted(reason: RoutedProbeFailure | ''): boolean {
+  return reason === 'proxyEof' || reason === 'proxyClosed' || reason === 'cooldown';
+}
+
+export type ExitIpv6Status = 'available' | 'unreachable' | 'unknown';
 
 export class RoutedProbeError extends Error {
   reason: RoutedProbeFailure;
