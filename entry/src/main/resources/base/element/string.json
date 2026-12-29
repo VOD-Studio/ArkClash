@@ -8925,6 +8925,46 @@
       "value": "HTTPS Decryption"
     },
     {
+      "name": "mitm_guide_title",
+      "value": "Your first capture"
+    },
+    {
+      "name": "mitm_guide_later",
+      "value": "Set up later"
+    },
+    {
+      "name": "mitm_guide_enabled",
+      "value": "MITM is on. To capture HTTPS requests, install the root CA and choose domains."
+    },
+    {
+      "name": "mitm_guide_install",
+      "value": "Install the root CA"
+    },
+    {
+      "name": "mitm_guide_install_hint",
+      "value": "Install via Settings"
+    },
+    {
+      "name": "mitm_guide_tutorial",
+      "value": "How to"
+    },
+    {
+      "name": "mitm_guide_choose",
+      "value": "Choose domains"
+    },
+    {
+      "name": "mitm_guide_choose_hint",
+      "value": "Authorized sites only"
+    },
+    {
+      "name": "mitm_guide_visit",
+      "value": "Revisit the site to see requests"
+    },
+    {
+      "name": "mitm_guide_check",
+      "value": "Check VPN, scope and recording"
+    },
+    {
       "name": "mitm_captures_short",
       "value": "Captures"
     },
@@ -8978,7 +9018,7 @@
     },
     {
       "name": "mitm_sub_inactive",
-      "value": "Enable to manage TLS decryption, capture and rewrites"
+      "value": "Manage decryption, capture and rewrites"
     },
     {
       "name": "mitm_sub_offline",
@@ -9042,7 +9082,7 @@
     },
     {
       "name": "mitm_section_config",
-      "value": "Managed Settings"
+      "value": "Advanced Settings"
     },
     {
       "name": "mitm_section_config_footer",
@@ -9054,11 +9094,11 @@
     },
     {
       "name": "mitm_ca_title",
-      "value": "Root CA Certificate"
+      "value": "Root CA"
     },
     {
       "name": "mitm_ca_idle_hint",
-      "value": "Auto-generated in sandbox when TLS MITM is enabled"
+      "value": "Generated when enabled"
     },
     {
       "name": "mitm_ca_install_btn",
@@ -9178,7 +9218,7 @@
     },
     {
       "name": "mitm_capture_row_value",
-      "value": "%d items · %s"
+      "value": "%d · %s"
     },
     {
       "name": "mitm_count_none",
@@ -9193,8 +9233,8 @@
       "value": "%d scripts · %d KV"
     },
     {
-      "name": "mitm_tls_summary_value",
-      "value": "%d hosts · %s"
+      "name": "mitm_scope_external",
+      "value": "Profile or module"
     },
     {
       "name": "mitm_scope_unset",
@@ -9214,7 +9254,7 @@
     },
     {
       "name": "mitm_cfg_tls_title",
-      "value": "Hostnames & TLS"
+      "value": "TLS & Protocols"
     },
     {
       "name": "mitm_cfg_tls_enable",
@@ -9258,7 +9298,7 @@
     },
     {
       "name": "mitm_cfg_hostnames",
-      "value": "Intercept Hostnames"
+      "value": "Plain HTTP Domains"
     },
     {
       "name": "mitm_cfg_hostnames_hint",
@@ -9342,7 +9382,7 @@
     },
     {
       "name": "mitm_cfg_capture_title",
-      "value": "Capture Buffer & Redaction"
+      "value": "Capture Settings"
     },
     {
       "name": "mitm_cfg_capture_enable",
@@ -9378,7 +9418,11 @@
     },
     {
       "name": "mitm_cfg_capture_hosts",
-      "value": "Capture Hostname Filter (optional)"
+      "value": "Capture Domain Filter (optional)"
+    },
+    {
+      "name": "mitm_cfg_capture_hosts_hint",
+      "value": "Leave blank to add no filter. This does not enable HTTPS decryption."
     },
     {
       "name": "mitm_tag_rewritten",

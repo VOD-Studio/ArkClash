@@ -170,7 +170,8 @@ export function buildToolSearchIndex(): ToolSearchItem[] {
     {
       id: 'mitm_hub', title: $r('app.string.mitm_title'), section: $r('app.string.tools_group_network_kernel'),
       route: ToolRoute.Mitm, icon: $r('sys.symbol.lock_shield'),
-      keywords: ['MITM', 'HTTPS 解密', '证书', '根证书', 'CA', 'Pinning', '证书固定', 'http-engine', 'mitm', 'ca']
+      keywords: ['MITM', 'HTTPS 解密', '解密域名', '抓包设置', '证书', '根证书', 'CA', 'Pinning', '证书固定',
+        'http-engine', 'mitm', 'ca', 'decryption domains', 'capture settings']
     },
     {
       id: 'mitm_captures', title: $r('app.string.mitm_captures_title'), section: $r('app.string.mitm_title'),

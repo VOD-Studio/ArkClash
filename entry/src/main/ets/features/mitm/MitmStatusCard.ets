@@ -1,4 +1,4 @@
-import { curves } from '@kit.ArkUI';
+import { curves, LengthMetrics } from '@kit.ArkUI';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { appearanceFade } from '../../components/AppearancePalette';
 import { AppIcon } from '../../components/AppIcon';
@@ -152,6 +152,7 @@ export struct MitmStatusCard {
   @Param managedOn: boolean = false;
   @Param saving: boolean = false;
   @Param captureOn: boolean = false;
+  @Param needsScope: boolean = false;
   @Param recording: boolean = false;
   @Param captureCount: number = 0;
   @Param rewriteCount: number = 0;
@@ -173,6 +174,7 @@ export struct MitmStatusCard {
     if (!this.coreReady) {
       return this.managedOn ? $r('app.string.mitm_state_pending_core') : $r('app.string.mitm_state_offline');
     }
+    if (this.needsScope) { return $r('app.string.mitm_scope_pending'); }
     if (this.mitmRuntimeOn) {
       return $r('app.string.mitm_state_running');
     }
@@ -186,6 +188,7 @@ export struct MitmStatusCard {
     if (!this.coreReady) {
       return this.managedOn ? $r('app.color.warning') : $r('app.color.status_idle');
     }
+    if (this.needsScope) { return $r('app.color.warning'); }
     if (this.mitmRuntimeOn || this.captureOn) {
       return $r('app.color.status_connected');
     }
@@ -238,7 +241,10 @@ export struct MitmStatusCard {
           .animation(this.reduceMotion ? { duration: 0 } : { curve: SETTLE_SPRING })
 
           Column({ space: 3 }) {
-            Row({ space: 8 }) {
+            Flex({
+              wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(3) }
+            }) {
               Text($r('app.string.mitm_hero_title'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(18)
@@ -257,24 +263,24 @@ export struct MitmStatusCard {
                   .fontFamily(this.appStyle.fontFamily)
                   .fontSize(11.5)
                   .fontWeight(600)
-                  .fontColor(this.isVisuallyActive() && this.coreReady ?
+                  .fontColor(this.isVisuallyActive() && this.coreReady && !this.needsScope ?
                     $r('app.color.success_foreground') : $r('sys.color.font_secondary'))
                   .maxLines(1)
               }
               .height(22)
               .padding({ left: 8, right: 8 })
               .borderRadius(11)
-              .backgroundColor(this.isVisuallyActive() && this.coreReady ?
+              .backgroundColor(this.isVisuallyActive() && this.coreReady && !this.needsScope ?
                 $r('app.color.success_soft') : this.appStyle.palette.surfaceBlock)
             }
-            .alignItems(VerticalAlign.Center)
+            .width('100%')
 
             Text(this.statusSubtitle())
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(13)
               .lineHeight(18)
               .fontColor($r('sys.color.font_secondary'))
-              .maxLines(1)
+              .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           .layoutWeight(1)
@@ -309,11 +315,13 @@ export struct MitmStatusCard {
             label: $r('app.string.mitm_metric_captures'),
             figure: this.coreReady && this.captureOn ? `${this.captureCount}` : '—',
             detail: this.coreReady && this.captureOn ?
-              (this.recording ? $r('app.string.mitm_recording') : $r('app.string.mitm_paused')) :
+              (!this.recording ? $r('app.string.mitm_paused') :
+                (this.needsScope ? $r('app.string.mitm_scope_pending') : $r('app.string.mitm_recording'))) :
               $r('app.string.mitm_state_off'),
             dotColor: this.coreReady && this.captureOn ?
-              (this.recording ? $r('app.color.status_error') : $r('app.color.status_idle')) : undefined,
-            pulseDot: this.coreReady && this.captureOn && this.recording,
+              (this.needsScope ? $r('app.color.warning') :
+                (this.recording ? $r('app.color.status_error') : $r('app.color.status_idle'))) : undefined,
+            pulseDot: this.coreReady && this.captureOn && this.recording && !this.needsScope,
             reduceMotion: this.reduceMotion,
             activePage: this.activePage,
             onTap: (): void => this.onOpenCaptures()

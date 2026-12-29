@@ -8905,6 +8905,46 @@
       "value": "HTTPS 解密"
     },
     {
+      "name": "mitm_guide_title",
+      "value": "开始第一次抓包"
+    },
+    {
+      "name": "mitm_guide_later",
+      "value": "稍后设置"
+    },
+    {
+      "name": "mitm_guide_enabled",
+      "value": "MITM 已开启。抓取 HTTPS 请求还需要根证书和解密域名。"
+    },
+    {
+      "name": "mitm_guide_install",
+      "value": "安装根证书"
+    },
+    {
+      "name": "mitm_guide_install_hint",
+      "value": "导出后在系统设置中安装"
+    },
+    {
+      "name": "mitm_guide_tutorial",
+      "value": "查看教程"
+    },
+    {
+      "name": "mitm_guide_choose",
+      "value": "选择解密域名"
+    },
+    {
+      "name": "mitm_guide_choose_hint",
+      "value": "仅添加你有权调试的域名"
+    },
+    {
+      "name": "mitm_guide_visit",
+      "value": "重新访问该域名，查看新请求"
+    },
+    {
+      "name": "mitm_guide_check",
+      "value": "检查 VPN 连接、抓包范围和录制状态"
+    },
+    {
       "name": "mitm_captures_short",
       "value": "抓包"
     },
@@ -9022,7 +9062,7 @@
     },
     {
       "name": "mitm_section_config",
-      "value": "托管参数"
+      "value": "高级设置"
     },
     {
       "name": "mitm_section_config_footer",
@@ -9173,8 +9213,8 @@
       "value": "%d 脚本 · %d 键值"
     },
     {
-      "name": "mitm_tls_summary_value",
-      "value": "%d 域名 · %s"
+      "name": "mitm_scope_external",
+      "value": "来自配置或模块"
     },
     {
       "name": "mitm_scope_unset",
@@ -9194,7 +9234,7 @@
     },
     {
       "name": "mitm_cfg_tls_title",
-      "value": "解密域名与 TLS"
+      "value": "TLS 与协议设置"
     },
     {
       "name": "mitm_cfg_tls_enable",
@@ -9238,7 +9278,7 @@
     },
     {
       "name": "mitm_cfg_hostnames",
-      "value": "解密主机名列表"
+      "value": "明文 HTTP 域名"
     },
     {
       "name": "mitm_cfg_hostnames_hint",
@@ -9322,7 +9362,7 @@
     },
     {
       "name": "mitm_cfg_capture_title",
-      "value": "抓包缓冲与脱敏"
+      "value": "抓包设置"
     },
     {
       "name": "mitm_cfg_capture_enable",
@@ -9358,7 +9398,11 @@
     },
     {
       "name": "mitm_cfg_capture_hosts",
-      "value": "仅抓取指定主机名（可选）"
+      "value": "抓包域名筛选（可选）"
+    },
+    {
+      "name": "mitm_cfg_capture_hosts_hint",
+      "value": "留空不增加筛选条件。这里不会开启 HTTPS 解密。"
     },
     {
       "name": "mitm_tag_rewritten",

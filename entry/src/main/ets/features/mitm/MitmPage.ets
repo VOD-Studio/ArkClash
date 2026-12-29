@@ -10,6 +10,8 @@ import {
 import {
   cloneMitmSettings, emptyMitmSettings, MitmSettings, readMitmSettings, saveMitmSettings
 } from '../../client/MitmSettings';
+import { FirstHttpsWatch, MitmFirstCapture, mitmFirstCapture } from '../../client/MitmFirstCapture';
+import { fetchMitmScope, MitmScope } from '../../client/MitmScope';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { formatBytes } from '../../components/Format';
@@ -23,7 +25,9 @@ import { SymbolIcon } from '../../components/SymbolIcon';
 import { CARD_RADIUS, HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { adaptiveSheet } from '../../components/WindowInsets';
 import { MitmCaSheet, MitmPinningSheet } from './MitmCaSheet';
-import { MitmConfigSectionKind, MitmConfigSheet } from './MitmConfigSheets';
+import { MitmEditKind, MitmEditor, MitmEditorHost } from './MitmEditor';
+import { hasCaptureTargets } from './MitmCaptureAdvice';
+import { MitmGuideCard } from './MitmGuideCard';
 import {
   formatGroupedFingerprint, formatShortFingerprint, MITM_SAMPLE_YAML, mitmErrorText
 } from './MitmLabels';
@@ -57,15 +61,35 @@ export struct MitmPage {
   @Local private pinningSheetShown: boolean = false;
   @Local private replaySheetShown: boolean = false;
   @Local private sampleSheetShown: boolean = false;
-  @Local private configSheetKind: MitmConfigSectionKind = 'tls';
-  @Local private configSheetShown: boolean = false;
-  @Local private configIssue: ResourceStr = '';
-  private shown: boolean = false;
+  @Local private editor: MitmEditor = new MitmEditor();
+  @Local private scope?: MitmScope;
+  @Local private guide: MitmFirstCapture = mitmFirstCapture;
+  private readonly firstHttps: FirstHttpsWatch = new FirstHttpsWatch();
+  @Local private settingsLoaded: boolean = false;
+  @Local private shown: boolean = false;
   private generation: number = 0;
+  private readonly scroller: Scroller = new Scroller();
 
   @Computed
   get activePage(): boolean {
     return this.shown && this.foreground;
+  }
+
+  @Computed
+  get guideAvailable(): boolean {
+    return this.settingsLoaded && this.settings.enabled && this.scope?.tlsEnabled === true &&
+      (this.guide.phase === 'active' || this.guide.phase === 'later') &&
+      ((!this.scope.tlsTargets && !this.scope.httpTargets) || this.settings.hostname.length > 0);
+  }
+
+  @Computed
+  get needsScope(): boolean {
+    return this.scope !== undefined && this.captureState.enabled && !hasCaptureTargets(this.scope);
+  }
+
+  aboutToDisappear(): void {
+    ++this.generation;
+    this.firstHttps.stop();
   }
 
   @Computed
@@ -105,20 +129,37 @@ export struct MitmPage {
     }
   }
 
-  @Monitor('foreground', 'conn.coreReady', 'conn.bootId', 'conn.configRevision')
+  @Monitor('foreground', 'conn.coreReady', 'conn.hostState', 'conn.bootId', 'conn.configRevision', 'conn.state')
   onEnvironmentChanged(): void {
     if (this.activePage) {
       this.refresh();
+    } else {
+      ++this.generation;
+      this.firstHttps.stop();
     }
   }
 
+  private syncGuide(): void {
+    this.firstHttps.stop();
+    if (!this.activePage || !this.guideAvailable || !this.scope?.tlsTargets || !this.captureState.enabled) { return; }
+    const live = this.guide.phase === 'active' && this.conn.connected && this.captureState.recording &&
+      !this.scope.filterEmpty;
+    this.firstHttps.start(this.context().filesDir, live, this.captureState.entry_count, (): void => {
+      this.guide.setPhase('done');
+      if (this.activePage) { this.refresh(); }
+    });
+  }
+
   private async refresh(): Promise<void> {
+    this.firstHttps.stop();
     const gen = ++this.generation;
     const filesDir = this.context().filesDir;
     const online = this.conn.coreReady && this.conn.hostState === 'running';
     this.refreshing = true;
     try {
-      const nextSettings = await readMitmSettings(filesDir).catch((): MitmSettings => this.settings);
+      const nextSettings = await readMitmSettings(filesDir).catch((): undefined => undefined);
+      if (gen !== this.generation || !this.activePage) { return; }
+      let nextScope: MitmScope | undefined = undefined;
       let nextStatus = emptyMitmRuntimeStatus();
       let nextCap = emptyMitmCaptureState();
       let nextRules: MitmRuleSummary[] = [];
@@ -128,6 +169,8 @@ export struct MitmPage {
 
       if (online) {
         await Promise.all([
+          this.guide.load(this.context()),
+          fetchMitmScope(filesDir).then((res: MitmScope): void => { nextScope = res; }).catch((): void => {}),
           fetchMitmStatus(filesDir).then((res: MitmRuntimeStatus): void => { nextStatus = res; }).catch((): void => {}),
           fetchMitmCaptureState(filesDir).then((res: MitmCaptureStateSnapshot): void => { nextCap = res; }).catch((): void => {}),
           fetchMitmRewrites(filesDir).then((res: MitmRuleSummary[]): void => { nextRules = res; }).catch((): void => {}),
@@ -139,13 +182,19 @@ export struct MitmPage {
       if (gen !== this.generation) {
         return;
       }
-      this.settings = nextSettings;
+      this.settingsLoaded = nextSettings !== undefined;
+      if (nextSettings !== undefined) { this.settings = nextSettings; }
+      this.scope = nextScope;
       this.status = nextStatus;
       this.captureState = nextCap;
       this.rules = nextRules;
       this.modules = nextModules;
       this.scripts = nextScripts;
       this.storeCount = nextStoreCount;
+      if (this.settingsLoaded && this.settings.enabled && this.scope !== undefined) {
+        this.guide.offer(this.scope);
+      }
+      this.syncGuide();
       mitmSummary.refresh(filesDir, online).catch((): void => {});
     } finally {
       if (gen === this.generation) {
@@ -154,40 +203,34 @@ export struct MitmPage {
     }
   }
 
-  private async saveManaged(next: MitmSettings, closeSheet: boolean = false): Promise<void> {
-    if (this.saving) {
-      return;
-    }
-    this.saving = true;
-    this.configIssue = '';
-    try {
-      const saved = await saveMitmSettings(this.context(), this.settings.revision, next);
-      this.settings = saved;
-      if (closeSheet) {
-        this.configSheetShown = false;
-      }
-      this.toast($r('app.string.mitm_saved'));
-      await this.refresh();
-    } catch (error) {
-      const msg = mitmErrorText((error as Error).message);
-      if (closeSheet) {
-        this.configIssue = msg;
-      } else {
-        this.toast(msg);
-      }
-    } finally {
-      this.saving = false;
-    }
+  private didSave(saved: MitmSettings): void {
+    this.settings = saved;
+    if (!this.activePage) { return; }
+    this.toast(saved.enabled && this.conn.coreReady ? $r('app.string.mitm_saved') :
+      $r('app.string.mitm_settings_saved'));
+    this.refresh();
   }
 
-  private toggleManaged(isOn: boolean): void {
+  private async toggleManaged(isOn: boolean): Promise<void> {
+    if (this.saving || this.editor.saving) { return; }
+    if (!this.settingsLoaded) {
+      this.toast($r('app.string.mitm_settings_unavailable'));
+      return;
+    }
     const next = cloneMitmSettings(this.settings);
     next.enabled = isOn;
     if (isOn && !next.tlsEnabled && !next.httpEngine.enabled && !next.capture.enabled) {
       next.tlsEnabled = true;
       next.capture.enabled = true;
     }
-    this.saveManaged(next, false);
+    this.saving = true;
+    try {
+      this.didSave(await saveMitmSettings(this.context(), next.revision, next));
+    } catch (error) {
+      this.toast(mitmErrorText((error as Error).message));
+    } finally {
+      this.saving = false;
+    }
   }
 
   private async copyText(text: string): Promise<void> {
@@ -235,10 +278,13 @@ export struct MitmPage {
     }
   }
 
-  private openConfigSheet(kind: MitmConfigSectionKind): void {
-    this.configSheetKind = kind;
-    this.configIssue = '';
-    this.configSheetShown = true;
+  private openConfigSheet(kind: MitmEditKind): void {
+    if (this.saving) { return; }
+    if (!this.settingsLoaded) {
+      this.toast($r('app.string.mitm_settings_unavailable'));
+      return;
+    }
+    this.editor.open(kind, this.settings);
   }
 
   private captureRowValue(): ResourceStr {
@@ -282,10 +328,14 @@ export struct MitmPage {
     return $r('app.string.mitm_scripts_row_value', sc, this.storeCount);
   }
 
-  private tlsSummaryValue(): ResourceStr {
-    const hostCount = this.settings.hostname.length;
-    const ports = this.settings.ports.length > 0 ? this.settings.ports.join(',') : '443';
-    return $r('app.string.mitm_tls_summary_value', hostCount, ports);
+  private domainSummary(): ResourceStr {
+    if (this.scope?.tlsTargets && (!this.settings.enabled || this.settings.hostname.length === 0)) {
+      return $r('app.string.mitm_scope_external');
+    }
+    if (this.settings.hostname.length > 0) {
+      return $r('app.string.mitm_rules_count_short', this.settings.hostname.length);
+    }
+    return this.scope === undefined ? '—' : $r('app.string.mitm_scope_unset');
   }
 
   private captureCfgValue(): ResourceStr {
@@ -347,13 +397,13 @@ export struct MitmPage {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_primary'))
           Text(this.status.ca_fingerprint !== null ?
-            `SHA-256 · ${formatShortFingerprint(this.status.ca_fingerprint)}` :
+            formatShortFingerprint(this.status.ca_fingerprint) :
             $r('app.string.mitm_ca_idle_hint'))
             .fontFamily(this.status.ca_fingerprint !== null ? 'monospace' : this.appStyle.fontFamily)
             .fontSize(12.5)
             .lineHeight(17)
             .fontColor($r('sys.color.font_secondary'))
-            .maxLines(1)
+            .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .layoutWeight(1)
@@ -452,8 +502,23 @@ export struct MitmPage {
       title: $r('app.string.mitm_captures_title'),
       value: this.captureRowValue(),
       valueDot: this.conn.coreReady && this.captureState.enabled ?
-        (this.captureState.recording ? $r('app.color.status_error') : $r('app.color.status_idle')) : undefined,
+        (this.needsScope ? $r('app.color.warning') :
+          (this.captureState.recording ? $r('app.color.status_error') : $r('app.color.status_idle'))) : undefined,
       onTap: (): void => this.onOpenCaptures()
+    })
+    Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
+    ListRow({
+      icon: $r('sys.symbol.link'),
+      title: $r('app.string.mitm_domains_title'),
+      subtitle: this.domainSummary(),
+      onTap: (): void => this.openConfigSheet('domains')
+    })
+    Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
+    ListRow({
+      iconName: 'memory',
+      title: $r('app.string.mitm_cfg_capture_title'),
+      value: this.captureCfgValue(),
+      onTap: (): void => this.openConfigSheet('capture')
     })
     Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
     ListRow({
@@ -461,6 +526,18 @@ export struct MitmPage {
       title: $r('app.string.mitm_replay_custom'),
       onTap: (): void => { this.replaySheetShown = true; }
     })
+    if (this.guideAvailable && this.guide.phase === 'later') {
+      Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
+      ListRow({
+        icon: $r('sys.symbol.info_circle'),
+        title: $r('app.string.mitm_guide_title'),
+        onTap: (): void => {
+          this.guide.setPhase('active');
+          this.syncGuide();
+          this.scroller.scrollTo({ xOffset: 0, yOffset: 0, animation: !this.reduceMotion });
+        }
+      })
+    }
   }
 
   @Builder
@@ -493,7 +570,7 @@ export struct MitmPage {
     ListRow({
       icon: $r('sys.symbol.lock_shield'),
       title: $r('app.string.mitm_cfg_tls_title'),
-      value: this.tlsSummaryValue(),
+      value: this.settings.tlsEnabled ? $r('app.string.mitm_state_on') : $r('app.string.tools_state_off'),
       onTap: (): void => this.openConfigSheet('tls')
     })
     Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
@@ -503,13 +580,6 @@ export struct MitmPage {
       value: this.settings.httpEngine.enabled ?
         $r('app.string.mitm_state_on') : $r('app.string.tools_state_off'),
       onTap: (): void => this.openConfigSheet('httpEngine')
-    })
-    Divider().color(this.appStyle.palette.divider).margin({ left: 54 })
-    ListRow({
-      iconName: 'memory',
-      title: $r('app.string.mitm_cfg_capture_title'),
-      value: this.captureCfgValue(),
-      onTap: (): void => this.openConfigSheet('capture')
     })
   }
 
@@ -552,19 +622,6 @@ export struct MitmPage {
   }
 
   @Builder
-  ConfigSheetBuilder() {
-    MitmConfigSheet({
-      kind: this.configSheetKind,
-      initial: this.settings,
-      saving: this.saving,
-      issue: this.configIssue,
-      reduceMotion: this.reduceMotion,
-      onSave: (next: MitmSettings): void => { this.saveManaged(next, true); },
-      onClose: (): void => { this.configSheetShown = false; }
-    })
-  }
-
-  @Builder
   SampleSheetBuilder() {
     SourceCodeViewer({
       titleText: $r('app.string.mitm_yaml_sample'),
@@ -586,10 +643,12 @@ export struct MitmPage {
       },
       pageHidden: (): void => {
         this.shown = false;
+        ++this.generation;
+        this.firstHttps.stop();
       }
     }) {
       Stack() {
-        Scroll() {
+        Scroll(this.scroller) {
           Column({ space: 20 }) {
             MitmStatusCard({
               coreReady: this.conn.coreReady,
@@ -597,6 +656,7 @@ export struct MitmPage {
               managedOn: this.settings.enabled,
               saving: this.saving,
               captureOn: this.captureState.enabled,
+              needsScope: this.needsScope,
               recording: this.captureState.recording,
               captureCount: this.captureState.entry_count,
               rewriteCount: this.conn.coreReady ? this.rules.length :
@@ -606,11 +666,26 @@ export struct MitmPage {
               scriptCount: this.conn.coreReady ? this.scripts.length : this.settings.scripts.length,
               activePage: this.activePage,
               reduceMotion: this.reduceMotion,
-              onToggleManaged: (isOn: boolean): void => this.toggleManaged(isOn),
+              onToggleManaged: (isOn: boolean): void => { this.toggleManaged(isOn); },
               onOpenCaptures: (): void => this.onOpenCaptures(),
               onOpenRewrites: (): void => this.onOpenRewrites(),
               onOpenModules: (): void => this.onOpenModules()
             })
+
+            if (this.guideAvailable && this.guide.phase === 'active') {
+              MitmGuideCard({
+                hasDomains: this.scope?.tlsTargets === true,
+                recording: this.conn.connected && this.captureState.recording && !this.needsScope,
+                onCertificate: (): void => { this.caSheetShown = true; },
+                onDomains: (): void => this.openConfigSheet('domains'),
+                onCaptures: (): void => this.onOpenCaptures(),
+                onLater: (): void => {
+                  this.guide.setPhase('later');
+                  this.firstHttps.stop();
+                }
+              })
+                .transition(sectionTransition(!this.reduceMotion))
+            }
 
             Column({ space: 8 }) {
               Text($r('app.string.mitm_section_security'))
@@ -702,15 +777,10 @@ export struct MitmPage {
           systemMaterial: this.appStyle.sheetMaterial()
         }, true))
 
-        Column().bindSheet($$this.configSheetShown, this.ConfigSheetBuilder, adaptiveSheet({
-          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-          height: SheetSize.LARGE,
-          dragBar: false,
-          showClose: false,
-          keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
-          systemMaterial: this.appStyle.sheetMaterial(),
-          onWillDismiss: (action: DismissSheetAction): void => { if (!this.saving) { action.dismiss(); } }
-        }, true))
+        MitmEditorHost({
+          editor: this.editor, reduceMotion: this.reduceMotion,
+          onSaved: (saved: MitmSettings): void => this.didSave(saved)
+        })
 
         Column().bindSheet($$this.sampleSheetShown, this.SampleSheetBuilder, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,

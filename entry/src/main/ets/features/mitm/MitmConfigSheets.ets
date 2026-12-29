@@ -15,7 +15,7 @@ const CAPTURE_MEM_MB_PRESETS: number[] = [16, 32, 64, 128];
 const CAPTURE_BODY_KB_PRESETS: number[] = [128, 256, 1024, 4096];
 const HTTP_BODY_MB_PRESETS: number[] = [4, 8, 16, 32];
 
-/** 托管 MITM 参数编辑抽屉：按分组编辑 TLS 解密主机名/选项、明文 HTTP Engine 或抓包缓冲与脱敏。 */
+/** 托管 MITM 参数编辑抽屉：TLS 与协议、明文 HTTP 或抓包缓冲与脱敏。 */
 @ComponentV2
 export struct MitmConfigSheet {
   @Local private appStyle: AppearanceState = appAppearance;
@@ -30,7 +30,6 @@ export struct MitmConfigSheet {
   @Local private entered: boolean = false;
   @Local private confirmDiscard: boolean = false;
   @Local private tlsEnabled: boolean = true;
-  @Local private hostnamesText: string = '';
   @Local private portsText: string = '';
   @Local private h2On: boolean = true;
   @Local private quicDowngrade: boolean = true;
@@ -58,7 +57,6 @@ export struct MitmConfigSheet {
     this.entered = this.reduceMotion;
     const s = this.initial;
     this.tlsEnabled = s.tlsEnabled;
-    this.hostnamesText = s.hostname.join('\n');
     this.portsText = s.ports.join(', ');
     this.h2On = s.h2;
     this.quicDowngrade = s.quicDowngrade;
@@ -85,7 +83,6 @@ export struct MitmConfigSheet {
     const next = cloneMitmSettings(this.initial);
     if (this.kind === 'tls') {
       next.tlsEnabled = this.tlsEnabled;
-      next.hostname = parseMultilineTokens(this.hostnamesText);
       next.ports = parseMultilineTokens(this.portsText);
       next.h2 = this.h2On;
       next.quicDowngrade = this.quicDowngrade;
@@ -189,29 +186,6 @@ export struct MitmConfigSheet {
     .animation(enterMotion(!this.reduceMotion, 0))
 
     Column({ space: 10 }) {
-      Text($r('app.string.mitm_cfg_hostnames'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(13)
-        .fontWeight(600)
-        .fontColor($r('sys.color.font_secondary'))
-      TextArea({ text: this.hostnamesText, placeholder: '*.example.com\napi.service.test\n-bypass.example.com' })
-        .fontFamily('monospace')
-        .fontSize(13.5)
-        .fontColor($r('sys.color.font_primary'))
-        .placeholderColor($r('sys.color.font_tertiary'))
-        .caretColor(this.appStyle.palette.brand)
-        .backgroundColor(this.appStyle.palette.surfaceBlock)
-        .borderRadius(12)
-        .padding(12)
-        .constraintSize({ minHeight: 108 })
-        .onChange((val: string): void => { this.hostnamesText = val; })
-      Text($r('app.string.mitm_cfg_hostnames_hint'))
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(12)
-        .fontColor($r('sys.color.font_secondary'))
-
-      Divider().color(this.appStyle.palette.divider)
-
       Text($r('app.string.mitm_cfg_ports'))
         .fontFamily(this.appStyle.fontFamily)
         .fontSize(13)
@@ -281,7 +255,7 @@ export struct MitmConfigSheet {
         .fontSize(13)
         .fontWeight(600)
         .fontColor($r('sys.color.font_secondary'))
-      TextArea({ text: this.httpHostnamesText, placeholder: '* 或按行填写域名' })
+      TextArea({ text: this.httpHostnamesText, placeholder: 'example.com\n*.example.com' })
         .fontFamily('monospace')
         .fontSize(13.5)
         .fontColor($r('sys.color.font_primary'))
@@ -292,6 +266,10 @@ export struct MitmConfigSheet {
         .padding(12)
         .constraintSize({ minHeight: 88 })
         .onChange((val: string): void => { this.httpHostnamesText = val; })
+      Text($r('app.string.mitm_cfg_hostnames_hint'))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(12)
+        .fontColor($r('sys.color.font_secondary'))
 
       Text($r('app.string.mitm_cfg_ports'))
         .fontFamily(this.appStyle.fontFamily)
@@ -445,7 +423,7 @@ export struct MitmConfigSheet {
         .fontSize(13)
         .fontWeight(600)
         .fontColor($r('sys.color.font_secondary'))
-      TextArea({ text: this.captureHostnamesText, placeholder: '留空记录全部已解密流量' })
+      TextArea({ text: this.captureHostnamesText, placeholder: $r('app.string.mitm_cfg_capture_hosts_hint') })
         .fontFamily('monospace')
         .fontSize(13.5)
         .fontColor($r('sys.color.font_primary'))
