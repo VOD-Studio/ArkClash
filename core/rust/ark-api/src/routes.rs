@@ -33,6 +33,7 @@ pub(super) fn router(engine: Arc<Engine>) -> Router {
         .route("/events", get(events))
         .route("/backup/apply", post(restore))
         .route("/dns/settings", post(dns_settings))
+        .route("/mitm/scope", get(mitm_scope))
         .route("/mitm/settings", post(mitm_settings))
         .route("/mitm/ca/regenerate", post(mitm_regenerate_ca))
         .route("/general/settings", post(general_settings))
@@ -181,6 +182,42 @@ async fn dns_settings(State(engine): Host, body: Body) -> Result<StatusCode> {
         host.update_dns_overrides(req).await
     })
     .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MitmScope<'a> {
+    tls_enabled: bool,
+    tls_targets: bool,
+    tls_ports: &'a [String],
+    http_enabled: bool,
+    http_targets: bool,
+    http_ports: &'a [String],
+    include_plaintext: bool,
+    filter_active: bool,
+    filter_empty: bool,
+}
+
+async fn mitm_scope(State(engine): Host) -> Response {
+    // 模块可在配置校验之后增减域名。只报告当前隧道的匹配器状态，不传域名或抓包内容。
+    let view = engine.view();
+    let tls = view.tunnel.mitm_runtime();
+    let http = view.tunnel.http_engine_runtime();
+    let store = view.tunnel.capture_store();
+    let capture = store.as_ref().map(|s| s.config());
+    let filter = capture.and_then(|c| c.hostname_matcher.as_ref());
+    Json(MitmScope {
+        tls_enabled: tls.is_some(),
+        tls_targets: tls.is_some_and(|rt| !rt.matcher.is_empty()),
+        tls_ports: &view.raw.mitm.ports,
+        http_enabled: http.is_some(),
+        http_targets: http.is_some_and(|rt| !rt.matcher.is_empty()),
+        http_ports: &view.raw.http_engine.ports,
+        include_plaintext: capture.is_some_and(|c| c.include_plaintext),
+        filter_active: filter.is_some(),
+        filter_empty: filter.is_some_and(|m| m.is_empty()),
+    })
+    .into_response()
 }
 
 async fn mitm_settings(State(engine): Host, body: Body) -> Result<StatusCode> {

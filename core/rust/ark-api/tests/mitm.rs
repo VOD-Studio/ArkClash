@@ -408,6 +408,7 @@ async fn mitm_disabled_has_zero_ca_side_effects_and_panel_blocks_mitm_routes() {
         let version = http_json(panel_addr, "GET /version", "panel-secret", Value::Null, 200).await;
         assert!(version["version"].as_str().unwrap().starts_with("mahoro-"));
         for path in [
+            "GET /arkclash/mitm/scope",
             "GET /mitm/status",
             "GET /mitm/ca",
             "GET /mitm/captures",
@@ -700,6 +701,58 @@ async fn missing_module_policy_warns_once_and_recovers_with_the_profile() {
 }
 
 #[tokio::test]
+async fn capture_scope_distinguishes_tls_plaintext_and_capture_filters() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir_all(root.join("profiles")).unwrap();
+    let path = root.join("profiles/scope.yaml");
+    fs::write(
+        &path,
+        r#"
+mitm: {enable: true, hostname: ['-excluded.test']}
+http-engine: {enable: true, hostname: [plain.test], ports: [8080]}
+capture: {enable: true, include-plaintext: false, hostname: ['-excluded.test']}
+rules: ['MATCH,REJECT']
+"#,
+    )
+    .unwrap();
+    let options = StartOptions {
+        home_dir: root.into(),
+        controller: "127.0.0.1:0".into(),
+        secret: "internal".into(),
+        profile: "scope".into(),
+        config_path: path,
+        ..Default::default()
+    };
+    let server = Server::start(options, Arc::new(Commands::default()))
+        .await
+        .unwrap();
+    let addr = server.local_addr();
+    http_raw(addr, "GET /arkclash/mitm/scope", "wrong", None, 401).await;
+    let scope = capture_scope(addr).await;
+    assert_eq!(scope["tlsEnabled"], true);
+    assert_eq!(scope["tlsTargets"], false);
+    assert_eq!(scope["httpTargets"], true);
+    assert_eq!(scope["httpPorts"], json!(["8080"]));
+    assert_eq!(scope["includePlaintext"], false);
+    assert_eq!(scope["filterActive"], true);
+    assert_eq!(scope["filterEmpty"], true);
+    assert!(!scope.to_string().contains(".test"));
+    server.stop().await.unwrap();
+}
+
+async fn capture_scope(addr: SocketAddr) -> Value {
+    http_json(
+        addr,
+        "GET /arkclash/mitm/scope",
+        "internal",
+        Value::Null,
+        200,
+    )
+    .await
+}
+
+#[tokio::test]
 async fn mitm_module_toggle_rebuilds_runtime_through_engine_controller() {
     timeout(Duration::from_secs(10), async {
         let home = tempfile::tempdir().unwrap();
@@ -765,6 +818,7 @@ rules:
         assert_eq!(list[0]["enabled"], true);
         assert_eq!(list[0]["rewrites"], 2);
         assert_eq!(list[0]["scripts"], 1);
+        assert_eq!(capture_scope(addr).await["tlsTargets"], true);
 
         let rewrites_on = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
         let rules_on = rewrites_on["rules"].as_array().unwrap();
@@ -783,6 +837,7 @@ rules:
         )
         .await;
         assert_eq!(disabled["enabled"], false);
+        assert_eq!(capture_scope(addr).await["tlsTargets"], false);
         let rewrites_off =
             http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
         assert_eq!(rewrites_off["rules"].as_array().unwrap().len(), 0);
@@ -799,6 +854,7 @@ rules:
         )
         .await;
         assert_eq!(enabled["enabled"], true);
+        assert_eq!(capture_scope(addr).await["tlsTargets"], true);
         let rewrites_back =
             http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
         assert_eq!(rewrites_back["rules"].as_array().unwrap().len(), 2);
@@ -1044,6 +1100,12 @@ async fn managed_mitm_settings_hot_apply_and_ca_regeneration() {
         .await;
         assert_eq!(cap_state["enabled"], true);
         assert_eq!(cap_state["max_entries"], 200);
+        let scope = capture_scope(addr).await;
+        assert_eq!(scope["tlsTargets"], true);
+        assert_eq!(scope["tlsPorts"], json!(["443"]));
+        assert_eq!(scope["httpEnabled"], false);
+        assert_eq!(scope["includePlaintext"], true);
+        assert_eq!(scope["filterActive"], false);
 
         let rewrites = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
         assert_eq!(rewrites["rules"].as_array().unwrap().len(), 1);
