@@ -1187,3 +1187,320 @@ async fn managed_mitm_settings_hot_apply_and_ca_regeneration() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn managed_remote_module_404_reports_mitm_module_load_failed_and_preserves_state() {
+    timeout(Duration::from_secs(10), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join("profiles")).unwrap();
+        let profile = root.join("profiles/base.yaml");
+        fs::write(&profile, "rules: ['MATCH,DIRECT']\n").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset_addr = listener.local_addr().unwrap();
+        let asset_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock
+                        .write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found",
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal".into(),
+            profile: "base".into(),
+            config_path: profile,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+        let boot_id = server.engine.view().status.boot_id.clone();
+
+        let err = http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "default",
+                "settings": {
+                    "revision": "m-404",
+                    "enabled": true,
+                    "modules": [{
+                        "name": "Adblock",
+                        "url": format!("http://{asset_addr}/Adblock.sgmodule"),
+                        "enabled": true
+                    }]
+                }
+            }),
+            400,
+        )
+        .await;
+        assert_eq!(err["message"], "mitm_module_load_failed");
+        assert!(!root.join("mitm-settings.json").exists());
+
+        asset_server.abort();
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn managed_shadowrocket_modules_load_jq_rules_duplicate_scripts_and_rewrite_https() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixDatagram;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    timeout(Duration::from_secs(15), async {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join("profiles")).unwrap();
+
+        let script_hits = Arc::new(AtomicUsize::new(0));
+        let script_hits_srv = Arc::clone(&script_hits);
+        let asset_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset_addr = asset_listener.local_addr().unwrap();
+
+        // 预先绑定本地 HTTPS 源站端口，待托管 MITM 生成证书后再启动 TLS 接受循环。
+        let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_port = origin_listener.local_addr().unwrap().port();
+
+        let asset_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = asset_listener.accept().await else {
+                    break;
+                };
+                let hits = Arc::clone(&script_hits_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let body = match path {
+                        "/moyu.srmodule" => format!(
+                            "#!name=墨鱼去广告模块\n\
+                             [MITM]\n\
+                             hostname = %APPEND% jq.shadow.test:{origin_port}, reject.shadow.test\n\
+                             [Body Rewrite]\n\
+                             http-response-jq ^https://jq\\.shadow\\.test(:{origin_port})?/feed '.items |= map(select(.ad | not))'\n\
+                             [Rule]\n\
+                             DOMAIN-WILDCARD,*-ad-*.shadow.test,REJECT,extended-matching,pre-matching\n\
+                             AND,((DOMAIN,api.pdd.test,extended-matching),(PROTOCOL,QUIC)),REJECT-NO-DROP,pre-matching\n\
+                             URL-REGEX,\"^https://reject\\.shadow\\.test/ad$\",REJECT-200,extended-matching\n\
+                             [Script]\n\
+                             dup.js = type=http-response, pattern=^https://unused\\.shadow\\.test/a, requires-body=1, max-size=0, script-path=http://{asset_addr}/shared.js\n\
+                             dup.js = type=http-response, pattern=^https://unused\\.shadow\\.test/b, requires-body=1, max-size=-1, script-path=http://{asset_addr}/shared.js\n"
+                        ),
+                        "/weibo.module" => "#!name=微博去广告模块\n\
+                             [URL Rewrite]\n\
+                             ^https://weibo\\.shadow\\.test/splash _ reject-tinygif\n"
+                            .to_owned(),
+                        "/shared.js" => {
+                            hits.fetch_add(1, Ordering::SeqCst);
+                            "$done({});".to_owned()
+                        }
+                        _ => {
+                            let _ = sock
+                                .write_all(
+                                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                )
+                                .await;
+                            return;
+                        }
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let profile = root.join("profiles/sr.yaml");
+        fs::write(
+            &profile,
+            "hosts:\n  jq.shadow.test: 127.0.0.1\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
+
+        let options = StartOptions {
+            home_dir: root.into(),
+            controller: "127.0.0.1:0".into(),
+            secret: "internal".into(),
+            profile: "sr".into(),
+            config_path: profile,
+            ..Default::default()
+        };
+        let server = Server::start(options, Arc::new(Commands::default()))
+            .await
+            .unwrap();
+        let addr = server.local_addr();
+        let boot_id = server.engine.view().status.boot_id.clone();
+
+        http_json(
+            addr,
+            "POST /arkclash/mitm/settings",
+            "internal",
+            json!({
+                "bootId": boot_id,
+                "expectedRevision": "default",
+                "settings": {
+                    "revision": "sr-1",
+                    "enabled": true,
+                    "tlsEnabled": true,
+                    "ports": ["443"],
+                    "skipCertVerify": true,
+                    "modules": [
+                        {
+                            "name": "墨鱼去广告模块",
+                            "url": format!("http://{asset_addr}/moyu.srmodule"),
+                            "enabled": true
+                        },
+                        {
+                            "name": "微博去广告模块",
+                            "url": format!("http://{asset_addr}/weibo.module"),
+                            "enabled": true
+                        }
+                    ]
+                }
+            }),
+            204,
+        )
+        .await;
+
+        assert_eq!(
+            script_hits.load(Ordering::SeqCst),
+            1,
+            "同一模块重复引用同一脚本 URL 时只应拉取一次"
+        );
+        let modules = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+        let list = modules["modules"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["name"], "墨鱼去广告模块");
+        assert_eq!(list[0]["rewrites"], 2);
+        assert_eq!(list[0]["scripts"], 2);
+        assert_eq!(list[0]["rules"], 2);
+        assert_eq!(list[0]["warnings"].as_array().unwrap().len(), 0);
+        assert_eq!(list[1]["name"], "微博去广告模块");
+        assert_eq!(list[1]["rewrites"], 1);
+
+        // 复用刚生成的测试证书启动本地 HTTPS 源站，验证上游响应经 MITM `http-response-jq` 重写。
+        let origin_cert = fs::read(root.join("mitm-ca.crt")).unwrap();
+        let origin_key = fs::read(root.join("mitm-ca.key")).unwrap();
+        let origin_cfg = mahoro_tls::ca::build_server_config(
+            &origin_cert,
+            &origin_key,
+            vec![b"http/1.1".to_vec()],
+        )
+        .unwrap();
+        let origin_server = tokio::spawn(async move {
+            loop {
+                let Ok((sock, _)) = origin_listener.accept().await else {
+                    break;
+                };
+                let cfg = Arc::clone(&origin_cfg);
+                tokio::spawn(async move {
+                    let Ok(mut tls) =
+                        mahoro_tls::record_tls::RecordTlsStream::accept_server(sock, cfg).await
+                    else {
+                        return;
+                    };
+                    let mut buf = [0u8; 4096];
+                    let _ = tls.read(&mut buf).await;
+                    let body = r#"{"items":[{"id":1,"ad":true},{"id":2,"ad":false}]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = tls.write_all(resp.as_bytes()).await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+
+        // 挂载占位 TUN 解除转发暂停，走真实 Tunnel 验证 `host:port` + `http-response-jq` 和 `URL-REGEX`。
+        let boot = server.engine.view();
+        let (tun, _peer) = UnixDatagram::pair().unwrap();
+        server
+            .engine
+            .update_vpn_state("started", "preparing", true)
+            .await
+            .unwrap();
+        server
+            .engine
+            .attach_tun(
+                tun.as_raw_fd(),
+                TunNetworkOptions::default(),
+                &boot.status.boot_id,
+                "sr",
+                boot.status.config_revision,
+            )
+            .await
+            .unwrap();
+
+        let (_, ca_pem_bytes) = http_raw(addr, "GET /mitm/ca", "internal", None, 200).await;
+        let ca_pem = String::from_utf8(ca_pem_bytes).unwrap();
+
+        // 1. 验证 `URL-REGEX` 拦截规则通过 MITM 返回 200 空响应。
+        let rejected = https_via_tunnel(&server, &ca_pem, "reject.shadow.test", "/ad").await;
+        assert!(rejected.starts_with("HTTP/1.1 200"), "{rejected}");
+
+        // 2. 验证 `host:port`（非 443 端口）命中 MITM 且 `http-response-jq` 删除广告条目。
+        let roots = build_root_store(false, &[ca_pem]).unwrap();
+        let tls = TlsClient::new_with_trust_roots(roots).unwrap();
+        let (client_io, inbound_io) = tokio::io::duplex(64 * 1024);
+        let tunnel = server.engine.view().tunnel.clone();
+        let metadata = Metadata {
+            network: Network::Tcp,
+            inbound_type: InboundType::Tun,
+            host: "jq.shadow.test".to_owned(),
+            dst_port: origin_port,
+            ..Default::default()
+        };
+        let handle = tokio::spawn(async move { tunnel.handle_tcp(inbound_io, metadata).await });
+        let mut stream = tls.connect(client_io, "jq.shadow.test").await.unwrap();
+        let req = format!(
+            "GET /feed HTTP/1.1\r\nHost: jq.shadow.test:{origin_port}\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(req.as_bytes()).await.unwrap();
+        stream.flush().await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        drop(stream);
+        let _ = handle.await;
+
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        let body = response.split("\r\n\r\n").nth(1).unwrap_or("");
+        let parsed: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed, json!({"items": [{"id": 2, "ad": false}]}));
+
+        origin_server.abort();
+        asset_server.abort();
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
