@@ -1022,7 +1022,8 @@ async function controllerConsumer(fixtureUrl) {
 test('实际Controller首页摘要按运行顺序列出可见组，保留自动组第二同名实例历史', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
-  const pending = controller.getMainGroup('/fixture');
+  let picks;
+  const pending = controller.getMainGroup('/fixture', '', value => { picks = value; });
   await drainConsumers();
   const mode = harness.native.requests.shift();
   assert.equal(new URL(mode.url).pathname, '/configs');
@@ -1048,6 +1049,7 @@ test('实际Controller首页摘要按运行顺序列出可见组，保留自动�
   }));
   assert.deepEqual(await pending, { group: 'Auto', node: 'Shared', nodeId: 'second', testUrl: '',
     type: 'Trojan', delay: 123, retired: false, groups: ['Auto', 'Extra'] });
+  assert.deepEqual(picks.get('Auto'), { id: 'second', name: 'Shared' });
 });
 
 test('实际Controller代理组行从按测试地址分开记录的历史里取最新延迟', async () => {
@@ -1148,7 +1150,8 @@ test('URLTest缓存中的退休actual保持摘要和嵌套解析，当前成员�
 test('实际Controller摘要沿URLTest退休actual取旧实例，明确retired且不误取新同名历史', async () => {
   const harness = await consumerHarness();
   const controller = await controllerConsumer(harness.fixtureUrl);
-  const pending = controller.getMainGroup('/fixture');
+  let picks;
+  const pending = controller.getMainGroup('/fixture', '', value => { picks = value; });
   await drainConsumers();
   const mode = harness.native.requests.shift();
   assert.equal(new URL(mode.url).pathname, '/configs');
@@ -1157,6 +1160,8 @@ test('实际Controller摘要沿URLTest退休actual取旧实例，明确retired�
   const graph = harness.native.requests.shift();
   assert.equal(new URL(graph.url).pathname, '/arkclash/proxies');
   graph.reply(200, JSON.stringify(retiredActualWireGraph()));
+  await drainConsumers();
+  assert.equal(picks.has('Auto'), false, '退休的同名实例不能证明出口仍可复用');
   const summary = await pending;
   assert.equal(summary.group, 'Outer');
   assert.equal(summary.node, 'Shared');

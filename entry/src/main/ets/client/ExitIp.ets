@@ -1,57 +1,23 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { RoutedProbeRequest } from './RoutedProbe';
-import { RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
+import { ProxySummaryReference } from './Controller';
+import { ExitLookup, ExitLookupFailure } from './ExitLookup';
+import { ExitRoute } from './ExitRoute';
+import { exitCountryCode, ExitIdentity } from './ExitSources';
+import { PROBE_CONFIRM_MS, PROBE_SETTLE_MS, PROBE_THROTTLE_MS, RoutedProbeRequest,
+  transientProbeFailure } from './RoutedProbe';
+import { ProbeStamp, RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
 import { EXIT_IP_QUALITY_SOURCES, ExitIpQuality, exitIpQualityUrl, parseExitIpQuality } from './ExitIpQuality';
 
-const IPINFO_URL = 'https://ipinfo.io/json';
-const LOOKUP_URLS: string[] = [
-  'https://ipwho.is/',
-  'https://api.ip.sb/geoip',
-  'https://ident.me/json',
-  IPINFO_URL
-];
 const LOOKUP_HEADERS: Record<string, string> = { 'Accept': 'application/json', 'User-Agent': 'ArkClash' };
-const COUNTRY_CODE = new RegExp('^[A-Za-z]{2}$');
-const IPINFO_ORG = new RegExp('^(AS[0-9]+)\\s+(\\S.*)$');
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 60000;
+const REUSE_MS = 30 * 60 * 1000;
 const QUALITY_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 const QUALITY_TIMEOUT_MS = 15000;
 const QUALITY_CACHE_LIMIT = 32;
 const QUALITY_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 
-interface ExitIpConnection {
-  org?: string;
-  isp?: string;
-  asn?: number;
-}
-
-interface ExitLookupResponse {
-  success?: boolean;
-  ip?: string;
-  country?: string;
-  country_code?: string;
-  cc?: string;
-  connection?: ExitIpConnection;
-  organization?: string;
-  asn_organization?: string;
-  aso?: string;
-  org?: string;
-  asn?: number;
-}
-
-export interface ExitLookupFailure {
-  source: string;
-  reason: RoutedProbeFailure;
-  httpCode: number;
-}
-
-export interface ExitIp {
-  ip: string;
-  country: string;
-  countryCode: string;
-  org: string;
-  asn: string;
+export interface ExitIp extends ExitIdentity {
   source: string;
   checkedAt: number;
   route: string;
@@ -60,38 +26,18 @@ export interface ExitIp {
   revision: number;
 }
 
-function exitCountryCode(value?: string): string {
-  const code = typeof value === 'string' ? value.trim() : '';
-  return COUNTRY_CODE.test(code) ? code.toUpperCase() : '';
-}
-
-export function validExitAddress(address: string): boolean {
-  if (new RegExp('^[0-9]{1,3}(\\.[0-9]{1,3}){3}$').test(address)) {
-    return address.split('.').every((part: string): boolean => Number(part) <= 255);
-  }
-  if (!address.includes(':') || address.length > 39 || !new RegExp('^[0-9a-fA-F:]+$').test(address)) {
-    return false;
-  }
-  const halves = address.split('::');
-  if (halves.length > 2 || halves.some((half: string): boolean => half.startsWith(':') || half.endsWith(':'))) {
-    return false;
-  }
-  const groups = address.split(':').filter((part: string): boolean => part !== '');
-  if (!groups.every((part: string): boolean => part.length <= 4)) {
-    return false;
-  }
-  return halves.length === 2 ? groups.length < 8 : groups.length === 8 &&
-    !address.startsWith(':') && !address.endsWith(':');
-}
-
-function parseLookup(text: string): ExitLookupResponse | undefined {
-  let body: ExitLookupResponse;
-  try { body = JSON.parse(text) as ExitLookupResponse; }
-  catch (e) { return undefined; }
-  if (body?.success === false || typeof body?.ip !== 'string' || !validExitAddress(body.ip)) {
-    return undefined;
-  }
-  return body;
+function combineExit(identity: ExitIdentity, previous: ExitIdentity | undefined, source: string, checkedAt: number,
+  route: string, routed: boolean, bootId: string, revision: number): ExitIp {
+  const same = previous?.ip === identity.ip ? previous : undefined;
+  const compatible = identity.countryCode === '' || same?.countryCode === identity.countryCode;
+  const networkMatches = identity.org === '' || identity.org === same?.org;
+  return {
+    ip: identity.ip, country: identity.country || (compatible ? same?.country ?? '' : ''),
+    countryCode: identity.countryCode || (identity.country === '' ? same?.countryCode ?? '' : ''),
+    org: identity.org || same?.org || '', asn: identity.asn || (networkMatches ? same?.asn ?? '' : ''),
+    source: source, checkedAt: checkedAt, route: route, routed: routed,
+    bootId: bootId, revision: revision
+  };
 }
 
 @ObservedV2
@@ -104,22 +50,28 @@ export class ExitIpProbe {
   @Trace quality: ExitIpQuality | undefined = undefined;
   @Trace qualityBusy: boolean = false;
   @Trace qualityFailed: boolean = false;
+  @Trace routed: boolean = false;
   private generation: number = 0;
   private filesDir: string = '';
   private route: string = '';
-  @Trace routed: boolean = false;
+  private stamp?: ProbeStamp;
   private observing: boolean = false;
   private lastStartedAt: number = 0;
+  private moving: boolean = false;
+  private timer: number = -1;
+  private confirm?: () => void;
+  private proof: ExitRoute = new ExitRoute();
+  private lookup?: ExitLookup;
   private request?: RoutedProbeRequest;
   private qualityCache: Map<string, ExitIpQuality> = new Map();
   private sourceCooldownUntil: Map<string, number> = new Map();
 
-  get failed(): boolean {
-    return this.failure !== '';
-  }
+  get failed(): boolean { return this.failure !== ''; }
 
-  get current(): ExitIp | undefined {
-    return this.stale ? undefined : this.result;
+  get current(): ExitIp | undefined { return this.stale ? undefined : this.result; }
+
+  updatePicks(route: string, picks: Map<string, ProxySummaryReference>): void {
+    if (this.observing && route === this.route) { this.proof.update(picks); }
   }
 
   private clearFailure(): void {
@@ -127,146 +79,200 @@ export class ExitIpProbe {
     if (this.lookupFailures.length > 0) { this.lookupFailures = []; }
   }
 
-  observe(filesDir: string, route: string, routed: boolean, active: boolean): void {
-    const routedChanged = routed !== this.routed;
-    const changed = route !== this.route || routedChanged;
-    this.filesDir = filesDir;
+  observe(filesDir: string, route: string, routed: boolean, active: boolean, stamp?: ProbeStamp): void {
+    const transition = routed !== this.routed || filesDir !== this.filesDir;
+    const changed = transition || route !== this.route || stamp?.scope !== this.stamp?.scope;
     if (changed) {
+      this.moving = !transition && routed && stamp !== undefined && stamp.scope === this.stamp?.scope;
+      const started = this.lastStartedAt;
       this.cancel();
+      this.proof.move(this.moving);
+      this.filesDir = filesDir;
       this.route = route;
       this.routed = routed;
-      // 保持在已连接转发态时（如刚连上后后台自动测速组陆续更新 revision），保留已显示的出口 IP 与质量并标为 stale，
-      // 待新探测返回后原地替换，避免出口卡片反复回退骨架屏。
-      if (routedChanged || !routed) {
+      this.stamp = stamp;
+      if (transition || !routed) {
         this.result = undefined;
         this.quality = undefined;
-        this.stale = false;
-      } else {
-        this.stale = this.result !== undefined;
       }
+      this.stale = this.result !== undefined;
       this.qualityFailed = false;
       this.clearFailure();
-      this.lastStartedAt = 0;
+      this.lastStartedAt = this.moving ? started : 0;
     }
-    if (!active) {
-      this.cancel();
+    if (!active) { this.cancel(); return; }
+    const entering = !this.observing;
+    this.observing = true;
+    if (this.busy || this.timer !== -1 || (!changed && !entering)) { return; }
+    if (this.moving) {
+      this.timer = setTimeout((): void => {
+        this.timer = -1;
+        this.revalidate();
+      }, PROBE_SETTLE_MS);
       return;
     }
-    const retry = !this.observing && this.failed && !this.lookupFailures.some(
-      (failure: ExitLookupFailure): boolean => failure.httpCode === 429);
-    this.observing = true;
-    if (!this.busy && (retry || this.lastStartedAt === 0 || Date.now() - this.lastStartedAt >= REFRESH_MS)) {
+    const throttled = this.lookupFailures.some((item: ExitLookupFailure): boolean => item.httpCode === 429);
+    const age = Date.now() - this.lastStartedAt;
+    if (changed || this.lastStartedAt === 0 || age < 0 || (this.failed && (!throttled || age >= REFRESH_MS)) ||
+      (this.current !== undefined && Date.now() - this.current.checkedAt >= REUSE_MS)) {
       this.refresh(false);
+    } else if (this.current !== undefined && this.quality === undefined && !this.qualityFailed) {
+      this.completeQuality(this.generation, this.current, false);
     }
   }
 
   cancel(): void {
     this.observing = false;
-    if (this.busy) { this.lastStartedAt = 0; }
+    if (this.busy && this.current === undefined) { this.lastStartedAt = 0; }
     this.generation++;
+    clearTimeout(this.timer);
+    this.finishConfirmation();
+    this.proof.cancel();
+    this.lookup?.cancel();
+    this.lookup = undefined;
     this.request?.cancel();
     this.request = undefined;
     this.busy = false;
     this.qualityBusy = false;
   }
 
-  private async lookup(generation: number): Promise<ExitIp | undefined> {
-    const failures: ExitLookupFailure[] = [];
-    for (const source of LOOKUP_URLS) {
-      const request = new RoutedProbeRequest();
-      this.request = request;
-      try {
-        const response = await request.run(this.filesDir,
-          { url: source, method: 'GET', bodyMode: 'json', headers: LOOKUP_HEADERS }, TIMEOUT_MS, this.routed);
-        if (generation !== this.generation) { return undefined; }
-        const body = response.status === 200 ? parseLookup(response.body) : undefined;
-        if (body === undefined) {
-          failures.push({ source: source.split('/')[2], reason: response.status === 200 ? 'invalidResponse' : 'http',
-            httpCode: response.status });
-          continue;
-        }
-        const country = typeof body.country === 'string' ? body.country.trim() : '';
-        const codeInCountry = exitCountryCode(country);
-        const ipinfoOrg = source === IPINFO_URL && typeof body.org === 'string' ? body.org.trim() : '';
-        const parts = ipinfoOrg !== '' ? IPINFO_ORG.exec(ipinfoOrg) : null;
-        const org = body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
-          body.organization ?? body.aso ?? parts?.[2] ?? ipinfoOrg;
-        const asn = body.connection?.asn ?? body.asn;
-        return {
-          ip: body.ip ?? '',
-          country: codeInCountry === '' ? country : '',
-          countryCode: exitCountryCode(body.country_code) || exitCountryCode(body.cc) || codeInCountry,
-          org: typeof org === 'string' ? org : '',
-          asn: typeof asn === 'number' ? `AS${asn}` : (parts?.[1] ?? ''),
-          source: source, checkedAt: Date.now(), route: this.route, routed: this.routed,
-          bootId: response.bootId, revision: response.revision
-        };
-      } catch (e) {
-        if (generation !== this.generation) { return undefined; }
-        if (!(e instanceof RoutedProbeError) || e.reason === 'routeChanged' || e.reason === 'capacity' ||
-          e.reason === 'controller' || e.reason === 'cancelled') {
-          throw e as Error;
-        }
-        failures.push({ source: source.split('/')[2], reason: e.reason, httpCode: 0 });
-      } finally {
-        if (this.request === request) { this.request = undefined; }
+  private async revalidate(): Promise<void> {
+    const generation = this.generation;
+    const stamp = this.stamp;
+    const previous = this.result;
+    if (this.proof.reusable && previous !== undefined && stamp !== undefined &&
+      previous.bootId === stamp.bootId && Date.now() >= previous.checkedAt && Date.now() - previous.checkedAt < REUSE_MS) {
+      const same = await this.proof.check(this.filesDir, previous.source, stamp, false);
+      if (generation !== this.generation) { return; }
+      if (same) {
+        this.moving = false;
+        this.result = combineExit(previous, undefined, previous.source, previous.checkedAt, this.route, true,
+          stamp.bootId, stamp.revision);
+        this.stale = false;
+        if (this.quality === undefined) { await this.completeQuality(generation, this.result, false); }
+        return;
       }
     }
-    this.lookupFailures = failures;
-    this.failure = failures[failures.length - 1].reason;
+    const remaining = this.lastStartedAt + PROBE_THROTTLE_MS - Date.now();
+    if (remaining > 0 && remaining <= PROBE_THROTTLE_MS) {
+      this.timer = setTimeout((): void => { this.refresh(false); }, remaining);
+    } else {
+      this.refresh(false);
+    }
+  }
+
+  private async detect(generation: number): Promise<ExitIp | undefined> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const lookup = new ExitLookup();
+      this.lookup = lookup;
+      const answer = await lookup.run(this.filesDir, this.routed);
+      if (generation !== this.generation) { return undefined; }
+      this.lookup = undefined;
+      if (answer !== undefined) {
+        const stamp = this.stamp;
+        if (stamp !== undefined) {
+          if (answer.bootId !== stamp.bootId || answer.revision !== stamp.revision) {
+            throw new RoutedProbeError('routeChanged');
+          }
+          if (!answer.redirected) { this.proof.check(this.filesDir, answer.source, stamp, true); }
+        }
+        return combineExit(answer.identity, this.result, answer.source, Date.now(), this.route, this.routed,
+          answer.bootId, answer.revision);
+      }
+      const transient = lookup.failures.every((item: ExitLookupFailure): boolean =>
+        item.httpCode === 0 && transientProbeFailure(item.reason));
+      if (attempt !== 0 || !transient) {
+        this.lookupFailures = lookup.failures;
+        this.failure = lookup.failures[lookup.failures.length - 1].reason;
+        return undefined;
+      }
+      await new Promise<void>((resolve): void => {
+        this.confirm = resolve;
+        this.timer = setTimeout((): void => this.finishConfirmation(), PROBE_CONFIRM_MS);
+      });
+      if (generation !== this.generation) { return undefined; }
+    }
     return undefined;
+  }
+
+  private finishConfirmation(): void {
+    this.timer = -1;
+    this.confirm?.();
+    this.confirm = undefined;
   }
 
   async refresh(forceQuality: boolean = true): Promise<void> {
     if (!this.observing || this.busy) { return; }
     const generation = ++this.generation;
+    clearTimeout(this.timer);
+    this.timer = -1;
+    this.proof.clearMeasurement();
+    this.moving = false;
     this.busy = true;
     this.clearFailure();
     this.stale = this.result !== undefined;
     this.qualityFailed = false;
     this.lastStartedAt = Date.now();
     try {
-      const result = await this.lookup(generation);
+      const result = await this.detect(generation);
       if (generation !== this.generation || result === undefined) { return; }
       this.result = result;
       this.stale = false;
-      await this.refreshQuality(generation, this.result, forceQuality);
+      await this.completeQuality(generation, this.result, forceQuality);
     } catch (e) {
-      if (generation !== this.generation) { return; }
-      this.failure = e instanceof RoutedProbeError ? e.reason : 'transport';
-      if (this.failure === 'routeChanged' && (forceQuality || !this.routed)) {
-        this.result = undefined;
-        this.quality = undefined;
+      if (generation === this.generation) { this.fail(e as Error, forceQuality); }
+    } finally {
+      if (generation === this.generation) {
+        this.lookup = undefined;
+        this.busy = false;
       }
-      this.stale = this.result !== undefined;
+    }
+  }
+
+  private fail(error: Error, force: boolean): void {
+    this.failure = error instanceof RoutedProbeError ? error.reason : 'transport';
+    if (this.failure === 'routeChanged' && (force || !this.routed)) {
+      this.result = undefined;
+      this.quality = undefined;
+    }
+    this.stale = this.result !== undefined;
+  }
+
+  private async completeQuality(generation: number, result: ExitIp, force: boolean): Promise<void> {
+    this.busy = true;
+    try {
+      await this.refreshQuality(generation, result, force);
+    } catch (e) {
+      if (generation === this.generation) { this.fail(e as Error, force); }
     } finally {
       if (generation === this.generation) { this.busy = false; }
     }
   }
 
+  private applyQuality(result: ExitIp, quality: ExitIpQuality): void {
+    this.quality = quality;
+    // trace 只有 IP 与地区；已有的同地址质量响应还可能给出运营商和 ASN。
+    if ((!result.org && quality.org) || (!result.asn && quality.asn) || (!result.countryCode && quality.countryCode)) {
+      this.result = combineExit(result, quality, result.source, result.checkedAt, result.route, result.routed,
+        result.bootId, result.revision);
+    }
+  }
+
   private async refreshQuality(generation: number, result: ExitIp, force: boolean): Promise<void> {
     const cached = this.qualityCache.get(result.ip);
-    if (force || this.quality?.ip !== result.ip) {
-      this.quality = undefined;
-    }
+    if (force || this.quality?.ip !== result.ip) { this.quality = undefined; }
     this.qualityFailed = false;
     if (!force && cached !== undefined && Date.now() - cached.checkedAt < QUALITY_MAX_AGE_MS) {
-      this.quality = cached;
+      this.applyQuality(result, cached);
       return;
     }
     this.qualityBusy = true;
     const deadline = Date.now() + QUALITY_TIMEOUT_MS;
     try {
       for (const source of EXIT_IP_QUALITY_SOURCES) {
-        if (generation !== this.generation || this.result !== result) {
-          return;
-        }
-        if (Date.now() >= deadline) {
-          break;
-        }
-        if (!force && (this.sourceCooldownUntil.get(source) ?? 0) > Date.now()) {
-          continue;
-        }
+        if (generation !== this.generation || this.result !== result) { return; }
+        if (Date.now() >= deadline) { break; }
+        if (!force && (this.sourceCooldownUntil.get(source) ?? 0) > Date.now()) { continue; }
         const request = new RoutedProbeRequest();
         this.request = request;
         const startedAt = Date.now();
@@ -274,10 +280,7 @@ export class ExitIpProbe {
           const response = await request.run(this.filesDir,
             { url: exitIpQualityUrl(source, result.ip), method: 'GET', bodyMode: 'json', headers: LOOKUP_HEADERS },
             Math.min(TIMEOUT_MS, deadline - Date.now()), result.routed);
-          if (generation !== this.generation || this.result !== result) {
-            return;
-          }
-          // 质量结果按 result.ip 强校验且跨路由缓存；后台自动探测时同 boot 的无关自动组 revision 递增不应丢弃有效结果。
+          if (generation !== this.generation || this.result !== result) { return; }
           if (response.bootId !== result.bootId || (force && response.revision !== result.revision)) {
             throw new RoutedProbeError('routeChanged');
           }
@@ -298,7 +301,7 @@ export class ExitIpProbe {
           }
           hilog.info(0x0A11, 'ArkClashExit', 'quality source=%{public}s routed=%{public}s type=%{public}s ms=%{public}d',
             source, String(result.routed), quality.type, Date.now() - startedAt);
-          this.quality = quality;
+          this.applyQuality(result, quality);
           if (this.qualityCache.size >= QUALITY_CACHE_LIMIT && !this.qualityCache.has(result.ip)) {
             for (const oldest of this.qualityCache.keys()) {
               this.qualityCache.delete(oldest);
@@ -308,30 +311,20 @@ export class ExitIpProbe {
           this.qualityCache.set(result.ip, quality);
           return;
         } catch (e) {
-          if (generation !== this.generation) {
-            return;
-          }
-          if (e instanceof RoutedProbeError && e.reason === 'routeChanged') {
-            throw e;
-          }
+          if (generation !== this.generation) { return; }
+          if (e instanceof RoutedProbeError && e.reason === 'routeChanged') { throw e; }
           if (e instanceof RoutedProbeError && (e.reason === 'capacity' || e.reason === 'controller' ||
-            e.reason === 'cancelled')) {
-            break;
-          }
+            e.reason === 'cancelled')) { break; }
           const reason = e instanceof RoutedProbeError ? e.reason : 'error';
           hilog.warn(0x0A11, 'ArkClashExit', 'quality source=%{public}s routed=%{public}s err=%{public}s ms=%{public}d',
             source, String(result.routed), reason, Date.now() - startedAt);
         } finally {
-          if (this.request === request) {
-            this.request = undefined;
-          }
+          if (this.request === request) { this.request = undefined; }
         }
       }
       this.qualityFailed = true;
     } finally {
-      if (generation === this.generation) {
-        this.qualityBusy = false;
-      }
+      if (generation === this.generation) { this.qualityBusy = false; }
     }
   }
 }

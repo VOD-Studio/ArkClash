@@ -6,7 +6,7 @@ import { AppGlyph } from '../../components/AppGlyph';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { connection, Connection, ConnectionState } from '../../client/Connection';
-import { getMainGroup, GroupSummary } from '../../client/Controller';
+import { getMainGroup, GroupSummary, ProxySummaryReference } from '../../client/Controller';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
 import { generalSettingsState, GeneralSettingsState } from '../../client/GeneralSettings';
 import { getSharedProxyDelay, proxyDelayState, ProxyDelayState } from '../../client/Proxies';
@@ -281,12 +281,11 @@ export struct DashboardHero {
     'conn.intent', 'link.connected')
   sync(): void {
     if (!this.appeared) { return; }
-    const route = this.link.connected ?
-      `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:${this.conn.sessionMode}:${this.conn.forward}` :
-      'direct';
+    const route = this.link.connected ? this.conn.routeRevision : this.conn.directRoute;
     // 未连接时直连探测当前正常网络的出口 IP 与类型质量；连接/断开切换时 routed 变化会自动重测。
     // 探测跟出口卡一起隔帧（DashboardLink），连接、断开那一帧不动出口结果。
-    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible);
+    this.probe.observe(this.context.filesDir, route, this.link.connected, this.visible,
+      this.link.connected ? this.conn.probeStamp(this.profileId) : undefined);
     if (this.visible && this.conn.connected) {
       this.stats.start(this.context.filesDir, 'dashboard-hero');
     } else {
@@ -330,7 +329,13 @@ export struct DashboardHero {
       return;
     }
     if (!this.appeared || !this.visible || !this.conn.coreReady) { return; }
-    getMainGroup(this.context.filesDir, generalTestUrl(this.general.saved)).then((group: GroupSummary | undefined): void => {
+    const route = this.conn.routeRevision;
+    const onPicks = (picks: Map<string, ProxySummaryReference>): void => {
+      if (generation === this.groupGeneration && this.appeared) { this.probe.updatePicks(route, picks); }
+    };
+    const pending = getMainGroup(this.context.filesDir, generalTestUrl(this.general.saved),
+      this.conn.connected ? onPicks : undefined);
+    pending.then((group: GroupSummary | undefined): void => {
       // 直连模式没有可见的组，保留上一次的节点，变淡显示。
       if (generation === this.groupGeneration && this.appeared && !(group === undefined && this.conn.mode === 'direct')) {
         const merged = this.withSharedDelay(group);

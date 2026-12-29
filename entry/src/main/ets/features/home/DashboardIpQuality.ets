@@ -1,5 +1,6 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
-import { ExitIpProbe, ExitLookupFailure } from '../../client/ExitIp';
+import { ExitIpProbe } from '../../client/ExitIp';
+import { ExitLookupFailure } from '../../client/ExitLookup';
 import { ExitIpQuality } from '../../client/ExitIpQuality';
 import { uiResourceText } from '../../components/ResourceText';
 import { probeFailureLabel } from './DashboardProbe';

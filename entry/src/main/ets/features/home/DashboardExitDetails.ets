@@ -1,6 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { exitIpProbe, ExitIpProbe, ExitLookupFailure } from '../../client/ExitIp';
+import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { ExitLookupFailure } from '../../client/ExitLookup';
 import { regionDisplayName } from '../../components/NodeRegion';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
