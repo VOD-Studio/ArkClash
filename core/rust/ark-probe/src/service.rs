@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use ark_ctrl::ApiError;
@@ -204,11 +205,15 @@ fn failed() -> ApiError {
 }
 
 fn transport_error(error: Error) -> ApiError {
-    match error {
-        Error::Tls => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "probe_tls_failed"),
-        Error::HandshakeTimeout => expired(),
-        _ => failed(),
-    }
+    let message = match error {
+        Error::Tls => "probe_tls_failed",
+        Error::TlsClosed => "probe_tls_closed",
+        Error::HandshakeTimeout | Error::Dial(ErrorKind::TimedOut) => return expired(),
+        Error::Dial(_) => "probe_dial_failed",
+        Error::Http | Error::Body => "probe_http_failed",
+        Error::Canceled | Error::InvalidUrl => return failed(),
+    };
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, message)
 }
 
 pub(super) async fn send(
@@ -267,7 +272,7 @@ pub(super) async fn send(
                 .mode
                 .collect(response.into_body(), gzip)
                 .await
-                .map_err(|_| failed())?
+                .map_err(|_| transport_error(Error::Body))?
         };
         return Ok(Response {
             status: status.as_u16(),

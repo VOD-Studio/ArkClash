@@ -20,7 +20,10 @@ use hyper::client::conn::{http1, http2};
 use hyper::rt::Executor;
 use hyper_util::rt::TokioIo;
 use mahoro_core::{cache::CacheStore, config::RawConfig, inner, tunnel::Tunnel};
-use mahoro_tls::{ca::global_trust_roots, client::TlsClient};
+use mahoro_tls::{
+    ca::global_trust_roots,
+    client::{TlsClient, TlsClientError},
+};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -40,12 +43,29 @@ pub enum Error {
     Dial(ErrorKind),
     #[error("tls")]
     Tls,
+    #[error("tls_closed")]
+    TlsClosed,
     #[error("handshake_timeout")]
     HandshakeTimeout,
     #[error("http_failed")]
     Http,
     #[error("response_body_failed")]
     Body,
+}
+
+fn handshake_error(error: TlsClientError) -> Error {
+    // 只报告握手中观察到的断流，不推断是代理、目标站还是本地规则关闭了连接。
+    if let TlsClientError::Io(error) = error {
+        match error.kind() {
+            ErrorKind::UnexpectedEof
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe => return Error::TlsClosed,
+            ErrorKind::TimedOut => return Error::HandshakeTimeout,
+            _ => {}
+        }
+    }
+    Error::Tls
 }
 
 type RouteCheck = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -270,7 +290,7 @@ impl<'a> RuleTransport<'a> {
             )
             .await
             .map_err(|_| Error::HandshakeTimeout)?
-            .map_err(|_| Error::Tls)?;
+            .map_err(handshake_error)?;
             h2 = tls.get_ref().1.alpn_protocol() == Some(b"h2");
             stream = Box::new(tls);
         }

@@ -39,7 +39,7 @@ impl From<ark_ruletunnel::Error> for Error {
             Transport::Canceled => Self::Canceled,
             Transport::InvalidUrl => Self::InvalidUrl,
             Transport::HandshakeTimeout | Transport::Dial(io::ErrorKind::TimedOut) => Self::Timeout,
-            Transport::Tls => Self::Tls,
+            Transport::Tls | Transport::TlsClosed => Self::Tls,
             Transport::Dial(io::ErrorKind::NotFound) => Self::Dns,
             Transport::Dial(_) | Transport::Http | Transport::Body => Self::Network,
         }

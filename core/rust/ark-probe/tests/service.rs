@@ -384,6 +384,42 @@ async fn canceling_an_ip_rule_releases_its_dns_socket_and_supplemental_dns_has_a
 }
 
 #[tokio::test]
+async fn proxy_close_after_client_hello_is_not_a_tls_alert_or_an_http_status() {
+    let proxy = listener().await;
+    let (runtime, tunnel) = proxied(&proxy, false);
+    let handler = Handler::default();
+    let cancel = CancellationToken::new();
+    for (reply, expected) in [
+        (&[][..], "probe_tls_closed"),
+        (&b"\x15\x03\x03\x00\x02\x02\x28"[..], "probe_tls_failed"),
+    ] {
+        let request = request("https://origin.test/", json!({})).await;
+        let origin = async {
+            let (mut stream, head, _) = accept(&proxy).await;
+            assert!(head.starts_with("connect origin.test:443 "));
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), 22);
+            let _version = stream.read_u16().await.unwrap();
+            let size = stream.read_u16().await.unwrap();
+            let mut hello = vec![0; usize::from(size)];
+            stream.read_exact(&mut hello).await.unwrap();
+            assert_eq!(hello[0], 1);
+            stream.write_all(reply).await.unwrap();
+            stream.shutdown().await.unwrap();
+        };
+        let ((), result) = timeout(LIMIT, async {
+            tokio::join!(origin, handler.probe(Some(&runtime), request, &cancel))
+        })
+        .await
+        .unwrap();
+        let error = result.err().unwrap();
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.message, expected);
+        assert!(tunnel.stats().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn target_method_and_credentials_are_independent_of_controller_and_target_403_is_success() {
     let server = listener().await;
     let (runtime, tunnel) = configured(LOCAL);
@@ -584,7 +620,7 @@ async fn incomplete_responses_stop_at_headers_or_first_scan_evidence_and_gzip_li
         match mode {
             "none" => assert!(result.unwrap().body.is_empty()),
             "scan" => assert_eq!(result.unwrap().body, "MARKER"),
-            "json" => assert_eq!(result.err().unwrap().message, "probe_failed"),
+            "json" => assert_eq!(result.err().unwrap().message, "probe_http_failed"),
             _ => assert_eq!(result.unwrap().body, "x".repeat(512 << 10)),
         }
         assert!(tunnel.stats().is_empty());
