@@ -15,7 +15,6 @@ import signal
 import statistics
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
@@ -64,9 +63,7 @@ class Device:
             raise BenchError('请连接一台已授权的 HDC 设备，或用 HDC_TARGET 选择已连接的设备')
         self.command = [hdc, '-t', target or targets[0]]
         self.lock = '/data/local/tmp/arkclash-bench.lock'
-        self.remote = f'/data/local/tmp/arkclash-bench-{uuid4().hex}'
-        self.clock_path = f'{self.remote}/clock'
-        self.layout_path = f'{self.remote}.json'
+        self.layout_path = f'/data/local/tmp/arkclash-bench-{uuid4().hex}.json'
 
     def shell(self, command, description, timeout=20):
         output = run([*self.command, 'shell', f"( {command} ); printf '\\nBENCH_EXIT:%s\\n' \"$?\""],
@@ -76,9 +73,6 @@ class Device:
             raise BenchError(f'{description}_failed')
         return body
 
-    def send(self, local, remote):
-        run([*self.command, 'file', 'send', str(local), remote], 'hdc_upload', timeout=60)
-
     def stop(self):
         output = self.shell(f'aa force-stop {BUNDLE}', 'force_stop')
         if not re.search(r'force stop process successfully', output, re.IGNORECASE):
@@ -87,7 +81,8 @@ class Device:
     def launch(self):
         self.stop()
         # API 26 上 -W 放在 -a 前会触发隐式启动，无法定位 EntryAbility。
-        output = self.shell(f'{self.clock_path} && aa start -a EntryAbility -b {BUNDLE} -W', 'launch')
+        # 真机可能禁止执行上传到临时目录的二进制。用系统时钟，和 hilog 保持相同的时间基准。
+        output = self.shell(f'date +%s%3N && aa start -a EntryAbility -b {BUNDLE} -W', 'launch')
         clock = re.search(r'^\s*(\d{13})\s*$', output, re.MULTILINE)
         mode = re.search(r'^\s*StartMode:\s*Cold\s*$', output, re.MULTILINE)
         frame = re.search(r'^\s*TotalTime:\s*(\d+)(?:\s*ms)?\s*$', output, re.MULTILINE)
@@ -257,18 +252,6 @@ def button_center(tree):
     return centers[0]
 
 
-def build_clock(work):
-    abi = os.environ.get('ABI', 'arm64-v8a')
-    architectures = {'arm64-v8a': 'aarch64', 'x86_64': 'x86_64'}
-    if abi not in architectures:
-        raise BenchError('不支持的 ABI')
-    clang = Path(os.environ['OHOS_SDK']) / 'native/llvm/bin' / f'{architectures[abi]}-unknown-linux-ohos-clang'
-    binary = work / 'clock'
-    run([str(clang), '-O2', '-Wall', '-Wextra', '-Werror', '-fPIE', '-pie',
-         '-o', str(binary), 'scripts/bench/clock.c'], 'build_device_clock')
-    return binary
-
-
 def endpoint():
     url = os.environ.get('BENCH_URL', '')
     try:
@@ -285,8 +268,9 @@ def endpoint():
 def startup(device, row):
     started, first_frame = device.launch()
     row['first_frame_ms'] = first_frame
-    markers = device.wait_markers(started, 'dashboard_interactive')
+    markers = device.wait_markers(started, 'dashboard_interactive', 'core started without VPN')
     row['interactive_ms'] = max(first_frame, markers['dashboard_interactive'] - started)
+    row['launch_to_core_ms'] = markers['core started without VPN'] - started
 
 
 def connect(device, row, center, warm, probe):
@@ -354,32 +338,23 @@ def compare(paths):
 def collect(args, device, save):
     target = endpoint() if args.scenario != 'startup' else None
 
-    with tempfile.TemporaryDirectory(prefix='arkclash-bench-') as temp:
-        binary = build_clock(Path(temp))
-        device.shell(f'umask 077 && mkdir {device.lock}', 'acquire_device_lock')
+    device.shell(f'umask 077 && mkdir {device.lock}', 'acquire_device_lock')
+    try:
+        save.metadata['model'] = device.shell('param get const.product.model', 'device_model').strip()
+        save.metadata['system'] = device.shell('param get const.product.software.version', 'device_system').strip()
         try:
-            device.shell(f'umask 077 && mkdir {device.remote}', 'create_device_workspace')
-            device.send(binary, device.clock_path)
-            device.shell(f'chmod 700 {device.clock_path} && {device.clock_path} >/dev/null', 'check_device_clock')
-            save.metadata['model'] = device.shell('param get const.product.model', 'device_model').strip()
-            save.metadata['system'] = device.shell('param get const.product.software.version', 'device_system').strip()
-            try:
-                # 先做一次不计入报告的启动，尽早发现授权弹窗、配置或日志采集问题。
-                startup(device, {})
-                if args.scenario in ('all', 'startup'):
-                    for index in range(1, args.startup_runs + 1):
-                        save.trial('startup', index, lambda row: startup(device, row))
-                if target is not None:
-                    with BrowserProbe(device, target, args.timeout).session() as probe:
-                        collect_network_trials(args, device, probe, save)
-            finally:
-                device.stop()
+            # 先做一次不计入报告的启动，尽早发现授权弹窗、配置或日志采集问题。
+            startup(device, {})
+            if args.scenario in ('all', 'startup'):
+                for index in range(1, args.startup_runs + 1):
+                    save.trial('startup', index, lambda row: startup(device, row))
+            if target is not None:
+                with BrowserProbe(device, target, args.timeout).session() as probe:
+                    collect_network_trials(args, device, probe, save)
         finally:
-            try:
-                device.shell(f'rm -f {device.layout_path} {device.clock_path} && rmdir {device.remote}',
-                             'remove_device_workspace')
-            finally:
-                device.shell(f'rmdir {device.lock}', 'release_device_lock')
+            device.stop()
+    finally:
+        device.shell(f'rmdir {device.lock}', 'release_device_lock')
 
 
 def collect_network_trials(args, device, probe, save):
