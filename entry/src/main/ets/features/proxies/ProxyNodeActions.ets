@@ -20,7 +20,7 @@ export struct ProxyNodeActions {
   @Param @Require node: ProxyNodeView;
   @Param groupType: string = '';
   @Param active: boolean = true;
-  @Param allowMultiSelect: boolean = false;
+  @Param allowSpeedTests: boolean = false;
   @Event onTest: () => void = (): void => {};
   @Event onSpeedTest: () => void = (): void => {};
   @Event onMultiSelect: () => void = (): void => {};
@@ -121,10 +121,9 @@ export struct ProxyNodeActions {
         this.ActionRow('bolt', $r('app.string.proxy_test_node'),
           this.active && this.node.phase === 'idle' && (this.node.testable || !this.node.online), false,
           (): void => this.onTest())
-        this.ActionRow('arrowDown', $r('app.string.proxy_speed_test_node'),
-          this.active && this.node.speedPhase === 'idle' && (this.node.testable || !this.node.online), true,
-          (): void => this.onSpeedTest())
-        if (this.allowMultiSelect) {
+        if (this.allowSpeedTests) {
+          this.ActionRow('arrowDown', $r('app.string.proxy_speed_test_node'),
+            this.active && this.node.testable, true, (): void => this.onSpeedTest())
           this.ActionRow('appsList', $r('app.string.proxy_multi_test'),
             this.active && this.node.testable, true, (): void => this.onMultiSelect())
         }

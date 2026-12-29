@@ -139,7 +139,7 @@ export struct ProxyToolbar {
         label: this.browser.selecting ? $r('app.string.proxy_multi_cancel') : $r('app.string.proxy_multi_test'),
         icon: $r('sys.symbol.checkmark_circle'),
         divider: divider,
-        disabled: !this.active || (!this.browser.selecting && !this.browser.online)
+        disabled: !this.active || this.browser.speedTesting || (!this.browser.selecting && !this.browser.online)
       });
       divider = false;
     }

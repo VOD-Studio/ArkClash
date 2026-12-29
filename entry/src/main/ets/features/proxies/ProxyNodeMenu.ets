@@ -42,7 +42,7 @@ export struct ProxyNodeMenu {
   @Param @Require browser: ProxyBrowser;
   @Param visible: boolean = false;
   @Param profileId: string = '';
-  @Param allowMultiSelect: boolean = false;
+  @Param allowSpeedTests: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private link: Connection = connection;
   @Local private saveConflictShown: boolean = false;
@@ -126,7 +126,7 @@ export struct ProxyNodeMenu {
       if (this.menu.target !== undefined) {
         ProxyNodeActions({
           node: this.menu.target.node, groupType: this.menu.target.group.type, active: this.visible,
-          allowMultiSelect: this.allowMultiSelect,
+          allowSpeedTests: this.allowSpeedTests && !this.browser.speedTesting,
           onTest: (): void => this.selectAction('test'),
           onSpeedTest: (): void => this.selectAction('speed'),
           onMultiSelect: (): void => this.selectAction('multiselect'),

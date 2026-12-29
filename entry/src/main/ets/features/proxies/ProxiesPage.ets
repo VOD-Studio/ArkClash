@@ -508,7 +508,7 @@ export struct ProxiesPage {
       })
       ProxyNodeMenu({
         menu: this.nodeMenu, browser: this.browser, visible: this.visible, profileId: this.profileId,
-        allowMultiSelect: true
+        allowSpeedTests: true
       })
     }
     .width('100%')
