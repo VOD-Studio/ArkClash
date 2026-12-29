@@ -75,6 +75,7 @@ export class BackgroundKeep {
   @Trace mode: BackgroundKeepMode = 'notice';
   @Trace state: BackgroundKeepState = 'off';
   @Trace taskKeepingSupported: boolean = false;
+  @Trace taskKeepingProbeFailed: boolean = false;
   @Trace noticeChannel: BackgroundKeepChannel = 'dataTransfer';
   @Trace channel: BackgroundKeepChannel = 'dataTransfer';
   @Trace notificationAllowed: boolean = false;
@@ -111,6 +112,7 @@ export class BackgroundKeep {
   private pipTimer: number = -1;
   private work: Promise<void> = Promise.resolve();
   private configSeq: number = 0;
+  private computingError?: number;
   private listening: boolean = false;
   private pressureUntil: number = 0;
   private readonly audioDriver: AudioKeepDriver = new AudioKeepDriver();
@@ -298,10 +300,19 @@ export class BackgroundKeep {
   }
 
   /** 切换通知保活子方式（计算任务 / 下载实况窗）：仅刷新权限状态，已连接且处于通知模式时无缝切换底层任务。 */
-  async setNoticeChannel(context: common.UIAbilityContext, next: BackgroundKeepChannel): Promise<void> {
+  async setNoticeChannel(context: common.UIAbilityContext, next: BackgroundKeepChannel): Promise<number | undefined> {
+    if (next === 'taskKeeping') {
+      this.computingError = undefined;
+      if (!this.taskKeepingSupported) {
+        this.taskKeepingSupported = this.detectTaskKeepingSupport();
+        if (!this.taskKeepingSupported) {
+          return this.computingError ?? -1;
+        }
+      }
+    }
     const resolved = this.resolveNoticeChannel(next);
     if (resolved === this.noticeChannel && resolved === this.channel) {
-      return;
+      return undefined;
     }
     const previousNotice = this.noticeChannel;
     const previousChannel = this.channel;
@@ -325,15 +336,20 @@ export class BackgroundKeep {
       throw error instanceof Error ? error : new Error(String(error));
     }
     if (seq !== this.configSeq) {
-      return;
+      return undefined;
     }
     if (this.mode === 'notice' && resolved === 'dataTransfer') {
       await this.refreshNotificationStatus();
     }
     if (seq !== this.configSeq) {
-      return;
+      return undefined;
     }
     this.reconcile();
+    if (this.mode === 'notice' && next === 'taskKeeping') {
+      await this.work;
+      return seq === this.configSeq ? this.computingError : undefined;
+    }
+    return undefined;
   }
 
   async setSpeedEnabled(enabled: boolean): Promise<void> {
@@ -538,11 +554,14 @@ export class BackgroundKeep {
       request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
       request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION];
       const supported = request.isModeSupported();
+      this.taskKeepingProbeFailed = false;
       hilog.info(DOMAIN, TAG, 'taskKeeping mode supported %{public}s', supported ? 'true' : 'false');
       return supported;
     } catch (error) {
-      // 未具备计算任务 ACL 且非 2in1 设备时回退到 dataTransfer。
-      hilog.warn(DOMAIN, TAG, 'taskKeeping probe failed %{public}d', (error as BusinessError).code ?? -1);
+      // 未具备计算任务 ACL 且非 2in1 设备时回退到 dataTransfer，异常时保留重试入口。
+      this.computingError = (error as BusinessError).code ?? -1;
+      this.taskKeepingProbeFailed = true;
+      hilog.warn(DOMAIN, TAG, 'taskKeeping probe failed %{public}d', this.computingError);
       return false;
     }
   }
@@ -660,12 +679,13 @@ export class BackgroundKeep {
         this.task = task;
         this.activeChannel = 'taskKeeping';
         this.activeMode = 'notice';
+        this.computingError = undefined;
         this.state = 'active';
         hilog.info(DOMAIN, TAG, 'continuous task started (taskKeeping)');
         return;
       } catch (error) {
-        hilog.warn(DOMAIN, TAG, 'taskKeeping refused %{public}d, checking fallback', (error as BusinessError).code ?? -1);
-        this.taskKeepingSupported = false;
+        this.computingError = (error as BusinessError).code ?? -1;
+        hilog.warn(DOMAIN, TAG, 'taskKeeping refused %{public}d, checking fallback', this.computingError);
         this.noticeChannel = 'dataTransfer';
         this.channel = 'dataTransfer';
         if (!await this.refreshNotificationStatus()) {

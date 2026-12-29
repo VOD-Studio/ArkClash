@@ -48,6 +48,7 @@ async function flushQueue() {
 function createKeepFixture(options = {}) {
   const env = {
     taskKeepingSupported: options.taskKeepingSupported ?? false,
+    taskKeepingProbeError: options.taskKeepingProbeError,
     taskKeepingRefused: options.taskKeepingRefused ?? false,
     refusedModes: new Set(options.refusedModes ?? []),
     notificationEnabled: options.notificationEnabled ?? true,
@@ -250,6 +251,9 @@ function createKeepFixture(options = {}) {
       this.backgroundTaskSubmodes = [];
     }
     isModeSupported() {
+      if (env.taskKeepingProbeError !== undefined) {
+        throw Object.assign(new Error('probe failed'), { code: env.taskKeepingProbeError });
+      }
       return env.taskKeepingSupported && this.backgroundTaskModes.includes(9);
     }
   }
@@ -564,6 +568,7 @@ test('支持计算任务时可在通知设置中手动切换计算任务与下�
   assert.equal(env.saved.backgroundKeepNoticeChannel, 'dataTransfer');
   assert.equal(keep.noticeChannel, 'dataTransfer');
   assert.equal(keep.channel, 'dataTransfer');
+  assert.equal(keep.taskKeepingSupported, true);
   assert.equal(keep.needsNotification, true);
   assert.equal(env.stopCount, 1);
   assert.deepEqual(env.startedModes, [['taskKeeping'], ['dataTransfer']]);
@@ -613,9 +618,77 @@ test('已保存通知偏好为下载时重启恢复遵循用户选择，缺通�
     notificationEnabled: true
   });
   await flushQueue();
-  await unsupported.keep.setNoticeChannel(unsupported.context, 'taskKeeping');
+  assert.equal(await unsupported.keep.setNoticeChannel(unsupported.context, 'taskKeeping'), -1);
   assert.equal(unsupported.keep.taskKeepingSupported, false);
+  assert.equal(unsupported.keep.taskKeepingProbeFailed, false);
   assert.equal(unsupported.keep.channel, 'dataTransfer');
+});
+
+test('计算任务启动被拒后保留通知类型选择器，手动重试可成功且失败返回错误码', async () => {
+  const { env, keep, context } = createKeepFixture({
+    taskKeepingSupported: true,
+    taskKeepingRefused: true,
+    notificationEnabled: true,
+    saved: { backgroundKeep: true }
+  });
+  await flushQueue();
+  keep.sync(true);
+  await flushQueue();
+  assert.equal(keep.channel, 'dataTransfer');
+  assert.equal(keep.taskKeepingSupported, true);
+  assert.equal(keep.running, true);
+
+  assert.equal(await keep.setNoticeChannel(context, 'taskKeeping'), 9800005);
+  assert.equal(keep.channel, 'dataTransfer');
+  assert.equal(keep.taskKeepingSupported, true);
+  assert.equal(keep.running, true);
+
+  env.taskKeepingRefused = false;
+  assert.equal(await keep.setNoticeChannel(context, 'taskKeeping'), undefined);
+  assert.equal(keep.channel, 'taskKeeping');
+  assert.equal(keep.running, true);
+  assert.deepEqual(env.startedModes, [['taskKeeping'], ['dataTransfer'], ['taskKeeping'], ['dataTransfer'], ['taskKeeping']]);
+});
+
+test('首次探测计算任务异常时保留重试入口，手动切换可重新探测并按结果更新', async () => {
+  const { env, keep, context } = createKeepFixture({
+    taskKeepingSupported: false,
+    taskKeepingProbeError: 9800001,
+    notificationEnabled: true,
+    saved: { backgroundKeep: true }
+  });
+  await flushQueue();
+  keep.sync(true);
+  await flushQueue();
+  assert.equal(keep.channel, 'dataTransfer');
+  assert.equal(keep.taskKeepingSupported, false);
+  assert.equal(keep.taskKeepingProbeFailed, true);
+
+  assert.equal(await keep.setNoticeChannel(context, 'taskKeeping'), 9800001);
+  assert.equal(keep.taskKeepingProbeFailed, true);
+  assert.equal(keep.channel, 'dataTransfer');
+
+  env.taskKeepingProbeError = undefined;
+  env.taskKeepingSupported = true;
+  assert.equal(await keep.setNoticeChannel(context, 'taskKeeping'), undefined);
+  assert.equal(keep.taskKeepingProbeFailed, false);
+  assert.equal(keep.taskKeepingSupported, true);
+  assert.equal(keep.channel, 'taskKeeping');
+  assert.equal(keep.running, true);
+
+  // 探测恢复正常但明确返回不支持时，清除异常标记并收起入口。
+  const normalUnsupported = createKeepFixture({
+    taskKeepingSupported: false,
+    taskKeepingProbeError: 9800001,
+    notificationEnabled: true,
+    saved: { backgroundKeep: true }
+  });
+  await flushQueue();
+  normalUnsupported.env.taskKeepingProbeError = undefined;
+  assert.equal(await normalUnsupported.keep.setNoticeChannel(normalUnsupported.context, 'taskKeeping'), -1);
+  assert.equal(normalUnsupported.keep.taskKeepingProbeFailed, false);
+  assert.equal(normalUnsupported.keep.taskKeepingSupported, false);
+  assert.equal(normalUnsupported.keep.channel, 'dataTransfer');
 });
 
 test('taskKeeping 被拒时自动切回 dataTransfer，补齐通知权限后可就地重试成功', async () => {
@@ -631,6 +704,7 @@ test('taskKeeping 被拒时自动切回 dataTransfer，补齐通知权限后可�
   await flushQueue();
 
   assert.equal(keep.channel, 'dataTransfer');
+  assert.equal(keep.taskKeepingSupported, true);
   assert.equal(keep.needsNotification, true);
   assert.equal(keep.permissionMissing, true);
   assert.equal(keep.state, 'failed');

@@ -5717,6 +5717,14 @@
       "value": "Download"
     },
     {
+      "name": "run_keep_computing_unsupported",
+      "value": "Computing is unavailable. Try again later."
+    },
+    {
+      "name": "run_keep_computing_failed",
+      "value": "Could not start computing (error %s). Try again later."
+    },
+    {
       "name": "run_keep_preview_audio_sub",
       "value": "Silent mix · Media session"
     },
