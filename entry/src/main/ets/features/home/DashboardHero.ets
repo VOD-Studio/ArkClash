@@ -361,11 +361,13 @@ export struct DashboardHero {
   @Computed
   get toggleAction(): 'connect' | 'stop' | 'disabled' {
     if (!this.interactive || this.conn.state === ConnectionState.Disconnecting) { return 'disabled'; }
-    if (this.shouldStop()) { return 'stop'; }
-    return this.profileReady && !this.conn.busy && !this.conn.coreStarting ? 'connect' : 'disabled';
+    if (this.conn.connectQueued) { return 'stop'; }
+    if (!this.conn.awaitingHost && this.shouldStop()) { return 'stop'; }
+    const loading = !this.profileLoaded && this.conn.checkingStartup;
+    return (this.profileReady || loading) && !this.conn.busy ? 'connect' : 'disabled';
   }
 
-  // 冷启动时未确认宿主的按钮只能停止，不能把它算作可连接；内核预热中禁用连接并待可操作时再记标。
+  // 首屏按键可真正受理连接时记标。已判定宿主失联时仍只能确认停止。
   @Monitor('toggleInView', 'visible', 'toggleAction')
   reportInteractive(): void {
     if (!this.interactiveReported && this.visible && this.toggleInView && this.toggleAction === 'connect') {
@@ -388,7 +390,7 @@ export struct DashboardHero {
         await this.conn.disconnect(this.context);
       } else {
         hilog.info(0x0A11, 'ArkClashBench', 'vpn_connect_click');
-        await this.conn.connect(this.context);
+        await this.conn.connect(this.context, false, this.profileId);
       }
     } catch (e) {
       this.showError(homeRunFailureMessage((e as Error).message, this.cleanupPending(),
@@ -406,7 +408,8 @@ export struct DashboardHero {
   }
 
   private statusText(): ResourceStr {
-    if (this.conn.coreStarting && !this.conn.busy) {
+    if (this.conn.connectQueued) { return $r('app.string.status_connecting'); }
+    if ((this.conn.awaitingHost || this.conn.coreStarting) && !this.conn.busy) {
       return $r('app.string.dash_core_starting');
     }
     if (this.conn.hostState === 'unknown' && !this.conn.busy) {
@@ -434,7 +437,7 @@ export struct DashboardHero {
   }
 
   private statusColor(): ResourceColor {
-    if (this.conn.coreStarting && !this.conn.busy) {
+    if (this.conn.connectQueued || this.conn.awaitingHost || (this.conn.coreStarting && !this.conn.busy)) {
       return this.appStyle.palette.brand;
     }
     if (this.cleanupPending() || this.interrupted() || (this.conn.hostState === 'unknown' && !this.conn.busy)) {
@@ -448,7 +451,7 @@ export struct DashboardHero {
 
   private statusTap(): void {
     if (!this.interactive) { return; }
-    if ((this.cleanupPending() || this.interrupted() || this.conn.hostState === 'unknown') &&
+    if ((this.conn.connectQueued || this.cleanupPending() || this.interrupted() || this.conn.hostState === 'unknown') &&
       this.conn.state !== ConnectionState.Disconnecting) {
       this.toggleRun();
     }
@@ -513,7 +516,8 @@ export struct DashboardHero {
 
   // 内核启动中、连接中或刚连上等待代理出口探测时显示加载态，不沿用未连接时的直连地区（如 CN）。
   private badgeLoading(): boolean {
-    if (this.conn.coreStarting || this.conn.state === ConnectionState.Connecting || this.conn.forward === 'preparing') {
+    if (this.conn.connectQueued || this.conn.coreStarting || this.conn.state === ConnectionState.Connecting ||
+      this.conn.forward === 'preparing') {
       return true;
     }
     if (this.conn.connected && this.conn.mode !== 'direct') {
@@ -746,14 +750,16 @@ export struct DashboardHero {
       .clip(false)
       .enabled(this.toggleAction !== 'disabled')
       .clickEffect(this.toggleAction !== 'disabled' ? { level: ClickEffectLevel.LIGHT, scale: 0.97 } : null)
-      .accessibilityText(homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
-        this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState))
+      .accessibilityText(this.conn.connectQueued ? $r('app.string.action_cancel') :
+        (this.conn.awaitingHost ? $r('app.string.action_connect') :
+          homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
+            this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState)))
       .onVisibleAreaChange([0], (_expanding: boolean, ratio: number): void => {
         this.toggleInView = ratio > 0;
       }, true)
       .onClick((): void => { this.toggleRun(); })
       .margin({ top: 18 })
-      .opacity(this.shown ? (this.conn.coreStarting && !this.conn.busy ? 0.6 : 1) : 0)
+      .opacity(this.shown ? 1 : 0)
       .scale({ x: this.shown ? 1 : ENTER_MASK_SCALE, y: this.shown ? 1 : ENTER_MASK_SCALE })
       .animation(this.enterMotion(700, 120, ENTER_MASK_CURVE))
       Row() {

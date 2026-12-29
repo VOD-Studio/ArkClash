@@ -70,3 +70,4 @@
 | [0063](0063-embedded-mitm-and-script-runtime.md) | 在嵌入内核中启用 Mahoro MITM 与脚本/模块运行时 | 已采纳 |
 | [0064](0064-managed-mitm-settings-and-ui.md) | MITM 托管覆写设置与前端工作台 | 已采纳 |
 | [0065](0065-diagnostics-history-lifetime.md) | 诊断采集暂停时保留当前配置代次的历史和累计值 | 已采纳 |
+| [0066](0066-cold-start-and-connect-intent.md) | 冷启动时复用规则匹配结构，提前受理连接 | 已采纳 |

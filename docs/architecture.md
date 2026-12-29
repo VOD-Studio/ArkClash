@@ -44,19 +44,19 @@ sequenceDiagram
   participant Sys as 系统 VPN 服务
   participant Ext as ClashVpnAbility
   participant Core as 内核
-  UI->>UI: 首帧缓存渲染；等待配置迁移与设置短提交
+  UI->>UI: 并行读取配置与构建首页，等待宿主复核、迁移和设置短提交
+  Note over UI: 首屏可受理点击；预热完成前可撤销，不写持久连接意图
   UI->>Ext: 临时绑定，携带本次启动关联号（ADR-0062）
   Ext->>Sys: 核对关联号，调用 startVpnExtensionAbility
   Sys-->>Ext: 返回系统授权结果，批准不等于接管流量
   Ext->>Ext: 复核关联号，写实例证据并复位 stopped 意图
   Ext->>Ext: installGeoData；createVpnConnection / protectProcessNet
   Ext->>Core: start（配置可为空，不带 fd）
-  Core->>Core: 加载 resolver、节点与选择，屏蔽业务入口
-  loop 有界等待认证核心就绪
-    UI->>Core: GET /arkclash/status（running）
-  end
+  Core->>Core: 恢复选择、校验规则匹配缓存，屏蔽业务入口
+  Ext-->>UI: 移除启动阶段文件唤醒认证（缺失时有界补查）
+  UI->>Core: GET /arkclash/status（本代 running）
   UI->>Ext: 释放临时绑定，按 bootId 建立运行期绑定
-  UI->>UI: 点击连接，短锁写 intent + operation token
+  UI->>UI: 有效连接请求复核配置代次后，短锁写 intent + operation token
   UI->>Core: POST /arkclash/vpn/connect（boot/profile/configRevision）
   Core->>Ext: 进入统一操作队列
   Ext->>Sys: create(VpnConfig，排除本应用 UID)
@@ -188,7 +188,7 @@ entry/ ── hvigor（CMake 编 NAPI 桥 + ArkTS）──► HAP
 
 ## 后续演进的约束
 
-- **rule-provider 复用**：热切换时定义没变、已加载出内容的 Domain/IPCIDR rule-provider 沿用运行中的实例，不重新解析，应用阶段不再随规则集大小变长（[ADR-0043](adr/0043-reuse-unchanged-rule-providers.md)）。
+- **rule-provider 复用**：热切换时沿用定义未变、已有内容的 Domain/IPCIDR 实例（[ADR-0043](adr/0043-reuse-unchanged-rule-providers.md)）。冷启动时 Mahoro 按原文摘要、规则类别、输入格式和版本复用匹配结构。未命中或损坏时仍由原文重建，预下载时可直接缓存校验所得结果（[ADR-0066](adr/0066-cold-start-and-connect-intent.md)）。
 - **provider 预下载**：热切换要等新配置的 provider 全部加载完。`core/rust/ark-subfetch` 在后台预先下载 rule-provider，触发方是 VPN 进程（订阅更新后、连接 10 秒后）和界面（连接中导入本地配置后，经 `POST /arkclash/prefetch`）。proxy-provider 不预下载（原因见 ADR-0010）。
 - **新的 ArkClash 命令**：挂在 `core/rust/ark-api` 的 `/arkclash/` 下。内核自己能完成的由 Mahoro 处理；要用到 ArkTS 侧逻辑的，走 `/arkclash/profiles/{name}` 这类转发路由（ADR-0009）。
 - **VpnConfig 级设置**（IPv6、分应用代理、VpnConfig 里的 DNS 地址和 MTU）不能热切换，改了只能断开重连（ADR-0010）。

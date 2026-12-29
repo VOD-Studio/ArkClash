@@ -1363,6 +1363,123 @@ test('HTTP失败且事实未完成不能冒充连接成功', async () => {
   assert.equal(state.status.tunAttached, false);
 });
 
+test('首屏点击不挡宿主复核和配置迁移，用户可撤销再点，最终只接管一次', async () => {
+  state.saved.autoConnect = true;
+  state.status = warm;
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+  let loaded;
+  connection.prewarm(context, new Promise(resolve => { loaded = resolve; }));
+  assert.equal(connection.awaitingHost, true);
+  const canceled = connection.connect(context);
+  assert.equal(connection.connectQueued, true);
+  assert.equal(connection.busy, false);
+  assert.equal(connection.offlineWritable, false);
+  assert.equal(await connection.recheck(context), false);
+  assert.equal(connection.offlineWritable, true);
+  await connection.disconnect(context);
+  assert.equal(connection.connectQueued, false);
+  assert.equal(state.started, 0);
+  const connecting = connection.connect(context);
+  await connection.connect(context);
+  assert.equal(connection.connected, false);
+  assert.equal(state.commands.length, 0);
+  loaded(warm.profile);
+  await Promise.all([canceled, connecting]);
+  assert.equal(state.started, 1);
+  assert.equal(state.commands.length, 1);
+  assert.equal(state.commands[0].body.profile, warm.profile);
+  assert.equal(connection.connectQueued, false);
+  assert.equal(connection.connected, true);
+});
+
+test('首屏连接撤销后晚到预热不触发自动连接，原本的自动连接设置不被删除', async () => {
+  state.saved.autoConnect = true;
+  let release;
+  state.startGate = new Promise(resolve => { release = resolve; });
+  state.status = warm;
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+  connection.prewarm(context, Promise.resolve(warm.profile));
+  const pending = connection.connect(context);
+  await settle(() => state.started > 0);
+  assert.equal(connection.connectQueued, true);
+  await connection.disconnect(context);
+  assert.equal(connection.connectQueued, false);
+  assert.equal(state.runtime.vpnIntent, 'stopped');
+  release();
+  await pending;
+  assert.equal(connection.coreReady, true);
+  assert.equal(connection.connected, false);
+  assert.equal(state.stopped, 0);
+  assert.equal(state.commands.length, 0);
+  assert.equal(state.saved.autoConnect, true);
+});
+
+test('预热遇到授权拒绝只提示一次，不在原点击中重新弹窗', async () => {
+  state.denyAuthorization = true;
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+  connection.prewarm(context, Promise.resolve(warm.profile));
+  await assert.rejects(connection.connect(context), /vpn_authorization_denied/);
+  assert.equal(connection.connectFailed, true);
+  assert.equal(connection.connectQueued, false);
+  assert.equal(state.started, 1);
+  assert.equal(state.commands.length, 0);
+});
+
+test('配置加载失败、空配置或当前配置切换均不执行旧点击', async () => {
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+  connection.prewarm(context, Promise.reject(new Error('read failed')));
+  await assert.rejects(connection.connect(context), /read failed/);
+  assert.equal(state.started, 0);
+  state.status = { ...warm, profile: '' };
+  connection.prewarm(context, Promise.resolve(''));
+  await assert.rejects(connection.connect(context), /vpn_no_profile/);
+  state.status = warm;
+  await connection.recheck(context);
+  connection.prewarm(context, Promise.resolve('previous'));
+  await assert.rejects(connection.connect(context), /配置已变化/);
+  assert.equal(state.commands.length, 0);
+});
+
+test('首屏点击后退到后台，后续恢复前台不会执行原来的请求', async () => {
+  state.status = warm;
+  const connection = new Connection();
+  connection.restore(context);
+  connection.foreground = true;
+  let loaded;
+  connection.prewarm(context, new Promise(resolve => { loaded = resolve; }));
+  const pending = connection.connect(context);
+  connection.observe(context, false);
+  loaded(warm.profile);
+  await pending;
+  assert.equal(state.started, 0);
+  assert.equal(connection.connectQueued, false);
+  connection.foreground = true;
+  await connection.ensureReady(context, true);
+  assert.equal(connection.coreReady, true);
+  assert.equal(state.commands.length, 0);
+});
+
+test('预热后实际发送接管指令前再次核对宿主和配置代次', async () => {
+  const connection = new Connection();
+  connection.restore(context);
+  state.status = warm;
+  await connection.ensureReady(context);
+  for (const change of [{ configRevision: 2 }, { bootId: 'new.boot', revision: 1 }]) {
+    state.status = { ...state.status, ...change };
+    await assert.rejects(connection.connect(context), /配置已变化/);
+    assert.equal(connection.connected, false);
+    assert.equal(state.commands.length, 0);
+  }
+});
+
 test('自动预热途中显式连接复用启动，真实attach后才连接', async () => {
   let release;
   state.startGate = new Promise(resolve => { release = resolve; });

@@ -91,7 +91,7 @@ Verify downloads against the matching `SHA256SUMS` file in each release. See [Si
 
 1. **Authorize VPN** — Open ArkClash and grant the system VPN permission. If previously denied, tap **Start Core** on the *Proxies* tab to retry.
 2. **Add a profile** — Open *Profiles*, tap **+** in the top-right corner to import a subscription, share link, or local YAML, then tap the profile card to activate it.
-3. **Connect** — Return to *Dashboard* and tap the connect control. Once the status turns active, system traffic routes through the selected outbound mode.
+3. **Connect** — Tap the connect control on the *Dashboard*, even while the core starts. Tap again to cancel the pending connection. System traffic follows the selected outbound mode only once connected.
 
 **Home-screen service cards:** Long-press the ArkClash icon on the home screen to add **VPN Control**, **LAN Proxy** (shows the local proxy address for other devices), or **Network Traffic** (cumulative upload/download usage; tap refresh to update, tap the title to open live speeds). Authorize VPN and select a profile in the app first.
 

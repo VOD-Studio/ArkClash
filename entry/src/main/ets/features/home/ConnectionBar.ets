@@ -74,7 +74,7 @@ export struct ConnectionBar {
 
   // 已连接并且不在切换中：整圆填主题色，显示停止方块。
   private isOn(): boolean {
-    return !this.conn.busy && this.connectedLike();
+    return !this.conn.connectQueued && !this.conn.busy && this.connectedLike();
   }
 
   private spring(): AnimateParam {
@@ -122,7 +122,7 @@ export struct ConnectionBar {
               .animation(this.spring())
             // 播放图标：连上时旋转着缩没；切换中变淡，外面套进度环
             SymbolIcon({ symbol: $r('sys.symbol.play_fill'), iconSize: PLAY_SIZE, iconColor: this.appStyle.palette.brand })
-              .opacity(this.isOn() ? 0 : (this.conn.busy ? 0.35 : 1))
+              .opacity(this.isOn() ? 0 : (this.conn.busy || this.conn.connectQueued ? 0.35 : 1))
               .scale(this.isOn() ? { x: 0.3, y: 0.3 } : { x: 1, y: 1 })
               .rotate({ angle: this.isOn() ? 90 : 0 })
               .animation(this.spring())
@@ -136,7 +136,7 @@ export struct ConnectionBar {
               .scale(this.isOn() ? { x: 1, y: 1 } : { x: 0.3, y: 0.3 })
               .rotate({ angle: this.isOn() ? 0 : -90 })
               .animation(this.spring())
-            if (this.conn.busy) {
+            if (this.conn.busy || this.conn.connectQueued) {
               LoadingProgress()
                 .width('100%')
                 .height('100%')
@@ -160,12 +160,16 @@ export struct ConnectionBar {
           else if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressed = false; }
         })
         .enabled(this.conn.state !== ConnectionState.Disconnecting)
-        .accessibilityText(homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
-          this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState))
+        .accessibilityText(this.conn.connectQueued ? $r('app.string.action_cancel') :
+          (this.conn.awaitingHost ? $r('app.string.action_connect') :
+            homeRunActionLabel(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
+              this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState)))
         .onClick((): void => {
-          const shouldStop = homeShouldStopRuntime(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
-            this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState);
-          const operation = shouldStop ? this.conn.disconnect(this.context) : this.conn.connect(this.context);
+          const shouldStop = this.conn.connectQueued || (!this.conn.awaitingHost &&
+            homeShouldStopRuntime(this.conn.intent, this.conn.forward, this.conn.listenersOpen,
+              this.conn.tunAttached, this.conn.vpnCreated, this.conn.hostState));
+          const operation = shouldStop ? this.conn.disconnect(this.context) :
+            this.conn.connect(this.context, false, this.profileId);
           operation.catch((error: Error): void => {
             if (this.visible) {
               const message = homeRunFailureMessage(error.message, this.cleanupPending(),
@@ -232,6 +236,8 @@ export struct ConnectionBar {
   }
 
   private primaryText(): ResourceStr {
+    if (this.conn.connectQueued) { return $r('app.string.status_connecting'); }
+    if (this.conn.awaitingHost) { return $r('app.string.dash_core_starting'); }
     if (this.conn.hostState === 'unknown' && !this.conn.busy) {
       return $r('app.string.dash_runtime_unknown');
     }
@@ -258,6 +264,8 @@ export struct ConnectionBar {
   }
 
   private secondaryText(): ResourceStr {
+    if (this.conn.connectQueued) { return $r('app.string.action_cancel'); }
+    if (this.conn.awaitingHost) { return $r('app.string.bar_tap_to_connect'); }
     if (this.conn.hostState === 'unknown' && !this.conn.busy) {
       return $r('app.string.dash_runtime_tap_to_confirm');
     }

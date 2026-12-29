@@ -582,16 +582,19 @@ struct Index {
   @Monitor('conn.state', 'conn.hostState', 'conn.coreReady', 'shell.foreground', 'profiles.loaded', 'profiles.loadError')
   syncProfiles(): void {
     this.conn.observe(this.context, this.shell.foreground);
+    // 在首次渲染前接好异步交接。迁移结束即可预热，不再等 loaded 引起下一帧的 Monitor。
+    if (this.profiles.loadError !== '') {
+      this.warmRequested = false;
+    } else if (this.shell.foreground && !this.warmRequested) {
+      this.warmRequested = true;
+      this.conn.prewarm(this.context, this.profiles.startupProfile());
+    }
+    // 配置读完时页面可能已退到后台。交接和切换过程中不启动新的更新。
+    this.profiles.setForeground(this.shell.foreground && !this.conn.busy);
     if (!this.profiles.loaded) {
       return;
     }
     this.profiles.setCoreReady(this.conn.coreReady, this.conn.offlineWritable);
-    // 交接：正在连接、正在断开时界面不发起新的更新。
-    this.profiles.setForeground(this.shell.foreground && !this.conn.busy);
-    if (this.shell.foreground && this.profiles.loadError === '' && !this.warmRequested) {
-      this.warmRequested = true;
-      this.conn.ensureReady(this.context, true).catch((): void => {});
-    }
     if (this.shell.foreground && this.profiles.loadError === '' && this.profiles.items.length === 0) {
       this.cloudBackup.scheduleStartupProbe(this.context);
     } else if (this.profiles.items.length > 0) {
