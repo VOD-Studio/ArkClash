@@ -92,7 +92,8 @@ export struct ProxyNodeCard {
       return $r('app.string.proxy_test_queued');
     }
     if (this.node.speedPhase === 'running') {
-      return this.node.speedBps > 0 ? proxySpeedText(this.node.speedBps) : $r('app.string.proxy_speed_testing');
+      return this.node.speedBps > 0 ? proxySpeedText(this.node.speedBps) :
+        this.tight ? $r('app.string.proxy_test_running') : $r('app.string.proxy_speed_testing');
     }
     return proxySpeedText(this.node.speedBps);
   }
@@ -244,7 +245,7 @@ export struct ProxyNodeCard {
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
           }
-          if (this.showSpeed() && (!this.tight || this.node.speedPhase !== 'idle')) {
+          if (this.showSpeed()) {
             Text(this.speedLabel())
               .fontFamily(this.appStyle.fontFamily)
               .fontSize(11)
@@ -253,9 +254,12 @@ export struct ProxyNodeCard {
               .fontFeature('"tnum" on')
               .fontColor(this.speedColor())
               .maxLines(1)
+              .minFontSize(9)
+              .maxFontSize(11)
+              .margin({ right: this.tight && (this.marked() || this.env.multiSelect) ? 20 : 0 })
               .hitTestBehavior(HitTestMode.None)
           }
-          if (!this.tight || this.node.speedPhase === 'idle') {
+          if (!this.tight || !this.showSpeed()) {
             Row() {
               ProxyDelay({ node: this.node, env: this.env,
                 restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
