@@ -4,11 +4,13 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ark_subfetch::{Error, Request, fetch, prefetch};
 use common::{DEADLINE, DIRECT, Setup, receive, reply};
 use mahoro_common::metadata::{InboundType, Metadata};
+use mahoro_core::cache::CacheStore;
 use mahoro_core::config::parse_and_validate_at;
 use mahoro_core::tunnel::Tunnel;
 use md5::{Digest, Md5};
@@ -79,6 +81,73 @@ rules: ['RULE-SET,first,DIRECT', 'MATCH,DIRECT']
     drop(listener);
     assert_eq!(prefetch(&file, &view, &transport, &cancel).await, Ok(0));
     assert_eq!(app.tunnel.rules_info()[0].hit_count, 2);
+}
+
+#[tokio::test]
+async fn prefetched_domain_matches_on_first_offline_load_without_recompiling() {
+    let mut app = Setup::new(DIRECT);
+    let home = app.home.path();
+    let disk = Arc::new(CacheStore::open_without_selections(home.join("cache.redb")).unwrap());
+    let base = parse_and_validate_at(DIRECT.as_bytes(), home).unwrap();
+    app.tunnel = Tunnel::from_validated_config_at(
+        &base,
+        Some(disk.clone()),
+        app.tunnel.stats().clone(),
+        home,
+    )
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let profile = home.join("profiles/next.yaml");
+    let yaml = format!(
+        "rule-providers:\n  sites: {{type: http, url: 'http://{}/rules', path: rules/sites, behavior: domain, format: text, interval: 86400}}\nrules: ['RULE-SET,sites,REJECT', 'MATCH,DIRECT']",
+        listener.local_addr().unwrap()
+    );
+    fs::write(&profile, &yaml).unwrap();
+    let data = (0..256)
+        .map(|id| format!("+.site{id}.test\n"))
+        .collect::<String>();
+    let server = async {
+        let (_, mut socket) = receive(&listener).await;
+        reply(&mut socket, "Connection: close\r\n", data.as_bytes()).await;
+    };
+    let download = async {
+        prefetch(
+            &profile,
+            &app.view("stopped"),
+            &app.transport(),
+            &CancellationToken::new(),
+        )
+        .await
+    };
+    let ((), downloaded) = timeout(DEADLINE, async { tokio::join!(server, download) })
+        .await
+        .unwrap();
+    assert_eq!(downloaded, Ok(1));
+    drop(listener);
+    assert_eq!(fs::read_to_string(home.join("rules/sites")).unwrap(), data);
+    let next = parse_and_validate_at(yaml.as_bytes(), home).unwrap();
+    let tunnel = Tunnel::from_validated_config_at(
+        &next,
+        Some(disk.clone()),
+        app.tunnel.stats().clone(),
+        home,
+    )
+    .unwrap();
+    tunnel.initialize_providers().await;
+    assert_eq!(disk.rule_cache_hits(), 1);
+    for (host, blocked) in [("sub.site255.test", true), ("site256.test", false)] {
+        let result = tunnel
+            .dry_run_match(Metadata {
+                host: host.into(),
+                dst_port: 443,
+                inbound_type: InboundType::Tun,
+                ..Metadata::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(result.blocked, blocked);
+    }
+    tunnel.shutdown_providers().await;
 }
 
 #[tokio::test]

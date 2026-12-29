@@ -9,7 +9,7 @@ use std::fmt::{self, Write};
 use std::sync::LazyLock;
 
 use mahoro_rules::cidr::IpPrefix;
-use mahoro_rules::mrs::{RuleBehavior, RuleFormat};
+use mahoro_rules::mrs::{MrsRuleset, RuleBehavior, RuleFormat};
 use mahoro_rules::provider::ProviderRules;
 use mahoro_rules::rule::parser::{RuleFields, parse_rule_payload, parse_rule_with_subrules};
 use mahoro_rules::trie::valid_and_split_domain;
@@ -109,13 +109,23 @@ pub fn compile(
     Ok((output.text.into_bytes(), output.count))
 }
 
-/// 预下载不会经过运行中的 provider，保存前还要确认内核确实能加载出可用规则。
-pub fn validate_provider(data: &[u8], behavior: &str, format: &str) -> Result<(), ContentError> {
+/// 预下载必须能加载出可用规则。返回校验时建好的匹配结构，原生 MRS 不重复缓存。
+pub fn validate_provider(
+    data: &[u8],
+    behavior: &str,
+    format: &str,
+) -> Result<Option<(RuleFormat, MrsRuleset)>, ContentError> {
     validate_replacement(data, behavior, format)?;
     let kind = RuleBehavior::parse(behavior).map_err(|_| ContentError)?;
     let format = RuleFormat::parse(format).map_err(|_| ContentError)?;
     let rules = ProviderRules::parse(data, kind, format).map_err(|_| ContentError)?;
-    (rules.count() > 0).then_some(()).ok_or(ContentError)
+    if rules.count() == 0 {
+        return Err(ContentError);
+    }
+    Ok(match rules {
+        ProviderRules::Compiled(set) if format != RuleFormat::Mrs => Some((format, set)),
+        _ => None,
+    })
 }
 
 /// 运行中替换必须逐行检查；完整构建由 Mahoro 在原子换文件前执行一次。
