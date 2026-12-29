@@ -5698,11 +5698,15 @@
     },
     {
       "name": "run_keep_computing_unsupported",
-      "value": "计算任务暂不可用，请稍后重试"
+      "value": "此设备不支持计算任务"
+    },
+    {
+      "name": "run_keep_computing_failed_no_code",
+      "value": "无法启用计算任务，请稍后重试"
     },
     {
       "name": "run_keep_computing_failed",
-      "value": "计算任务启动失败（错误码 %s），请稍后重试"
+      "value": "无法启用计算任务（错误码 %s），请稍后重试"
     },
     {
       "name": "run_keep_preview_audio_sub",

@@ -5718,11 +5718,15 @@
     },
     {
       "name": "run_keep_computing_unsupported",
-      "value": "Computing is unavailable. Try again later."
+      "value": "This device does not support computing tasks."
+    },
+    {
+      "name": "run_keep_computing_failed_no_code",
+      "value": "Could not enable computing. Try again later."
     },
     {
       "name": "run_keep_computing_failed",
-      "value": "Could not start computing (error %s). Try again later."
+      "value": "Could not enable computing (error %s). Try again later."
     },
     {
       "name": "run_keep_preview_audio_sub",

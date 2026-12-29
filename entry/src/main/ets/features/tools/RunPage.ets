@@ -169,10 +169,13 @@ export struct RunPage {
       return;
     }
     try {
-      const code = await this.keep.setNoticeChannel(this.context(), next);
-      if (code !== undefined) {
-        this.toast(code === -1 ? $r('app.string.run_keep_computing_unsupported') :
-          $r('app.string.run_keep_computing_failed', code.toString()));
+      const failure = await this.keep.setNoticeChannel(this.context(), next);
+      if (failure === 'unsupported') {
+        this.toast($r('app.string.run_keep_computing_unsupported'));
+      } else if (failure === 'failed') {
+        this.toast($r('app.string.run_keep_computing_failed_no_code'));
+      } else if (failure !== undefined) {
+        this.toast($r('app.string.run_keep_computing_failed', failure.toString()));
       }
     } catch (_error) {
       this.toast($r('app.string.network_save_failed'));
