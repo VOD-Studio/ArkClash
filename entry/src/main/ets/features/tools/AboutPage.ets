@@ -2,6 +2,7 @@ import { adaptiveSheet } from '../../components/WindowInsets';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { LengthMetrics } from '@kit.ArkUI';
 import BuildProfile from 'BuildProfile';
 import {
   appReleaseUrl, AppUpdateChannel, AppUpdateState, appUpdateState, formatDisplayVersion
@@ -13,6 +14,7 @@ import { AppLauncherIconView } from '../../components/AppLauncherIconView';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { KeyedListSource } from '../../components/KeyedListSource';
+import { Tag } from '../../components/Labels';
 import { ListRow } from '../../components/ListRow';
 import { uiResourceText } from '../../components/ResourceText';
 import { ScrollDestination } from '../../components/ScrollDestination';
@@ -252,7 +254,6 @@ export struct AboutPage {
     Divider().color(this.appStyle.palette.divider).margin({ left: 16, right: 16 })
   }
 
-  // 干净的 Hero：应用图标、名称、一行灰字版本；没有光晕和胶囊底。点图标 7 次进开发者模式。
   @Builder
   HeroSection() {
     Column() {
@@ -275,14 +276,27 @@ export struct AboutPage {
         .fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary'))
         .margin({ top: 16 })
-      Text(`v${formatDisplayVersion(this.version)} · ${BuildProfile.NATIVE_ABI}`)
-        .fontFamily(this.appStyle.fontFamily)
-        .fontSize(14)
-        .lineHeight(20)
-        .fontWeight(FontWeight.Medium)
-        .fontFeature('"tnum" on')
-        .fontColor($r('sys.color.font_tertiary'))
-        .margin({ top: 4 })
+      Flex({
+        wrap: FlexWrap.Wrap,
+        justifyContent: FlexAlign.Center,
+        alignItems: ItemAlign.Center,
+        space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(4) }
+      }) {
+        Text(`v${formatDisplayVersion(this.version)} · ${BuildProfile.NATIVE_ABI}`)
+          .fontFamily(this.appStyle.fontFamily)
+          .fontSize(14)
+          .lineHeight(20)
+          .fontWeight(FontWeight.Medium)
+          .fontFeature('"tnum" on')
+          .fontColor($r('sys.color.font_secondary'))
+          .textAlign(TextAlign.Center)
+        Tag({
+          text: BuildProfile.DEBUG ? 'Debug' : 'Release',
+          color: BuildProfile.DEBUG ? $r('app.color.warning') : this.appStyle.palette.brand,
+          tint: BuildProfile.DEBUG ? $r('app.color.warning_soft') : this.appStyle.palette.brandSoft
+        })
+      }
+      .margin({ top: 6 })
       if (this.heroTip() !== '') {
         Text(this.heroTip())
           .fontFamily(this.appStyle.fontFamily)
