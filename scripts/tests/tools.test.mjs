@@ -1863,13 +1863,16 @@ test('旧代次close响应不能覆盖新代次pending动作或通知，clearCac
 test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断开、代次变更归零且拒绝非法帧', async () => toolsCase(async h => {
   const { DiagnosticStats, parseDiagnosticStats } = h.load('client/Diagnostics.ets');
   const counts = (live, recent, dns, extra = {}) =>
-    ({ live, recent, dns, opened: recent, failed: 0, queried: dns, dnsCached: 0, ...extra });
+    ({ live, recent, dns, opened: recent, failed: 0, failedTotal: 0, queried: dns, dnsCached: 0, dnsCachedTotal: 0,
+      ...extra });
   const frame = (bootId, configRevision, live, recent, dns, extra) =>
     ({ type: 'stats', bootId, configRevision, ...counts(live, recent, dns, extra) });
   assert.throws(() => parseDiagnosticStats('{"type":"connections"}', { bootId: 'boot-a', configRevision: 1 }),
     /diagnostics_invalid_data/);
   for (const bad of [frame('boot-a', 1, -1, 0, 0), frame('boot-b', 1, 0, 0, 0),
-    frame('boot-a', 1, 0, 0, 0, { failed: -1 }), frame('boot-a', 1, 0, 0, 0, { queried: undefined })]) {
+    frame('boot-a', 1, 0, 0, 0, { failed: -1 }), frame('boot-a', 1, 0, 0, 0, { queried: undefined }),
+    frame('boot-a', 1, 0, 0, 0, { failedTotal: -1 }), frame('boot-a', 1, 0, 0, 0, { dnsCachedTotal: undefined }),
+    frame('boot-a', 1, 0, 1, 1, { failedTotal: 2 }), frame('boot-a', 1, 0, 1, 1, { dnsCachedTotal: 2 })]) {
     assert.throws(() => parseDiagnosticStats(JSON.stringify(bad), { bootId: 'boot-a', configRevision: 1 }),
       /diagnostics_invalid_data/);
   }
@@ -1887,28 +1890,27 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.ok(first.address.includes('/arkclash/diagnostics/stats?expectedBootId=boot-a&expectedConfigRevision=1'));
   const staleEmit = first.capture('message');
   first.open();
-  first.emit(frame('boot-a', 1, 3, 12, 25, { failed: 2, dnsCached: 18 }));
+  first.emit(frame('boot-a', 1, 3, 12, 25, { failed: 2, failedTotal: 2, dnsCached: 18, dnsCachedTotal: 18 }));
   assert.equal(stats.synced, true);
   assert.equal(stats.failed, 2);
-  assert.equal(stats.dnsCached, 18);
+  assert.equal(stats.dnsCachePercent, 72);
   // 首帧只对齐基线；之后每次采样记录新增量，没有新帧的周期记 0。
   stats.sample();
-  first.emit(frame('boot-a', 1, 3, 15, 26));
+  first.emit(frame('boot-a', 1, 3, 15, 26, { failed: 2, failedTotal: 2, dnsCached: 18, dnsCachedTotal: 18 }));
   stats.sample();
   stats.sample();
   assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0]);
   assert.deepEqual(Array.from(stats.dnsTrend), [0, 1, 0]);
-  first.emit(frame('boot-a', 1, 3, 12, 25));
   assert.equal(stats.live, 3);
-  assert.equal(stats.recent, 12);
-  assert.equal(stats.dns, 25);
+  assert.equal(stats.opened, 15);
+  assert.equal(stats.queried, 26);
 
   // 隐藏立即停流并取消重试，但保留最近显示数值避免切页闪回 0。
   stats.observe(h.context.filesDir, false, true, 'boot-a', 1);
   assert.equal(first.closed, true);
   assert.equal(stats.live, 3);
-  assert.equal(stats.recent, 12);
-  assert.equal(stats.dns, 25);
+  assert.equal(stats.opened, 15);
+  assert.equal(stats.queried, 26);
   assert.equal(h.timers.size, 0);
   stats.sample();
   assert.equal(stats.requestTrend.length, 3);
@@ -1921,20 +1923,28 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.live, 3);
   const second = h.sockets[1];
   second.open();
-  second.emit(frame('boot-a', 1, 4, 15, 30, { opened: 500 }));
+  second.emit(frame('boot-a', 1, 4, 2000, 3000, {
+    opened: 100003, failed: 3, failedTotal: 3010, queried: 120000, dnsCached: 2700, dnsCachedTotal: 30000
+  }));
   // 离页期间的增量不能在回来时画成尖峰。
   stats.sample();
   assert.deepEqual(Array.from(stats.requestTrend), [0, 3, 0, 0]);
   assert.equal(stats.live, 4);
-  assert.equal(stats.recent, 15);
-  assert.equal(stats.dns, 30);
+  assert.equal(stats.opened, 100003);
+  assert.equal(stats.queried, 120000);
+  assert.equal(stats.failed, 3);
+  assert.equal(stats.failedTotal, 3010);
+  assert.equal(stats.dnsCachePercent, 25);
+  assert.deepEqual(Array.from(stats.dnsTrend), [0, 1, 0, 0]);
 
   // 配置代次变更时清零旧计数并切到新流。
   stats.observe(h.context.filesDir, true, true, 'boot-a', 2);
   assert.equal(second.closed, true);
   assert.equal(stats.live, 0);
-  assert.equal(stats.recent, 0);
-  assert.equal(stats.dns, 0);
+  assert.equal(stats.opened, 0);
+  assert.equal(stats.queried, 0);
+  assert.equal(stats.failedTotal, 0);
+  assert.equal(stats.dnsCachePercent, undefined);
   assert.equal(stats.requestTrend.length, 0);
   assert.equal(stats.synced, false);
   await h.flush();
@@ -1945,6 +1955,37 @@ test('DiagnosticStats 只在可见且核心就绪时订阅统计流，隐藏断�
   assert.equal(stats.streamState, 'failed');
   assert.equal(third.closed, true);
   assert.equal(h.timers.size, 0);
+}));
+
+test('连接统计超过历史容量后继续累计，清空明细和断线重连不重复计数', async () => toolsCase(async h => {
+  const { DiagnosticStats } = h.load('client/Diagnostics.ets');
+  const stats = h.track(new DiagnosticStats());
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1);
+  await h.flush();
+  const first = h.sockets[0];
+  first.open();
+  const full = { type: 'stats', bootId: 'boot-a', configRevision: 1, live: 10, recent: 2000, dns: 3000,
+    opened: 2000, failed: 1, failedTotal: 1, queried: 3000, dnsCached: 1500, dnsCachedTotal: 1500 };
+  first.emit(full);
+  first.emit({ ...full, live: 6, opened: 2007, failed: 0, queried: 3012, dnsCached: 1490 });
+  stats.sample();
+  assert.deepEqual([stats.live, stats.opened, stats.queried], [6, 2007, 3012]);
+  assert.deepEqual([stats.failed, stats.failedTotal], [0, 1]);
+  const cleared = { ...full, live: 6, opened: 2007, recent: 0, failed: 0, queried: 3012, dnsCached: 1490 };
+  first.emit(cleared);
+  stats.sample();
+  assert.deepEqual([stats.opened, stats.failedTotal, stats.queried], [2007, 1, 3012]);
+
+  first.disconnect();
+  await h.advance(2000);
+  const second = h.sockets[1];
+  second.open();
+  const resumed = { ...cleared, opened: 3007, recent: 1000, queried: 4012 };
+  second.emit(resumed);
+  stats.sample();
+  assert.deepEqual([stats.opened, stats.queried], [3007, 4012]);
+  assert.deepEqual(Array.from(stats.requestTrend), [7, 0, 0]);
+  assert.deepEqual(Array.from(stats.dnsTrend), [12, 0, 0]);
 }));
 
 test('TrafficUsage 按本地日期汇总七天，先显示缓存，内核就绪才订阅推送，页面隐藏即退订', async () => {
@@ -2340,7 +2381,7 @@ test('DiagnosticStats 多消费方共享同一条统计流，全部退出后才�
   socket.open();
   socket.emit({
     type: 'stats', bootId: 'boot-a', configRevision: 1,
-    live: 31, recent: 50, dns: 20, opened: 60, failed: 2, queried: 40, dnsCached: 10
+    live: 31, recent: 50, dns: 20, opened: 60, failed: 2, failedTotal: 3, queried: 40, dnsCached: 10, dnsCachedTotal: 12
   });
   assert.equal(stats.live, 31);
   assert.equal(stats.failed, 2);
@@ -2351,6 +2392,17 @@ test('DiagnosticStats 多消费方共享同一条统计流，全部退出后才�
   await h.flush();
   assert.equal(socket.closed, false);
   assert.equal(h.sockets.length, 1);
+
+  socket.emit({
+    type: 'stats', bootId: 'boot-a', configRevision: 1,
+    live: 1, recent: 150, dns: 70, opened: 160, failed: 2, failedTotal: 3, queried: 90, dnsCached: 20, dnsCachedTotal: 22
+  });
+  stats.observe(h.context.filesDir, true, true, 'boot-a', 1, 'dashboard');
+  stats.sample();
+  assert.deepEqual([stats.opened, stats.queried], [160, 90]);
+  assert.deepEqual(Array.from(stats.requestTrend), [0]);
+  assert.deepEqual(Array.from(stats.dnsTrend), [0]);
+  stats.stop('dashboard');
 
   // 工具页也离开后，流才关闭。
   stats.stop('tools');

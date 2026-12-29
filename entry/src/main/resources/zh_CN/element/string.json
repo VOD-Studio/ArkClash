@@ -5650,7 +5650,7 @@
     },
     {
       "name": "dash_conn_failed",
-      "value": "失败 %d"
+      "value": "失败 %s"
     },
     {
       "name": "dash_conn_cached",
@@ -7226,7 +7226,7 @@
     },
     {
       "name": "records_clear_requests_hint",
-      "value": "仅清空当前展示的历史记录，不影响内核运行。"
+      "value": "清空近期请求记录，不影响活跃连接和首页累计统计。"
     },
     {
       "name": "records_confirm_close",

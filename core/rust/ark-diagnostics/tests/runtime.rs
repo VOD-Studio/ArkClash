@@ -407,7 +407,7 @@ async fn independent_observer_can_close_inside_open_and_survives_pages_and_reloa
 }
 
 #[tokio::test(start_paused = true)]
-async fn real_failed_dial_is_history_only_and_failure_count_expires_with_it() {
+async fn failed_dial_expires_from_history_but_stays_in_capture_totals_until_reload() {
     // 在本地保留一个未监听端口。拨号必定失败，既不依赖外网，也不和其他测试争用端口。
     let reserved = tokio::net::TcpSocket::new_v4().unwrap();
     reserved.bind(([127, 0, 0, 1], 0).into()).unwrap();
@@ -447,5 +447,16 @@ async fn real_failed_dial_is_history_only_and_failure_count_expires_with_it() {
     assert_eq!(last.failed, 0);
     assert_eq!(last.recent, RECENT_LIMIT);
     assert_eq!(last.opened, RECENT_LIMIT as u64 + 1);
+    assert_eq!(last.failed_total, 1);
+
+    hub.clear_connections("a", 1).unwrap();
+    let cleared = stats.next_frame().await.unwrap();
+    assert_eq!((cleared.recent, cleared.failed), (0, 0));
+    assert_eq!((cleared.opened, cleared.failed_total), (last.opened, 1));
+
+    hub.begin_reload().wait().await;
+    hub.end_reload(Identity::new("a", 2), &tunnel);
+    let fresh = hub.stats("a", 2).unwrap().next_frame().await.unwrap();
+    assert_eq!((fresh.opened, fresh.failed_total), (0, 0));
     hub.stop().wait().await;
 }

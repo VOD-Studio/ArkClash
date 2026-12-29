@@ -226,6 +226,7 @@ struct Records {
     live: usize,
     opened: u64,
     failed: usize,
+    failed_total: u64,
     evicted: u64,
 }
 
@@ -357,6 +358,7 @@ impl Connections {
 
     fn failed(&mut self, row: Connection) {
         self.records.failed += 1;
+        self.records.failed_total += 1;
         for page in self.pages.values_mut() {
             page.push(|delta| {
                 delta.opened.push(row.clone());
@@ -403,6 +405,7 @@ impl Connections {
         frame.recent = self.records.recent.len();
         frame.failed = self.records.failed;
         frame.opened = self.records.opened;
+        frame.failed_total = self.records.failed_total;
     }
 
     pub fn clear(&mut self) {

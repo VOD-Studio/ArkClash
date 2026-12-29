@@ -219,6 +219,7 @@ async fn real_cache_hit_clear_and_stale_rejection_keep_history_and_fake_ip_lease
         (current.dns, current.dns_cached, current.queried),
         (DNS_LIMIT, 0, 3005)
     );
+    assert_eq!(current.dns_cached_total, 2);
     hub.stop().wait().await;
 }
 

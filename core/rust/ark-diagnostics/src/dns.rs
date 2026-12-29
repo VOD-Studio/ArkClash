@@ -135,6 +135,7 @@ pub(crate) struct Queries {
     records: VecDeque<Arc<DnsRecord>>,
     queried: u64,
     cached: usize,
+    cached_total: u64,
     dirty: watch::Sender<()>,
 }
 
@@ -145,6 +146,7 @@ impl Queries {
             records: VecDeque::new(),
             queried: 0,
             cached: 0,
+            cached_total: 0,
             dirty,
         }
     }
@@ -154,6 +156,7 @@ impl Queries {
             self.cached -= usize::from(self.records.pop_front().unwrap().cached);
         }
         self.cached += usize::from(record.cached);
+        self.cached_total += u64::from(record.cached);
         self.queried += 1;
         self.records.push_back(record);
         if !self.pages.is_empty() {
@@ -172,6 +175,7 @@ impl Queries {
         frame.dns = self.records.len();
         frame.queried = self.queried;
         frame.dns_cached = self.cached;
+        frame.dns_cached_total = self.cached_total;
     }
 
     fn snapshot(records: &VecDeque<Arc<DnsRecord>>, header: Header) -> DnsFrame {

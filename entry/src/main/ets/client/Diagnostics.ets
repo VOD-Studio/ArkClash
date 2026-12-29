@@ -15,11 +15,13 @@ export interface DiagnosticStatsFrame extends DiagnosticRuntime {
   live: number;
   recent: number;
   dns: number;
-  // opened、queried 是内核本次采集以来的累计值，不受历史上限影响。
-  opened: number;
   failed: number;
-  queried: number;
   dnsCached: number;
+  // 以下累计值由内核提供，不能用历史条数或页面收到的增量推算。
+  opened: number;
+  failedTotal: number;
+  queried: number;
+  dnsCachedTotal: number;
 }
 
 export interface DiagnosticMetadata {
@@ -230,8 +232,9 @@ export function parseDiagnosticStats(text: string, runtime: DiagnosticRuntime): 
   if (frame.type !== 'stats' || !validDiagnosticRuntime(frame) ||
     frame.bootId !== runtime.bootId || frame.configRevision !== runtime.configRevision ||
     !diagnosticCount(frame.live) || !diagnosticCount(frame.recent) || !diagnosticCount(frame.dns) ||
-    !diagnosticCount(frame.opened) || !diagnosticCount(frame.failed) || !diagnosticCount(frame.queried) ||
-    !diagnosticCount(frame.dnsCached)) {
+    !diagnosticCount(frame.failed) || !diagnosticCount(frame.dnsCached) ||
+    !diagnosticCount(frame.opened) || !diagnosticCount(frame.failedTotal) || frame.failedTotal > frame.opened ||
+    !diagnosticCount(frame.queried) || !diagnosticCount(frame.dnsCachedTotal) || frame.dnsCachedTotal > frame.queried) {
     throw new Error('diagnostics_invalid_data');
   }
   return frame;
@@ -258,10 +261,12 @@ export function createDiagnosticStatsStream(runtime: DiagnosticRuntime,
 @ObservedV2
 export class DiagnosticStats {
   @Trace live: number = 0;
-  @Trace recent: number = 0;
-  @Trace dns: number = 0;
+  @Trace opened: number = 0;
+  @Trace queried: number = 0;
+  @Trace failedTotal: number = 0;
+  @Trace private dnsCachedTotal: number = 0;
+  // 工具页的失败提示只对应仍能在请求列表中查看的记录。
   @Trace failed: number = 0;
-  @Trace dnsCached: number = 0;
   // 每个采样周期新增的请求数和 DNS 查询数，供首页画走势。
   @Trace requestTrend: number[] = [];
   @Trace dnsTrend: number[] = [];
@@ -273,20 +278,23 @@ export class DiagnosticStats {
   private runtime: DiagnosticRuntime = { bootId: '', configRevision: 0 };
   private socket?: ControllerSocket;
   private generation: number = 0;
-  private opened: number = 0;
-  private queried: number = 0;
-  // 上次采样时的累计值；换流后先对齐，不把离页期间的增量算成一个尖峰。
-  private sampledOpened?: number;
-  private sampledQueried?: number;
+  private sampledOpened: number = 0;
+  private sampledQueried: number = 0;
   private consumers: Set<string> = new Set<string>();
+
+  get dnsCachePercent(): number | undefined {
+    return this.queried === 0 ? undefined : Math.round(this.dnsCachedTotal * 100 / this.queried);
+  }
 
   /** 由首页按流量推送的节奏调用；统计帧只在有变化时到达，不能直接当时间轴。 */
   sample(): void {
     if (!this.synced) { return; }
-    if (this.sampledOpened !== undefined && this.sampledQueried !== undefined) {
-      this.requestTrend = [...this.requestTrend, Math.max(0, this.opened - this.sampledOpened)].slice(-HISTORY_SIZE);
-      this.dnsTrend = [...this.dnsTrend, Math.max(0, this.queried - this.sampledQueried)].slice(-HISTORY_SIZE);
-    }
+    this.requestTrend = [...this.requestTrend, Math.max(0, this.opened - this.sampledOpened)].slice(-HISTORY_SIZE);
+    this.dnsTrend = [...this.dnsTrend, Math.max(0, this.queried - this.sampledQueried)].slice(-HISTORY_SIZE);
+    this.alignSample();
+  }
+
+  private alignSample(): void {
     this.sampledOpened = this.opened;
     this.sampledQueried = this.queried;
   }
@@ -303,6 +311,8 @@ export class DiagnosticStats {
       this.resetCounts();
     }
     if (visible) {
+      // 工具页可能一直持有同一条流，回到首页时不能把离页期间的增量画成尖峰。
+      if (consumer === 'dashboard' && !this.consumers.has(consumer) && this.synced) { this.alignSample(); }
       this.consumers.add(consumer);
     } else {
       this.consumers.delete(consumer);
@@ -332,16 +342,12 @@ export class DiagnosticStats {
       (frame: DiagnosticStatsFrame): void => {
         if (generation !== this.generation || !this.visible || !this.ready) { return; }
         this.live = frame.live;
-        this.recent = frame.recent;
-        this.dns = frame.dns;
-        this.failed = frame.failed;
-        this.dnsCached = frame.dnsCached;
         this.opened = frame.opened;
         this.queried = frame.queried;
-        if (this.sampledOpened === undefined) {
-          this.sampledOpened = frame.opened;
-          this.sampledQueried = frame.queried;
-        }
+        this.failedTotal = frame.failedTotal;
+        this.dnsCachedTotal = frame.dnsCachedTotal;
+        this.failed = frame.failed;
+        if (!this.synced) { this.alignSample(); }
         this.synced = true;
       },
       (state: ControllerSocketState): void => {
@@ -358,22 +364,17 @@ export class DiagnosticStats {
     const socket = this.socket;
     this.socket = undefined;
     socket?.stop();
-    this.sampledOpened = undefined;
-    this.sampledQueried = undefined;
     this.synced = false;
     this.streamState = 'closed';
   }
 
   private resetCounts(): void {
     this.live = 0;
-    this.recent = 0;
-    this.dns = 0;
-    this.failed = 0;
-    this.dnsCached = 0;
     this.opened = 0;
     this.queried = 0;
-    this.sampledOpened = undefined;
-    this.sampledQueried = undefined;
+    this.failedTotal = 0;
+    this.dnsCachedTotal = 0;
+    this.failed = 0;
     this.requestTrend = [];
     this.dnsTrend = [];
     this.synced = false;

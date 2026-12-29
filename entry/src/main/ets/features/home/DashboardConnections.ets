@@ -215,15 +215,15 @@ struct RecentConnectionTile {
   @Event onOpen: () => void = (): void => {};
 
   private caption(): ResourceStr {
-    return this.link.connected ? $r('app.string.dash_conn_failed', this.stats.failed) : '—';
+    return this.link.connected ? $r('app.string.dash_conn_failed', dashboardCount(this.stats.failedTotal)) : '—';
   }
 
   build() {
     ConnectionStatTile({
       label: $r('app.string.dash_conn_recent'),
-      count: this.stats.recent,
+      count: this.stats.opened,
       caption: this.caption(),
-      captionColor: this.link.connected && this.stats.failed > 0 ? $r('app.color.status_error') :
+      captionColor: this.link.connected && this.stats.failedTotal > 0 ? $r('app.color.status_error') :
         $r('sys.color.font_tertiary'),
       trendColor: this.link.connected ? $r('app.color.warning') : $r('sys.color.font_tertiary'),
       filled: this.link.connected,
@@ -244,18 +244,14 @@ struct DnsConnectionTile {
   @Event onOpen: () => void = (): void => {};
 
   private caption(): ResourceStr {
-    if (!this.link.connected || this.stats.dns === 0) {
-      return '—';
-    }
-    // 两个计数分别读取，极端时缓存数可能比总数多一条。
-    const percent = Math.min(100, Math.round(this.stats.dnsCached * 100 / this.stats.dns));
-    return $r('app.string.dash_conn_cached', `${percent}%`);
+    const percent = this.stats.dnsCachePercent;
+    return this.link.connected && percent !== undefined ? $r('app.string.dash_conn_cached', `${percent}%`) : '—';
   }
 
   build() {
     ConnectionStatTile({
       label: $r('app.string.dash_conn_dns'),
-      count: this.stats.dns,
+      count: this.stats.queried,
       caption: this.caption(),
       captionColor: $r('sys.color.font_tertiary'),
       trendColor: this.link.connected ? this.appStyle.palette.brand : $r('sys.color.font_tertiary'),
