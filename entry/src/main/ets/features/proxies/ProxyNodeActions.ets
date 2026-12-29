@@ -4,7 +4,7 @@ import { LeafBadge } from '../../components/LeafBadge';
 import { displayNodeText } from '../../components/NodeRegion';
 import { HEADER_ICON_SIZE, PAGE_GUTTER } from '../../components/Theme';
 import {
-  proxyBadgeCode, proxyBadgeGlyph, proxyDelayText, proxyNodeProtocol, proxyNodeRestriction
+  proxyBadgeCode, proxyBadgeGlyph, proxyDelayText, proxyNodeProtocol, proxyNodeRestriction, proxySpeedText
 } from './ProxyLabels';
 import { isExportableProxyNode } from './ProxySaveToLibrary';
 import { ProxyNodeView } from './ProxyView';
@@ -20,7 +20,10 @@ export struct ProxyNodeActions {
   @Param @Require node: ProxyNodeView;
   @Param groupType: string = '';
   @Param active: boolean = true;
+  @Param allowSpeedTests: boolean = false;
   @Event onTest: () => void = (): void => {};
+  @Event onSpeedTest: () => void = (): void => {};
+  @Event onMultiSelect: () => void = (): void => {};
   @Event onChoose: () => void = (): void => {};
   @Event onLogin: () => void = (): void => {};
   @Event onSave: () => void = (): void => {};
@@ -90,11 +93,16 @@ export struct ProxyNodeActions {
             Span(proxyNodeProtocol(this.node))
             Span(' · ')
             Span(proxyDelayText(this.node.delay))
+            if (this.node.speedBps !== 0) {
+              Span(' · ')
+              Span(proxySpeedText(this.node.speedBps))
+            }
           }
           .fontFamily(this.appStyle.fontFamily)
           .fontSize(13)
           .lineHeight(18)
           .fontColor($r('sys.color.font_secondary'))
+          .fontFeature('"tnum" on')
           .maxLines(1)
           if (proxyNodeRestriction(this.node) !== '') {
             Text(proxyNodeRestriction(this.node))
@@ -113,6 +121,12 @@ export struct ProxyNodeActions {
         this.ActionRow('bolt', $r('app.string.proxy_test_node'),
           this.active && this.node.phase === 'idle' && (this.node.testable || !this.node.online), false,
           (): void => this.onTest())
+        if (this.allowSpeedTests) {
+          this.ActionRow('arrowDown', $r('app.string.proxy_speed_test_node'),
+            this.active && this.node.testable, true, (): void => this.onSpeedTest())
+          this.ActionRow('appsList', $r('app.string.proxy_multi_test'),
+            this.active && this.node.testable, true, (): void => this.onMultiSelect())
+        }
         if (this.selectable()) {
           this.ActionRow(this.groupType === 'Selector' ? 'check' : 'pin', this.chooseLabel(),
             this.active && this.node.selectable, true, (): void => this.onChoose())

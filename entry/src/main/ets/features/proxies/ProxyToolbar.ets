@@ -133,6 +133,16 @@ export struct ProxyToolbar {
     ];
     // 按状态出现的动作单独成组放在最后。
     let divider = true;
+    if (this.browser.groups.length > 0) {
+      rows.push({
+        key: 'multiselect',
+        label: this.browser.selecting ? $r('app.string.proxy_multi_cancel') : $r('app.string.proxy_multi_test'),
+        icon: $r('sys.symbol.checkmark_circle'),
+        divider: divider,
+        disabled: !this.active || this.browser.speedTesting || (!this.browser.selecting && !this.browser.online)
+      });
+      divider = false;
+    }
     if (!this.link.coreReady) {
       rows.push({ key: 'start', label: $r('app.string.proxy_start_core'), icon: $r('sys.symbol.play'),
         divider: divider, disabled: !this.active || this.link.coreStarting });
@@ -153,6 +163,12 @@ export struct ProxyToolbar {
   private onStyleRow(key: string): void {
     if (key === 'timeout') {
       this.toggleTimeout();
+    } else if (key === 'multiselect') {
+      if (this.browser.selecting) {
+        this.browser.exitMultiSelect();
+      } else {
+        this.browser.enterMultiSelect();
+      }
     } else if (key === 'start') {
       this.browser.startCore();
     } else if (key === 'unpin') {

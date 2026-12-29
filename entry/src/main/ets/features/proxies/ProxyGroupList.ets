@@ -92,7 +92,7 @@ export struct ProxyGroupList {
     this.syncHeaderEnv();
   }
 
-  @Monitor('browser', 'active', 'motionEnabled', 'gutter', 'viewportHeight', 'contentInset')
+  @Monitor('browser', 'browser.selecting', 'active', 'motionEnabled', 'gutter', 'viewportHeight', 'contentInset')
   syncHeaderEnv(): void {
     const env = this.headerEnv;
     env.browser = this.browser;
@@ -106,6 +106,7 @@ export struct ProxyGroupList {
     this.listEnv.active = this.active;
     this.listEnv.motionEnabled = this.motionEnabled;
     this.listEnv.textScale = this.textScale;
+    this.listEnv.multiSelect = this.browser.selecting;
   }
 
   private headerFor(group: ProxyGroupView): ComponentContent<ProxyHeaderSlot> {
@@ -502,6 +503,17 @@ export struct ProxyGroupList {
     });
   }
 
+  private chooseNode(group: ProxyGroupView, node: string): void {
+    if (!this.canUse(group)) {
+      return;
+    }
+    if (this.browser.selecting) {
+      this.browser.togglePick(group.name, node);
+    } else {
+      this.browser.choose(group.name, node);
+    }
+  }
+
   build() {
     List({ scroller: this.scroller, space: PROXY_GROUP_GAP }) {
       if (this.showDirectMode) {
@@ -522,9 +534,7 @@ export struct ProxyGroupList {
                 ForEach(group.reveal.rows, (row: ProxyNodeRow) => {
                   ProxyNodeRowFrame({
                     row: row, group: group, env: this.listEnv,
-                    onChoose: (node: string) => {
-                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
-                    },
+                    onChoose: (node: string) => { this.chooseNode(group, node); },
                     onTest: (node: string) => {
                       if (this.canUse(group)) { this.browser.test(group.name, node); }
                     },
@@ -562,9 +572,7 @@ export struct ProxyGroupList {
                 ListItem() {
                   ProxyNodeRowFrame({
                     row: item.item, group: group, env: this.listEnv,
-                    onChoose: (node: string) => {
-                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
-                    },
+                    onChoose: (node: string) => { this.chooseNode(group, node); },
                     onTest: (node: string) => {
                       if (this.canUse(group)) { this.browser.test(group.name, node); }
                     },
@@ -584,9 +592,7 @@ export struct ProxyGroupList {
                 ListItem() {
                   ProxyNodeRowFrame({
                     row: item.item, group: group, env: this.listEnv,
-                    onChoose: (node: string) => {
-                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
-                    },
+                    onChoose: (node: string) => { this.chooseNode(group, node); },
                     onTest: (node: string) => {
                       if (this.canUse(group)) { this.browser.test(group.name, node); }
                     },
@@ -606,9 +612,7 @@ export struct ProxyGroupList {
                 ListItem() {
                   ProxyNodeRowFrame({
                     row: item.item, group: group, env: this.listEnv,
-                    onChoose: (node: string) => {
-                      if (this.canUse(group)) { this.browser.choose(group.name, node); }
-                    },
+                    onChoose: (node: string) => { this.chooseNode(group, node); },
                     onTest: (node: string) => {
                       if (this.canUse(group)) { this.browser.test(group.name, node); }
                     },
@@ -645,7 +649,8 @@ export struct ProxyGroupList {
     .safeAreaPadding({ top: this.contentInset })
     .contentStartOffset(0)
     .clipContent(ContentClipMode.BOUNDARY)
-    .contentEndOffset((this.appStyle.floating ? FLOATING_BAR_INSET : 16))
+    .contentEndOffset((this.appStyle.floating ? FLOATING_BAR_INSET : 16) +
+      (this.browser.selecting || this.browser.speedTesting ? 76 : 0))
     .cachedCount(6)
     .sticky(StickyStyle.Header)
     // 双列分栏时隐藏左列右侧滚动条，避免在两列中缝处出现一条竖线。

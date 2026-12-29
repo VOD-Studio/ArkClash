@@ -173,6 +173,7 @@ class MainTabShell {
   @Trace homeEditing: boolean = false;
   @Trace closeEditSignal: number = 0;
   @Trace closeProxySearchSignal: number = 0;
+  @Trace closeProxySelectSignal: number = 0;
   @Trace closeToolsSearchSignal: number = 0;
   @Trace miniBarExpanded: boolean = false;
   @Trace reduceMotion: boolean = true;
@@ -293,6 +294,7 @@ struct ProxiesTabHost {
   @Event onOpenProfiles: () => void = (): void => {};
   @Event onScrollDirection: (down: boolean) => void = (): void => {};
   @Event onSearchingChanged: (searching: boolean) => void = (): void => {};
+  @Event onSelectingChanged: (selecting: boolean) => void = (): void => {};
 
   private profileResolving(): boolean {
     if (!this.profiles.loaded) {
@@ -318,7 +320,9 @@ struct ProxiesTabHost {
         onOpenProfiles: this.onOpenProfiles,
         onScrollDirection: this.onScrollDirection,
         closeSearchSignal: this.shell.closeProxySearchSignal,
-        onSearchingChanged: this.onSearchingChanged
+        onSearchingChanged: this.onSearchingChanged,
+        closeSelectSignal: this.shell.closeProxySelectSignal,
+        onSelectingChanged: this.onSelectingChanged
       })
     }
     .width('100%')
@@ -436,6 +440,7 @@ struct Index {
   // 非观测字段记录当前页签：避免切页反推 Index 重建，主题/窗口重建时又能把真实页签传给 HdsTabs。
   private currentTab: number = Tab.Home;
   private proxySearching: boolean = false;
+  private proxySelecting: boolean = false;
   private toolsSearching: boolean = false;
   private pendingToolOrigin: RootOrigin | undefined = undefined;
   private activeRootOrigin: ActiveToolOrigin | undefined = undefined;
@@ -698,6 +703,10 @@ struct Index {
     }
     if (this.currentTab === Tab.Proxies && this.proxySearching) {
       ++this.shell.closeProxySearchSignal;
+      return true;
+    }
+    if (this.currentTab === Tab.Proxies && this.proxySelecting) {
+      ++this.shell.closeProxySelectSignal;
       return true;
     }
     if (this.currentTab === Tab.Tools && this.toolsSearching) {
@@ -1288,7 +1297,8 @@ struct Index {
               shell: this.shell, profiles: this.profiles, scroller: this.scrollers[Tab.Proxies], topInset: this.topInset(),
               onOpenProfiles: (): void => { this.tabs.changeIndex(Tab.Profiles); },
               onScrollDirection: (down: boolean): void => this.onScrollDirection(down),
-              onSearchingChanged: (searching: boolean): void => { this.proxySearching = searching; }
+              onSearchingChanged: (searching: boolean): void => { this.proxySearching = searching; },
+              onSelectingChanged: (selecting: boolean): void => { this.proxySelecting = selecting; }
             })
           }
           .tabBar(this.tabItems[Tab.Proxies])

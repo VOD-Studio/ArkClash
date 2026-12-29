@@ -55,9 +55,14 @@ type RouteCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 #[derive(Clone, Copy, Debug)]
 pub struct HeaderDelay(pub Duration);
 
+trait IoStream: AsyncRead + AsyncWrite + Unpin + Send {}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + ?Sized> IoStream for T {}
+
 #[derive(Default)]
 struct Options<'a> {
     proxy: &'a str,
+    stream: Option<Box<dyn IoStream>>,
     deadline: Option<Instant>,
     timed: bool,
 }
@@ -164,6 +169,34 @@ impl<'a> RuleTransport<'a> {
         }
         let options = Options {
             proxy,
+            stream: None,
+            deadline: Some(deadline),
+            timed: false,
+        };
+        timeout_at(deadline, self.request_inner(request, cancel, options))
+            .await
+            .map_err(|_| Error::HandshakeTimeout)?
+    }
+
+    /// 在调用方已拨通的流上完成 TLS 与 HTTP 握手并返回按需读取的响应体；用于单节点实例下载测速。
+    pub async fn request_stream<B, S>(
+        &self,
+        request: Request<B>,
+        cancel: &CancellationToken,
+        stream: S,
+        deadline: Instant,
+    ) -> Result<Response<RuleBody>, Error>
+    where
+        B: Body<Data = Bytes> + Send + Unpin + 'static,
+        B::Error: Into<Box<dyn StdError + Send + Sync>>,
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        if deadline <= Instant::now() {
+            return Err(Error::HandshakeTimeout);
+        }
+        let options = Options {
+            proxy: "",
+            stream: Some(Box::new(stream)),
             deadline: Some(deadline),
             timed: false,
         };
@@ -208,7 +241,7 @@ impl<'a> RuleTransport<'a> {
         &self,
         mut request: Request<B>,
         cancel: &CancellationToken,
-        options: Options<'_>,
+        mut options: Options<'_>,
     ) -> Result<Response<(Incoming, Driver)>, Error>
     where
         B: Body<Data = Bytes> + Send + Unpin + 'static,
@@ -219,10 +252,16 @@ impl<'a> RuleTransport<'a> {
         if request.method() == Method::CONNECT {
             return Err(Error::InvalidUrl);
         }
-        // 不在宿主解析域名，指定的出口也由同一内核查找。
-        let mut stream = inner::dial_inner_tcp(self.tunnel, host, port, options.proxy, cancel)
-            .await
-            .map_err(|error| Error::Dial(error.kind()))?;
+        // 不在宿主解析域名；调用方未提供现成流时按同一内核规则或出口名拨号。
+        let mut stream: Box<dyn IoStream> = if let Some(stream) = options.stream.take() {
+            stream
+        } else {
+            Box::new(
+                inner::dial_inner_tcp(self.tunnel, host, port, options.proxy, cancel)
+                    .await
+                    .map_err(|error| Error::Dial(error.kind()))?,
+            )
+        };
         let mut h2 = false;
         if secure {
             let tls = timeout_at(

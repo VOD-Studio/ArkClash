@@ -1,5 +1,6 @@
 import { nameMonogram } from '../../components/NameMonogram';
 import { nodeRegionCode } from '../../components/NodeRegion';
+import { formatProxySpeed } from './ProxyLogic';
 import { ProxyNodeView } from './ProxyView';
 
 export type ProxyDelayTone = 'good' | 'warn' | 'bad' | 'none';
@@ -41,6 +42,29 @@ export function proxyDelayText(delay: number): ResourceStr {
     return $r('app.string.proxy_test_failed');
   }
   return delay > 0 ? $r('app.string.proxy_delay_short', delay) : $r('app.string.delay_untested');
+}
+
+export function proxySpeedText(bps: number): ResourceStr {
+  if (bps === -1) {
+    return $r('app.string.proxy_test_timeout');
+  }
+  if (bps === -2) {
+    return $r('app.string.proxy_test_failed');
+  }
+  return bps > 0 ? formatProxySpeed(bps) : '';
+}
+
+export function proxySpeedInk(bps: number): ResourceColor {
+  if (bps < 0) {
+    return $r('app.color.status_error');
+  }
+  if (bps >= 5 * 1024 * 1024) {
+    return $r('app.color.success_foreground');
+  }
+  if (bps >= 1024 * 1024) {
+    return $r('app.color.warning');
+  }
+  return $r('sys.color.font_secondary');
 }
 
 export function proxyTypeLabel(type: string): ResourceStr {

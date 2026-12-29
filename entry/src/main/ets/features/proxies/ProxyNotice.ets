@@ -32,6 +32,9 @@ export function proxyNoticeLabel(notice: string): Resource {
     case 'inconsistent': return $r('app.string.proxy_selection_inconsistent');
     case 'selectionFailed': return $r('app.string.proxy_selection_failed');
     case 'filtered': return $r('app.string.proxy_locate_filtered');
+    case 'speedTested': return $r('app.string.proxy_toast_speed_tested');
+    case 'speedStopped': return $r('app.string.proxy_toast_speed_stopped');
+    case 'pickEmpty': return $r('app.string.proxy_toast_pick_empty');
     default: return $r('app.string.proxy_not_ready');
   }
 }

@@ -102,6 +102,20 @@ export function proxyDelayKey(snapshot: ProxySnapshot, leaf: ProxyLeaf): string 
   return JSON.stringify([snapshot.profile, snapshot.bootId, snapshot.configRevision, snapshot.revision, leaf.url, leaf.id]);
 }
 
+export function formatProxySpeed(bps: number): string {
+  if (bps <= 0) {
+    return '';
+  }
+  if (bps >= 1024 * 1024) {
+    const mbps = bps / (1024 * 1024);
+    return `${mbps >= 100 ? Math.round(mbps).toString() : mbps.toFixed(1)} MB/s`;
+  }
+  if (bps >= 1024) {
+    return `${Math.round(bps / 1024)} KB/s`;
+  }
+  return `${Math.round(bps)} B/s`;
+}
+
 export function proxyDelayDisplay(delay: number): ProxyDelayDisplay {
   if (delay > 0) {
     return { kind: delay < 600 ? 'success' : 'warning', delay: delay };

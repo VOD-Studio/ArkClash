@@ -3,7 +3,7 @@ import { uiResourceText } from '../../components/ResourceText';
 import { displayNodeText, EMPTY_NODE_PARTS, NodeNameParts, splitNodeTag } from '../../components/NodeRegion';
 import { NodeTagChip } from '../../components/NodeTagChip';
 import { ProxyDelay } from './ProxyDelay';
-import { proxyNodeProtocol, proxyNodeRestriction } from './ProxyLabels';
+import { proxyNodeProtocol, proxyNodeRestriction, proxySpeedInk, proxySpeedText } from './ProxyLabels';
 import { ProxyDensity } from './ProxyLogic';
 import { proxyCardHeight } from './ProxyMetrics';
 import { ProxyNodeMark } from './ProxyNodeMark';
@@ -75,6 +75,39 @@ export struct ProxyNodeCard {
     return this.node.selected || this.node.pinned;
   }
 
+  private highlighted(): boolean {
+    return this.env.multiSelect ? this.node.picked : this.chosen();
+  }
+
+  private canInteract(): boolean {
+    return this.env.multiSelect ? this.node.testable : this.node.selectable;
+  }
+
+  private showSpeed(): boolean {
+    return this.node.speedPhase !== 'idle' || this.node.speedBps !== 0;
+  }
+
+  private speedLabel(): ResourceStr {
+    if (this.node.speedPhase === 'queued') {
+      return $r('app.string.proxy_test_queued');
+    }
+    if (this.node.speedPhase === 'running') {
+      return this.node.speedBps > 0 ? proxySpeedText(this.node.speedBps) :
+        this.tight ? $r('app.string.proxy_test_running') : $r('app.string.proxy_speed_testing');
+    }
+    return proxySpeedText(this.node.speedBps);
+  }
+
+  private speedColor(): ResourceColor {
+    if (this.node.speedPhase === 'queued') {
+      return $r('sys.color.font_tertiary');
+    }
+    if (this.node.speedPhase === 'running') {
+      return this.appStyle.palette.brand;
+    }
+    return proxySpeedInk(this.node.speedBps);
+  }
+
   private marked(): boolean {
     return this.chosen() || this.node.pending;
   }
@@ -118,8 +151,8 @@ export struct ProxyNodeCard {
         .height('100%')
         .padding(0)
         // 选中底色 brandSoft 为半透明；波纹扩满 300ms 前暂不叠加宿主底色，到点同一帧切走波纹避免双层变深。
-        .backgroundColor(this.chosen() && !this.pendingSelect ? this.appStyle.palette.brandSoft : Color.Transparent)
-        .animation(this.env.motionEnabled && !this.chosen() ? { duration: 200, curve: Curve.EaseOut } : { duration: 0 })
+        .backgroundColor(this.highlighted() && !this.pendingSelect ? this.appStyle.palette.brandSoft : Color.Transparent)
+        .animation(this.env.motionEnabled && !this.highlighted() ? { duration: 200, curve: Curve.EaseOut } : { duration: 0 })
         .borderRadius(CARD_RADIUS)
         .clip(true)
         .stateEffect(false)
@@ -132,7 +165,7 @@ export struct ProxyNodeCard {
             return;
           }
           if (event.type === TouchType.Down) {
-            this.downWasChosen = this.chosen();
+            this.downWasChosen = this.highlighted();
             if (this.downWasChosen) {
               this.press.reset();
               return;
@@ -160,10 +193,10 @@ export struct ProxyNodeCard {
         })
         .accessibilityText(this.node.name)
         .accessibilityDescription(this.accessibleState())
-        .accessibilitySelected(this.chosen())
-        .enabled(this.node.selectable)
+        .accessibilitySelected(this.highlighted())
+        .enabled(this.canInteract())
         .onClick(() => {
-          if (this.env.active && this.node.selectable) {
+          if (this.env.active && this.canInteract()) {
             this.onChoose();
           }
         })
@@ -174,7 +207,7 @@ export struct ProxyNodeCard {
         }
         .width('100%')
         .height((this.cardType === 'compact' ? 19 : 38) * this.env.textScale)
-        .padding({ right: this.marked() && !this.tight ? 22 : 0 })
+        .padding({ right: (this.marked() || this.env.multiSelect) && !this.tight ? 22 : 0 })
         .alignItems(VerticalAlign.Top)
         .hitTestBehavior(HitTestMode.None)
         Row({ space: 6 }) {
@@ -212,11 +245,27 @@ export struct ProxyNodeCard {
             .clip(true)
             .hitTestBehavior(HitTestMode.None)
           }
-          Row() {
-            ProxyDelay({ node: this.node, env: this.env,
-              restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
+          if (this.showSpeed()) {
+            Text(this.speedLabel())
+              .fontFamily(this.appStyle.fontFamily)
+              .fontSize(11)
+              .lineHeight(15)
+              .fontWeight(600)
+              .fontFeature('"tnum" on')
+              .fontColor(this.speedColor())
+              .maxLines(1)
+              .minFontSize(9)
+              .maxFontSize(11)
+              .margin({ right: this.tight && (this.marked() || this.env.multiSelect) ? 20 : 0 })
+              .hitTestBehavior(HitTestMode.None)
           }
-          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          if (!this.tight || !this.showSpeed()) {
+            Row() {
+              ProxyDelay({ node: this.node, env: this.env,
+                restriction: proxyNodeRestriction(this.node), onTest: () => this.onTest() })
+            }
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          }
         }
         .height(16 * this.env.textScale)
         .width('100%')
@@ -232,7 +281,18 @@ export struct ProxyNodeCard {
       .justifyContent(FlexAlign.SpaceBetween)
       .alignItems(HorizontalAlign.Start)
       .hitTestBehavior(HitTestMode.None)
-      if (this.marked()) {
+      if (this.env.multiSelect) {
+        Column() {
+          SymbolGlyph(this.node.picked ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
+            .fontSize(this.tight ? 18 : 20)
+            .fontColor([this.node.picked ? this.appStyle.palette.brand : $r('sys.color.icon_tertiary')])
+            .width(this.tight ? 18 : 20)
+            .height(this.tight ? 18 : 20)
+            .opacity(this.node.testable ? 1 : 0.3)
+        }
+        .margin(this.tight ? 7 : 9)
+        .hitTestBehavior(HitTestMode.None)
+      } else if (this.marked()) {
         Column() {
           ProxyNodeMark({ node: this.node, env: this.env, markSize: this.tight ? 18 : 20 })
         }
@@ -249,14 +309,14 @@ export struct ProxyNodeCard {
     // 定位高亮只用阴影，不改 border 宽度以免卡片内容布局抖动或打断触点波纹。
     .animation(undefined)
     .border({
-      width: !this.env.wide && this.chosen() ? 1.5 : 0,
+      width: !this.env.wide && this.highlighted() ? 1.5 : 0,
       color: this.appStyle.palette.brandPulse
     })
     .shadow(this.node.located ? { radius: 14, color: this.appStyle.palette.brandPulse } : undefined)
     .animation({ duration: this.env.motionEnabled ? 220 : 0, curve: Curve.EaseOut })
     // 长按优先于卡片自身的点击，松手早于阈值时仍按点击处理。
     .priorityGesture(LongPressGesture({ duration: 450 }).onAction((): void => {
-      if (this.env.active) {
+      if (this.env.active && !this.env.multiSelect) {
         this.press.reset();
         this.onActions();
       }

@@ -5,6 +5,7 @@ mod graph;
 mod health;
 mod routes;
 mod selection;
+mod speedtest;
 mod tailscale;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,10 @@ use tokio::sync::Semaphore;
 pub use delay::DelayRequest;
 pub use graph::{ProxyDefinitionRequest, ProxyDefinitionResponse, ProxySnapshot};
 pub use selection::{SelectionRequest, SelectionResult, SelectionsResponse};
+pub use speedtest::{
+    DEFAULT_SPEEDTEST_DURATION_MS, DEFAULT_SPEEDTEST_MAX_BYTES, DEFAULT_SPEEDTEST_URL,
+    SpeedTestFrame, SpeedTestQuery, SpeedTestRequest, SpeedTestStream,
+};
 pub use tailscale::TailscaleLoginResponse;
 
 use crate::View;
@@ -30,6 +35,7 @@ pub struct Proxies {
     identities: Mutex<graph::Identities>,
     operations: Mutex<selection::Operations>,
     slots: Semaphore,
+    speedtest_slot: Arc<Semaphore>,
     health: health::Health,
 }
 
@@ -39,6 +45,7 @@ impl Default for Proxies {
             identities: Mutex::default(),
             operations: Mutex::default(),
             slots: Semaphore::new(8),
+            speedtest_slot: Arc::new(Semaphore::new(1)),
             health: health::Health::default(),
         }
     }

@@ -4,6 +4,7 @@ import { ProfileSummary } from '../../shared/profiles/Summary';
 import {
   ProxyDelayPhase, ProxyNodeSnapshot, ProxySnapshot, PROXY_TEST_URL, isProxyGroup, proxyMemberNode
 } from '../../client/Proxies';
+import { ProxySpeedPhase } from '../../client/SpeedTest';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import { nodeRegionCode } from '../../components/NodeRegion';
 import {
@@ -41,6 +42,10 @@ export interface ProxyLocateTarget {
   rowIndex: number;
 }
 
+export function proxyPickKey(group: string, nodeId: string): string {
+  return JSON.stringify([group, nodeId]);
+}
+
 /** 列表级运行态：静止节点只在测速或交互回调里读取 active，避免切页时批量重绘。 */
 @ObservedV2
 export class ProxyListEnv {
@@ -49,6 +54,7 @@ export class ProxyListEnv {
   @Trace motionEnabled: boolean = false;
   @Trace textScale: number = 1;
   @Trace dimDelay: boolean = false;
+  @Trace multiSelect: boolean = false;
 }
 
 
@@ -77,7 +83,11 @@ export class ProxyNodeView {
   @Trace testable: boolean = false;
   @Trace delay: number = 0;
   @Trace phase: ProxyDelayPhase = 'idle';
+  @Trace picked: boolean = false;
+  @Trace speedBps: number = 0;
+  @Trace speedPhase: ProxySpeedPhase = 'idle';
   delayKey: string = '';
+  speedId: string = '';
 
   constructor(key: string, id: string, name: string) {
     this.key = key;
@@ -224,6 +234,8 @@ export interface ProxyViewBuild {
   previous: ProxyGroupView[];
   picker: boolean;
   defaultTestUrl?: string;
+  pickedKeys?: Set<string>;
+  bindSpeed?: (card: ProxyNodeView) => void;
 }
 
 function proxyRegion(card: ProxyNodeView): string {
@@ -389,6 +401,14 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       card.delayKey = leaf.resolved ? proxyDelayKey(input.snapshot, leaf) : '';
       card.delay = input.latest.get(card.delayKey) ?? 0;
       card.phase = input.phases.get(card.delayKey) ?? 'idle';
+      card.picked = input.pickedKeys?.has(proxyPickKey(name, node.id)) ?? false;
+      card.speedId = !input.picker && leaf.resolved ? leaf.id : '';
+      if (card.speedId !== '') {
+        input.bindSpeed?.(card);
+      } else {
+        card.speedPhase = 'idle';
+        card.speedBps = 0;
+      }
       return card;
     });
     const present = new Set<string>(source.members);
@@ -415,3 +435,15 @@ export function applyProxyDelayViews(groups: ProxyGroupView[], latest: Map<strin
     }
   }
 }
+
+export function applyProxyPickedViews(groups: ProxyGroupView[], pickedKeys: Set<string>): void {
+  for (const group of groups) {
+    for (const card of group.nodes) {
+      const next = pickedKeys.has(proxyPickKey(group.name, card.id));
+      if (card.picked !== next) {
+        card.picked = next;
+      }
+    }
+  }
+}
+

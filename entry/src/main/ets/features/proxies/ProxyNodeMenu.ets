@@ -42,6 +42,7 @@ export struct ProxyNodeMenu {
   @Param @Require browser: ProxyBrowser;
   @Param visible: boolean = false;
   @Param profileId: string = '';
+  @Param allowSpeedTests: boolean = false;
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private link: Connection = connection;
   @Local private saveConflictShown: boolean = false;
@@ -84,7 +85,7 @@ export struct ProxyNodeMenu {
     }
   }
 
-  private selectAction(action: 'choose' | 'test' | 'save' | 'login'): void {
+  private selectAction(action: 'choose' | 'test' | 'speed' | 'multiselect' | 'save' | 'login'): void {
     const target = this.currentTarget();
     if (!this.menu.shown || target === undefined) {
       return;
@@ -97,6 +98,10 @@ export struct ProxyNodeMenu {
       this.browser.choose(target.group.name, target.node.id);
     } else if (action === 'test') {
       this.browser.test(target.group.name, target.node.id);
+    } else if (action === 'speed') {
+      this.browser.speedTest(target.group.name, target.node.id);
+    } else if (action === 'multiselect') {
+      this.browser.enterMultiSelect(target.group.name, target.node.id);
     }
   }
 
@@ -121,7 +126,10 @@ export struct ProxyNodeMenu {
       if (this.menu.target !== undefined) {
         ProxyNodeActions({
           node: this.menu.target.node, groupType: this.menu.target.group.type, active: this.visible,
+          allowSpeedTests: this.allowSpeedTests && !this.browser.speedTesting,
           onTest: (): void => this.selectAction('test'),
+          onSpeedTest: (): void => this.selectAction('speed'),
+          onMultiSelect: (): void => this.selectAction('multiselect'),
           onChoose: (): void => this.selectAction('choose'),
           onLogin: (): void => this.selectAction('login'),
           onSave: (): void => this.selectAction('save')
