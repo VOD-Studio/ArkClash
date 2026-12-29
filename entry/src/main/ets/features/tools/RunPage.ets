@@ -169,7 +169,14 @@ export struct RunPage {
       return;
     }
     try {
-      await this.keep.setNoticeChannel(this.context(), next);
+      const failure = await this.keep.setNoticeChannel(this.context(), next);
+      if (failure === 'unsupported') {
+        this.toast($r('app.string.run_keep_computing_unsupported'));
+      } else if (failure === 'failed') {
+        this.toast($r('app.string.run_keep_computing_failed_no_code'));
+      } else if (failure !== undefined) {
+        this.toast($r('app.string.run_keep_computing_failed', failure.toString()));
+      }
     } catch (_error) {
       this.toast($r('app.string.network_save_failed'));
     }
@@ -772,7 +779,7 @@ export struct RunPage {
   KeepExpandedBody() {
     this.Rule()
     this.KeepModePicker()
-    if (this.keep.mode === 'notice' && this.keep.taskKeepingSupported) {
+    if (this.keep.mode === 'notice' && (this.keep.taskKeepingSupported || this.keep.taskKeepingProbeFailed)) {
       this.KeepNoticeTypePicker()
     }
     this.KeepPreview()

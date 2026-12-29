@@ -22,10 +22,10 @@ HarmonyOS 7（API 26）对常见免 ACL 长时任务全面加强了业务一致�
    - `entry/hvigorfile.ts` 在 `VARIANT=tablet-pc` 打包期一并剔除 `USE_FRAUD_APP_PICKER` 与 `KEEP_BACKGROUND_RUNNING_SYSTEM`（`2in1` 本身免 ACL 支持 `MODE_TASK_KEEPING`）；`scripts/ci/check-hap.py` 按 `--variant` 同步校验两项受限权限。
 2. **默认开启后台保活，使用 API 21 `ContinuousTaskRequest` 重载启动计算任务并支持用户切换通知子方式**：
    - `BackgroundKeep` 将 `backgroundKeep` 偏好默认值调整为 `true`（默认开启，显式关闭过的设备仍保留 `false`），默认模式为 `notice`，支持 `MODE_TASK_KEEPING` 时默认通知子方式为 `taskKeeping`（计算任务），首次安装连上即自动生效且不额外索要通知权限。
-   - `BackgroundKeep.startNotice()` 启动 `taskKeeping` 改为构造 `ContinuousTaskRequest`（`MODE_TASK_KEEPING` + `SUBMODE_NORMAL_NOTIFICATION` + `wantAgent`）调用 `startBackgroundRunning(context, request)`；若运行期被系统拒绝，立即将 `taskKeepingSupported` 置为 `false` 并回退 `dataTransfer`。
+   - `BackgroundKeep.startNotice()` 通过 `ContinuousTaskRequest`（`MODE_TASK_KEEPING` + `SUBMODE_NORMAL_NOTIFICATION` + `wantAgent`）申请计算任务。系统拒绝启动不等于设备不支持：当前通道回退到下载，保留计算任务偏好，允许手动重试，冷启动后按偏好重新申请。已被新选择取代的请求不触发回退或错误提示。
    - `BackgroundKeep` 新增 `taskKeepingSupported`、`noticeChannel` 与设备本地偏好键 `backgroundKeepNoticeChannel`（不进跨设备备份）：可通过 `setNoticeChannel()` 在 `taskKeeping` 与 `dataTransfer` 间无缝切换（先停旧长时任务与实况窗定时器，再按新通道重建）；不支持计算任务的设备始终保持 `dataTransfer`。
 3. **「运行」页在「通知」保活下提供「通知类型」切换**：
-   - 在 `RunPage` 的「后台保活」展开区内，当保活方式为「通知」且 `taskKeepingSupported` 为 `true` 时，在「保活方式」下方提供「通知类型」二段胶囊选择（`计算任务 | 下载`），下方等高预览卡随选项切换展示「计算任务」或「下载实况窗」卡片。
+   - 在 `RunPage` 的「后台保活」展开区内，通知模式下仅在探测明确返回不支持时隐藏「通知类型」（`计算任务 | 下载`）。探测异常时保留入口，手动选择计算任务会重新探测。预览卡展示当前生效的通道。
 
 ## 后果
 

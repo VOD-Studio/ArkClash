@@ -5757,6 +5757,18 @@
       "value": "Download"
     },
     {
+      "name": "run_keep_computing_unsupported",
+      "value": "This device does not support computing tasks."
+    },
+    {
+      "name": "run_keep_computing_failed_no_code",
+      "value": "Could not enable computing. Try again later."
+    },
+    {
+      "name": "run_keep_computing_failed",
+      "value": "Could not enable computing (error %s). Try again later."
+    },
+    {
       "name": "run_keep_preview_audio_sub",
       "value": "Silent mix · Media session"
     },

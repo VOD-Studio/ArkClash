@@ -40,6 +40,7 @@ const PRESSURE_LEVELS: AbilityConstant.MemoryLevel[] = [
 // failed：待授权、能力不支持、系统定位未开或申请被拒。
 export type BackgroundKeepState = 'off' | 'idle' | 'active' | 'suspended' | 'stopped' | 'removed' | 'failed';
 export type BackgroundKeepChannel = 'taskKeeping' | 'dataTransfer';
+export type TaskKeepingFailure = 'unsupported' | 'failed' | number;
 export type BackgroundKeepMode = 'notice' | 'audio' | 'location' | 'pip';
 export type KeepPipEvent = 'started' | 'restored' | 'closed' | 'error';
 
@@ -75,6 +76,7 @@ export class BackgroundKeep {
   @Trace mode: BackgroundKeepMode = 'notice';
   @Trace state: BackgroundKeepState = 'off';
   @Trace taskKeepingSupported: boolean = false;
+  @Trace taskKeepingProbeFailed: boolean = false;
   @Trace noticeChannel: BackgroundKeepChannel = 'dataTransfer';
   @Trace channel: BackgroundKeepChannel = 'dataTransfer';
   @Trace notificationAllowed: boolean = false;
@@ -111,6 +113,7 @@ export class BackgroundKeep {
   private pipTimer: number = -1;
   private work: Promise<void> = Promise.resolve();
   private configSeq: number = 0;
+  private computingError?: TaskKeepingFailure;
   private listening: boolean = false;
   private pressureUntil: number = 0;
   private readonly audioDriver: AudioKeepDriver = new AudioKeepDriver();
@@ -302,23 +305,32 @@ export class BackgroundKeep {
     this.reconcile();
   }
 
-  /** 切换通知保活子方式（计算任务 / 下载实况窗）：仅刷新权限状态，已连接且处于通知模式时无缝切换底层任务。 */
-  async setNoticeChannel(context: common.UIAbilityContext, next: BackgroundKeepChannel): Promise<void> {
-    const resolved = this.resolveNoticeChannel(next);
-    if (resolved === this.noticeChannel && resolved === this.channel) {
-      return;
+  /** 成功或被新选择取代时不提示；失败时优先返回系统错误码。 */
+  async setNoticeChannel(context: common.UIAbilityContext,
+    next: BackgroundKeepChannel): Promise<TaskKeepingFailure | undefined> {
+    if (next === this.noticeChannel && next === this.channel) {
+      return undefined;
+    }
+    if (next === 'taskKeeping') {
+      this.computingError = undefined;
+      if (!this.taskKeepingSupported) {
+        this.taskKeepingSupported = this.detectTaskKeepingSupport();
+        if (!this.taskKeepingSupported) {
+          return this.computingError ?? 'unsupported';
+        }
+      }
     }
     const previousNotice = this.noticeChannel;
     const previousChannel = this.channel;
     const seq = ++this.configSeq;
     this.context = context;
-    this.noticeChannel = resolved;
-    this.channel = resolved;
+    this.noticeChannel = next;
+    this.channel = next;
     this.removedByUser = false;
     this.suspendReason = 0;
     this.clearTransientIssue();
     try {
-      this.prefs?.putSync(PREF_KEEP_NOTICE_CHANNEL, resolved);
+      this.prefs?.putSync(PREF_KEEP_NOTICE_CHANNEL, next);
       await this.prefs?.flush();
     } catch (error) {
       if (seq === this.configSeq) {
@@ -330,15 +342,20 @@ export class BackgroundKeep {
       throw error instanceof Error ? error : new Error(String(error));
     }
     if (seq !== this.configSeq) {
-      return;
+      return undefined;
     }
-    if (this.mode === 'notice' && resolved === 'dataTransfer') {
+    if (this.mode === 'notice' && next === 'dataTransfer') {
       await this.refreshNotificationStatus();
     }
     if (seq !== this.configSeq) {
-      return;
+      return undefined;
     }
     this.reconcile();
+    if (this.mode === 'notice' && next === 'taskKeeping') {
+      await this.work;
+      return seq === this.configSeq ? this.computingError : undefined;
+    }
+    return undefined;
   }
 
   async setSpeedEnabled(enabled: boolean): Promise<void> {
@@ -543,11 +560,13 @@ export class BackgroundKeep {
       request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
       request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_NORMAL_NOTIFICATION];
       const supported = request.isModeSupported();
+      this.taskKeepingProbeFailed = false;
       hilog.info(DOMAIN, TAG, 'taskKeeping mode supported %{public}s', supported ? 'true' : 'false');
       return supported;
     } catch (error) {
-      // 未具备计算任务 ACL 且非 2in1 设备时回退到 dataTransfer。
-      hilog.warn(DOMAIN, TAG, 'taskKeeping probe failed %{public}d', (error as BusinessError).code ?? -1);
+      this.computingError = (error as BusinessError)?.code ?? 'failed';
+      this.taskKeepingProbeFailed = true;
+      hilog.warn(DOMAIN, TAG, 'taskKeeping probe failed %{public}s', this.computingError.toString());
       return false;
     }
   }
@@ -653,7 +672,11 @@ export class BackgroundKeep {
   }
 
   private async startNotice(context: common.UIAbilityContext): Promise<void> {
+    const seq = this.configSeq;
     const agent = await this.ensureMainAgent(context);
+    if (seq !== this.configSeq || !this.desired()) {
+      return;
+    }
     if (this.channel === 'taskKeeping') {
       try {
         // API 21+ 手机/平板通过 KEEP_BACKGROUND_RUNNING_SYSTEM 申请计算任务需走 ContinuousTaskRequest 重载。
@@ -665,15 +688,24 @@ export class BackgroundKeep {
         this.task = task;
         this.activeChannel = 'taskKeeping';
         this.activeMode = 'notice';
+        this.computingError = undefined;
         this.state = 'active';
         hilog.info(DOMAIN, TAG, 'continuous task started (taskKeeping)');
         return;
       } catch (error) {
-        hilog.warn(DOMAIN, TAG, 'taskKeeping refused %{public}d, checking fallback', (error as BusinessError).code ?? -1);
-        this.taskKeepingSupported = false;
-        this.noticeChannel = 'dataTransfer';
+        // 用户可能已切到下载又切回计算任务，不能只比较当前通道。
+        if (seq !== this.configSeq || !this.desired()) {
+          return;
+        }
+        this.computingError = (error as BusinessError)?.code ?? 'failed';
+        hilog.warn(DOMAIN, TAG, 'taskKeeping refused %{public}s, checking fallback', this.computingError.toString());
+        // 只回退本次运行的通道，保留用户偏好，冷启动时重新尝试计算任务。
         this.channel = 'dataTransfer';
-        if (!await this.refreshNotificationStatus()) {
+        const allowed = await this.refreshNotificationStatus();
+        if (seq !== this.configSeq || !this.desired()) {
+          return;
+        }
+        if (!allowed) {
           this.state = 'failed';
           return;
         }

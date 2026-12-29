@@ -5737,6 +5737,18 @@
       "value": "下载"
     },
     {
+      "name": "run_keep_computing_unsupported",
+      "value": "此设备不支持计算任务"
+    },
+    {
+      "name": "run_keep_computing_failed_no_code",
+      "value": "无法启用计算任务，请稍后重试"
+    },
+    {
+      "name": "run_keep_computing_failed",
+      "value": "无法启用计算任务（错误码 %s），请稍后重试"
+    },
+    {
       "name": "run_keep_preview_audio_sub",
       "value": "静音混音 · 播控中心"
     },
