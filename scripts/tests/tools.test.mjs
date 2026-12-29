@@ -1508,6 +1508,111 @@ test('满载日志一批只裁去末尾和添加首行，重置中变化的同�
   } finally { h.cleanup(); }
 });
 
+test('抓包空状态优先处理筛选、连接和录制，不能把控制器错误误判为尚未启用', async () => {
+  const h = createToolsHarness();
+  try {
+    const { captureReason, capturePrompt } = h.load('features/mitm/MitmCaptureAdvice.ets');
+    const initial = { hasRows: false, connected: true, enabled: true, recording: true,
+      loading: false, failed: false, pinning: false };
+    const action = facts => capturePrompt(captureReason({ ...initial, ...facts })).action.name;
+    assert.equal(action({ hasRows: true, connected: false, recording: false }), 'app.string.records_clear_filters');
+    assert.equal(action({ connected: false, enabled: false }), 'app.string.mitm_capture_go_connect');
+    assert.equal(action({ failed: true, enabled: false }), 'app.string.action_retry');
+    assert.equal(action({ enabled: false, recording: false }), 'app.string.mitm_capture_enable');
+    assert.equal(action({ recording: false }), 'app.string.mitm_resume_capture');
+    assert.equal(action({}), 'app.string.action_retry');
+    assert.equal(capturePrompt(captureReason({ ...initial, loading: true })).action, '');
+  } finally { await h.cleanup(); }
+});
+
+test('仅有排除项、未包含明文、来自模块的域名和证书拒绝分别给出可操作的下一步', async () => {
+  const h = createToolsHarness();
+  try {
+    const { captureReason, capturePrompt } = h.load('features/mitm/MitmCaptureAdvice.ets');
+    const facts = { connected: true, enabled: true, recording: true, pinning: false };
+    const scope = { tlsEnabled: true, tlsPorts: ['443'], tlsTargets: false, httpTargets: false,
+      includePlaintext: true, filterActive: false, filterEmpty: false };
+    const action = (changes, pinning = false) =>
+      capturePrompt(captureReason({ ...facts, scope: { ...scope, ...changes }, pinning })).action.name;
+    assert.equal(action({}, true), 'app.string.mitm_capture_add_domain');
+    assert.equal(action({ httpTargets: true, includePlaintext: false }), 'app.string.mitm_capture_add_domain');
+    assert.equal(action({ httpTargets: true }, true), 'app.string.mitm_scope_view');
+    assert.equal(action({ tlsTargets: true }), 'app.string.mitm_scope_view');
+    assert.equal(action({ tlsTargets: true }, true), 'app.string.mitm_capture_details');
+    assert.equal(action({ filterActive: true, filterEmpty: true, tlsTargets: true }), 'app.string.mitm_cfg_capture_title');
+    assert.equal(captureReason({ ...facts, scope: { ...scope, tlsEnabled: false } }), 'noEngine');
+    assert.equal(captureReason({ ...facts, scope: { ...scope, tlsPorts: [] } }), 'noEngine');
+  } finally { await h.cleanup(); }
+});
+
+test('首次引导跳过已有范围，稍后设置可恢复，真实 TLS 请求完成后不再出现', async () => {
+  const h = createToolsHarness();
+  try {
+    const { MitmFirstCapture, FirstHttpsWatch } = h.load('client/MitmFirstCapture.ets');
+    const guide = new MitmFirstCapture();
+    await guide.load(h.context);
+    const empty = { tlsEnabled: true, tlsTargets: false, httpTargets: false };
+    guide.offer({ ...empty, tlsTargets: true });
+    guide.offer({ ...empty, httpTargets: true });
+    guide.offer({ ...empty, tlsEnabled: false });
+    assert.equal(guide.phase, 'new');
+    guide.offer(empty);
+    assert.equal(guide.phase, 'active');
+    guide.setPhase('later');
+    await h.flush();
+    const restored = new MitmFirstCapture();
+    await restored.load(h.context);
+    restored.offer(empty);
+    assert.equal(restored.phase, 'later');
+    restored.setPhase('active');
+    const watch = h.track(new FirstHttpsWatch());
+    h.controls.httpHandler = () => ({ responseCode: 200, result: '{"entries":[]}' });
+    watch.start(h.context.filesDir, true, 0, () => restored.setPhase('done'));
+    await h.flush();
+    const socket = h.sockets[0];
+    socket.open();
+    await h.flush();
+    const entry = { connection_id: 21, is_tls: true, replayed_from: null };
+    socket.emit({ type: 'started', entry: { ...entry, is_tls: false } });
+    socket.emit({ type: 'completed', entry: { ...entry, replayed_from: 7 } });
+    socket.emit({ type: 'completed', entry: { ...entry, connection_id: 0 } });
+    assert.equal(restored.phase, 'active');
+    socket.emit({ type: 'started', entry });
+    assert.equal(restored.phase, 'done');
+    assert.equal(socket.closed, true);
+    await h.flush();
+    const next = new MitmFirstCapture();
+    await next.load(h.context);
+    next.offer(empty);
+    assert.equal(next.phase, 'done');
+  } finally { await h.cleanup(); }
+});
+
+test('总览返回时用已有 HTTPS 摘要补齐进度，离页前发出的旧请求不得收起当前引导', async () => {
+  const h = createToolsHarness();
+  try {
+    const { FirstHttpsWatch } = h.load('client/MitmFirstCapture.ets');
+    const watch = h.track(new FirstHttpsWatch());
+    const gate = deferredTools();
+    h.controls.actionGate = gate.promise;
+    const captured = { connection_id: 12, is_tls: true, replayed_from: null };
+    h.controls.httpHandler = () => ({ responseCode: 200, result: JSON.stringify({ entries: [captured] }) });
+    let finished = 0;
+    watch.start(h.context.filesDir, true, 1, () => finished++);
+    await h.flush();
+    h.sockets[0].open();
+    await h.flush();
+    watch.stop();
+    gate.resolve();
+    await h.flush();
+    assert.equal(finished, 0);
+    watch.start(h.context.filesDir, false, 1, () => finished++);
+    await h.flush();
+    assert.equal(finished, 1);
+    assert.equal(h.sockets.length, 1);
+  } finally { await h.cleanup(); }
+});
+
 test('模块策略只推荐唯一的大小写匹配组，点选后才提交该行', () => {
   const h = createToolsHarness();
   try {

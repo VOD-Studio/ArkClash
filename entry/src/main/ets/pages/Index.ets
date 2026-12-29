@@ -1121,7 +1121,16 @@ struct Index {
     } else if (name === ToolRoute.MitmCaptures) {
       MitmCapturesPage({
         foreground: this.routeForeground(paths),
-        reduceMotion: this.shell.reduceMotion
+        reduceMotion: this.shell.reduceMotion,
+        onGoConnect: (): void => {
+          if (paths === this.stack) { paths.clear(); }
+          this.tabs.changeIndex(Tab.Home);
+        },
+        onOverview: (): void => {
+          const names = paths.getAllPathName();
+          if (names.length > 1 && names[names.length - 2] === ToolRoute.Mitm) { paths.pop(); }
+          else { paths.replacePath({ name: ToolRoute.Mitm }); }
+        }
       })
     } else if (name === ToolRoute.MitmModules) {
       MitmModulesPage({

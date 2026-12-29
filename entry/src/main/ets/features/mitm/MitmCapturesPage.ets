@@ -2,15 +2,19 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { Connection, connection } from '../../client/Connection';
 import {
-  emptyMitmCaptureState, fetchMitmCaptureState, MitmCaptureStateSnapshot, mitmSummary
+  emptyMitmCaptureState, emptyMitmRuntimeStatus, fetchMitmCaptureState, fetchMitmStatus, MitmCaptureStateSnapshot,
+  MitmRuntimeStatus, mitmSummary
 } from '../../client/Mitm';
 import {
   clearMitmCaptures, deleteMitmCapture, exportMitmHar, fetchMitmCaptures, MitmCaptureDetail,
   MitmCaptureRowItem, MitmCaptureStreamController, patchMitmCaptureRecording
 } from '../../client/MitmCaptures';
 import {
-  DiagnosticExportSheet, ObjectActionSheet, SheetActionItem, SheetObjectHeader
+  DiagnosticExportSheet, ObjectActionSheet, SheetActionItem, SheetObjectHeader, showConfirmSheet
 } from '../../components/ActionSheet';
+import { isCapturedHttps, mitmFirstCapture } from '../../client/MitmFirstCapture';
+import { fetchMitmScope, MitmScope } from '../../client/MitmScope';
+import { cloneMitmSettings, MitmSettings, readMitmSettings, saveMitmSettings } from '../../client/MitmSettings';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { CapsuleSeg, CapsuleSegOption } from '../../components/CapsuleSeg';
 import { DestinationTitle } from '../../components/DestinationTitle';
@@ -25,12 +29,17 @@ import { AMBIENT_FRAME_RATE } from '../../components/Motion';
 import {
   RECORD_LIST_ANIMATION, recordListTransition, RecordListViewport
 } from '../../components/RecordListBase';
+import { PageLoad } from '../../components/PageLoad';
 import { ScrollControls } from '../../components/ScrollControls';
 import { ScrollDestination } from '../../components/ScrollDestination';
 import { SheetIconButton } from '../../components/SheetParts';
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
 import { TieredMenu, TieredRow } from '../../components/TieredMenu';
 import { adaptiveSheet } from '../../components/WindowInsets';
+import { MitmPinningSheet } from './MitmCaSheet';
+import { CapturePrompt, capturePrompt, CaptureReason, captureReason } from './MitmCaptureAdvice';
+import { MitmEditKind, MitmEditor, MitmEditorHost } from './MitmEditor';
+import { MitmScopeSheet } from './MitmScopeSheet';
 import { MitmCaptureDetailSheet } from './MitmCaptureDetailSheet';
 import { MitmCaptureRow } from './MitmCaptureRow';
 import { mitmErrorText } from './MitmLabels';
@@ -48,10 +57,22 @@ const CAPTURE_SEGMENTS: CapsuleSegOption[] = [
 export struct MitmCapturesPage {
   @Param foreground: boolean = true;
   @Param reduceMotion: boolean = true;
+  @Event onGoConnect: () => void = (): void => {};
+  @Event onOverview: () => void = (): void => {};
 
   @Local private appStyle: AppearanceState = appAppearance;
   @Local private conn: Connection = connection;
   @Local private capState: MitmCaptureStateSnapshot = emptyMitmCaptureState();
+  @Local private pageLoad: PageLoad = new PageLoad();
+  @Local private failed: boolean = false;
+  @Local private scope?: MitmScope;
+  @Local private status: MitmRuntimeStatus = emptyMitmRuntimeStatus();
+  @Local private editor: MitmEditor = new MitmEditor();
+  @Local private scopeSettings?: MitmSettings;
+  @Local private scopeShown: boolean = false;
+  @Local private pinningShown: boolean = false;
+  private afterScope?: MitmEditKind | 'overview';
+  private actionBusy: boolean = false;
   @Local private searchShown: boolean = false;
   @Local private query: string = '';
   @Local private segmentIndex: number = 0;
@@ -75,7 +96,7 @@ export struct MitmCapturesPage {
   @Local private harSheetShown: boolean = false;
 
   private shown: boolean = false;
-  private active: boolean = false;
+  @Local private active: boolean = false;
   private generation: number = 0;
   private pulseGen: number = 0;
   private pendingHarIds: number[] | undefined = undefined;
@@ -93,15 +114,21 @@ export struct MitmCapturesPage {
       (allRows: MitmCaptureRowItem[], isDelta: boolean, batch: number): void => {
         this.applyRows(allRows, isDelta, batch);
         if (isDelta && this.active) {
+          if (mitmFirstCapture.phase !== 'done' && isCapturedHttps(allRows[0].summary)) {
+            mitmFirstCapture.setPhase('done');
+          }
           this.refreshCaptureStateOnly();
         }
       },
-      (): void => {},
-      (): void => {
-        if (this.active) {
-          this.loadSnapshot();
+      (state: string): void => {
+        if (!this.active) { return; }
+        if (state === 'open') { this.loadEntries(); }
+        if (state === 'failed') {
+          this.failed = true;
+          this.pageLoad.end(false, false);
         }
-      }
+      },
+      (): void => { if (this.active) { this.loadEntries(); } }
     );
   }
 
@@ -127,23 +154,31 @@ export struct MitmCapturesPage {
     const online = this.conn.coreReady && this.conn.hostState === 'running';
     this.active = visible;
     this.viewport.activate(visible);
+    ++this.generation;
+    this.stream?.stop();
     if (!visible || !online) {
-      this.stream?.stop();
+      this.pageLoad.dispose();
       this.stopPulse();
       if (!online) {
         this.capState = emptyMitmCaptureState();
+        this.scope = undefined;
+        this.status = emptyMitmRuntimeStatus();
         this.stream?.clear();
       }
       return;
     }
     this.loadSnapshot();
-    this.stream?.start(this.context().filesDir);
-    this.syncRecordPulse();
   }
 
-  @Monitor('capState.recording', 'capState.enabled', 'reduceMotion')
+  @Computed
+  get pulseEnabled(): boolean {
+    return this.active && this.capState.enabled && this.capState.recording && !this.reduceMotion &&
+      (this.totalCount > 0 || this.reason === 'waiting');
+  }
+
+  @Monitor('pulseEnabled')
   syncRecordPulse(): void {
-    if (this.active && this.capState.enabled && this.capState.recording && !this.reduceMotion) {
+    if (this.pulseEnabled) {
       const gen = ++this.pulseGen;
       this.getUIContext().animateTo({
         duration: 850,
@@ -171,33 +206,71 @@ export struct MitmCapturesPage {
   }
 
   private async refreshCaptureStateOnly(): Promise<void> {
+    const gen = this.generation;
     try {
       const filesDir = this.context().filesDir;
       const st = await fetchMitmCaptureState(filesDir);
-      if (this.active) {
+      if (gen === this.generation && this.active) {
         this.capState = st;
       }
     } catch (_error) {}
   }
 
   private async loadSnapshot(): Promise<void> {
-    const gen = ++this.generation;
+    const gen = this.generation;
     const filesDir = this.context().filesDir;
+    this.failed = false;
+    if (this.totalCount === 0) { this.pageLoad.begin(); }
     try {
       const st = await fetchMitmCaptureState(filesDir);
-      const entries = st.enabled ? await fetchMitmCaptures(filesDir, 300) : [];
-      if (gen !== this.generation || !this.active) {
+      if (st.enabled && gen === this.generation) { await mitmFirstCapture.load(this.context()); }
+      if (gen !== this.generation || !this.active) { return; }
+      this.capState = st;
+      if (!st.enabled) {
+        this.stream?.clear();
+        this.pageLoad.end(false, false);
         return;
       }
-      this.capState = st;
-      this.stream?.loadSnapshot(entries);
-      this.syncRecordPulse();
-      mitmSummary.refresh(filesDir, true).catch((): void => {});
+      // 先建立订阅，等打开后再取快照，首次请求不会落在两者的间隙中。
+      this.stream?.start(filesDir);
     } catch (_error) {
       if (gen === this.generation) {
-        this.capState = emptyMitmCaptureState();
+        this.failed = true;
+        this.pageLoad.end(false, false);
       }
     }
+  }
+
+  private async loadEntries(): Promise<void> {
+    const gen = this.generation;
+    const filesDir = this.context().filesDir;
+    try {
+      const batch = this.stream?.currentBatch;
+      const entries = await fetchMitmCaptures(filesDir, 300);
+      if (gen !== this.generation || !this.active) { return; }
+      if (mitmFirstCapture.phase !== 'done' && entries.some(isCapturedHttps)) {
+        mitmFirstCapture.setPhase('done');
+      }
+      if (batch === this.stream?.currentBatch || entries.length > 0) { this.stream?.loadSnapshot(entries); }
+      if (this.totalCount === 0) { await this.loadScope(gen); }
+      if (gen !== this.generation || !this.active) { return; }
+      this.failed = false;
+      mitmSummary.refresh(filesDir, true).catch((): void => {});
+    } catch (_error) {
+      if (gen === this.generation) { this.failed = true; }
+    } finally {
+      if (gen === this.generation) { this.pageLoad.end(this.totalCount > 0, !this.reduceMotion); }
+    }
+  }
+
+  private async loadScope(gen: number): Promise<void> {
+    const filesDir = this.context().filesDir;
+    const scope = await fetchMitmScope(filesDir);
+    if (gen !== this.generation || !this.active) { return; }
+    const status = scope.tlsTargets ? await fetchMitmStatus(filesDir) : emptyMitmRuntimeStatus();
+    if (gen !== this.generation || !this.active) { return; }
+    this.scope = scope;
+    this.status = status;
   }
 
   private matchesFilters(item: MitmCaptureRowItem): boolean {
@@ -318,7 +391,7 @@ export struct MitmCapturesPage {
       this.stream?.clear();
       this.pendingCount = 0;
       this.following = true;
-      await this.refreshCaptureStateOnly();
+      this.syncLifecycle();
       this.toast($r('app.string.records_cleared'));
       mitmSummary.refresh(this.context().filesDir, true).catch((): void => {});
     } catch (error) {
@@ -333,7 +406,8 @@ export struct MitmCapturesPage {
         this.detailShown = false;
       }
       this.stream?.removeById(id);
-      await this.refreshCaptureStateOnly();
+      if (this.totalCount === 0) { this.syncLifecycle(); }
+      else { await this.refreshCaptureStateOnly(); }
     } catch (error) {
       this.toast(mitmErrorText((error as Error).message));
     }
@@ -446,23 +520,92 @@ export struct MitmCapturesPage {
     return false;
   }
 
+  @Computed
+  get reason(): CaptureReason {
+    return captureReason({
+      hasRows: this.totalCount > 0, connected: this.conn.connected, loading: this.pageLoad.holding,
+      failed: this.failed, enabled: this.capState.enabled, recording: this.capState.recording,
+      scope: this.scope, pinning: this.status.pinning_events.length > 0 || this.status.pinning_bypasses.length > 0
+    });
+  }
+
+  @Computed
+  get prompt(): CapturePrompt {
+    return capturePrompt(this.reason);
+  }
+
   private emptyKind(): EmptyKind {
-    if (!this.conn.coreReady || !this.capState.enabled) {
-      return 'empty';
+    if (this.reason === 'filtered') { return 'noMatch'; }
+    if (this.reason === 'failed') { return 'failed'; }
+    return this.reason === 'loading' ? this.pageLoad.kind : 'empty';
+  }
+
+  private async enableCapture(settings: MitmSettings, gen: number): Promise<void> {
+    if (!this.active || gen !== this.generation || this.actionBusy) { return; }
+    this.actionBusy = true;
+    try {
+      const next = cloneMitmSettings(settings);
+      next.enabled = true;
+      next.capture.enabled = true;
+      await saveMitmSettings(this.context(), settings.revision, next);
+      this.settingsSaved();
+    } catch (error) {
+      this.toast(mitmErrorText((error as Error).message));
+    } finally {
+      this.actionBusy = false;
     }
-    return this.totalCount > 0 ? 'noMatch' : 'empty';
   }
 
-  private emptyTitle(): ResourceStr {
-    if (!this.conn.coreReady) { return $r('app.string.diagnostics_disconnected'); }
-    if (!this.capState.enabled) { return $r('app.string.mitm_capture_disabled_title'); }
-    return this.totalCount > 0 ? $r('app.string.diagnostics_no_matches') : $r('app.string.mitm_capture_empty_title');
+  private settingsSaved(): void {
+    if (!this.active) { return; }
+    this.toast($r('app.string.mitm_settings_saved'));
+    this.syncLifecycle();
   }
 
-  private emptyHint(): ResourceStr {
-    if (!this.conn.coreReady) { return $r('app.string.diagnostics_connect_hint'); }
-    if (!this.capState.enabled) { return $r('app.string.mitm_capture_disabled_hint'); }
-    return this.totalCount > 0 ? $r('app.string.diagnostics_adjust_filters') : $r('app.string.mitm_capture_empty_hint');
+  private async actOnEmpty(): Promise<void> {
+    if (!this.active || this.actionBusy) { return; }
+    const reason = this.reason;
+    if (reason === 'filtered') {
+      this.query = '';
+      this.searchShown = false;
+      this.segmentIndex = 0;
+      this.methodFilter = '';
+      this.onlyModified = false;
+      this.refilter(true);
+      return;
+    }
+    if (reason === 'disconnected') { this.onGoConnect(); return; }
+    if (reason === 'failed') { this.syncLifecycle(); return; }
+    if (reason === 'paused') { this.toggleRecording(); return; }
+    if (reason === 'pinning') { this.pinningShown = true; return; }
+    if (reason === 'loading') { return; }
+    const gen = this.generation;
+    this.actionBusy = true;
+    try {
+      const settings = await readMitmSettings(this.context().filesDir);
+      if (gen !== this.generation || !this.active || this.reason !== reason || this.totalCount > 0) { return; }
+      if (reason === 'disabled') {
+        showConfirmSheet(this.getUIContext(), {
+          title: $r('app.string.mitm_capture_enable'),
+          message: settings.enabled ? $r('app.string.mitm_capture_enable_hint') :
+            $r('app.string.mitm_capture_enable_managed_hint'),
+          actions: [{
+            label: settings.enabled ? $r('app.string.mitm_capture_enable') : $r('app.string.mitm_capture_enable_managed'),
+            role: 'primary', action: (): void => { this.enableCapture(settings, gen); }
+          }],
+          cancelLabel: $r('app.string.action_cancel')
+        });
+      } else if (reason === 'domains' || reason === 'filterEmpty') {
+        this.editor.open(reason === 'domains' ? 'domains' : 'capture', settings);
+      } else {
+        this.scopeSettings = settings;
+        this.scopeShown = true;
+      }
+    } catch (_error) {
+      this.toast($r('app.string.mitm_settings_unavailable'));
+    } finally {
+      this.actionBusy = false;
+    }
   }
 
   private actionHeader(row: MitmCaptureRowItem): SheetObjectHeader {
@@ -670,6 +813,26 @@ export struct MitmCapturesPage {
   }
 
   @Builder
+  ScopeSheetBuilder() {
+    if (this.scope !== undefined && this.scopeSettings !== undefined) {
+      MitmScopeSheet({
+        scope: this.scope, settings: this.scopeSettings,
+        onEdit: (kind: MitmEditKind): void => { this.afterScope = kind; this.scopeShown = false; },
+        onOverview: (): void => { this.afterScope = 'overview'; this.scopeShown = false; },
+        onClose: (): void => { this.scopeShown = false; }
+      })
+    }
+  }
+
+  @Builder
+  PinningSheetBuilder() {
+    MitmPinningSheet({
+      bypasses: this.status.pinning_bypasses, events: this.status.pinning_events,
+      reduceMotion: this.reduceMotion, onClose: (): void => { this.pinningShown = false; }
+    })
+  }
+
+  @Builder
   HarExportSheetBuilder() {
     DiagnosticExportSheet({
       titleText: $r('app.string.mitm_export_har_title'),
@@ -744,18 +907,12 @@ export struct MitmCapturesPage {
             Scroll() {
               EmptyState({
                 kind: this.emptyKind(),
-                title: this.emptyTitle(),
-                hint: this.emptyHint(),
-                actionLabel: this.totalCount > 0 && (this.query !== '' || this.segmentIndex !== 0 || this.methodFilter !== '' || this.onlyModified) ?
-                  $r('app.string.records_clear_filters') : '',
-                onAction: (): void => {
-                  this.query = '';
-                  this.searchShown = false;
-                  this.segmentIndex = 0;
-                  this.methodFilter = '';
-                  this.onlyModified = false;
-                  this.refilter(true);
-                }
+                title: this.prompt.title,
+                hint: this.prompt.hint,
+                actionLabel: this.prompt.action,
+                actionIcon: this.prompt.icon,
+                motion: this.active && !this.reduceMotion,
+                onAction: (): void => { this.actOnEmpty(); }
               })
             }
             .width('100%')
@@ -777,6 +934,29 @@ export struct MitmCapturesPage {
               this.viewport.reconcile<MitmCaptureRowItem>(this.getUIContext(), this.rows, true, '', true);
             }
           })
+
+          MitmEditorHost({
+            editor: this.editor, reduceMotion: this.reduceMotion, onSaved: (): void => this.settingsSaved()
+          })
+
+          Column().bindSheet($$this.scopeShown, this.ScopeSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.LARGE, dragBar: false, showClose: false,
+            systemMaterial: this.appStyle.sheetMaterial(),
+            onDisappear: (): void => {
+              const kind = this.afterScope;
+              const settings = this.scopeSettings;
+              this.afterScope = undefined;
+              this.scopeSettings = undefined;
+              if (!this.active || kind === undefined || settings === undefined) { return; }
+              if (kind === 'overview') { this.onOverview(); }
+              else { this.editor.open(kind, settings); }
+            }
+          }))
+
+          Column().bindSheet($$this.pinningShown, this.PinningSheetBuilder, adaptiveSheet({
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS, height: SheetSize.LARGE, dragBar: false, showClose: false,
+            systemMaterial: this.appStyle.sheetMaterial()
+          }))
 
           Column().bindSheet($$this.detailShown, this.DetailSheetBuilder, adaptiveSheet({
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,

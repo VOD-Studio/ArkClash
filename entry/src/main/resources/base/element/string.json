@@ -8930,7 +8930,7 @@
     },
     {
       "name": "mitm_captures_title",
-      "value": "Traffic Captures"
+      "value": "Captures"
     },
     {
       "name": "mitm_captures_search",
@@ -9195,6 +9195,18 @@
     {
       "name": "mitm_tls_summary_value",
       "value": "%d hosts · %s"
+    },
+    {
+      "name": "mitm_scope_unset",
+      "value": "Not configured"
+    },
+    {
+      "name": "mitm_settings_unavailable",
+      "value": "Could not read MITM settings. Refresh and try again."
+    },
+    {
+      "name": "mitm_settings_saved",
+      "value": "MITM settings saved"
     },
     {
       "name": "mitm_yaml_sample",
@@ -9589,20 +9601,144 @@
       "value": "Clear"
     },
     {
+      "name": "mitm_capture_connect",
+      "value": "Connect the VPN to start capturing"
+    },
+    {
+      "name": "mitm_capture_connect_hint",
+      "value": "Connect on the Home tab, then open the site or app you want to debug."
+    },
+    {
+      "name": "mitm_capture_go_connect",
+      "value": "Go to Home"
+    },
+    {
+      "name": "mitm_capture_failed",
+      "value": "Capture status unavailable"
+    },
+    {
+      "name": "mitm_capture_failed_hint",
+      "value": "Could not read captures or the active scope from the core."
+    },
+    {
       "name": "mitm_capture_disabled_title",
-      "value": "Capture Disabled"
+      "value": "Capture is off"
     },
     {
       "name": "mitm_capture_disabled_hint",
-      "value": "Enable MITM capture in the MITM overview or profile YAML."
+      "value": "Turn on capture to record new matching requests in memory."
+    },
+    {
+      "name": "mitm_capture_enable",
+      "value": "Enable capture"
+    },
+    {
+      "name": "mitm_capture_enable_hint",
+      "value": "Requests may contain sensitive data. Only capture traffic you are authorized to inspect."
+    },
+    {
+      "name": "mitm_capture_enable_managed",
+      "value": "Enable both"
+    },
+    {
+      "name": "mitm_capture_enable_managed_hint",
+      "value": "This also enables managed MITM overrides, including saved domains, rewrites and scripts. Only capture traffic you are authorized to inspect."
+    },
+    {
+      "name": "mitm_capture_paused_hint",
+      "value": "No new requests are recorded while paused. Send a new request after resuming."
+    },
+    {
+      "name": "mitm_capture_no_domains",
+      "value": "No decryption domains yet"
+    },
+    {
+      "name": "mitm_capture_domains_hint",
+      "value": "The VPN does not automatically decrypt HTTPS. Add a domain you want to debug, then visit it again."
+    },
+    {
+      "name": "mitm_capture_add_domain",
+      "value": "Add a domain"
+    },
+    {
+      "name": "mitm_capture_no_targets",
+      "value": "No capture scope configured"
+    },
+    {
+      "name": "mitm_capture_no_targets_hint",
+      "value": "Check TLS domains and ports, or configure plain HTTP and include it in Capture Settings."
+    },
+    {
+      "name": "mitm_capture_rejected",
+      "value": "Some apps rejected the certificate"
+    },
+    {
+      "name": "mitm_capture_rejected_hint",
+      "value": "Check recent alerts, the domain and the root CA. Apps that pin certificates may reject user-installed certificates."
+    },
+    {
+      "name": "mitm_capture_details",
+      "value": "View details"
     },
     {
       "name": "mitm_capture_empty_title",
-      "value": "Waiting for Traffic"
+      "value": "Waiting for a matching request"
     },
     {
       "name": "mitm_capture_empty_hint",
-      "value": "Decrypted HTTPS and plaintext HTTP requests stream here live."
+      "value": "Revisit a site in scope. Only new requests matching the domain, port and capture filters appear here."
+    },
+    {
+      "name": "mitm_scope_pending",
+      "value": "Set scope"
+    },
+    {
+      "name": "mitm_scope_title",
+      "value": "Capture Scope"
+    },
+    {
+      "name": "mitm_scope_view",
+      "value": "View capture scope"
+    },
+    {
+      "name": "mitm_scope_ports",
+      "value": "Domains configured · Ports %s"
+    },
+    {
+      "name": "mitm_scope_no_ports",
+      "value": "No ports configured"
+    },
+    {
+      "name": "mitm_scope_filtered",
+      "value": "Only requests matching the capture filter"
+    },
+    {
+      "name": "mitm_scope_all",
+      "value": "No extra domain filter"
+    },
+    {
+      "name": "mitm_scope_filter_empty",
+      "value": "Capture filter includes no domains"
+    },
+    {
+      "name": "mitm_scope_filter_hint",
+      "value": "Exclusions alone do not select requests. Check the domain filter in Capture Settings and in your profile."
+    },
+    {
+      "name": "mitm_scope_skip_http",
+      "value": "Plain HTTP is excluded from capture"
+    },
+    {
+      "name": "mitm_scope_hint",
+      "value": "This is the active scope. Tap a row to edit managed overrides. Profiles and modules can also supply rules."
+    },
+    {
+      "name": "mitm_scope_unmanaged",
+      "value": "The active scope comes from a profile or module. Enable managed overrides in MITM Overview to apply changes saved here."
+    },
+    {
+      "name": "mitm_scope_overview",
+      "value": "MITM Overview"
     },
     {
       "name": "mitm_back_to_latest_count",
