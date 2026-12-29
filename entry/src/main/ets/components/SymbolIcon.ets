@@ -96,7 +96,8 @@ const SYMBOL_RULES: Map<number, SymbolIconRule> = new Map<number, SymbolIconRule
   [$r('sys.symbol.folder').id, rule('folder')],
   [$r('sys.symbol.wrench_and_screwdriver').id, rule('tools')],
   [$r('sys.symbol.qrcode').id, rule('scan')],
-  [$r('sys.symbol.pin').id, rule('prefer')]
+  [$r('sys.symbol.pin').id, rule('prefer')],
+  [$r('sys.symbol.clean').id, rule('clean')]
 ]);
 
 // 与 SymbolGlyph 同参的图标：设计稿图标集里有的用它，没有的退回系统符号。

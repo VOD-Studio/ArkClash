@@ -382,6 +382,56 @@ test('menu icons follow all icon sets including sticker and adapt danger/ink col
   assert.ok(editFlow.includes('stroke="url(#g)"'));
 });
 
+test('memory release clean symbol maps to custom icon set and renders across icon styles', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  const boldData = loadComponent('BoldIconData');
+  const symbolSource = readFileSync(new URL('../../entry/src/main/ets/components/SymbolIcon.ets', import.meta.url), 'utf8');
+  const match = symbolSource.match(/\$r\('sys\.symbol\.clean'\)\.id,\s*rule\('([^']+)'\)/);
+  assert.ok(match, 'SymbolIcon.ets must map sys.symbol.clean into SYMBOL_RULES');
+  const key = match[1];
+  const def = boldData.BOLD_ICONS[key];
+  assert.ok(def, `BOLD_ICONS must define ${key}`);
+  assert.ok(Array.isArray(def.l) && def.l.length > 0);
+  assert.ok(Array.isArray(def.f) && def.f.length > 0);
+
+  const styles = {
+    line: { base: 1.5, fillStroke: 1.5, ring: 2.1, cut: 1.5, gradient: undefined, filled: false },
+    solid: { base: 2, fillStroke: 1.6, ring: 2.3, cut: 1.8, gradient: undefined, filled: true },
+    bold: { base: 2.2, fillStroke: 2.2, ring: 2.7, cut: 2, gradient: undefined, filled: false },
+    flow: { base: 1.6, fillStroke: 1.6, ring: 2.1, cut: 1.6, gradient: ['#18C8F0', '#0A4FE6'], filled: false },
+    glass: { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
+    sticker: { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
+  };
+  const { menuIcon } = loadComponent('MenuIcon', {
+    '@kit.ArkTS': {
+      util: {
+        TextEncoder: class { encodeInto(text) { return Buffer.from(text, 'utf8'); } },
+        Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); } }
+      }
+    },
+    './AppearanceState': { appAppearance: state },
+    './AppIcon': {
+      iconStyleOf: (set) => styles[set] ?? styles.bold,
+      STICKER_INK: '#1F2633',
+      STICKER_EDGE: '#DCE1E8'
+    },
+    './BoldIconData': boldData,
+    './SymbolIcon': { symbolIconRule: (symbol) => symbol.id === 99 ? { key, solid: false } : undefined }
+  });
+
+  for (const iconSet of ['line', 'solid', 'bold', 'flow', 'glass', 'sticker']) {
+    await state.save(next => { next.iconSet = iconSet; next.mode = 'light'; });
+    const svg = decodeMenuSvg(menuIcon({ id: 99 }));
+    assert.ok(svg.includes('<svg'), `expected svg output for ${iconSet}`);
+    if (iconSet === 'sticker') {
+      assert.ok(svg.includes(`fill="${def.c}"`));
+      assert.ok(svg.includes(`fill="${def.sh}"`));
+    } else if (iconSet === 'flow' || iconSet === 'glass') {
+      assert.ok(svg.includes('linearGradient'));
+    }
+  }
+});
+
 function loadLauncherIconFixture(options = {}) {
   const store = new Map(Object.entries(options.saved ?? {}));
   let active = options.initialSystemIcon ?? '';
