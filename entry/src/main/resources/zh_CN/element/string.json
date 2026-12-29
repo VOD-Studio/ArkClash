@@ -1729,6 +1729,46 @@
       "value": "检测失败"
     },
     {
+      "name": "dash_probe_tls_closed",
+      "value": "TLS 握手中断"
+    },
+    {
+      "name": "dash_probe_tls",
+      "value": "TLS 握手失败"
+    },
+    {
+      "name": "dash_svc_tls_closed",
+      "value": "握手中断"
+    },
+    {
+      "name": "dash_svc_tls",
+      "value": "握手失败"
+    },
+    {
+      "name": "dash_svc_dial",
+      "value": "连接失败"
+    },
+    {
+      "name": "dash_svc_changed",
+      "value": "出口变更"
+    },
+    {
+      "name": "dash_probe_http",
+      "value": "响应异常"
+    },
+    {
+      "name": "dash_probe_network",
+      "value": "网络异常"
+    },
+    {
+      "name": "dash_probe_controller",
+      "value": "内核异常"
+    },
+    {
+      "name": "dash_probe_invalid",
+      "value": "响应无效"
+    },
+    {
       "name": "dash_stop_retry",
       "value": "重试停止"
     },

@@ -20,7 +20,7 @@ export interface ProbeResponse {
 }
 
 export type RoutedProbeFailure = 'cancelled' | 'capacity' | 'routeChanged' | 'timeout' | 'transport' | 'controller' |
-  'invalidResponse';
+  'dial' | 'tls' | 'tlsClosed' | 'http' | 'invalidResponse';
 
 export class RoutedProbeError extends Error {
   reason: RoutedProbeFailure;

@@ -121,8 +121,11 @@ export class ServiceCheckTask implements ServiceProbeSession {
       return { status: response.status, body: response.body, url: response.url, location: response.location,
         delay: response.delay, failure: '' };
     } catch (e) {
-      if (!(e instanceof RoutedProbeError) || (e.reason !== 'timeout' && e.reason !== 'transport')) { throw e as Error; }
-      return { status: 0, body: '', url: options.url, location: '', delay: 0,
+      if (!(e instanceof RoutedProbeError) || e.reason === 'cancelled' || e.reason === 'routeChanged' ||
+        e.reason === 'capacity' || e.reason === 'controller' || e.reason === 'invalidResponse') {
+        throw e as Error;
+      }
+      return { status: 0, body: '', url: options.url, location: '', delay: 0, error: e,
         failure: e.reason === 'timeout' ? 'timeout' : 'failed' };
     } finally {
       this.requests.delete(request);
@@ -137,6 +140,8 @@ export class ServiceCheckTask implements ServiceProbeSession {
       }
       const availability = result.availability;
       const reachability = ruleReachability(availability, result.httpCode);
+      // 辅助查询失败不能覆盖主判据；反过来，地区判据也可能取代第一步的网络错误。
+      const error = availability === 'timeout' || availability === 'failed' ? result.error : undefined;
       return {
         id: target.id,
         delay: result.delay,
@@ -149,9 +154,8 @@ export class ServiceCheckTask implements ServiceProbeSession {
         routed: this.routed,
         bootId: this.bootId,
         revision: this.revision,
-        failure: availability === 'timeout' ? 'timeout' :
-          availability === 'failed' ? result.httpCode > 0 ? 'invalidResponse' : 'transport' : '',
-        controlStatus: 0
+        failure: error?.reason ?? (availability === 'failed' ? 'invalidResponse' : ''),
+        controlStatus: error?.controlStatus ?? 0
       };
     } catch (e) {
       if (e instanceof RoutedProbeError && (e.reason === 'routeChanged' || e.reason === 'cancelled')) { throw e; }

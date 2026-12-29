@@ -29,12 +29,28 @@ interface ProbeWaiter {
   reject: (error: RoutedProbeError) => void;
 }
 
-function routedProbeFailure(status: number): RoutedProbeFailure {
+interface ProbeErrorResponse {
+  message?: string;
+}
+
+function routedProbeFailure(status: number, body: string): RoutedProbeFailure {
   switch (status) {
     case 409: return 'routeChanged';
     case 429: return 'capacity';
     case 504: return 'timeout';
-    case 503: return 'transport';
+    case 503: {
+      // 只识别本机控制面的固定错误码。目标站的 HTTP 状态在成功响应的 status 字段中。
+      let error: ProbeErrorResponse;
+      try { error = JSON.parse(body) as ProbeErrorResponse; }
+      catch (e) { return 'transport'; }
+      switch (error?.message) {
+        case 'probe_dial_failed': return 'dial';
+        case 'probe_tls_closed': return 'tlsClosed';
+        case 'probe_tls_failed': return 'tls';
+        case 'probe_http_failed': return 'http';
+        default: return 'transport';
+      }
+    }
     default: return 'controller';
   }
 }
@@ -125,7 +141,8 @@ export class RoutedProbeRequest {
       });
       if (this.cancelled) { throw new RoutedProbeError('cancelled'); }
       if (response.responseCode !== 200) {
-        throw new RoutedProbeError(routedProbeFailure(response.responseCode), response.responseCode);
+        const reason = routedProbeFailure(response.responseCode, response.result as string);
+        throw new RoutedProbeError(reason, response.responseCode);
       }
       let wire: RoutedProbeWire;
       try { wire = JSON.parse(response.result as string) as RoutedProbeWire; }
@@ -143,7 +160,7 @@ export class RoutedProbeRequest {
     } catch (e) {
       if (e instanceof RoutedProbeError) { throw e; }
       const reason: RoutedProbeFailure = this.cancelled ? 'cancelled' :
-        (e as BusinessError).code === 2300028 ? 'timeout' : 'transport';
+        (e as BusinessError).code === 2300028 ? 'timeout' : routed ? 'controller' : 'transport';
       throw new RoutedProbeError(reason);
     } finally {
       this.direct = undefined;

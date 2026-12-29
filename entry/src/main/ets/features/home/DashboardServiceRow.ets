@@ -4,6 +4,7 @@ import { ServiceResult } from '../../client/ServiceCheck';
 import { ServiceAvailability } from '../../client/ServiceRuleTypes';
 import { uiResourceText } from '../../components/ResourceText';
 import { dashboardLink, DashboardLink } from './DashboardLink';
+import { probeFailureLabel } from './DashboardProbe';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { ServiceSlot, serviceInfo } from './Services';
@@ -37,13 +38,12 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
     return result.delay > 0 ? $r('app.string.dash_service_reachable', result.delay) :
       serviceAvailabilityLabel(result.availability);
   }
+  if (result.httpCode >= 400 && (result.availability === 'unavailable' || result.availability === 'failed')) {
+    return $r('app.string.dash_service_unreachable', result.httpCode);
+  }
+  if (result.failure !== '') { return probeFailureLabel(result.failure); }
+  if (result.availability === 'restricted') { return $r('app.string.dash_service_restricted', result.httpCode); }
   if (result.availability !== 'unknown') { return serviceAvailabilityLabel(result.availability); }
-  if (result.failure === 'capacity') {
-    return $r('app.string.dash_probe_busy');
-  }
-  if (result.controlStatus > 0 || result.failure === 'controller' || result.failure === 'invalidResponse') {
-    return result.failure === 'timeout' ? $r('app.string.dash_service_timeout') : $r('app.string.dash_service_failed');
-  }
   switch (result.reachability) {
     case 'reachable': return $r('app.string.dash_service_reachable', result.delay);
     case 'restricted': return result.httpCode === 405 ?
@@ -58,6 +58,10 @@ export function serviceConnectivityLabel(result: ServiceResult | undefined, chec
 /** 首页卡片格子里没有延迟时的短状态词；完整说明在抽屉里。 */
 export function serviceShortLabel(result: ServiceResult | undefined): ResourceStr {
   if (result === undefined) { return $r('app.string.dash_svc_untested'); }
+  if (result.availability === 'failed' && result.httpCode >= 400) {
+    return $r('app.string.dash_service_unreachable', result.httpCode);
+  }
+  if (result.failure !== '') { return probeFailureLabel(result.failure, true); }
   switch (result.availability) {
     case 'restricted':
     case 'disallowed-isp': return $r('app.string.dash_svc_restricted');
@@ -70,8 +74,7 @@ export function serviceShortLabel(result: ServiceResult | undefined): ResourceSt
     case 'available': return $r('app.string.dash_svc_available');
     default: break;
   }
-  if (result.failure === 'capacity') { return $r('app.string.dash_svc_busy'); }
-  if (result.failure === 'timeout' || result.reachability === 'timeout') { return $r('app.string.dash_service_timeout'); }
+  if (result.reachability === 'timeout') { return $r('app.string.dash_service_timeout'); }
   if (result.reachability === 'restricted') { return $r('app.string.dash_svc_restricted'); }
   return result.reachability === 'reachable' ? $r('app.string.dash_svc_available') : $r('app.string.dash_svc_failed');
 }
@@ -81,10 +84,7 @@ export function serviceLatency(result: ServiceResult | undefined): number {
   if (result === undefined || result.delay <= 0) { return 0; }
   if (result.availability === 'available') { return result.delay; }
   if (result.availability !== 'unknown') { return 0; }
-  if (result.failure === 'capacity' || result.failure === 'controller' || result.failure === 'invalidResponse' ||
-    result.controlStatus > 0) {
-    return 0;
-  }
+  if (result.failure !== '') { return 0; }
   return result.reachability === 'reachable' ? result.delay : 0;
 }
 
@@ -166,15 +166,15 @@ export struct DashboardServiceRow {
   private statusLabel(): ResourceStr {
     if (this.off()) { return $r('app.string.dash_service_untested'); }
     const result = this.result();
-    return this.state.failed && result === undefined && !this.checking() ?
-      $r('app.string.dash_service_failed') : serviceConnectivityLabel(result, this.checking());
+    return this.state.failure !== '' && result === undefined && !this.checking() ?
+      probeFailureLabel(this.state.failure) : serviceConnectivityLabel(result, this.checking());
   }
 
   private statusColor(): ResourceColor {
     if (this.off()) { return $r('sys.color.font_tertiary'); }
     const result = this.result();
     if (result === undefined) {
-      return this.state.failed ? $r('app.color.status_error') : $r('sys.color.font_tertiary');
+      return this.state.failure !== '' ? $r('app.color.warning') : $r('sys.color.font_tertiary');
     }
     if (result.reachability === 'reachable') {
       return $r('app.color.success_foreground');
@@ -255,7 +255,7 @@ export struct DashboardServiceRow {
               .fontFeature('"tnum" on')
               .fontColor(this.statusColor())
               .textAlign(TextAlign.End)
-              .maxLines(1)
+              .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
           }

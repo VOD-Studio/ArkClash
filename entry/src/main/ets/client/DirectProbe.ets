@@ -1,8 +1,21 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { url } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
-import { ProbeMethod, ProbeRequestOptions, ProbeResponse, RoutedProbeError } from './ProbeProtocol';
+import { ProbeMethod, ProbeRequestOptions, ProbeResponse, RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
 import { ProbeResponseBody } from './ProbeResponseBody';
+
+function directFailure(code: number): RoutedProbeFailure {
+  switch (code) {
+    case 2300007: return 'dial';
+    case 2300028: return 'timeout';
+    case 2300035:
+    case 2300058:
+    case 2300059:
+    case 2300060:
+    case 2300077: return 'tls';
+    default: return 'transport';
+  }
+}
 
 function headerValue(header: Record<string, string>, name: string): string {
   for (const key of Object.keys(header)) {
@@ -151,7 +164,7 @@ export class DirectProbeRequest {
         if (!headersSeen) { delay = Date.now() - started; }
         finish();
       }).catch((error: BusinessError): void => {
-        finish(new RoutedProbeError(this.cancelled ? 'cancelled' : error.code === 2300028 ? 'timeout' : 'transport'));
+        finish(new RoutedProbeError(this.cancelled ? 'cancelled' : directFailure(error.code)));
       });
     });
   }

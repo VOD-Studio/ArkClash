@@ -11,7 +11,8 @@ import { DASHBOARD_CARD, HEADER_ACTION, HEADER_ACTION_SIZE, HEADER_GAP,
 import { uiResourceText } from '../../components/ResourceText';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardLink, DashboardLink } from './DashboardLink';
-import { DashboardServiceRow, serviceFailed, serviceLatency, serviceShortLabel } from './DashboardServiceRow';
+import { probeFailureLabel } from './DashboardProbe';
+import { DashboardServiceRow, serviceConnectivityLabel, serviceFailed, serviceLatency, serviceShortLabel } from './DashboardServiceRow';
 import { dashboardServiceState, DashboardServiceState } from './DashboardServiceState';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { serviceInfo, ServiceSlot } from './Services';
@@ -124,8 +125,8 @@ export struct DashboardServices {
     }
     const generation = ++this.manualGeneration;
     await this.state.run(this.enabledIds(), true);
-    if (generation === this.manualGeneration && this.visible && this.details && this.state.failed) {
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_probe_failed') });
+    if (generation === this.manualGeneration && this.visible && this.details && this.state.failure !== '') {
+      this.getUIContext().getPromptAction().showToast({ message: probeFailureLabel(this.state.failure) });
     }
   }
 
@@ -140,8 +141,8 @@ export struct DashboardServices {
     }
     const generation = ++this.manualGeneration;
     await this.state.runSingle(id);
-    if (generation === this.manualGeneration && this.visible && this.details && this.state.failed) {
-      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.dash_probe_failed') });
+    if (generation === this.manualGeneration && this.visible && this.details && this.state.failure !== '') {
+      this.getUIContext().getPromptAction().showToast({ message: probeFailureLabel(this.state.failure) });
     }
   }
 
@@ -279,17 +280,18 @@ export struct DashboardServices {
     return this.link.connected && !this.initialChecking(slot) ? serviceLatency(this.state.results[slot.id]) : 0;
   }
 
-  private statusWord(slot: ServiceSlot): ResourceStr {
+  private statusWord(slot: ServiceSlot, compact: boolean = true): ResourceStr {
     if (!this.link.connected) { return $r('app.string.dash_svc_untested'); }
-    return this.state.failed && this.state.results[slot.id] === undefined ? $r('app.string.dash_svc_failed') :
-      serviceShortLabel(this.state.results[slot.id]);
+    const result = this.state.results[slot.id];
+    if (this.state.failure !== '' && result === undefined) { return probeFailureLabel(this.state.failure, compact); }
+    return compact ? serviceShortLabel(result) : serviceConnectivityLabel(result, this.state.busyIds.includes(slot.id));
   }
 
   private dotColor(slot: ServiceSlot): ResourceColor {
     if (!this.link.connected || this.initialChecking(slot)) { return $r('sys.color.font_tertiary'); }
     const result = this.state.results[slot.id];
     if (result?.reachability === 'reachable') { return $r('app.color.status_connected'); }
-    return result === undefined && !this.state.failed ? $r('sys.color.font_tertiary') : $r('app.color.warning');
+    return result === undefined && this.state.failure === '' ? $r('sys.color.font_tertiary') : $r('app.color.warning');
   }
 
   // 数字延迟 200ms 以内用主色，更慢用告警色；没有延迟时显示状态文字，不可用类用错误色。
@@ -358,6 +360,9 @@ export struct DashboardServices {
           Text(this.statusWord(slot))
             .fontFamily(this.appStyle.fontFamily)
             .fontSize(13)
+            .minFontSize(10)
+            .maxFontSize(13)
+            .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
             .lineHeight(20)
             .height(20)
             .fontWeight(500)
@@ -374,6 +379,7 @@ export struct DashboardServices {
     .width('25%')
     .padding({ left: 2, right: 2 })
     .accessibilityText(uiResourceText(this.getUIContext(), serviceInfo(slot.id)?.name ?? slot.id))
+    .accessibilityDescription(uiResourceText(this.getUIContext(), this.statusWord(slot, false)))
   }
 
   build() {

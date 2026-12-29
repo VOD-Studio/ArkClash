@@ -1,5 +1,5 @@
 import { ServiceCheckTask, ServiceResult, ServiceTarget } from '../../client/ServiceCheck';
-import { RoutedProbeError } from '../../client/ProbeProtocol';
+import { RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol';
 import { serviceInfo } from './Services';
 
 const RESULT_TTL_MS = 60000;
@@ -11,7 +11,7 @@ export class DashboardServiceState {
   // 仅点击顶部「全部检测」时置位，让顶部按钮进入 loading 并可取消；单项点击与自动补测只在对应行显示 loading。
   @Trace bulkBusy: boolean = false;
   @Trace busyIds: string[] = [];
-  @Trace failed: boolean = false;
+  @Trace failure: RoutedProbeFailure | '' = '';
   private generation: number = 0;
   private filesDir: string = '';
   private route: string = '';
@@ -30,9 +30,7 @@ export class DashboardServiceState {
     if (Object.keys(this.results).length > 0) {
       this.results = {};
     }
-    if (this.failed) {
-      this.failed = false;
-    }
+    this.failure = '';
   }
 
   observe(filesDir: string, route: string, routed: boolean, visible: boolean, ids: string[]): void {
@@ -128,6 +126,18 @@ export class DashboardServiceState {
     this.syncBusyState();
   }
 
+  private fail(error: Error): void {
+    this.failure = error instanceof RoutedProbeError ? error.reason : 'transport';
+    if (this.failure === 'routeChanged') {
+      // 单项检测也可能先收到旧出口的 409；同代其他任务不再有权回填。
+      this.abort();
+      this.results = {};
+    }
+    for (const id of this.watchedIds) {
+      this.attempted.add(id);
+    }
+  }
+
   private publishResult(result: ServiceResult): void {
     const merged: Record<string, ServiceResult> = {};
     for (const id of Object.keys(this.results)) {
@@ -167,7 +177,7 @@ export class DashboardServiceState {
     const generation = this.generation;
     const task = new ServiceCheckTask();
     this.singleTasks.set(id, task);
-    this.failed = false;
+    this.failure = '';
     this.syncBusyState();
     try {
       await task.run(this.filesDir, [{ id: id, url: info.url }], this.route, this.routed, (result: ServiceResult): void => {
@@ -178,10 +188,7 @@ export class DashboardServiceState {
       });
     } catch (e) {
       if (generation === this.generation && this.singleTasks.get(id) === task) {
-        this.failed = true;
-        if (e instanceof RoutedProbeError && e.reason === 'routeChanged') {
-          this.results = {};
-        }
+        this.fail(e as Error);
       }
     } finally {
       if (generation === this.generation && this.singleTasks.get(id) === task) {
@@ -224,7 +231,7 @@ export class DashboardServiceState {
     const task = new ServiceCheckTask();
     this.task = task;
     this.bulkBusy = bulk;
-    this.failed = false;
+    this.failure = '';
     this.batchBusyIds.clear();
     for (const target of targets) {
       this.batchBusyIds.add(target.id);
@@ -241,13 +248,7 @@ export class DashboardServiceState {
       });
     } catch (e) {
       if (generation === this.generation) {
-        this.failed = true;
-        for (const id of this.watchedIds) {
-          this.attempted.add(id);
-        }
-        if (e instanceof RoutedProbeError && e.reason === 'routeChanged') {
-          this.results = {};
-        }
+        this.fail(e as Error);
       }
     } finally {
       if (generation === this.generation) {

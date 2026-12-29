@@ -312,9 +312,10 @@ for (const body of ['forbidden-location', '403 ERROR']) {
 }
 await check('disney-plus', [disneySteps()[0], response('{}')], 'failed');
 await check('disney-plus', [disneySteps()[0], failure('timeout')], 'timeout', '', { delay: 0, httpCode: 0 });
-for (const graph of [response(''), response('{"countryCode":"US","inSupportedLocation":true}', 403), failure('timeout')]) {
-  await check('disney-plus', disneySteps(graph), 'failed');
-}
+await check('disney-plus', disneySteps(response('')), 'failed');
+await check('disney-plus', disneySteps(response('{"countryCode":"US","inSupportedLocation":true}', 403)),
+  'failed', '', { httpCode: 403 });
+await check('disney-plus', disneySteps(failure('timeout')), 'timeout', '', { delay: 0, httpCode: 0 });
 const assertion = 'device-assertion +&=/%!\'()*"\\\n';
 const refresh = 'private-refresh"\\\n\r\t/\u2028';
 await check('disney-plus', disneySteps(undefined,

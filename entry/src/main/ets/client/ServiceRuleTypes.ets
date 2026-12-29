@@ -1,10 +1,11 @@
-import { ProbeRequestOptions, ProbeResponse } from './ProbeProtocol';
+import { ProbeRequestOptions, ProbeResponse, RoutedProbeError } from './ProbeProtocol';
 
 export type ServiceAvailability = 'unknown' | 'available' | 'restricted' | 'unavailable' | 'disallowed-isp' |
   'blocked' | 'unsupported-region' | 'originals-only' | 'coming-soon' | 'timeout' | 'failed';
 
 export interface ServiceProbeReply extends ProbeResponse {
   failure: '' | 'timeout' | 'failed';
+  error?: RoutedProbeError;
 }
 
 export interface ServiceProbeSession {
@@ -16,4 +17,5 @@ export interface ServiceRuleResult {
   region: string;
   delay: number;
   httpCode: number;
+  error?: RoutedProbeError;
 }

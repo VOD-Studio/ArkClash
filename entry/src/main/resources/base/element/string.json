@@ -1749,6 +1749,46 @@
       "value": "Check failed"
     },
     {
+      "name": "dash_probe_tls_closed",
+      "value": "TLS interrupted"
+    },
+    {
+      "name": "dash_probe_tls",
+      "value": "TLS handshake failed"
+    },
+    {
+      "name": "dash_svc_tls_closed",
+      "value": "TLS closed"
+    },
+    {
+      "name": "dash_svc_tls",
+      "value": "TLS error"
+    },
+    {
+      "name": "dash_svc_dial",
+      "value": "No link"
+    },
+    {
+      "name": "dash_svc_changed",
+      "value": "Changed"
+    },
+    {
+      "name": "dash_probe_http",
+      "value": "HTTP error"
+    },
+    {
+      "name": "dash_probe_network",
+      "value": "Net error"
+    },
+    {
+      "name": "dash_probe_controller",
+      "value": "Core error"
+    },
+    {
+      "name": "dash_probe_invalid",
+      "value": "Bad reply"
+    },
+    {
       "name": "dash_stop_retry",
       "value": "Retry stop"
     },

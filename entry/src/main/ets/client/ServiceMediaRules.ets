@@ -109,8 +109,11 @@ export async function checkDisneyPlus(session: ServiceProbeSession): Promise<Ser
   };
   const graph = await disneyPost(session, 'https://disney.api.edge.bamgrid.com/graph/v1/device/graphql',
     'application/json', JSON.stringify(query));
-  if (graph.failure !== '' || graph.body === '' || graph.status >= 400) {
-    item.availability = 'failed'; return item;
+  if (graph.failure !== '') { return serviceResult(graph); }
+  if (graph.body === '' || graph.status >= 400) {
+    const failed = serviceResult(graph);
+    failed.availability = 'failed';
+    return failed;
   }
   item.region = normalizeServiceRegion(serviceFirstMatch(new RegExp('"countryCode"\\s*:\\s*"([^"]+)"'), graph.body));
   if (item.region === '') { item.availability = 'unavailable'; return item; }

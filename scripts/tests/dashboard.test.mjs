@@ -798,11 +798,33 @@ try {
     }
     const failed = (await failedRun)[0];
     assert.equal(failed.httpCode, 0);
-    assert.equal(failed.controlStatus, code === 504 || code === 503 ? 0 : code);
+    assert.equal(failed.controlStatus, code);
     assert.equal(failed.availability, code === 504 ? 'timeout' : code === 503 ? 'failed' : 'unknown');
     assert.equal(failed.failure, code === 429 ? 'capacity' : code === 504 ? 'timeout' : code === 503 ? 'transport' : 'controller');
     if (code === 429) { assert.equal(failed.reachability, 'notChecked'); }
   }
+  const { probeFailureLabel } = load(path.join(homeSource, 'DashboardProbe.ets'));
+  const google = [{ id: 'google', url: probeTarget }];
+  for (const [message, reason, short] of [
+    ['probe_tls_closed', 'tlsClosed', 'dash_svc_tls_closed'], ['probe_tls_failed', 'tls', 'dash_svc_tls'],
+    ['probe_dial_failed', 'dial', 'dash_svc_dial'], ['probe_http_failed', 'http', 'dash_probe_http'],
+    ['untrusted error text', 'transport', 'dash_probe_network']
+  ]) {
+    const pending = new checks.ServiceCheckTask().run('/unused', google, 'route-a', true);
+    await flush(); respond(requests.at(-1), { message }, 503);
+    const [result] = await pending;
+    assert.equal(result.failure, reason); assert.equal(result.controlStatus, 503);
+    assert.equal(result.httpCode, 0); assert.equal(probeFailureLabel(result.failure, true), `app.string.${short}`);
+    assert.equal(JSON.stringify(result).includes(message), false);
+  }
+  const siteError = new checks.ServiceCheckTask().run('/unused', google, 'route-a', true);
+  await flush(); respondProbe(requests.at(-1), { message: 'probe_tls_closed' }, 503);
+  const [siteResult] = await siteError;
+  assert.equal(siteResult.httpCode, 503); assert.equal(siteResult.controlStatus, 0);
+  assert.equal(siteResult.failure, ''); assert.equal(siteResult.availability, 'unavailable');
+  const directTls = new checks.ServiceCheckTask().run('/unused', google, 'direct', false);
+  await flush(); requests.at(-1).reject({ code: 2300060 });
+  assert.equal((await directTls)[0].failure, 'tls');
   const changedRun = new checks.ServiceCheckTask().run('/unused', [{ id: 'google', url: probeTarget }], 'route-a', true);
   const changedFailure = assert.rejects(changedRun, (error) => error.reason === 'routeChanged');
   await flush(); respond(requests.at(-1), { message: 'route changed' }, 409); await changedFailure;
@@ -840,6 +862,18 @@ try {
   assert.equal(chatResult.httpCode, 403); assert.equal(chatResult.availability, 'available');
   assert.equal(chatResult.reachability, 'reachable'); assert.equal(chatResult.region, 'JP');
 
+  for (const primary of [true, false]) {
+    const partial = new checks.ServiceCheckTask().run('/unused', [{ id: 'chatgpt', url: '' }], 'route-a', true);
+    await flush();
+    if (primary) { respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); }
+    else { respondProbe(requests.at(-1), 'Request is not allowed. Please try again later.', 403); }
+    await flush(); respond(requests.at(-1), { message: 'probe_tls_failed' }, 503);
+    await flush(); respondProbe(requests.at(-1), '{}');
+    const [item] = await partial;
+    assert.equal(item.failure, primary ? 'tlsClosed' : '');
+    assert.equal(item.availability, primary ? 'failed' : 'available');
+    assert.equal(item.controlStatus, primary ? 503 : 0);
+  }
   const changingChat = new checks.ServiceCheckTask().run('/unused',
     [{ id: 'chatgpt', url: 'https://chatgpt.com/' }], 'route-a', true);
   const changingChatRejected = assert.rejects(changingChat, (error) => error.reason === 'routeChanged');
@@ -864,7 +898,14 @@ try {
   assert.equal(state.results.google.httpCode, 500);
   state.observe('/unused', 'route-b', true, true, []);
   const obsoleteRun = state.run(['google']); await flush(); respond(requests.at(-1), { message: 'route changed' }, 409);
-  await obsoleteRun; assert.equal(state.failed, true); assert.equal(Object.keys(state.results).length, 0);
+  await obsoleteRun; assert.equal(state.failure, 'routeChanged'); assert.equal(Object.keys(state.results).length, 0);
+  const singleBeforeChange = state.runSingle('google');
+  const siblingBeforeChange = state.runSingle('github');
+  await flush(); const staleSibling = requests.at(-1);
+  respond(requests.at(-2), {}, 409); await flush();
+  assert.equal(staleSibling.destroyed, true);
+  respondProbe(staleSibling); await Promise.all([singleBeforeChange, siblingBeforeChange]);
+  assert.equal(state.failure, 'routeChanged'); assert.deepEqual(plain(state.results), {});
 
   const automatic = new DashboardServiceState();
   const beforeAutomatic = requests.length;
@@ -927,7 +968,7 @@ try {
   await flush(); const rejectedBatch = requests.slice(-2);
   respond(rejectedBatch[0], {}, 409); await flush();
   respondProbe(rejectedBatch[1]); await flush();
-  assert.equal(automatic.failed, true);
+  assert.equal(automatic.failure, 'routeChanged');
   assert.deepEqual(plain(automatic.results), {});
   assert.equal(rejectedBatch[1].destroyed, true);
   assert.equal(requests.at(-1), rejectedBatch[1]);

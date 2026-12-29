@@ -16,10 +16,12 @@ export async function serviceGet(session: ServiceProbeSession, url: string, body
 }
 
 export function serviceResult(reply: ServiceProbeReply): ServiceRuleResult {
-  return {
+  const result: ServiceRuleResult = {
     availability: reply.failure === '' ? 'unknown' : reply.failure,
     region: '', delay: reply.failure === '' ? reply.delay : 0, httpCode: reply.status
   };
+  if (reply.error !== undefined) { result.error = reply.error; }
+  return result;
 }
 
 export function serviceStatusFromCode(code: number): ServiceAvailability {
