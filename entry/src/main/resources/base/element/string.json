@@ -9253,6 +9253,62 @@
       "value": "One per line; supports *.example.com and -host exclusions"
     },
     {
+      "name": "mitm_domains_title",
+      "value": "Decryption Domains"
+    },
+    {
+      "name": "mitm_domains_input",
+      "value": "Domain or HTTP(S) URL"
+    },
+    {
+      "name": "mitm_domains_hint",
+      "value": "Save to use just the domain. To enter another, tap Add first."
+    },
+    {
+      "name": "mitm_domains_exact",
+      "value": "Exact only"
+    },
+    {
+      "name": "mitm_domains_subdomains",
+      "value": "Include subdomains"
+    },
+    {
+      "name": "mitm_domains_rules",
+      "value": "Edit rules"
+    },
+    {
+      "name": "mitm_domains_rules_hint",
+      "value": "One rule per line. Use *.example.com for subdomains or -api.example.com to exclude a host. Exclusions take priority."
+    },
+    {
+      "name": "mitm_domains_scope",
+      "value": "An empty list decrypts nothing unless a profile or module supplies rules. Capture filters only affect recording. Applying changes clears in-memory captures."
+    },
+    {
+      "name": "mitm_domains_master_off",
+      "value": "Managed MITM is off. Saving domains won’t turn it on."
+    },
+    {
+      "name": "mitm_domains_tls_off",
+      "value": "TLS decryption is off. Saving domains won’t turn it on."
+    },
+    {
+      "name": "mitm_domains_invalid",
+      "value": "Enter one domain or HTTP(S) URL without login details. Use the rules field for wildcards or IP addresses."
+    },
+    {
+      "name": "mitm_domains_invalid_line",
+      "value": "Check line %d. Enter one rule per line and paste URLs in the domain field above."
+    },
+    {
+      "name": "mitm_domains_duplicate",
+      "value": "Already listed. Clear the domain field or enter a different domain."
+    },
+    {
+      "name": "mitm_domains_limit",
+      "value": "Keep the list to %d rules, including exclusions and wildcards."
+    },
+    {
       "name": "mitm_cfg_ports",
       "value": "Intercept Ports"
     },

@@ -9233,6 +9233,62 @@
       "value": "每行一个，支持 *.example.com 通配与 -host 排除前缀"
     },
     {
+      "name": "mitm_domains_title",
+      "value": "解密域名"
+    },
+    {
+      "name": "mitm_domains_input",
+      "value": "域名或 HTTP(S) 网址"
+    },
+    {
+      "name": "mitm_domains_hint",
+      "value": "网址只保留域名。可直接保存，或点“添加”后继续输入。"
+    },
+    {
+      "name": "mitm_domains_exact",
+      "value": "仅此域名"
+    },
+    {
+      "name": "mitm_domains_subdomains",
+      "value": "包含子域名"
+    },
+    {
+      "name": "mitm_domains_rules",
+      "value": "编辑规则"
+    },
+    {
+      "name": "mitm_domains_rules_hint",
+      "value": "每行一条。用 *.example.com 匹配子域名，用 -api.example.com 排除指定域名。排除规则优先。"
+    },
+    {
+      "name": "mitm_domains_scope",
+      "value": "如果配置文件和模块都没有提供规则，留空就不会解密任何域名。抓包筛选只决定记录哪些请求。应用更改会清空内存中的抓包记录。"
+    },
+    {
+      "name": "mitm_domains_master_off",
+      "value": "MITM 托管已关闭，保存域名不会自动开启。"
+    },
+    {
+      "name": "mitm_domains_tls_off",
+      "value": "TLS 解密已关闭，保存域名不会自动开启。"
+    },
+    {
+      "name": "mitm_domains_invalid",
+      "value": "请输入一个域名或不含登录信息的 HTTP(S) 网址。通配符和 IP 地址请填在规则区。"
+    },
+    {
+      "name": "mitm_domains_invalid_line",
+      "value": "请检查第 %d 行。每行只能填一条规则，网址请粘贴到上方的域名输入框。"
+    },
+    {
+      "name": "mitm_domains_duplicate",
+      "value": "列表中已有该域名，请清空上方输入框或换一个域名。"
+    },
+    {
+      "name": "mitm_domains_limit",
+      "value": "列表最多 %d 条规则，排除和通配规则也计入总数。"
+    },
+    {
       "name": "mitm_cfg_ports",
       "value": "监听端口"
     },
