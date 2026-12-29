@@ -307,6 +307,66 @@ test('baseline只进live；同tick短请求保留recent，关闭后累计值仍�
   assert.equal(h.sockets.length, 1);
 }));
 
+test('详情只为缺少位置的目标 IP 查本地库，代理地址不兜底，旧结果不覆盖新选择', async () => toolsCase(async h => {
+  const missing = { destinationGeoIP: [], destinationIPASN: '' };
+  const { store, socket } = await onlineTools(h, 'connections', {
+    live: [toolConnection('known'), toolConnection('first', { metadata: missing })],
+    recent: [
+      toolConnection('proxy', { metadata: { ...missing, destinationIP: '', remoteDestination: '192.0.2.9' } }),
+      toolConnection('second', { metadata: { ...missing, destinationIP: '192.0.2.2', destinationIPASN: '0 ' } })
+    ]
+  });
+  store.select('known');
+  assert.equal(store.selectedLocation, 'ZZ · AS64500');
+  store.select('proxy');
+  await h.flush();
+  assert.equal(store.selectedLocation, '');
+  assert.equal(h.requests.length, 0);
+  const gate = deferredTools();
+  h.controls.httpHandler = async (_url, options) => {
+    const ip = JSON.parse(options.extraData).ip;
+    if (ip === '2001:db8::1') await gate.promise;
+    const result = ip === '2001:db8::1' ? { codes: ['old'], asn: '' } : { codes: ['us'], asn: '64512 Example' };
+    return { responseCode: 200, result: JSON.stringify(result) };
+  };
+  store.select('first');
+  await h.flush();
+  assert.equal(h.requests[0].route, '/arkclash/diagnostics/connections/location');
+  assert.deepEqual(h.requests[0].body, { expectedBootId: 'boot-a', expectedConfigRevision: 1, ip: '2001:db8::1' });
+  store.select('second');
+  await h.flush();
+  assert.equal(store.selectedLocation, 'us · 64512 Example');
+  gate.resolve();
+  socket.emit(toolFrame('connections', 'delta', 2, { traffic: [{ id: 'first', upload: 7, download: 8 }] }));
+  await h.flush();
+  assert.equal(store.selectedLocation, 'us · 64512 Example');
+  assert.equal(h.requests.length, 2);
+  store.select('');
+  assert.equal(store.selectedLocation, '');
+}));
+
+test('详情查库失败不影响地址和诊断流，换配置后丢弃迟到结果', async () => toolsCase(async h => {
+  const live = [toolConnection('row', { metadata: { destinationGeoIP: [], destinationIPASN: '' } })];
+  const { store } = await onlineTools(h, 'connections', { live });
+  h.controls.actionError = true;
+  store.select('row');
+  await h.flush();
+  assert.equal(store.selectedLocation, '');
+  assert.equal(store.selected.connection.metadata.destinationIP, '2001:db8::1');
+  assert.equal(store.canAct, true);
+  h.controls.actionError = false;
+  const gate = deferredTools();
+  h.controls.actionGate = gate.promise;
+  h.controls.httpHandler = () => ({ responseCode: 200, result: '{"codes":["old"],"asn":""}' });
+  store.select('row');
+  await h.flush();
+  store.setConnection(true, 'boot-a', 2, true);
+  gate.resolve();
+  await h.flush();
+  assert.equal(store.selectedLocation, '');
+  assert.equal(store.selected, undefined);
+}));
+
 test('活跃连接的流量原地更新；一帧内关闭、新增和换位不会重建存活行', async () => toolsCase(async h => {
   const { store, socket } = await onlineTools(h, 'connections', {
     live: ['a', 'b', 'c', 'd'].map(id => toolConnection(id))

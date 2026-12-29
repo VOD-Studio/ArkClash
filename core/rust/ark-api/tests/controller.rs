@@ -116,8 +116,23 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         let before = request(addr, "GET /arkclash/status", "inside", Value::Null, 200).await;
         assert_eq!(before["forward"], "stopped");
         assert_eq!(before["panelOpen"], false);
+        let location = "POST /arkclash/diagnostics/connections/location";
+        let mut lookup = json!({
+            "expectedBootId": before["bootId"],
+            "expectedConfigRevision": before["configRevision"],
+            "ip": "2001:db8::1",
+        });
+        request(addr, location, "incoming", lookup.clone(), 401).await;
+        let missing = request(addr, location, "inside", lookup.clone(), 200).await;
+        assert_eq!(missing, json!({"codes": [], "asn": ""}));
+        lookup["ip"] = json!("example.org");
+        let invalid = request(addr, location, "inside", lookup.clone(), 400).await;
+        assert_eq!(invalid["message"], "diagnostics_invalid_request");
         let body = json!({"path": path, "profile":"p", "expectedProfile":""});
         request(addr, "POST /arkclash/reload", "inside", body.clone(), 204).await;
+        lookup["ip"] = json!("192.0.2.1");
+        let stale = request(addr, location, "inside", lookup, 409).await;
+        assert_eq!(stale["message"], "diagnostics_stale_runtime");
         let conflict = request(addr, "POST /arkclash/reload", "inside", body, 400).await;
         assert_eq!(conflict["message"], "profile_changed");
         let detached = request(addr, "GET /configs", "inside", Value::Null, 200).await;

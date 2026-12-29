@@ -3,7 +3,8 @@ import { ControllerSocket, ControllerSocketState } from '../../shared/Controller
 import {
   DiagnosticRuntime, DiagnosticConnection, DiagnosticTraffic, DiagnosticDnsRecord,
   DiagnosticConnectionsFrame, DiagnosticDnsFrame, createConnectionsStream, createDnsStream,
-  closeDiagnosticConnections, clearDiagnosticConnections, clearDiagnosticDnsCache, diagnosticError
+  closeDiagnosticConnections, clearDiagnosticConnections, clearDiagnosticDnsCache, diagnosticError,
+  DiagnosticLocation, lookupDiagnosticLocation
 } from '../../client/Diagnostics';
 import { KeyedListSource } from '../../components/KeyedListSource';
 import {
@@ -222,6 +223,12 @@ function sameDnsRecord(first: DiagnosticDnsRecord, second: DiagnosticDnsRecord):
     first.answers.every((answer: string, index: number): boolean => answer === second.answers[index]);
 }
 
+function connectionLocationText(codes: string[], asn: string): string {
+  const number = asn.trim();
+  return [codes.join(' ').trim(), number === '0' ? '' : number]
+    .filter((part: string): boolean => part !== '').join(' · ');
+}
+
 @ObservedV2
 export class ConnectionRecordsStore {
   @Trace query: string = '';
@@ -242,6 +249,8 @@ export class ConnectionRecordsStore {
   @Trace noticeSerial: number = 0;
   @Trace version: number = 0;
   @Trace selectedId: string = '';
+  @Trace selectedLocation: string = '';
+  private selectionVersion: number = 0;
   @Trace feed: RequestFeed = 'live';
   @Trace grouping: RecordGrouping = 'none';
   readonly source: KeyedListSource<ConnectionListRow> = new KeyedListSource<ConnectionListRow>();
@@ -452,9 +461,23 @@ export class ConnectionRecordsStore {
   }
   setAnchor(key: string): void { this.history.anchor = key; }
   select(id: string): void {
+    const selection = ++this.selectionVersion;
     this.selectedId = id;
     this.selectedRecord = this.liveViews.find((record: ConnectionRecordView): boolean => record.key === id) ??
       this.historyViews.get(id);
+    const metadata = this.selectedRecord?.connection.metadata;
+    this.selectedLocation = metadata === undefined ? '' :
+      connectionLocationText(metadata.destinationGeoIP, metadata.destinationIPASN);
+    if (metadata === undefined || this.selectedLocation !== '' || metadata.destinationIP === '' ||
+      !this.session.shouldStart) { return; }
+    const generation = this.session.generation;
+    lookupDiagnosticLocation(this.session.filesDir, this.activeRuntime, metadata.destinationIP)
+      .then((result: DiagnosticLocation): void => {
+        if (selection === this.selectionVersion && generation === this.session.generation &&
+          this.selectedRecord?.connection.metadata.destinationIP === metadata.destinationIP) {
+          this.selectedLocation = connectionLocationText(result.codes, result.asn);
+        }
+      }).catch((): void => {});
   }
   clearNotice(): void { this.notice = ''; this.noticeError = ''; }
   toggleGroup(key: string): void {
@@ -589,7 +612,8 @@ export class ConnectionRecordsStore {
   private clearRecords(): void {
     this.history.clear(); this.historyViews.clear(); this.clearLive(); this.expanded.clear();
     this.baselineReady = false;
-    this.rows.clear(); this.selectedId = ''; this.sampledAt = 0; this.dropped = 0; this.evicted = 0;
+    this.rows.clear(); this.selectedId = ''; this.selectedLocation = '';
+    this.sampledAt = 0; this.dropped = 0; this.evicted = 0;
     this.interruptions = 0; this.following = true; this.actionPending = false; this.error = '';
     this.clearNotice(); this.refresh();
   }

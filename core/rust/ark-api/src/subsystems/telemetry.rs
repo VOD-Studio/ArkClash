@@ -39,6 +39,17 @@ pub(super) fn action(action: Action) -> MethodRouter<Shared> {
     })
 }
 
+pub(super) async fn connection_location(
+    State(s): State<Shared>,
+    body: Body,
+) -> ApiResult<Json<ark_diagnostics::ConnectionLocation>> {
+    s.engine
+        .diagnostics
+        .connection_location(body)
+        .await
+        .map(Json)
+}
+
 const INVALID_USAGE: &str = "usage_invalid_request";
 
 pub(super) async fn usage(State(s): State<Shared>, request: Request) -> ApiResult<Response> {

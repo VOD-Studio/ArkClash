@@ -514,6 +514,7 @@ export struct ConnectionsPage {
   DetailSheet() {
     ConnectionRecordDetails({
       record: this.store.selected,
+      locationText: this.store.selectedLocation,
       live: this.isLive(),
       canClose: this.isLive() && this.store.canAct,
       onCopy: (text: string): void => { this.copyText(text); },

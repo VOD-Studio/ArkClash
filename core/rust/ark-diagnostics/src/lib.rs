@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ark_ctrl::ApiError;
 use axum::http::StatusCode;
+use mahoro_core::GeoRuntime;
 use mahoro_core::stats::{ConnectionManager, ConnectionObserver};
 use mahoro_core::tunnel::Tunnel;
 use mahoro_dns::resolver::DnsResolver;
@@ -29,7 +30,7 @@ use dns::Queries;
 use logs::{LogCapture, LogLevel, LogSession};
 use session::{Kind, Lease};
 
-pub use actions::{Action, Close};
+pub use actions::{Action, Close, ConnectionLocation};
 pub use connections::{Connection, ConnectionInfo, ConnectionsFrame, Metadata, Traffic};
 pub use dns::{DnsFrame, DnsRecord};
 pub use session::{Capture, Header, Session};
@@ -147,6 +148,7 @@ struct Boot {
     manager: Arc<ConnectionManager>,
     tap: Arc<Tap>,
     resolver: Arc<DnsResolver>,
+    geo: Option<Arc<GeoRuntime>>,
     data: Option<Data>, // 解析成功、业务入口已暂停，到应用新配置之间为 None
     capture: Option<(Arc<str>, CancellationToken)>,
     capture_group: Group,
@@ -164,6 +166,7 @@ impl Boot {
             manager: tunnel.stats().clone(),
             tap: Tap::new(tunnel.stats(), observer),
             resolver: tunnel.resolver().clone(),
+            geo: tunnel.geo_runtime().cloned(),
             data: Some(Data::new()),
             capture: None,
             capture_group: Group::default(),
@@ -374,6 +377,7 @@ impl Hub {
             boot.tap = Tap::new(&boot.manager, observer);
         }
         boot.resolver = tunnel.resolver().clone();
+        boot.geo = tunnel.geo_runtime().cloned();
         boot.data = Some(Data::new());
         if boot.identity.capture_logs && !identity.capture_logs {
             std::mem::take(&mut boot.log_group).retire(&mut retired);

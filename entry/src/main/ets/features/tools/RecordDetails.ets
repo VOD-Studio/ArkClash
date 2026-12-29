@@ -49,7 +49,7 @@ function connectionRouteFields(record: DiagnosticConnection): RecordDetailField[
   return fields;
 }
 
-function connectionTargetFields(record: DiagnosticConnection): RecordDetailField[] {
+function connectionTargetFields(record: DiagnosticConnection, geo: string): RecordDetailField[] {
   const metadata = record.metadata;
   const fields: RecordDetailField[] = [];
   const destination = diagnosticEndpoint(metadata.destinationIP, metadata.destinationPort);
@@ -57,10 +57,10 @@ function connectionTargetFields(record: DiagnosticConnection): RecordDetailField
     key: 'destination', title: $r('app.string.records_detail_address'), text: destination === '' ? '—' : destination,
     copyText: destination, mono: true
   });
-  const geo = [metadata.destinationGeoIP.join(' '), metadata.destinationIPASN]
-    .filter((part: string): boolean => part.trim() !== '')
-    .join(' · ');
-  fields.push({ key: 'geo', title: $r('app.string.records_detail_location'), text: geo === '' ? '—' : geo, copyText: geo });
+  // 本地查库晚于抽屉首帧时，固定键会让 Repeat 沿用空白行的文字和复制内容。
+  fields.push({
+    key: `geo:${geo}`, title: $r('app.string.records_detail_location'), text: geo === '' ? '—' : geo, copyText: geo
+  });
   const source = localSource(metadata.sourceIP) ? '' : diagnosticEndpoint(metadata.sourceIP, metadata.sourcePort);
   fields.push({
     key: 'source', title: $r('app.string.diagnostics_source'),
@@ -293,6 +293,7 @@ struct DetailActionCard {
 export struct ConnectionRecordDetails {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param record: ConnectionRecordView | undefined = undefined;
+  @Param locationText: string = '';
   @Param live: boolean = true;
   @Param canClose: boolean = false;
   @Event onCopy: (text: string) => void = () => {};
@@ -307,7 +308,7 @@ export struct ConnectionRecordDetails {
 
   @Computed
   get targetFields(): RecordDetailField[] {
-    return this.record === undefined ? [] : connectionTargetFields(this.record.connection);
+    return this.record === undefined ? [] : connectionTargetFields(this.record.connection, this.locationText);
   }
 
   private targetHost(): string {

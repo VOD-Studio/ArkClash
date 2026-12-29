@@ -1,5 +1,6 @@
 use ark_ctrl::ApiError;
 use axum::body::{Body, to_bytes};
+use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 
 use crate::{Hub, invalid};
@@ -40,6 +41,20 @@ struct BootRequest {
 struct RuntimeRequest {
     expected_boot_id: String,
     expected_config_revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LocationRequest {
+    expected_boot_id: String,
+    expected_config_revision: u64,
+    ip: std::net::IpAddr,
+}
+
+#[derive(Default, serde::Serialize)]
+pub struct ConnectionLocation {
+    pub codes: Vec<String>,
+    pub asn: String,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +104,26 @@ impl Hub {
                 }
             }
         }
+    }
+
+    pub async fn connection_location(&self, body: Body) -> Result<ConnectionLocation, ApiError> {
+        let request: LocationRequest = object(body).await?;
+        let boot = &request.expected_boot_id;
+        let revision = request.expected_config_revision;
+        let Some(geo) = self.state.lock().runtime(boot, revision)?.geo.clone() else {
+            return Ok(ConnectionLocation::default());
+        };
+        // 首次查库可能需要打开文件，不能占住采集锁或阻塞转发线程。
+        let (codes, asn) = tokio::task::spawn_blocking(move || geo.lookup_ip(request.ip))
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "diagnostics_operation_failed",
+                )
+            })?;
+        self.state.lock().runtime(boot, revision)?;
+        Ok(ConnectionLocation { codes, asn })
     }
 
     pub fn close(&self, boot_id: &str, revision: u64, target: Close<'_>) -> Result<(), ApiError> {

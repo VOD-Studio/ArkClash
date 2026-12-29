@@ -53,6 +53,10 @@ pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Rout
             telemetry::action(Action::ClearLogs),
         )
         .route(
+            "/diagnostics/connections/location",
+            post(telemetry::connection_location),
+        )
+        .route(
             "/diagnostics/connections/close",
             telemetry::action(Action::CloseConnections),
         )

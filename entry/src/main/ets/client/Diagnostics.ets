@@ -99,6 +99,17 @@ export interface DiagnosticDnsFrame extends DiagnosticFrameHeader {
   added: DiagnosticDnsRecord[];
 }
 
+interface DiagnosticLocationRequest {
+  expectedBootId: string;
+  expectedConfigRevision: number;
+  ip: string;
+}
+
+export interface DiagnosticLocation {
+  codes: string[];
+  asn: string;
+}
+
 interface DiagnosticActionBody {
   expectedBootId: string;
   expectedConfigRevision: number;
@@ -394,6 +405,19 @@ export function createDnsStream(runtime: DiagnosticRuntime, onFrame: (frame: Dia
     onFrame(frame);
   }, onState);
   return stream;
+}
+
+export async function lookupDiagnosticLocation(filesDir: string, runtime: DiagnosticRuntime,
+  ip: string): Promise<DiagnosticLocation> {
+  const body: DiagnosticLocationRequest = { expectedBootId: runtime.bootId,
+    expectedConfigRevision: runtime.configRevision, ip: ip };
+  const text = await call(filesDir, http.RequestMethod.POST, '/arkclash/diagnostics/connections/location',
+    JSON.stringify(body));
+  const result = diagnosticJson(text) as DiagnosticLocation;
+  if (!diagnosticStrings(result.codes) || typeof result.asn !== 'string') {
+    throw new Error('diagnostics_invalid_data');
+  }
+  return result;
 }
 
 export async function closeDiagnosticConnections(filesDir: string, runtime: DiagnosticRuntime,
