@@ -974,6 +974,36 @@ try {
   assert.equal(requests.at(-1), rejectedBatch[1]);
   automatic.observe('/unused', 'auto-d', true, false, ['google']);
 
+  const recoveringServices = new DashboardServiceState();
+  const watchRecovery = visible =>
+    recoveringServices.observe('/unused', 'resume', true, visible, ['google', 'github', 'youtube']);
+  watchRecovery(true); await flush();
+  const [closedGoogle, restrictedGithub, busyYoutube] = requests.slice(-3);
+  respond(closedGoogle, { message: 'probe_tls_closed' }, 503);
+  respondProbe(restrictedGithub, {}, 403);
+  respond(busyYoutube, {}, 429);
+  await flush();
+  assert.equal(recoveringServices.results.google.failure, 'tlsClosed');
+  assert.equal(recoveringServices.results.github.httpCode, 403);
+  assert.equal(recoveringServices.results.youtube.failure, 'capacity');
+  const beforeResume = requests.length;
+  clock.now += 9999;
+  watchRecovery(false); watchRecovery(true); await flush();
+  assert.equal(requests.length, beforeResume, '短时间切回不重复请求');
+  clock.now += 1;
+  watchRecovery(true); await flush();
+  assert.equal(requests.length, beforeResume, '停在首页不轮询');
+  watchRecovery(false); watchRecovery(true); await flush();
+  assert.equal(requests.length, beforeResume + 1, '仅补测瞬断，不重试目标拒绝和内核限频');
+  const retryGoogle = requests.at(-1);
+  assertCoreRequest(retryGoogle, 'https://www.google.com/generate_204', 'GET', 10000);
+  respondProbe(retryGoogle, {}, 204); await flush();
+  assert.equal(recoveringServices.results.google.httpCode, 204);
+  clock.now += 10000;
+  watchRecovery(false); watchRecovery(true); await flush();
+  assert.equal(requests.at(-1), retryGoogle, '恢复后的检测结果沿用正常缓存');
+  recoveringServices.suspend();
+
   const suspendedServices = new DashboardServiceState();
   suspendedServices.observe('/unused', 'suspend-a', true, true, ['google']);
   await flush(); respondProbe(requests.at(-1), {}, 204); await flush();

@@ -3,6 +3,14 @@ import { RoutedProbeError, RoutedProbeFailure } from '../../client/ProbeProtocol
 import { serviceInfo } from './Services';
 
 const RESULT_TTL_MS = 60000;
+const TRANSIENT_FAILURE_TTL_MS = 10000;
+
+// 短暂断流后，回到首页或展开列表时尽早补测；停留在原页不轮询。
+function resultTtl(result: ServiceResult): number {
+  const failure = result.failure;
+  return failure === 'tlsClosed' || failure === 'dial' || failure === 'timeout' || failure === 'transport' ?
+    TRANSIENT_FAILURE_TTL_MS : RESULT_TTL_MS;
+}
 
 @ObservedV2
 export class DashboardServiceState {
@@ -154,10 +162,15 @@ export class DashboardServiceState {
     const now = Date.now();
     const pending: string[] = [];
     for (const id of this.watchedIds) {
+      if (this.attempted.has(id)) {
+        continue;
+      }
       const result = this.results[id];
-      if (!this.attempted.has(id) &&
-        (result === undefined || now < result.checkedAt || now - result.checkedAt >= RESULT_TTL_MS)) {
+      if (result === undefined || now < result.checkedAt || now - result.checkedAt >= resultTtl(result)) {
         pending.push(id);
+      } else {
+        // 本次展示已经命中缓存，不因后续状态通知或其他检测完成而再次补测。
+        this.attempted.add(id);
       }
     }
     if (pending.length > 0) {
