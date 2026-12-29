@@ -9926,7 +9926,7 @@
     },
     {
       "name": "mitm_module_url_label",
-      "value": "Module URL (.sgmodule / .plugin / Stash)"
+      "value": "Module URL (.sgmodule / .srmodule / .plugin / Stash)"
     },
     {
       "name": "mitm_module_path_label",

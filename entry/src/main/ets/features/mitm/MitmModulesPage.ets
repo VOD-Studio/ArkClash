@@ -12,6 +12,9 @@ import {
   cloneMitmSettings, emptyMitmSettings, importMitmSandboxAsset, MitmManagedModule, MitmPolicyMapping, MitmSettings,
   readImportedDocumentText, readMitmSettings, saveMitmSettings
 } from '../../client/MitmSettings';
+import {
+  stripMitmModuleExtension, suggestMitmModuleName, unwrapMitmModuleUrl
+} from '../../client/MitmModuleInput';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
@@ -335,6 +338,7 @@ struct MitmModuleEditorSheet {
   @Local private urlText: string = '';
   @Local private localPathText: string = '';
   @Local private argsText: string = '';
+  private lastAutoName: string = '';
   private readonly scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -387,7 +391,11 @@ struct MitmModuleEditorSheet {
       arguments: this.parseArguments()
     };
     if (this.sourceKind === 'url') {
-      mod.url = this.urlText.trim();
+      const cleanUrl = unwrapMitmModuleUrl(this.urlText);
+      if (cleanUrl === '') {
+        return;
+      }
+      mod.url = cleanUrl;
     } else {
       mod.path = this.localPathText.trim();
     }
@@ -397,10 +405,24 @@ struct MitmModuleEditorSheet {
   private canSubmit(): boolean {
     if (this.nameText.trim() === '') { return false; }
     if (this.sourceKind === 'url') {
-      const u = this.urlText.trim();
-      return u.startsWith('http://') || u.startsWith('https://');
+      return unwrapMitmModuleUrl(this.urlText) !== '';
     }
     return this.localPathText.trim() !== '';
+  }
+
+  private handleUrlChange(raw: string): void {
+    this.urlText = raw;
+    if (this.existing !== undefined) {
+      return;
+    }
+    // 仅在名称为空或仍为上次自动推导值时补全名称，不覆盖用户手工输入。
+    if (this.nameText.trim() === '' || this.nameText === this.lastAutoName) {
+      const suggested = suggestMitmModuleName(raw);
+      if (suggested !== '') {
+        this.nameText = suggested;
+        this.lastAutoName = suggested;
+      }
+    }
   }
 
   build() {
@@ -449,7 +471,7 @@ struct MitmModuleEditorSheet {
                 .borderRadius(12)
                 .height(44)
                 .padding({ left: 12, right: 12 })
-                .onChange((v: string): void => { this.urlText = v; })
+                .onChange((v: string): void => { this.handleUrlChange(v); })
             } else {
               Text($r('app.string.mitm_module_path_label'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -769,7 +791,7 @@ export struct MitmModulesPage {
       const relPath = await importMitmSandboxAsset(this.context().filesDir, 'modules', rawName, text);
       this.editingModule = undefined;
       this.importedLocalPath = relPath;
-      this.importedLocalName = rawName.replace(/\.(sgmodule|plugin|stoverride|yaml|yml|txt)$/i, '');
+      this.importedLocalName = stripMitmModuleExtension(rawName);
       this.editorIssue = '';
       this.editorShown = true;
     } catch (error) {

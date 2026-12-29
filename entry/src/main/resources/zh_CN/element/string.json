@@ -9906,7 +9906,7 @@
     },
     {
       "name": "mitm_module_url_label",
-      "value": "模块订阅链接（.sgmodule / .plugin / Stash）"
+      "value": "模块订阅链接（.sgmodule / .srmodule / .plugin / Stash）"
     },
     {
       "name": "mitm_module_path_label",
