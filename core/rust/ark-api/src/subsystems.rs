@@ -82,6 +82,7 @@ pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Rout
         .route("/geo/update", post(geo_update))
         .route("/geo/settings", post(geo_settings))
         .route("/probe", post(probe))
+        .route("/probe/ipv6", post(probe_ipv6))
         .route("/rule-test", post(rule_test))
         .route("/speedtest", get(speedtest))
         .route("/backup/dav", post(dav::run))
@@ -126,6 +127,8 @@ fn probe_runtime(view: &View) -> Option<ark_probe::Runtime> {
             view.status.revision,
         );
         runtime.generation = view.revision_cancel.clone();
+        #[cfg(target_env = "ohos")]
+        runtime.bind_network(ark_platform::network_generation);
         runtime
     })
 }
@@ -136,6 +139,18 @@ async fn probe(State(s): State<Shared>, request: Request) -> ApiResult<Json<ark_
     let runtime = probe_runtime(&s.engine.view());
     s.probes
         .probe(runtime.as_ref(), request, &s.engine.shutdown)
+        .await
+        .map(Json)
+}
+
+async fn probe_ipv6(
+    State(s): State<Shared>,
+    request: Request,
+) -> ApiResult<Json<ark_probe::Ipv6Response>> {
+    let request = ark_probe::Ipv6Request::decode(request.into_body()).await?;
+    let runtime = probe_runtime(&s.engine.view());
+    s.probes
+        .ipv6(runtime.as_ref(), request, &s.engine.shutdown)
         .await
         .map(Json)
 }
