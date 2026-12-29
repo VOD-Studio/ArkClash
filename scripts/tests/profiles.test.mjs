@@ -688,7 +688,9 @@ async function actualProfileConsumer(filesDir,
   const { ProfileStore } = loadActual(path.join(featureDir, 'Profiles.ets'));
   const view = new ProfileStore();
   if (earlyUnknown) { view.setCoreReady(false, false); }
-  view.load({ filesDir });
+  const startup = loadActual(path.join(featureDir, '..', '..', 'pages', 'Startup.ets'));
+  startup.prepareLibrary(filesDir);
+  view.load({ filesDir }, startup.takeLibrary());
   await waitForProfileFixture(() => view.loaded);
   assert.equal(view.loadError, '');
   async function take(route) {

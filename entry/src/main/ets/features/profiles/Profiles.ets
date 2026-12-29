@@ -82,24 +82,27 @@ export class ProfileStore {
   private scheduler?: UpdateScheduler;
   private events: ProfileEvents = new ProfileEvents((event: ProfileEvent): void => this.onEvent(event));
 
-  load(context: common.UIAbilityContext): void {
+  load(context: common.UIAbilityContext, initial?: Promise<ProfileLibrarySnapshot | undefined>): void {
     if (this.initialized !== undefined) { return; }
     this.context = context;
     this.filesDir = context.filesDir;
-    this.initialized = this.initialize();
+    this.initialized = this.initialize(initial);
   }
 
-  private async initialize(): Promise<void> {
+  async startupProfile(): Promise<string> {
+    await this.ensureLoaded();
+    return this.current;
+  }
+
+  private async initialize(initial?: Promise<ProfileLibrarySnapshot | undefined>): Promise<void> {
     try {
-      await this.refresh();
+      try { await this.recheckRoute(); } catch (e) { this.applyError = errorString(e as Object); }
+      const library = this.localWritable() ? await initial : undefined;
+      // 已有非空列表就无需迁移。宿主未确认、正在运行或空库时，按最新状态在锁内重新读取。
+      await this.refresh(this.localWritable() && library !== undefined && library.items.length > 0 ? library : undefined);
       this.scheduler = new UpdateScheduler(this.localEnv(), (outcome: UpdateOutcome): void => {
         if (this.localWritable()) { this.applyOutcome(outcome); }
       });
-      if (this.context !== undefined) {
-        try { await this.recheckRoute(); } catch (e) { this.applyError = errorString(e as Object); }
-        await this.refresh();
-      }
-      this.syncLifecycle();
     } catch (e) {
       this.loadError = errorString(e as Object);
     } finally {
@@ -135,7 +138,9 @@ export class ProfileStore {
       this.scheduler?.stop(true);
       if (!coreReady) { this.running = ''; }
       if (coreReady) { this.refreshRunning(); }
-      this.refresh().catch((error: Error): void => { this.loadError = errorString(error); });
+      if (this.loaded) {
+        this.refresh().catch((error: Error): void => { this.loadError = errorString(error); });
+      }
     }
     this.syncLifecycle();
   }
@@ -144,9 +149,9 @@ export class ProfileStore {
     const changed = this.foreground !== foreground;
     if (changed) { this.runningQueryGeneration++; }
     this.foreground = foreground;
-    if (foreground && this.filesDir !== '') {
+    if (changed && foreground && this.loaded) {
       this.refresh().catch((error: Error): void => { this.loadError = errorString(error); });
-      if (changed && this.coreReady) {
+      if (this.coreReady) {
         this.refreshRunning();
         // 长时间连接待机后 VPN 进程的定时器可能被系统休眠延后，回到前台时主动通知复检到期订阅。
         notifyListChanged(this.filesDir).catch((): void => {});
@@ -751,9 +756,10 @@ export class ProfileStore {
     }
     return changed || advanced;
   }
-  private async refresh(): Promise<void> {
+  private async refresh(initial?: ProfileLibrarySnapshot): Promise<void> {
     if (this.filesDir === '') { return; }
     const generation = ++this.refreshGeneration;
+    if (initial !== undefined) { this.legacyMigrated = true; }
     if (!this.legacyMigrated && this.localWritable() && this.context !== undefined) {
       const route = this.routeGeneration;
       try {
@@ -764,7 +770,7 @@ export class ProfileStore {
       }
     }
     let snapshot: ProfileLibrarySnapshot;
-    try { snapshot = await readProfileSnapshot(this.filesDir); }
+    try { snapshot = initial ?? await readProfileSnapshot(this.filesDir); }
     catch (e) { if (generation !== this.refreshGeneration) { return; } throw e as Error; }
     if (generation !== this.refreshGeneration) { return; }
     const nextItems = snapshot.items.map((fresh: ProfileItem): ProfileItem => mergeProfileItem(this.find(fresh.id), fresh));

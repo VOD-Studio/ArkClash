@@ -30,6 +30,7 @@ import {
 } from '../components/Theme';
 import { ConnectionBar } from '../features/home/ConnectionBar';
 import { ProfileStore } from '../features/profiles/Profiles';
+import { takeLibrary } from './Startup';
 import { ProfilesPage } from '../features/profiles/ProfilesPage';
 import { ProfileImportSheet } from '../features/profiles/ProfileImportSheet';
 import { ProfileInstallInbox } from './ProfileInstallInbox';
@@ -475,6 +476,9 @@ struct Index {
   };
 
   aboutToAppear(): void {
+    this.conn.restore(this.context);
+    this.profiles.load(this.context, takeLibrary());
+    this.syncProfiles();
     const ui = this.getUIContext();
     const itemBuilder = wrapBuilder(mainTabItem);
     const addItem = (index: Tab, icon: string, label: Resource): void => {
@@ -495,10 +499,8 @@ struct Index {
     } });
     this.resetMiniBar();
     accessibility.onAnimationReduceStateChange(this.reductionListener);
-    this.profiles.load(this.context);
     this.pipHost = new PipKeepHost(this.context, this.getUIContext());
     backgroundKeep.setPipHost(this.pipHost);
-    this.conn.restore(this.context);
     this.backupApplyTimer = setTimeout((): void => {
       this.backupApplyTimer = -1;
       applyBackupPreferences(this.context).then((changed: boolean): void => {
@@ -506,7 +508,6 @@ struct Index {
       }).catch((): void => {});
     }, BACKUP_APPLY_DELAY_MS);
     this.conn.setDiagnosticsReceiverMounted(true);
-    this.syncProfiles();
     this.scrollers.forEach((scroller: Scroller, index: number) => this.tabs.bindScroller(index, scroller));
   }
 
