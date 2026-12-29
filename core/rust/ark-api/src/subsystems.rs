@@ -13,7 +13,7 @@ use ark_ruletunnel::RuleTransport;
 use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -83,6 +83,7 @@ pub(crate) fn router(engine: Arc<Engine>, sessions: Arc<SocketSessions>) -> Rout
         .route("/geo/settings", post(geo_settings))
         .route("/probe", post(probe))
         .route("/rule-test", post(rule_test))
+        .route("/speedtest", get(speedtest))
         .route("/backup/dav", post(dav::run))
         .route("/local-proxies/{operation}", post(local_proxies))
         .route("/proxy-filters/validate", post(proxy_filter))
@@ -150,6 +151,20 @@ async fn rule_test(
         .rule_test(runtime.as_ref(), request, &s.engine.shutdown)
         .await
         .map(Json)
+}
+
+async fn speedtest(State(s): State<Shared>, request: Request) -> ApiResult<Response> {
+    let Query(query) = Query::<ark_engine::proxies::SpeedTestQuery>::try_from_uri(request.uri())
+        .map_err(|_| invalid("invalid_speedtest_request"))?;
+    let req = query.parse()?;
+    let upgrade = SocketUpgrade::new(request, "invalid_speedtest_request")?;
+    let view = s.engine.view();
+    let stream = s
+        .engine
+        .proxies
+        .speedtest(&view, req, s.engine.shutdown.clone())?;
+    s.sockets
+        .serve_cancellable(upgrade, stream, view.cancel.clone())
 }
 
 type Providers = Json<Arc<ark_providers::Snapshot>>;
