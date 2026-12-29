@@ -41,8 +41,8 @@ const UPTIME_MIN_WIDTH = 64;
 // 节点行固定高度：名称一行 + 状态一行，名称长短都不影响下面的眼罩位置。
 const NODE_ROW_HEIGHT = 56;
 const TOTAL_TRAFFIC_MIN_WIDTH = 62;
-// 入场（设计稿 v2.7）：节点行 60ms、眼罩 120ms、速率 240ms、出站模式 300ms 依次上浮出现，
-// 眼罩带一点回弹放大到位。只动 opacity / transform，第一帧就是真实内容、可以点。
+// 眼罩从首帧就可见可点。节点和速率在入场时再构建，按两行 16、34 和间隔 3 预留速率高度，避免开关位移。
+const RATE_ROW_HEIGHT = 16 + 3 + 34;
 const ENTER_RISE = 12;
 // 直连时节点行除状态外整体变淡。
 const DIRECT_OPACITY = 0.36;
@@ -725,9 +725,12 @@ export struct DashboardHero {
   build() {
     Column() {
       Column() {
-        this.NodeRow()
+        if (this.shown) {
+          this.NodeRow()
+        }
       }
       .width('100%')
+      .height(NODE_ROW_HEIGHT)
       .opacity(this.shown ? 1 : 0)
       .translate({ y: this.shown ? 0 : ENTER_RISE })
       .animation(this.enterMotion(500, 60))
@@ -759,14 +762,16 @@ export struct DashboardHero {
       }, true)
       .onClick((): void => { this.toggleRun(); })
       .margin({ top: 18 })
-      .opacity(this.shown ? 1 : 0)
       .scale({ x: this.shown ? 1 : ENTER_MASK_SCALE, y: this.shown ? 1 : ENTER_MASK_SCALE })
-      .animation(this.enterMotion(700, 120, ENTER_MASK_CURVE))
+      .animation(this.enterMotion(700, 0, ENTER_MASK_CURVE))
       Row() {
-        HeroRateColumn({ upload: false, motionEnabled: this.motionEnabled })
-        HeroRateColumn({ upload: true, motionEnabled: this.motionEnabled })
+        if (this.shown) {
+          HeroRateColumn({ upload: false, motionEnabled: this.motionEnabled })
+          HeroRateColumn({ upload: true, motionEnabled: this.motionEnabled })
+        }
       }
       .width('100%')
+      .height(RATE_ROW_HEIGHT)
       .padding({ left: MASK_SIDE, right: MASK_SIDE })
       .margin({ top: 8 })
       .opacity(this.shown ? 1 : 0)

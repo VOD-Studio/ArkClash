@@ -907,7 +907,9 @@ export struct HomePage {
     Column() {
       if (this.hasCardSheet()) {
         Column() {
-          this.Cards()
+          if (this.sheetShown) {
+            this.Cards()
+          }
         }
         .width('100%')
         .constraintSize({ minHeight: this.sheetMinHeight() })
