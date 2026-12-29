@@ -21,6 +21,8 @@
 - `shared/VpnNetwork.ets` 和 `ark-engine` 的地址、路由和 DNS 参数必须一致。MTU 范围 576–1500，启用 IPv6 时为 1280–1500。
 - 连续 20 轮连接、断开和热切换，核对 fd、线程和 PSS+SwapPss；必须从外部应用实际访问站点并确认代理命中。
 
+API 26 Phone 模拟器可能缺少 VPN 授权弹窗。即使创建了 `vpn-tun`，浏览器到 FakeIP 的 TCP 也可能仍走 `eth0`。见 [Mac 模拟器的授权、路由与验收](vpn-emulator.md)。
+
 ## 4. 手机端第三方应用禁止独立 UI 子进程
 
 - **现象**：在 API 26 真机（Pura 70 Ultra，`bm dump` 显示 `allowMultiProcess: false`）上，`abilityManager.isEmbeddedUIExtensionSupported()` 返回 `false`；即使为 `UIAbility` 配置 `isolationProcess: true` 与 `AbilityStage.onNewProcessRequest`，系统也不会回调 `onNewProcessRequest`，而是直接将目标 `UIAbility` 运行在与 `EntryAbility` 相同的 PID 中。

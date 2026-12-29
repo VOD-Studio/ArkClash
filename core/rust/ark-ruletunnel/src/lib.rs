@@ -19,7 +19,7 @@ use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::client::conn::{http1, http2};
 use hyper::rt::Executor;
 use hyper_util::rt::TokioIo;
-use mahoro_core::{config::RawConfig, inner, tunnel::Tunnel};
+use mahoro_core::{cache::CacheStore, config::RawConfig, inner, tunnel::Tunnel};
 use mahoro_tls::{ca::global_trust_roots, client::TlsClient};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, timeout_at};
@@ -95,6 +95,11 @@ impl<'a> RuleTransport<'a> {
             tls: OnceLock::new(),
             still_current: Arc::new(still_current),
         }
+    }
+
+    /// 预下载使用同一运行快照的磁盘缓存，不另开数据库。
+    pub fn cache(&self) -> Option<&Arc<CacheStore>> {
+        self.tunnel.cache()
     }
 
     fn tls(&self) -> Result<&TlsClient, Error> {

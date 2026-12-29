@@ -16,10 +16,13 @@ pub struct StatsFrame {
     pub live: usize,
     pub recent: usize,
     pub dns: usize,
-    pub opened: u64,
     pub failed: usize,
-    pub queried: u64,
     pub dns_cached: usize,
+    // 以下计数属于本次采集，淘汰或清空历史不扣减。
+    pub opened: u64,
+    pub failed_total: u64,
+    pub queried: u64,
+    pub dns_cached_total: u64,
 }
 
 pub struct StatsSession {

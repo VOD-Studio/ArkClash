@@ -5670,7 +5670,7 @@
     },
     {
       "name": "dash_conn_failed",
-      "value": "Failed %d"
+      "value": "Failed %s"
     },
     {
       "name": "dash_conn_cached",
@@ -7246,7 +7246,7 @@
     },
     {
       "name": "records_clear_requests_hint",
-      "value": "History shown on this screen will be cleared."
+      "value": "Clearing recent requests won’t affect active connections or dashboard totals."
     },
     {
       "name": "records_confirm_close",

@@ -275,7 +275,8 @@ export struct HomePage {
 
   // 天色和卡片隔帧跟上连接状态（DashboardLink），连接、断开那一帧只重算首屏和眼罩。
   // 首页不可见时没有要保护的帧，直接对齐。
-  @Monitor('conn.state', 'conn.coreReady', 'conn.forward', 'conn.vpnCreated', 'conn.tunAttached', 'visible')
+  @Monitor('conn.state', 'conn.connectQueued', 'conn.coreReady', 'conn.forward', 'conn.vpnCreated', 'conn.tunAttached',
+    'visible')
   followLink(): void {
     const power = connectionPower(this.conn);
     if (this.visible) {

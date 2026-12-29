@@ -285,6 +285,27 @@ async fn slow_module_and_script_share_deadline_and_report_the_pending_stage() {
 }
 
 #[tokio::test]
+async fn invalid_profile_does_not_create_or_retain_the_database_on_retry() {
+    let home = tempfile::tempdir().unwrap();
+    let (options, _listener, _) = remote_profile(&home).await;
+    let start = || Server::start(options.clone(), Arc::new(Commands::default()));
+    let path = home.path().join("mahoro.redb");
+    for existing in [false, true] {
+        fs::write(&options.config_path, "rules: [").unwrap();
+        let error = start().await.err().unwrap();
+        assert!(error.contains("invalid_yaml"), "{error}");
+        assert_eq!(path.exists(), existing);
+        fs::write(&options.config_path, "rules: ['MATCH,DIRECT']\n").unwrap();
+        let server = start().await.unwrap();
+        let view = server.engine.view();
+        assert!(view.status.running && !view.status.tun_attached && !view.status.listeners_open);
+        drop(view);
+        server.stop().await.unwrap();
+        drop(server);
+    }
+}
+
+#[tokio::test]
 async fn startup_logs_distinguish_controller_bind_failure_from_engine_success() {
     let home = tempfile::tempdir().unwrap();
     let (mut options, listener, _) = remote_profile(&home).await;

@@ -68,6 +68,10 @@ export class Connection {
   @Trace vpnCreated: boolean = false;
   @Trace coreReady: boolean = false;
   @Trace coreStarting: boolean = false;
+  @Trace checkingStartup: boolean = false;
+  @Trace connectQueued: boolean = false;
+  private warmup?: Promise<string>;
+  private clickGeneration: number = 0;
   @Trace autoConnect: boolean = false;
   private autoConnectPending: boolean = false;
   private activeCoreProfile: string = '';
@@ -196,6 +200,7 @@ export class Connection {
       this.recheck(context).catch((): void => {});
       backgroundKeep.foreground();
     } else {
+      this.cancelQueuedConnect();
       ++this.netCheckGeneration;
       this.netCheckRunning = false;
       this.netCheckQueued = false;
@@ -205,6 +210,38 @@ export class Connection {
         observer.unregister((): void => {});
       }
       this.networkRegistered = false;
+    }
+  }
+
+  // 首次读取尚未返回时只接受点击，不把未知宿主当作已停或允许离线写入。
+  get awaitingHost(): boolean {
+    return this.checkingStartup && this.hostState === 'unknown' && this.forward === 'stopped' &&
+      this.intent === 'stopped' && !this.listenersOpen && !this.tunAttached && !this.vpnCreated;
+  }
+
+  prewarm(context: common.UIAbilityContext, profile: Promise<string>): void {
+    this.checkingStartup = true;
+    const pending = profile.then(async (id: string): Promise<string> => {
+      if (this.warmup === pending) {
+        this.checkingStartup = false;
+        await this.ensureReady(context, true);
+      }
+      return id;
+    });
+    this.warmup = pending;
+    pending.catch((): void => {}).finally((): void => {
+      if (this.warmup === pending) {
+        this.warmup = undefined;
+        this.checkingStartup = false;
+      }
+    });
+  }
+
+  private cancelQueuedConnect(): void {
+    if (this.connectQueued) {
+      ++this.clickGeneration;
+      this.connectQueued = false;
+      logEvent('info', 'connect_canceled');
     }
   }
 
@@ -395,11 +432,15 @@ export class Connection {
     }
   }
 
+  private async flushSettings(): Promise<void> {
+    await this.settingsPending;
+    await flushGeoSettings();
+    await flushProxySelections(this.filesDir);
+  }
+
   private async prepareCore(context: common.UIAbilityContext, generation: number, automatic: boolean): Promise<void> {
     try {
-      await this.settingsPending;
-      await flushGeoSettings();
-      await flushProxySelections(this.filesDir);
+      await this.flushSettings();
       if (generation !== this.coreGeneration || (automatic && !this.foreground)) {
         return;
       }
@@ -409,7 +450,7 @@ export class Connection {
       if (generation === this.coreGeneration) {
         // 冷启动打开应用时 wantConnected 为 false，自动连接只认 autoConnect 偏好；
         // 仅当前存活 UI 会话内本就处于连接态、后台扩展被回收时才恢复。
-        const shouldResume = !this.recovering && wantResume && this.wantConnected && start.resumeVpn;
+        const shouldResume = !this.recovering && !this.connectQueued && wantResume && this.wantConnected && start.resumeVpn;
         this.applyStatus(start.status, true);
         this.resumeVpn = shouldResume;
         if (shouldResume) {
@@ -433,17 +474,50 @@ export class Connection {
       throw error as Error;
     }
   }
-  async connect(context: common.UIAbilityContext, silent: boolean = false): Promise<void> {
+  async connect(context: common.UIAbilityContext, silent: boolean = false, profile: string = ''): Promise<void> {
     this.autoConnectPending = false;
     this.resumeVpn = false;
-    if (this.busy || this.connected) {
+    if (this.busy || this.connected || this.connectQueued) {
       return;
     }
-    if (this.readyPending !== undefined) {
+    const begin = Date.now();
+    const warming = this.warmup;
+    const preparing = this.readyPending;
+    if (!silent && (warming !== undefined || preparing !== undefined)) {
+      // 不进入 busy：配置迁移和宿主复核还要继续。取消只撤销点击，不打断预热或改变已存意图。
+      const click = ++this.clickGeneration;
       const waitingGeneration = this.generation;
-      await this.readyPending.catch((): void => {});
-      if (waitingGeneration !== this.generation || this.busy || this.connected) {
-        return;
+      this.connectQueued = true;
+      this.connectFailed = false;
+      logEvent('info', 'connect_queued');
+      try {
+        let expected = profile;
+        if (warming !== undefined) {
+          const initial = await warming;
+          if (expected === '') { expected = initial; }
+        } else {
+          await preparing;
+        }
+        if (click !== this.clickGeneration || waitingGeneration !== this.generation || this.busy || this.connected) {
+          return;
+        }
+        if (!this.coreReady || this.hostState !== 'running' || this.forward !== 'stopped' ||
+          this.listenersOpen || this.tunAttached || this.vpnCreated) {
+          throw new Error('内核未就绪，请重试');
+        }
+        if (this.activeCoreProfile === '') { throw new Error('vpn_no_profile'); }
+        if (expected !== '' && expected !== this.activeCoreProfile) {
+          throw new Error('代理配置已变化，请重试');
+        }
+      } catch (error) {
+        if (click !== this.clickGeneration || waitingGeneration !== this.generation) { return; }
+        this.error = (error as Error).message;
+        this.connectFailed = true;
+        ++this.connectFailureId;
+        logEvent('warning', 'connect_failed', { ms: Date.now() - begin, msg: this.error });
+        throw error as Error;
+      } finally {
+        if (click === this.clickGeneration) { this.connectQueued = false; }
       }
     }
     const generation = ++this.generation;
@@ -454,7 +528,6 @@ export class Connection {
     this.forward = 'preparing';
     this.state = ConnectionState.Connecting;
     this.events.stop();
-    const begin = Date.now();
     const pending = this.performConnect(context, generation, begin, silent);
     this.startPending = pending;
     try {
@@ -469,7 +542,12 @@ export class Connection {
   private async performConnect(context: common.UIAbilityContext, generation: number, begin: number,
     silent: boolean): Promise<void> {
     try {
-      await this.ensureReady(context);
+      // 预热已完成时只做一次发命令前的认证复核，不再走一次完整启动探测。
+      if (this.coreReady && this.hostState === 'running') {
+        await this.flushSettings();
+      } else {
+        await this.ensureReady(context);
+      }
       if (generation !== this.generation) {
         return;
       }
@@ -478,8 +556,13 @@ export class Connection {
       this.forward = 'preparing';
       this.events.stop();
       const host = await readCoreHostStatus(context);
+      if (generation !== this.generation) { return; }
       if (host.status === undefined || host.state !== 'running') {
         throw new Error('内核未就绪，请重试');
+      }
+      if (host.status.bootId !== this.bootId || host.status.profile !== this.activeCoreProfile ||
+        host.status.configRevision !== this.configRevision) {
+        throw new Error('代理配置已变化，请重试');
       }
       const status = await connectVpn(context, host.status,
         (): boolean => generation === this.generation);
@@ -527,6 +610,10 @@ export class Connection {
   async disconnect(context: common.UIAbilityContext): Promise<void> {
     this.autoConnectPending = false;
     this.resumeVpn = false;
+    if (this.connectQueued) {
+      this.cancelQueuedConnect();
+      return;
+    }
     if (this.state === ConnectionState.Disconnecting) {
       throw new Error('代理正在停止，请稍后重试');
     }

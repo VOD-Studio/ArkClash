@@ -8,7 +8,7 @@ const LINK_FALLBACK_MS = 120;
 /** 眼罩、天色共用的三态：已连接、切换中（不含断开）、未连接。 */
 export function connectionPower(conn: Connection): MaskPower {
   if (conn.connected) { return 'on'; }
-  return conn.busy && conn.state !== ConnectionState.Disconnecting ? 'busy' : 'off';
+  return conn.connectQueued || (conn.busy && conn.state !== ConnectionState.Disconnecting) ? 'busy' : 'off';
 }
 
 class LinkFrame extends FrameCallback {

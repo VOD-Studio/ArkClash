@@ -60,6 +60,10 @@ codegen-units = 1
 strip = "symbols"
 panic = "unwind"
 
+# 规则集未命中编译缓存和加载 GeoSite 时需要建树，仅这条热路径优先速度。
+[profile.release.package.mahoro-rules]
+opt-level = 3
+
 # 备份库仍单独编译，不让内核的异常展开策略改变它的 ABI 和体积。
 [profile.arkstore]
 inherits = "release"

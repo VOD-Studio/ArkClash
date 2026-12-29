@@ -44,19 +44,19 @@ sequenceDiagram
   participant Sys as 系统 VPN 服务
   participant Ext as ClashVpnAbility
   participant Core as 内核
-  UI->>UI: 首帧缓存渲染；等待配置迁移与设置短提交
+  UI->>UI: 并行读取配置与构建首页，等待宿主复核、迁移和设置短提交
+  Note over UI: 首屏可受理点击；预热完成前可撤销，不写持久连接意图
   UI->>Ext: 临时绑定，携带本次启动关联号（ADR-0062）
   Ext->>Sys: 核对关联号，调用 startVpnExtensionAbility
   Sys-->>Ext: 返回系统授权结果，批准不等于接管流量
   Ext->>Ext: 复核关联号，写实例证据并复位 stopped 意图
   Ext->>Ext: installGeoData；createVpnConnection / protectProcessNet
   Ext->>Core: start（配置可为空，不带 fd）
-  Core->>Core: 加载 resolver、节点与选择，屏蔽业务入口
-  loop 有界等待认证核心就绪
-    UI->>Core: GET /arkclash/status（running）
-  end
+  Core->>Core: 恢复选择、校验规则匹配缓存，屏蔽业务入口
+  Ext-->>UI: 移除启动阶段文件唤醒认证（缺失时有界补查）
+  UI->>Core: GET /arkclash/status（本代 running）
   UI->>Ext: 释放临时绑定，按 bootId 建立运行期绑定
-  UI->>UI: 点击连接，短锁写 intent + operation token
+  UI->>UI: 有效连接请求复核配置代次后，短锁写 intent + operation token
   UI->>Core: POST /arkclash/vpn/connect（boot/profile/configRevision）
   Core->>Ext: 进入统一操作队列
   Ext->>Sys: create(VpnConfig，排除本应用 UID)
@@ -126,7 +126,9 @@ Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/
 
 图标集经文件或 URL 导入。VPN 转发就绪时通过 `/arkclash/profiles/icon-set-download` 按当前规则下载清单。代理组的图标地址写入配置草稿的 `icon` 字段，由现有的代理页和仪表盘显示。见 [ADR-0027](adr/0027-icon-set-library.md)。
 
-`/arkclash/diagnostics/capture` 是随 UI 接收端存活的应用级采集通道，不传记录；仪表盘「连接统计」卡片可见时订阅轻量的 `/arkclash/diagnostics/stats`，只推送计数：活跃连接、最近请求、DNS 查询、拨号失败、缓存命中的 DNS 记录，以及请求和查询的累计值（至多 1Hz、无变化不发帧，不触发连接流量采样）。走势图由界面按流量推送的节奏对累计值取差，离页期间的增量不入图。连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。连接首帧 live 基线不算 recent；FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md)。
+`/arkclash/diagnostics/capture` 是随 UI 接收端存活的应用级采集通道，不传记录。仪表盘和工具页可见时共用 `/arkclash/diagnostics/stats`（至多 1Hz、无变化不发帧，不触发连接流量采样）。首页显示当前活跃连接和本次采集的累计请求、拨号失败、DNS 查询及缓存命中率。工具页的失败数只统计近期请求。历史淘汰和手动清空记录都不扣减累计值。走势图按流量推送的节奏对累计值取差，离页或断流期间的增量不入图。
+
+连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。最后一个接收端断开只暂停相应采集，已记录的历史和累计值留在当前配置代次中。恢复时核对活跃连接，既有连接不重复计数，采集间隙的请求与查询不补录。FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md) 和 [ADR-0065](adr/0065-diagnostics-history-lifetime.md)。
 
 关闭连接使用 `POST /arkclash/diagnostics/connections/close`，清理全部网络 DNS 缓存/传输使用 `POST /arkclash/diagnostics/dns/clear-cache`（不清 FakeIP 或诊断历史）。动作和页面流均以 bootId/configRevision 保护，旧代次动作在核心事务内拒绝；成功热切换退休旧数据会话与历史，不关闭绑定 bootId 的采集通道。普通 VPN 断开保留同代次历史。秒级增量及有界 reset 不经过允许丢事件的通用事件通道。
 
@@ -186,7 +188,7 @@ entry/ ── hvigor（CMake 编 NAPI 桥 + ArkTS）──► HAP
 
 ## 后续演进的约束
 
-- **rule-provider 复用**：热切换时定义没变、已加载出内容的 Domain/IPCIDR rule-provider 沿用运行中的实例，不重新解析，应用阶段不再随规则集大小变长（[ADR-0043](adr/0043-reuse-unchanged-rule-providers.md)）。
+- **rule-provider 复用**：热切换时沿用定义未变、已有内容的 Domain/IPCIDR 实例（[ADR-0043](adr/0043-reuse-unchanged-rule-providers.md)）。冷启动时 Mahoro 按原文摘要、规则类别、输入格式和版本复用匹配结构。未命中或损坏时仍由原文重建，预下载时可直接缓存校验所得结果（[ADR-0066](adr/0066-cold-start-and-connect-intent.md)）。
 - **provider 预下载**：热切换要等新配置的 provider 全部加载完。`core/rust/ark-subfetch` 在后台预先下载 rule-provider，触发方是 VPN 进程（订阅更新后、连接 10 秒后）和界面（连接中导入本地配置后，经 `POST /arkclash/prefetch`）。proxy-provider 不预下载（原因见 ADR-0010）。
 - **新的 ArkClash 命令**：挂在 `core/rust/ark-api` 的 `/arkclash/` 下。内核自己能完成的由 Mahoro 处理；要用到 ArkTS 侧逻辑的，走 `/arkclash/profiles/{name}` 这类转发路由（ADR-0009）。
 - **VpnConfig 级设置**（IPv6、分应用代理、VpnConfig 里的 DNS 地址和 MTU）不能热切换，改了只能断开重连（ADR-0010）。

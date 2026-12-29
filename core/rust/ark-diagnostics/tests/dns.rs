@@ -211,6 +211,15 @@ async fn real_cache_hit_clear_and_stale_rejection_keep_history_and_fake_ip_lease
         (current.dns, current.dns_cached, current.queried),
         (5, 2, 5)
     );
+    drop(stats);
+    let connections = hub.connections("boot", 1).unwrap();
+    exchange().await.unwrap();
+    assert_eq!(hub.memory_counts().dns_records, 5);
+    let capture = hub.capture("boot").unwrap();
+    drop(connections);
+    let resumed = hub.dns("boot", 1).unwrap().next_frame().await.unwrap();
+    assert_eq!(resumed.records.len(), 5);
+    assert_eq!(resumed.records[4].id, records[4].id);
     for _ in 0..DNS_LIMIT {
         resolver.exchange(&request("another.test.")).await.unwrap();
     }
@@ -218,6 +227,15 @@ async fn real_cache_hit_clear_and_stale_rejection_keep_history_and_fake_ip_lease
     assert_eq!(
         (current.dns, current.dns_cached, current.queried),
         (DNS_LIMIT, 0, 3005)
+    );
+    assert_eq!(current.dns_cached_total, 2);
+    drop(capture);
+    hub.begin_reload().wait().await;
+    hub.end_reload(Identity::new("boot", 2), &tunnel);
+    let fresh = hub.stats("boot", 2).unwrap().next_frame().await.unwrap();
+    assert_eq!(
+        (fresh.dns, fresh.queried, fresh.dns_cached_total),
+        (0, 0, 0)
     );
     hub.stop().wait().await;
 }

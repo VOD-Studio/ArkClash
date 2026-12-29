@@ -6,6 +6,7 @@ import { startAppEventLog } from '../pages/AppEventLog';
 import { handleUiMemoryLevel } from '../pages/MemoryPressure';
 import { ProfileInstallInbox } from '../pages/ProfileInstallInbox';
 import { proxyAlertLink } from '../pages/ProxyAlertLink';
+import { prepareLibrary, takeLibrary } from '../pages/Startup';
 import { observeWindowInsets } from '../pages/WindowInsets';
 import { observeWindowOrientation } from '../pages/WindowOrientation';
 
@@ -20,6 +21,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'onCreate');
     startAppEventLog(this.context, launchParam);
+    prepareLibrary(this.context.filesDir);
     this.appearance.load(this.context);
     this.acceptWant(want);
   }
@@ -45,6 +47,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    takeLibrary();
     this.appearance.destroy();
   }
 

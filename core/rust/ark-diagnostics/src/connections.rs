@@ -226,6 +226,7 @@ struct Records {
     live: usize,
     opened: u64,
     failed: usize,
+    failed_total: u64,
     evicted: u64,
 }
 
@@ -300,11 +301,37 @@ impl Connections {
         }
     }
 
-    pub fn baseline(&mut self, manager: &ConnectionManager) {
+    pub fn pause(&mut self) {
+        // 撤钩后只留下环内的末次读数。暂按已关闭处理，不让历史持有活跃连接。
+        let records = &mut self.records;
+        let first = records.opened - records.recent.len() as u64;
+        records.tracked.retain(|_, entry| {
+            if entry.ordinal <= first {
+                return false;
+            }
+            if let Some(tracker) = entry.tracker.take() {
+                entry.row.update(&tracker);
+            }
+            entry.stable = Some(0);
+            true
+        });
+        records.live = 0;
+    }
+
+    fn baseline(&mut self, manager: &ConnectionManager) {
         // Mahoro 先入表再同步通知 Open。持采集锁取快照，随后等待的 Open 会把基线升级为 recent。
+        let resuming = !self.records.tracked.is_empty();
         for info in manager.snapshot().connections {
             let id = info.id;
-            if self.records.tracked.contains_key(&id) {
+            if let Some(entry) = self.records.tracked.get_mut(&id) {
+                // 跨过采集间隙的连接继续更新原来的历史槽，不计作新请求。
+                if entry.stable.is_some()
+                    && let Some(tracker) = manager.get(&id)
+                {
+                    entry.tracker = Some(tracker);
+                    entry.stable = None;
+                    self.records.live += 1;
+                }
                 continue;
             }
             if let Some(tracker) = manager.get(&id) {
@@ -319,6 +346,10 @@ impl Connections {
                 );
                 self.records.live += 1;
             }
+        }
+        if resuming {
+            // 未重新出现在基线里的连接已经离开，按暂停时的读数结算。
+            self.sample(true);
         }
     }
 
@@ -357,6 +388,7 @@ impl Connections {
 
     fn failed(&mut self, row: Connection) {
         self.records.failed += 1;
+        self.records.failed_total += 1;
         for page in self.pages.values_mut() {
             page.push(|delta| {
                 delta.opened.push(row.clone());
@@ -403,6 +435,7 @@ impl Connections {
         frame.recent = self.records.recent.len();
         frame.failed = self.records.failed;
         frame.opened = self.records.opened;
+        frame.failed_total = self.records.failed_total;
     }
 
     pub fn clear(&mut self) {

@@ -180,10 +180,16 @@ async fn download(
     .await
     .map_err(|_| Error::Timeout)??;
     view.check(cancel)?;
+    let cache = transport.cache().cloned();
     let stage = spawn_blocking(move || {
-        ark_ruleset::validate_provider(&data, &provider.behavior, &provider.format)
+        let compiled = ark_ruleset::validate_provider(&data, &provider.behavior, &provider.format)
             .map_err(|_| Error::InvalidYaml)?;
-        Stage::write(target, &data)
+        let stage = Stage::write(target, &data)?;
+        // 匹配结构按原文字节寻址，不发布配置；目标文件仍由下方的代次检查和原子提交决定。
+        if let (Some(cache), Some((format, rules))) = (cache, compiled) {
+            cache.cache_rule_provider(&data, format, &rules);
+        }
+        Ok::<_, Error>(stage)
     })
     .await
     .map_err(|_| Error::Io)??;
