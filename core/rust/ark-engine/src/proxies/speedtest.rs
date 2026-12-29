@@ -419,9 +419,9 @@ async fn run_speedtest(
             frame = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)) => match frame {
                 Some(Ok(frame)) => {
                     if let Some(data) = frame.data_ref() {
-                        total_bytes = total_bytes.saturating_add(data.len() as u64);
+                        total_bytes += (data.len() as u64).min(request.max_bytes - total_bytes);
                     }
-                    if total_bytes >= request.max_bytes {
+                    if total_bytes == request.max_bytes {
                         break;
                     }
                 }
@@ -621,11 +621,13 @@ mod tests {
             }
         });
 
+        // 故意让上限落在响应块中间，末帧的字节数和平均速率都不能计入超出部分。
+        let limit = 1024 * 1024 + 123;
         let req = make_req(
             &direct_id,
             format!("http://{addr}/down"),
             "5000",
-            &(1024 * 1024).to_string(),
+            &limit.to_string(),
         );
         let mut stream = proxies
             .speedtest(&view, req, CancellationToken::new())
@@ -643,9 +645,9 @@ mod tests {
         let last = frames.last().expect("final frame");
         assert!(last.done);
         assert!(last.error.is_none(), "unexpected error: {:?}", last.error);
-        assert!(last.bytes >= 1024 * 1024);
-        assert!(last.bytes < 2 * 1024 * 1024);
-        assert!(last.avg_bps > 0);
+        assert!(frames.iter().all(|frame| frame.bytes <= limit));
+        assert_eq!(last.bytes, limit);
+        assert_eq!(last.avg_bps, calc_bps(limit, last.elapsed_ms));
         assert_eq!(view.tunnel.stats().snapshot().connections.len(), 0);
 
         timeout(LIMIT, server_task).await.unwrap().unwrap();
