@@ -186,6 +186,36 @@ async fn capture_transfers_without_gaps_and_outlives_only_configuration_bound_st
 }
 
 #[tokio::test(start_paused = true)]
+async fn capture_socket_loss_keeps_prior_records_but_skips_the_gap() {
+    let (hub, tunnel) = runtime();
+    let sockets = SocketSessions::default();
+    let mut capture = open(&hub, &sockets, Feed::Capture).await;
+    assert_eq!(text(&mut capture).await, b"ready");
+    short(&tunnel, "before.test".into());
+    capture.write_all(&[0x88, 0x80, 1, 2, 3, 4]).await.unwrap();
+    let mut close = vec![];
+    timeout(SECOND, capture.read_to_end(&mut close))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(close, [0x88, 0]);
+    short(&tunnel, "gap.test".into());
+    let mut restored = open(&hub, &sockets, Feed::Capture).await;
+    assert_eq!(text(&mut restored).await, b"ready");
+    short(&tunnel, "after.test".into());
+    let mut page = open(&hub, &sockets, Feed::Connections).await;
+    let snap = frame(&mut page).await;
+    let recent = snap["recent"].as_array().unwrap();
+    assert_eq!(recent.len(), 2);
+    assert_eq!(recent[0]["metadata"]["host"], "before.test");
+    assert_eq!(recent[1]["metadata"]["host"], "after.test");
+    let mut stats = open(&hub, &sockets, Feed::Stats).await;
+    assert_eq!(frame(&mut stats).await["opened"], 2);
+    hub.stop().wait().await;
+    sockets.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn invalid_streams_cannot_attach_and_retirement_interrupts_a_blocked_snapshot() {
     let (hub, tunnel) = runtime();
     let sockets = SocketSessions::default();

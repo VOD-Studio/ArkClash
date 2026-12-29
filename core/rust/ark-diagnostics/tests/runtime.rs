@@ -141,7 +141,51 @@ async fn snapshots_do_not_advance_sampling_and_last_hidden_page_releases_tracker
     drop(reopened);
     track(&tunnel).close();
     let mut after_gap = hub.connections("a", 1).unwrap();
-    assert!(after_gap.next_frame().await.unwrap().recent.is_empty());
+    let retained = after_gap.next_frame().await.unwrap();
+    assert_eq!(retained.recent.len(), 3);
+    assert_eq!(retained.recent[1].download, 22);
+    assert_eq!(retained.recent[2].id.as_ref(), tracker.id_string());
+    hub.stop().wait().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn capture_gap_keeps_history_without_pinning_trackers_or_replaying_opens() {
+    let tunnel = tunnel();
+    let hub = Hub::new();
+    hub.start(Identity::new("a", 1), &tunnel);
+    let capture = hub.capture("a").unwrap();
+    let ends_in_gap = track(&tunnel);
+    let survives = track(&tunnel);
+    ends_in_gap.record_upload(7);
+    drop(capture);
+
+    let weak = Arc::downgrade(&ends_in_gap);
+    ends_in_gap.close();
+    drop(ends_in_gap);
+    assert!(weak.upgrade().is_none());
+    track(&tunnel).close();
+    let baseline = track(&tunnel);
+    let idle = hub.memory_counts();
+    assert_eq!((idle.live_connections, idle.recent_connections), (0, 2));
+
+    let capture = hub.capture("a").unwrap();
+    survives.record_upload(19);
+    let snap = hub.connections("a", 1).unwrap().next_frame().await.unwrap();
+    assert_eq!((snap.live.len(), snap.recent.len()), (2, 2));
+    assert_eq!(snap.recent[0].upload, 7);
+    assert_eq!(snap.recent[1].id.as_ref(), survives.id_string());
+    assert_eq!(snap.recent[1].upload, 19);
+    survives.record_download(13);
+    survives.close();
+    baseline.close();
+    drop(capture);
+
+    let snap = hub.connections("a", 1).unwrap().next_frame().await.unwrap();
+    assert!(snap.live.is_empty());
+    assert_eq!(snap.recent[1].download, 16);
+    hub.clear_connections("a", 1).unwrap();
+    let stats = hub.stats("a", 1).unwrap().next_frame().await.unwrap();
+    assert_eq!((stats.opened, stats.recent, stats.live), (2, 0, 0));
     hub.stop().wait().await;
 }
 
@@ -321,13 +365,17 @@ async fn simultaneous_hook_handoffs_never_resurrect_closed_baselines() {
         }
     });
     let mut stats = hub.stats("a", 1).unwrap();
+    let before = stats.next_frame().await.unwrap();
+    assert_eq!(before.live, 1);
     let transient = track(&tunnel);
     let weak = Arc::downgrade(&transient);
     transient.close();
     drop(transient);
     assert!(weak.upgrade().is_none());
     let counts = stats.next_frame().await.unwrap();
-    assert_eq!((counts.opened, counts.live, counts.recent), (1, 1, 1));
+    assert_eq!(counts.live, 1);
+    assert_eq!(counts.opened, before.opened + 1);
+    assert_eq!(counts.recent, before.recent + 1);
     let mut page = hub.connections("a", 1).unwrap();
     let snapshot = page.next_frame().await.unwrap();
     assert_eq!(snapshot.live[0].id.as_ref(), baseline.id_string());
@@ -439,6 +487,11 @@ async fn failed_dial_expires_from_history_but_stays_in_capture_totals_until_relo
     assert_eq!(failure.info.metadata.destination_ip, "127.0.0.1");
     assert_eq!(failure.info.chains, ["DIRECT"]);
     drop(page);
+    drop(stats);
+    let mut stats = hub.stats("a", 1).unwrap();
+    let resumed = stats.next_frame().await.unwrap();
+    assert_eq!(resumed.opened, 1);
+    assert_eq!((resumed.failed, resumed.failed_total), (1, 1));
     for _ in 0..RECENT_LIMIT {
         track(&tunnel).close();
     }

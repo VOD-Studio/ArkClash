@@ -128,7 +128,7 @@ Geo 资源页使用 `/arkclash/geo`、`/arkclash/geo/settings`、`/arkclash/geo/
 
 `/arkclash/diagnostics/capture` 是随 UI 接收端存活的应用级采集通道，不传记录。仪表盘和工具页可见时共用 `/arkclash/diagnostics/stats`（至多 1Hz、无变化不发帧，不触发连接流量采样）。首页显示当前活跃连接和本次采集的累计请求、拨号失败、DNS 查询及缓存命中率。工具页的失败数只统计近期请求。历史淘汰和手动清空记录都不扣减累计值。走势图按流量推送的节奏对累计值取差，离页或断流期间的增量不入图。
 
-连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。连接首帧 live 基线不算 recent；FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md)。
+连接与 DNS 工具只在页面可见、应用在前台且核心就绪时分别订阅 `/arkclash/diagnostics/connections`、`/arkclash/diagnostics/dns`；重新打开读取同代次完整有界历史，包括此前离页和后台期间的记录。最后一个接收端断开只暂停相应采集，已记录的历史和累计值留在当前配置代次中。恢复时核对活跃连接，既有连接不重复计数，采集间隙的请求与查询不补录。FindProcessOff 不变，DNS initiator 不是应用身份。连接 ring 2000、DNS ring 3000，页面会话队列 256；溢出以 reset 补齐，dropped（会话内中间事件合并）与 evicted（历史淘汰）分开计数。详见 [ADR-0019](adr/0019-app-diagnostics-capture.md) 和 [ADR-0065](adr/0065-diagnostics-history-lifetime.md)。
 
 关闭连接使用 `POST /arkclash/diagnostics/connections/close`，清理全部网络 DNS 缓存/传输使用 `POST /arkclash/diagnostics/dns/clear-cache`（不清 FakeIP 或诊断历史）。动作和页面流均以 bootId/configRevision 保护，旧代次动作在核心事务内拒绝；成功热切换退休旧数据会话与历史，不关闭绑定 bootId 的采集通道。普通 VPN 断开保留同代次历史。秒级增量及有界 reset 不经过允许丢事件的通用事件通道。
 

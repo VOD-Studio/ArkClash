@@ -125,8 +125,11 @@ impl Group {
 
 struct Data {
     group: Group,
+    // 历史属于配置代次，观察者只在有接收端时挂载。两条页面流可以独立暂停。
     connections: Option<Arc<Mutex<Connections>>>,
     dns: Option<Arc<Mutex<Queries>>>,
+    observing_connections: bool,
+    observing_dns: bool,
     stats: HashSet<Arc<str>>,
     dirty: watch::Sender<()>,
 }
@@ -137,6 +140,8 @@ impl Data {
             group: Group::default(),
             connections: None,
             dns: None,
+            observing_connections: false,
+            observing_dns: false,
             stats: HashSet::new(),
             dirty: watch::channel(()).0,
         }
@@ -176,14 +181,18 @@ impl Boot {
 
     fn ensure(&mut self, want_connections: bool, want_dns: bool) {
         let Some(data) = &mut self.data else { return };
-        if want_connections && data.connections.is_none() {
-            let connections = Arc::new(Mutex::new(Connections::new(data.dirty.clone())));
+        if want_connections && !data.observing_connections {
+            let connections = data
+                .connections
+                .get_or_insert_with(|| Arc::new(Mutex::new(Connections::new(data.dirty.clone()))));
             self.tap.attach(&self.manager, connections.clone());
-            data.connections = Some(connections);
+            data.observing_connections = true;
         }
-        if want_dns && data.dns.is_none() {
-            let queries = Arc::new(Mutex::new(Queries::new(data.dirty.clone())));
-            let target = Arc::downgrade(&queries);
+        if want_dns && !data.observing_dns {
+            let queries = data
+                .dns
+                .get_or_insert_with(|| Arc::new(Mutex::new(Queries::new(data.dirty.clone()))));
+            let target = Arc::downgrade(queries);
             self.resolver
                 .set_query_observer(Some(Arc::new(move |query| {
                     if let Some(target) = target.upgrade() {
@@ -191,7 +200,7 @@ impl Boot {
                         target.lock().record(record);
                     }
                 })));
-            data.dns = Some(queries);
+            data.observing_dns = true;
         }
     }
 
@@ -227,27 +236,27 @@ impl Boot {
             return;
         }
         // 撤钩会等待已进入的回调。必须先释放回调所需的采集锁，不能用 if let 的临时守卫跨过撤钩。
-        if data
-            .connections
-            .as_ref()
-            .is_some_and(|c| !c.lock().visible())
-        {
-            self.tap.detach(&self.manager);
-            data.connections = None;
+        if data.observing_connections {
+            let connections = data.connections.as_ref().unwrap();
+            if !connections.lock().visible() {
+                self.tap.detach(&self.manager);
+                data.observing_connections = false;
+                connections.lock().pause();
+            }
         }
-        if data.dns.as_ref().is_some_and(|c| !c.lock().visible()) {
+        if data.observing_dns && !data.dns.as_ref().unwrap().lock().visible() {
             self.resolver.set_query_observer(None);
-            data.dns = None;
+            data.observing_dns = false;
         }
     }
 
     fn retire_data(&mut self, retired: &mut Retired) {
         if let Some(data) = self.data.take() {
             data.group.retire(retired);
-            if data.connections.is_some() {
+            if data.observing_connections {
                 self.tap.detach(&self.manager);
             }
-            if data.dns.is_some() {
+            if data.observing_dns {
                 self.resolver.set_query_observer(None);
             }
         }
