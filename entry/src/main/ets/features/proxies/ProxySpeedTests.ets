@@ -1,32 +1,51 @@
-import { proxyMemberNode, ProxySnapshot, PROXY_TEST_URL } from '../../client/Proxies';
+import { proxyMemberNode, ProxySnapshot } from '../../client/Proxies';
 import {
-  cancelProxySpeedOwner, getSharedProxySpeed, ProxySpeedPhase, ProxySpeedTarget, ProxySpeedUpdate, testProxySpeeds
+  cancelProxySpeedOwner, DEFAULT_SPEED_TEST_MAX_BYTES, getSharedProxySpeed, MAX_QUEUED_SPEED_TESTS,
+  ProxySpeedPhase, ProxySpeedTarget, ProxySpeedUpdate, testProxySpeeds
 } from '../../client/SpeedTest';
 import { newId } from '../../shared/profiles/Store';
-import {
-  canTestProxy, proxyGroupNames, proxySpeedKey, resolveProxyLeaf
-} from './ProxyLogic';
+import { canTestProxy, resolveProxyLeaf } from './ProxyLogic';
 import { ProxyNodeTarget } from './ProxyTests';
+import { ProxyGroupView, ProxyNodeView } from './ProxyView';
 
-const MAX_SPEED_RESULTS = 4096;
+// 同一个实例可在多个组出现。仅在批次存续期间记录对应卡片，进度帧不再遍历整页。
+class SpeedRun {
+  readonly target: ProxySpeedTarget;
+  readonly cards: ProxyNodeView[] = [];
+  phase: ProxySpeedPhase = 'queued';
+  bps: number = 0;
 
-/**
- * 代理页下载测速会话：维护单并发串行队列、实时进度与节点速度缓存。
- */
+  constructor(target: ProxySpeedTarget) {
+    this.target = target;
+  }
+
+  bind(card: ProxyNodeView): void {
+    this.cards.push(card);
+    card.speedPhase = this.phase;
+    card.speedBps = this.bps;
+  }
+
+  update(phase: ProxySpeedPhase, bps: number): void {
+    this.phase = phase;
+    this.bps = bps;
+    for (const card of this.cards) {
+      card.speedPhase = phase;
+      card.speedBps = bps;
+    }
+  }
+
+  finish(): void {
+    this.update('idle', getSharedProxySpeed(this.target.expectedBootId, this.target.expectedRevision, this.target.id) ?? 0);
+  }
+}
+
 export class ProxySpeedSession {
-  readonly latest: Map<string, number> = new Map<string, number>();
-  readonly live: Map<string, number> = new Map<string, number>();
-  readonly phases: Map<string, ProxySpeedPhase> = new Map<string, ProxySpeedPhase>();
   total: number = 0;
   done: number = 0;
-  active: boolean = false;
   currentName: string = '';
   currentBps: number = 0;
-  private owner: string = newId('proxy.speed.');
-  private keyNames: Map<string, string> = new Map<string, string>();
-  private cacheOrder: string[] = [];
-  private generation: number = 0;
-  private inconclusive: number = 0;
+  private readonly owner: string = newId('proxy.speed.');
+  private readonly runs: Map<string, SpeedRun> = new Map<string, SpeedRun>();
   private onChange: () => void;
   private onNotice: (notice: string) => void;
 
@@ -35,159 +54,109 @@ export class ProxySpeedSession {
     this.onNotice = onNotice;
   }
 
-  seed(snapshot: ProxySnapshot, defaultTestUrl: string = PROXY_TEST_URL): void {
-    for (const name of proxyGroupNames(snapshot)) {
-      const group = snapshot.nodes[name];
-      for (const member of group.members) {
-        const leaf = resolveProxyLeaf(snapshot, member, group.url, group.name, defaultTestUrl);
-        if (!leaf.resolved) {
-          continue;
-        }
-        const key = proxySpeedKey(snapshot, leaf);
-        if (this.phases.has(key)) {
-          continue;
-        }
-        const shared = getSharedProxySpeed(snapshot.bootId, snapshot.configRevision, leaf.id);
-        if (shared !== undefined && shared !== 0) {
-          this.remember(key, shared);
-        }
-      }
+  get active(): boolean {
+    return this.runs.size > 0;
+  }
+
+  beforeRebuild(): void {
+    this.runs.forEach((run: SpeedRun): void => { run.cards.length = 0; });
+  }
+
+  bind(snapshot: ProxySnapshot, card: ProxyNodeView): void {
+    const run = this.runs.get(card.speedId);
+    if (run !== undefined) {
+      run.bind(card);
+    } else {
+      card.speedPhase = 'idle';
+      card.speedBps = getSharedProxySpeed(snapshot.bootId, snapshot.configRevision, card.speedId) ?? 0;
     }
   }
 
-  startTargets(filesDir: string, snapshot: ProxySnapshot, picked: ProxyNodeTarget[],
-    defaultTestUrl: string = PROXY_TEST_URL): boolean {
-    if (!snapshot.online) {
-      this.onNotice('offline');
-      return false;
-    }
-    const targets: Map<string, ProxySpeedTarget> = new Map<string, ProxySpeedTarget>();
+  prepare(snapshot: ProxySnapshot, picked: ProxyNodeTarget[]): Map<string, ProxySpeedTarget> | undefined {
+    const targets = new Map<string, ProxySpeedTarget>();
     for (const item of picked) {
       const group = snapshot.nodes[item.group];
-      if (group === undefined || !group.members.includes(item.node)) {
+      const members = snapshot.memberNodes[item.group];
+      if (group === undefined ||
+        (members !== undefined ? members[item.node] === undefined : !group.members.includes(item.node))) {
         continue;
       }
-      const leaf = resolveProxyLeaf(snapshot, item.node, group.url, group.name, defaultTestUrl);
-      const leafNode = proxyMemberNode(snapshot, leaf.group, leaf.id);
-      if (leaf.resolved && !leaf.retired && leafNode !== undefined && canTestProxy(leafNode)) {
-        const key = proxySpeedKey(snapshot, leaf);
-        targets.set(key, {
-          key: key,
-          profile: snapshot.profile,
-          name: leaf.name,
-          id: leaf.id,
-          group: leaf.group,
-          expectedBootId: snapshot.bootId,
-          expectedRevision: snapshot.configRevision
-        });
+      const leaf = resolveProxyLeaf(snapshot, item.node, group.url, group.name);
+      const node = proxyMemberNode(snapshot, leaf.group, leaf.id);
+      if (!leaf.resolved || leaf.retired || node === undefined || !canTestProxy(node) || targets.has(leaf.id)) {
+        continue;
       }
+      if (targets.size === MAX_QUEUED_SPEED_TESTS) {
+        this.onNotice('capacity');
+        return undefined;
+      }
+      targets.set(leaf.id, {
+        profile: snapshot.profile, name: leaf.name, id: leaf.id, group: leaf.group,
+        expectedBootId: snapshot.bootId, expectedRevision: snapshot.configRevision, maxBytes: DEFAULT_SPEED_TEST_MAX_BYTES
+      });
     }
     if (targets.size === 0) {
       this.onNotice('unresolved');
-      return false;
+      return undefined;
     }
-    this.cancel(false);
-    const generation = this.generation;
-    const inconclusive = this.inconclusive;
-    this.active = true;
+    return targets;
+  }
+
+  start(filesDir: string, targets: Map<string, ProxySpeedTarget>, groups: ProxyGroupView[]): void {
     this.total = targets.size;
     this.done = 0;
-    this.currentName = '';
-    this.currentBps = 0;
-    this.keyNames.clear();
-    targets.forEach((target: ProxySpeedTarget, key: string): void => {
-      this.keyNames.set(key, target.name);
+    targets.forEach((target: ProxySpeedTarget): void => {
+      this.runs.set(target.id, new SpeedRun(target));
     });
-    try {
-      testProxySpeeds(filesDir, this.owner, Array.from<ProxySpeedTarget>(targets.values()),
-        (update: ProxySpeedUpdate): void => {
-          if (generation !== this.generation) {
-            return;
-          }
-          if (update.phase === 'idle') {
-            this.phases.delete(update.key);
-            this.live.delete(update.key);
-            this.done = Math.min(this.total, this.done + 1);
-            if (update.result !== undefined) {
-              this.remember(update.key, update.result.bps);
-            }
-            if (update.noConclusion) {
-              this.inconclusive++;
-              this.onNotice('noConclusion');
-            }
-          } else {
-            this.phases.set(update.key, update.phase);
-            if (update.phase === 'running') {
-              this.currentName = this.keyNames.get(update.key) ?? '';
-              const displayBps = update.instantBps > 0 ? update.instantBps : update.avgBps;
-              this.currentBps = displayBps;
-              if (displayBps > 0) {
-                this.live.set(update.key, displayBps);
-              }
-            }
-          }
-          this.onChange();
-        }, (): void => {
-          if (generation !== this.generation) {
-            return;
-          }
-          this.active = false;
-          this.currentName = '';
-          this.currentBps = 0;
-          this.phases.clear();
-          this.live.clear();
-          this.keyNames.clear();
-          this.onChange();
-          if (inconclusive === this.inconclusive) {
-            this.onNotice('speedTested');
-          }
-        });
-      if (targets.size > 1) {
-        this.onNotice('speedBatchStarted');
+    for (const group of groups) {
+      for (const card of group.nodes) {
+        this.runs.get(card.speedId)?.bind(card);
       }
+    }
+    let inconclusive = false;
+    testProxySpeeds(filesDir, this.owner, targets, (update: ProxySpeedUpdate): void => {
+      const run = this.runs.get(update.id);
+      if (run === undefined) {
+        return;
+      }
+      if (update.phase === 'idle') {
+        run.finish();
+        this.runs.delete(update.id);
+        this.done++;
+        if (update.noConclusion && !inconclusive) {
+          inconclusive = true;
+          this.onNotice('noConclusion');
+        }
+      } else {
+        this.currentName = run.target.name;
+        this.currentBps = update.instantBps > 0 ? update.instantBps : update.avgBps;
+        run.update('running', this.currentBps);
+        this.onChange();
+      }
+    }, (): void => {
+      this.currentName = '';
+      this.currentBps = 0;
       this.onChange();
-      return true;
-    } catch (_e) {
-      this.active = false;
-      this.total = 0;
-      this.done = 0;
-      this.phases.clear();
-      this.live.clear();
-      this.keyNames.clear();
-      this.onNotice('capacity');
+      if (!inconclusive) {
+        this.onNotice('speedTested');
+      }
+    });
+    if (this.currentName === '') {
       this.onChange();
-      return false;
     }
   }
 
-  cancel(clearResults: boolean = false): void {
-    this.generation++;
+  cancel(): void {
+    if (!this.active) {
+      return;
+    }
     cancelProxySpeedOwner(this.owner);
-    this.active = false;
+    this.runs.forEach((run: SpeedRun): void => run.finish());
+    this.runs.clear();
     this.total = 0;
     this.done = 0;
     this.currentName = '';
     this.currentBps = 0;
-    this.phases.clear();
-    this.live.clear();
-    this.keyNames.clear();
-    if (clearResults) {
-      this.latest.clear();
-      this.cacheOrder = [];
-    }
     this.onChange();
-  }
-
-  private remember(key: string, bps: number): void {
-    if (!this.latest.has(key)) {
-      this.cacheOrder.push(key);
-    }
-    this.latest.set(key, bps);
-    if (this.cacheOrder.length > MAX_SPEED_RESULTS) {
-      const oldest = this.cacheOrder.shift();
-      if (oldest !== undefined) {
-        this.latest.delete(oldest);
-      }
-    }
   }
 }

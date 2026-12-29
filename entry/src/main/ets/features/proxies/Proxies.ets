@@ -13,7 +13,7 @@ import { ProxySelectionSession } from './ProxySelection';
 import { ProxySpeedSession } from './ProxySpeedTests';
 import { ProxyNodeTarget, ProxyTestSession } from './ProxyTests';
 import {
-  applyProxyDelayViews, applyProxyPickedViews, applyProxySpeedViews, buildProxyViews, ProxyBrowserInput,
+  applyProxyDelayViews, applyProxyPickedViews, buildProxyViews, ProxyBrowserInput,
   ProxyGroupView, ProxyLocateTarget, ProxyNodeRow, ProxyNodeView, proxyPickKey, syncProxyGroupRows
 } from './ProxyView';
 
@@ -80,6 +80,7 @@ export class ProxyBrowser {
   private delaySyncPending: boolean = false;
   private delayRebuildPending: boolean = false;
   private pickedNodes: Map<string, ProxyNodeTarget> = new Map<string, ProxyNodeTarget>();
+  private speedRequest: number = 0;
   private selection: ProxySelectionSession = new ProxySelectionSession((): void => {
     this.mutation++;
     this.rebuild();
@@ -106,9 +107,6 @@ export class ProxyBrowser {
   });
   private speedTests: ProxySpeedSession = new ProxySpeedSession((): void => {
     this.syncSpeedState();
-    if (this.input?.visible === true) {
-      applyProxySpeedViews(this.groups, this.speedTests.latest, this.speedTests.live, this.speedTests.phases);
-    }
   }, (notice: string): void => {
     if (this.input?.visible === true) {
       this.notice = notice;
@@ -143,6 +141,10 @@ export class ProxyBrowser {
   }
 
   private clearPicked(exit: boolean): void {
+    this.speedRequest++;
+    if (this.pickedNodes.size === 0 && !this.selecting) {
+      return;
+    }
     this.pickedNodes.clear();
     this.pickedCount = 0;
     if (exit) {
@@ -178,7 +180,7 @@ export class ProxyBrowser {
       this.delayRebuildPending = false;
       this.clearPicked(true);
       this.tests.cancel(true);
-      this.speedTests.cancel(true);
+      this.speedTests.cancel();
       this.selection.clear();
     } else if (changedTestUrl) {
       this.tests.cancel(false);
@@ -217,6 +219,7 @@ export class ProxyBrowser {
       this.refreshSequence++;
       this.loading = false;
       // 下载测速消耗流量与带宽，离屏或退后台一律立即停止；多选态仅在应用内切页时退出。
+      this.speedRequest++;
       this.speedTests.cancel();
       if (input.foreground !== false && this.selecting) {
         this.clearPicked(true);
@@ -237,7 +240,6 @@ export class ProxyBrowser {
     if (this.snapshot !== undefined && this.snapshotEpoch === this.contextEpoch) {
       this.tests.flushPending();
       this.tests.seed(this.snapshot, this.defaultTestUrl());
-      this.speedTests.seed(this.snapshot, this.defaultTestUrl());
       if (this.delayRebuildPending) {
         this.delayRebuildPending = false;
         this.delaySyncPending = false;
@@ -245,7 +247,6 @@ export class ProxyBrowser {
       } else if (returningTab || this.delaySyncPending) {
         this.delaySyncPending = false;
         applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
-        applyProxySpeedViews(this.groups, this.speedTests.latest, this.speedTests.live, this.speedTests.phases);
       }
     }
     if (returningTab) {
@@ -421,7 +422,7 @@ export class ProxyBrowser {
         this.snapshot?.offlineWritable !== snapshot.offlineWritable) {
         this.clearPicked(true);
         this.tests.cancel(true);
-        this.speedTests.cancel(true);
+        this.speedTests.cancel();
         this.contextEpoch++;
       }
       const names = proxyGroupNames(snapshot);
@@ -433,7 +434,6 @@ export class ProxyBrowser {
       this.view = validProxyView(this.view, names, snapshot.mode);
       this.tests.flushPending();
       this.tests.seed(snapshot, this.defaultTestUrl());
-      this.speedTests.seed(snapshot, this.defaultTestUrl());
       this.loadError = false;
       this.stale = false;
       this.settled = true;
@@ -566,9 +566,10 @@ export class ProxyBrowser {
   }
 
   enterMultiSelect(groupName: string = '', nodeId: string = ''): void {
-    if (this.input?.picker === true || this.groups.length === 0) {
+    if (this.input?.picker === true || this.speedTesting || this.groups.length === 0) {
       return;
     }
+    this.speedRequest++;
     this.selecting = true;
     if (groupName !== '' && nodeId !== '') {
       const group = this.groups.find((candidate: ProxyGroupView): boolean => candidate.name === groupName);
@@ -598,6 +599,7 @@ export class ProxyBrowser {
     if (card === undefined || !card.testable) {
       return;
     }
+    this.speedRequest++;
     const key = proxyPickKey(groupName, nodeId);
     if (this.pickedNodes.has(key)) {
       this.pickedNodes.delete(key);
@@ -639,6 +641,7 @@ export class ProxyBrowser {
     if (targets.length === 0) {
       return;
     }
+    this.speedRequest++;
     if (targets.every((item: ProxyNodeTarget): boolean => this.pickedNodes.has(proxyPickKey(item.group, item.node)))) {
       this.pickedNodes.clear();
     } else {
@@ -667,29 +670,46 @@ export class ProxyBrowser {
   }
 
   speedTest(group: string, node: string): void {
+    if (this.input?.picker || this.speedTesting || this.selecting) {
+      return;
+    }
     this.beginAction();
     if (!this.canRunOnlineTest() || this.input === undefined || this.snapshot === undefined) {
       this.notice = this.online ? 'notReady' : 'offline';
       return;
     }
-    this.speedTests.startTargets(this.input.context.filesDir, this.snapshot,
-      [{ group: group, node: node }], this.defaultTestUrl());
+    const targets = this.speedTests.prepare(this.snapshot, [{ group: group, node: node }]);
+    if (targets !== undefined) {
+      this.speedTests.start(this.input.context.filesDir, targets, this.groups);
+    }
   }
 
-  speedTestPicked(): void {
+  speedTestPicked(confirm: (count: number, start: () => void) => void): void {
+    if (this.input?.picker || this.speedTesting || !this.selecting) {
+      return;
+    }
     this.beginAction();
     if (this.pickedNodes.size === 0) {
       this.notice = 'pickEmpty';
       return;
     }
-    if (!this.canRunOnlineTest() || this.input === undefined || this.snapshot === undefined) {
+    if (!this.canRunOnlineTest() || this.snapshot === undefined) {
       this.notice = this.online ? 'notReady' : 'offline';
       return;
     }
-    const picked = Array.from<ProxyNodeTarget>(this.pickedNodes.values());
-    if (this.speedTests.startTargets(this.input.context.filesDir, this.snapshot, picked, this.defaultTestUrl())) {
-      this.clearPicked(true);
+    const targets = this.speedTests.prepare(this.snapshot, Array.from<ProxyNodeTarget>(this.pickedNodes.values()));
+    if (targets === undefined) {
+      return;
     }
+    // 弹窗期间切页、换配置或改选后，旧确认不能启动下载。
+    const request = ++this.speedRequest;
+    confirm(targets.size, (): void => {
+      if (request !== this.speedRequest || this.input === undefined || !this.canRunOnlineTest()) {
+        return;
+      }
+      this.clearPicked(true);
+      this.speedTests.start(this.input.context.filesDir, targets, this.groups);
+    });
   }
 
   stopSpeedTest(): void {
@@ -697,7 +717,7 @@ export class ProxyBrowser {
       return;
     }
     this.beginAction();
-    this.speedTests.cancel(false);
+    this.speedTests.cancel();
     this.notice = 'speedStopped';
   }
 
@@ -842,6 +862,7 @@ export class ProxyBrowser {
       return;
     }
     this.totalGroups = proxyGroupNames(snapshot).length;
+    this.speedTests.beforeRebuild();
     this.groups = buildProxyViews({
       snapshot: snapshot, style: this.style, view: this.view, query: this.query,
       columns: proxyColumnCount(this.availableWidth, this.style.layout), latest: this.tests.latest,
@@ -850,9 +871,7 @@ export class ProxyBrowser {
       testingGroups: this.tests.testingGroups, previous: this.groups, picker: this.input?.picker ?? false,
       defaultTestUrl: this.defaultTestUrl(),
       pickedKeys: new Set<string>(this.pickedNodes.keys()),
-      speeds: this.speedTests.latest,
-      liveSpeeds: this.speedTests.live,
-      speedPhases: this.speedTests.phases
+      bindSpeed: (card: ProxyNodeView): void => this.speedTests.bind(snapshot, card)
     });
     this.currentGroup = this.groups.some((group: ProxyGroupView): boolean => group.name === this.view.currentGroup) ?
       this.view.currentGroup : this.groups[0]?.name ?? '';

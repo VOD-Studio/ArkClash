@@ -10213,8 +10213,12 @@
       "value": "Download speed test stopped"
     },
     {
-      "name": "proxy_toast_speed_batch_hint",
-      "value": "Running serial download speed tests; this uses data"
+      "name": "proxy_speed_batch_confirm",
+      "value": "Nodes to test: %d. Tests run one at a time and download up to %d MiB each, up to %d MiB in total. Network overhead may increase data usage."
+    },
+    {
+      "name": "proxy_speed_start",
+      "value": "Start test"
     },
     {
       "name": "proxy_toast_pick_empty",

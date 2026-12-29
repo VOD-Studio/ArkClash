@@ -8,13 +8,13 @@ export const DEFAULT_SPEED_TEST_URL = 'https://speed.cloudflare.com/__down?bytes
 export const DEFAULT_SPEED_TEST_DURATION_MS = 8000;
 export const DEFAULT_SPEED_TEST_MAX_BYTES = 25 * 1024 * 1024;
 const SPEED_TEST_SOCKET_GUARD_EXTRA_MS = 15000;
-const MAX_QUEUED_SPEED_TESTS = 512;
+const SPEED_PROGRESS_INTERVAL_MS = 1000;
+export const MAX_QUEUED_SPEED_TESTS = 512;
 const MAX_SHARED_SPEEDS = 4096;
 
 export type ProxySpeedPhase = 'idle' | 'queued' | 'running';
 
 export interface ProxySpeedTarget {
-  key: string;
   profile: string;
   name: string;
   id: string;
@@ -35,8 +35,8 @@ export interface ProxySpeedResult {
 }
 
 export interface ProxySpeedUpdate {
-  key: string;
-  phase: ProxySpeedPhase;
+  id: string;
+  phase: 'running' | 'idle';
   instantBps: number;
   avgBps: number;
   bytes: number;
@@ -63,7 +63,7 @@ function sharedProxySpeedKey(bootId: string, configRevision: number, id: string)
 }
 
 export function getSharedProxySpeed(bootId: string, configRevision: number, id: string): number | undefined {
-  if (bootId === '' || id === '') {
+  if (sharedProxySpeeds.size === 0 || bootId === '' || id === '') {
     return undefined;
   }
   return sharedProxySpeeds.get(sharedProxySpeedKey(bootId, configRevision, id));
@@ -129,7 +129,7 @@ export function speedTestErrorCode(error: string): number {
 export class ProxySpeedBatch {
   id: string = newId('speed.');
   owner: string;
-  pending: Set<string> = new Set<string>();
+  pending: number = 0;
   cancelled: boolean = false;
   onUpdate: (update: ProxySpeedUpdate) => void;
   onFinish: () => void;
@@ -145,7 +145,6 @@ class ProxySpeedJob {
   target: ProxySpeedTarget;
   filesDir: string;
   batch: ProxySpeedBatch;
-  phase: ProxySpeedPhase = 'queued';
   socket?: webSocket.WebSocket;
   guardTimer: number = -1;
   cancelled: boolean = false;
@@ -165,31 +164,15 @@ class ProxySpeedScheduler {
   private active?: ProxySpeedJob;
   private batches: Map<string, ProxySpeedBatch> = new Map<string, ProxySpeedBatch>();
 
-  start(filesDir: string, owner: string, targets: ProxySpeedTarget[],
-    onUpdate: (update: ProxySpeedUpdate) => void, onFinish: () => void): ProxySpeedBatch {
-    this.cancelOwner(owner);
-    const unique: Map<string, ProxySpeedTarget> = new Map<string, ProxySpeedTarget>();
-    for (const target of targets) {
-      unique.set(target.key, target);
-    }
-    if (unique.size > MAX_QUEUED_SPEED_TESTS) {
-      throw new Error('proxy_speed_capacity');
-    }
+  start(filesDir: string, owner: string, targets: Map<string, ProxySpeedTarget>,
+    onUpdate: (update: ProxySpeedUpdate) => void, onFinish: () => void): void {
     const batch = new ProxySpeedBatch(owner, onUpdate, onFinish);
+    batch.pending = targets.size;
     this.batches.set(batch.id, batch);
-    unique.forEach((target: ProxySpeedTarget, key: string): void => {
-      const job = new ProxySpeedJob(filesDir, target, batch);
-      batch.pending.add(key);
-      this.queue.push(job);
-      batch.onUpdate({
-        key: key, phase: 'queued', instantBps: 0, avgBps: 0, bytes: 0, elapsedMs: 0, noConclusion: false
-      });
+    targets.forEach((target: ProxySpeedTarget): void => {
+      this.queue.push(new ProxySpeedJob(filesDir, target, batch));
     });
-    if (batch.pending.size === 0) {
-      Promise.resolve().then((): void => this.finishBatch(batch));
-    }
     this.pump();
-    return batch;
   }
 
   cancelOwner(owner: string): void {
@@ -201,7 +184,6 @@ class ProxySpeedScheduler {
     });
     for (const batch of owned) {
       batch.cancelled = true;
-      batch.pending.clear();
       this.batches.delete(batch.id);
     }
     if (this.active !== undefined && this.active.batch.owner === owner) {
@@ -246,9 +228,8 @@ class ProxySpeedScheduler {
         continue;
       }
       this.active = job;
-      job.phase = 'running';
       job.batch.onUpdate({
-        key: job.target.key, phase: 'running', instantBps: 0, avgBps: 0, bytes: 0, elapsedMs: 0, noConclusion: false
+        id: job.target.id, phase: 'running', instantBps: 0, avgBps: 0, bytes: 0, elapsedMs: 0, noConclusion: false
       });
       this.execute(job);
       return;
@@ -271,7 +252,7 @@ class ProxySpeedScheduler {
           recordSharedProxySpeed(job.target.expectedBootId, job.target.expectedRevision, job.target.id, result.bps);
         }
         job.batch.onUpdate({
-          key: job.target.key,
+          id: job.target.id,
           phase: 'idle',
           instantBps: result !== undefined && result.bps > 0 ? result.bps : 0,
           avgBps: result !== undefined && result.bps > 0 ? result.bps : 0,
@@ -280,8 +261,8 @@ class ProxySpeedScheduler {
           result: result,
           noConclusion: noConclusion
         });
-        job.batch.pending.delete(job.target.key);
-        if (job.batch.pending.size === 0) {
+        job.batch.pending--;
+        if (job.batch.pending === 0) {
           this.finishBatch(job.batch);
         }
       }
@@ -303,6 +284,7 @@ class ProxySpeedScheduler {
         finish({ bps: -1, bytes: 0, elapsedMs: limitMs, error: 'speedtest_timeout' }, false);
       }, limitMs);
 
+      let lastProgressMs = -SPEED_PROGRESS_INTERVAL_MS;
       socket.on('message', (error: BusinessError, data: string | ArrayBuffer): void => {
         if (settled || job.cancelled || job.batch.cancelled || job.socket !== socket) {
           return;
@@ -319,8 +301,12 @@ class ProxySpeedScheduler {
         const instantBps = typeof frame.instantBps === 'number' && frame.instantBps >= 0 ? frame.instantBps : 0;
         const avgBps = typeof frame.avgBps === 'number' && frame.avgBps >= 0 ? frame.avgBps : 0;
         if (!frame.done) {
+          if (elapsedMs - lastProgressMs < SPEED_PROGRESS_INTERVAL_MS) {
+            return;
+          }
+          lastProgressMs = elapsedMs;
           job.batch.onUpdate({
-            key: job.target.key,
+            id: job.target.id,
             phase: 'running',
             instantBps: instantBps,
             avgBps: avgBps,
@@ -378,9 +364,9 @@ class ProxySpeedScheduler {
 
 const proxySpeedScheduler: ProxySpeedScheduler = new ProxySpeedScheduler();
 
-export function testProxySpeeds(filesDir: string, owner: string, targets: ProxySpeedTarget[],
-  onUpdate: (update: ProxySpeedUpdate) => void, onFinish: () => void): ProxySpeedBatch {
-  return proxySpeedScheduler.start(filesDir, owner, targets, onUpdate, onFinish);
+export function testProxySpeeds(filesDir: string, owner: string, targets: Map<string, ProxySpeedTarget>,
+  onUpdate: (update: ProxySpeedUpdate) => void, onFinish: () => void): void {
+  proxySpeedScheduler.start(filesDir, owner, targets, onUpdate, onFinish);
 }
 
 export function cancelProxySpeedOwner(owner: string): void {

@@ -1,3 +1,5 @@
+import { DEFAULT_SPEED_TEST_MAX_BYTES } from '../../client/SpeedTest';
+import { showConfirmSheet } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { AppGlyph } from '../../components/AppGlyph';
 import { displayNodeText } from '../../components/NodeRegion';
@@ -13,6 +15,18 @@ export struct ProxyBatchBar {
   @Param gutter: number = PAGE_GUTTER;
   @Param bottomInset: number = 12;
   @Param active: boolean = true;
+
+  private confirmDownload(): void {
+    this.browser.speedTestPicked((count: number, start: () => void): void => {
+      const perNode = DEFAULT_SPEED_TEST_MAX_BYTES / (1024 * 1024);
+      showConfirmSheet(this.getUIContext(), {
+        title: $r('app.string.proxy_speed_test_node'),
+        message: $r('app.string.proxy_speed_batch_confirm', count, perNode, count * perNode),
+        actions: [{ label: $r('app.string.proxy_speed_start'), role: 'primary', action: start }],
+        cancelLabel: $r('app.string.action_cancel')
+      });
+    });
+  }
 
   private speedProgressLabel(): ResourceStr {
     const current = Math.min(this.browser.speedTotal, this.browser.speedDone + 1);
@@ -86,46 +100,46 @@ export struct ProxyBatchBar {
               }
             })
           } else {
-            Row({ space: 6 }) {
-              Text($r('app.string.proxy_multi_count', this.browser.pickedCount))
-                .fontFamily(this.appStyle.fontFamily)
-                .fontSize(13.5)
-                .lineHeight(18)
-                .fontWeight(600)
-                .fontColor($r('sys.color.font_primary'))
-                .fontFeature('"tnum" on')
-                .maxLines(1)
-              Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+            Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL, stateEffect: true }) {
+              Column({ space: 2 }) {
+                Text($r('app.string.proxy_multi_count', this.browser.pickedCount))
+                  .fontFamily(this.appStyle.fontFamily)
+                  .minFontSize(10)
+                  .maxFontSize(13)
+                  .lineHeight(17)
+                  .fontWeight(600)
+                  .fontColor($r('sys.color.font_primary'))
+                  .fontFeature('"tnum" on')
+                  .maxLines(1)
                 Text(this.selectAllLabel())
                   .fontFamily(this.appStyle.fontFamily)
                   .fontSize(13)
+                  .lineHeight(17)
                   .fontWeight(600)
                   .fontColor(this.appStyle.palette.brand)
                   .maxLines(1)
               }
-              .height(32)
-              .padding({ left: 8, right: 8 })
-              .borderRadius(16)
-              .enabled(this.active)
-              .onClick((): void => {
-                if (this.active) {
-                  this.browser.toggleSelectAllVisible();
-                }
-              })
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
             .layoutWeight(1)
-            .alignItems(VerticalAlign.Center)
+            .height(40)
+            .padding(0)
+            .borderRadius(12)
+            .enabled(this.active)
+            .onClick((): void => {
+              if (this.active) {
+                this.browser.toggleSelectAllVisible();
+              }
+            })
 
             Button({ type: ButtonType.Capsule, stateEffect: true }) {
-              Row({ space: 4 }) {
-                AppGlyph({ name: 'bolt', iconSize: 15, iconColor: this.appStyle.palette.brand })
-                Text($r('app.string.proxy_multi_delay'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(13)
-                  .fontWeight(600)
-                  .fontColor(this.appStyle.palette.brand)
-                  .maxLines(1)
-              }
+              Text($r('app.string.proxy_multi_delay'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(600)
+                .fontColor(this.appStyle.palette.brand)
+                .maxLines(1)
             }
             .height(36)
             .padding({ left: 12, right: 12 })
@@ -139,15 +153,12 @@ export struct ProxyBatchBar {
             })
 
             Button({ type: ButtonType.Capsule, stateEffect: true }) {
-              Row({ space: 4 }) {
-                AppGlyph({ name: 'arrowDown', iconSize: 15, iconColor: $r('sys.color.font_on_primary') })
-                Text($r('app.string.proxy_multi_download'))
-                  .fontFamily(this.appStyle.fontFamily)
-                  .fontSize(13)
-                  .fontWeight(600)
-                  .fontColor($r('sys.color.font_on_primary'))
-                  .maxLines(1)
-              }
+              Text($r('app.string.proxy_multi_download'))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontWeight(600)
+                .fontColor($r('sys.color.font_on_primary'))
+                .maxLines(1)
             }
             .height(36)
             .padding({ left: 12, right: 12 })
@@ -156,7 +167,7 @@ export struct ProxyBatchBar {
             .opacity(this.browser.pickedCount > 0 && this.browser.online ? 1 : 0.4)
             .onClick((): void => {
               if (this.active) {
-                this.browser.speedTestPicked();
+                this.confirmDownload();
               }
             })
 

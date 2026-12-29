@@ -9,7 +9,7 @@ import { KeyedListSource } from '../../components/KeyedListSource';
 import { nodeRegionCode } from '../../components/NodeRegion';
 import {
   canTestProxy, ProxyDensity, ProxyIconStyle, ProxyStyle, ProxyViewState,
-  proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, proxySpeedKey, resolveProxyLeaf, selectableProxyGroup
+  proxyDelayKey, proxyGroupNames, proxyMembers, proxyPinnedMemberId, resolveProxyLeaf, selectableProxyGroup
 } from './ProxyLogic';
 
 export interface ProxyBrowserInput {
@@ -87,7 +87,7 @@ export class ProxyNodeView {
   @Trace speedBps: number = 0;
   @Trace speedPhase: ProxySpeedPhase = 'idle';
   delayKey: string = '';
-  speedKey: string = '';
+  speedId: string = '';
 
   constructor(key: string, id: string, name: string) {
     this.key = key;
@@ -235,9 +235,7 @@ export interface ProxyViewBuild {
   picker: boolean;
   defaultTestUrl?: string;
   pickedKeys?: Set<string>;
-  speeds?: Map<string, number>;
-  liveSpeeds?: Map<string, number>;
-  speedPhases?: Map<string, ProxySpeedPhase>;
+  bindSpeed?: (card: ProxyNodeView) => void;
 }
 
 function proxyRegion(card: ProxyNodeView): string {
@@ -404,11 +402,13 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       card.delay = input.latest.get(card.delayKey) ?? 0;
       card.phase = input.phases.get(card.delayKey) ?? 'idle';
       card.picked = input.pickedKeys?.has(proxyPickKey(name, node.id)) ?? false;
-      card.speedKey = leaf.resolved ? proxySpeedKey(input.snapshot, leaf) : '';
-      card.speedPhase = input.speedPhases?.get(card.speedKey) ?? 'idle';
-      const liveSpeed = input.liveSpeeds?.get(card.speedKey) ?? 0;
-      card.speedBps = card.speedPhase === 'running' && liveSpeed > 0 ?
-        liveSpeed : (input.speeds?.get(card.speedKey) ?? 0);
+      card.speedId = !input.picker && leaf.resolved ? leaf.id : '';
+      if (card.speedId !== '') {
+        input.bindSpeed?.(card);
+      } else {
+        card.speedPhase = 'idle';
+        card.speedBps = 0;
+      }
       return card;
     });
     const present = new Set<string>(source.members);
@@ -447,19 +447,3 @@ export function applyProxyPickedViews(groups: ProxyGroupView[], pickedKeys: Set<
   }
 }
 
-export function applyProxySpeedViews(groups: ProxyGroupView[], speeds: Map<string, number>,
-  liveSpeeds: Map<string, number>, speedPhases: Map<string, ProxySpeedPhase>): void {
-  for (const group of groups) {
-    for (const card of group.nodes) {
-      const phase = speedPhases.get(card.speedKey) ?? 'idle';
-      const live = liveSpeeds.get(card.speedKey) ?? 0;
-      const bps = phase === 'running' && live > 0 ? live : (speeds.get(card.speedKey) ?? 0);
-      if (card.speedPhase !== phase) {
-        card.speedPhase = phase;
-      }
-      if (card.speedBps !== bps) {
-        card.speedBps = bps;
-      }
-    }
-  }
-}

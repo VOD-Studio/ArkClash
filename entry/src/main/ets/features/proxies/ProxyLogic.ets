@@ -102,10 +102,6 @@ export function proxyDelayKey(snapshot: ProxySnapshot, leaf: ProxyLeaf): string 
   return JSON.stringify([snapshot.profile, snapshot.bootId, snapshot.configRevision, snapshot.revision, leaf.url, leaf.id]);
 }
 
-export function proxySpeedKey(snapshot: ProxySnapshot, leaf: ProxyLeaf): string {
-  return JSON.stringify([snapshot.profile, snapshot.bootId, snapshot.configRevision, snapshot.revision, leaf.id]);
-}
-
 export function formatProxySpeed(bps: number): string {
   if (bps <= 0) {
     return '';
