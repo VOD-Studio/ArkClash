@@ -296,6 +296,8 @@ export struct ConnectionRecordDetails {
   @Param locationText: string = '';
   @Param live: boolean = true;
   @Param canClose: boolean = false;
+  @Param canAddMitm: boolean = false;
+  @Event onAddMitm: () => void = () => {};
   @Event onCopy: (text: string) => void = () => {};
   @Event onAddRule: (target: string) => void = () => {};
   @Event onRuleTest: (target: string) => void = () => {};
@@ -327,10 +329,14 @@ export struct ConnectionRecordDetails {
   }
 
   private quickActions(): DetailActionItem[] {
-    return [
+    const items: DetailActionItem[] = [
       { key: 'rule', label: $r('app.string.records_action_add_rule'), icon: $r('sys.symbol.list_bullet') },
       { key: 'test', label: $r('app.string.records_action_test_address'), icon: $r('sys.symbol.scope') }
     ];
+    if (this.canAddMitm) {
+      items.push({ key: 'mitm', label: $r('app.string.records_mitm_add'), icon: $r('sys.symbol.lock_shield') });
+    }
+    return items;
   }
 
   private closeActions(): DetailActionItem[] {
@@ -389,6 +395,7 @@ export struct ConnectionRecordDetails {
                 const target = this.targetHost();
                 if (key === 'rule') { this.onAddRule(target); }
                 else if (key === 'test') { this.onRuleTest(target); }
+                else if (key === 'mitm' && this.canAddMitm) { this.onAddMitm(); }
               }
             })
               .margin({ top: 12 })

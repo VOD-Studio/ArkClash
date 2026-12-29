@@ -7341,6 +7341,62 @@
       "value": "Location"
     },
     {
+      "name": "records_mitm_add",
+      "value": "Add to MITM domains"
+    },
+    {
+      "name": "records_mitm_scope",
+      "value": "Only this domain will be added. Subdomains and exclusions are unchanged. Applying the change clears in-memory captures. Only inspect traffic you’re authorized to debug."
+    },
+    {
+      "name": "records_mitm_both_off",
+      "value": "Managed MITM and TLS decryption are off. Adding the domain won’t turn them on."
+    },
+    {
+      "name": "records_mitm_managed_off",
+      "value": "Managed MITM is off. Adding the domain won’t turn it on."
+    },
+    {
+      "name": "records_mitm_tls_off",
+      "value": "TLS decryption is off. Adding the domain won’t turn it on."
+    },
+    {
+      "name": "records_mitm_saved",
+      "value": "Domain added. Send the request again."
+    },
+    {
+      "name": "records_mitm_saved_both_off",
+      "value": "Domain saved. Enable managed MITM and TLS decryption before sending the request again."
+    },
+    {
+      "name": "records_mitm_saved_managed_off",
+      "value": "Domain saved. Managed MITM is off. Enable it before sending the request again."
+    },
+    {
+      "name": "records_mitm_saved_tls_off",
+      "value": "Domain saved. TLS decryption is off. Enable it before sending the request again."
+    },
+    {
+      "name": "records_mitm_duplicate",
+      "value": "This domain is already on the MITM decryption list."
+    },
+    {
+      "name": "records_mitm_limit",
+      "value": "The MITM decryption list is full (%d entries)."
+    },
+    {
+      "name": "records_mitm_load_failed",
+      "value": "Couldn’t read MITM settings. Try again."
+    },
+    {
+      "name": "records_mitm_conflict",
+      "value": "MITM settings changed. Reopen the action to review them."
+    },
+    {
+      "name": "records_mitm_save_failed",
+      "value": "Couldn’t save the MITM domain. Try again."
+    },
+    {
       "name": "records_detail_failure",
       "value": "Failure"
     },

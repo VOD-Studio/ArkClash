@@ -7321,6 +7321,62 @@
       "value": "位置"
     },
     {
+      "name": "records_mitm_add",
+      "value": "添加到 MITM 解密域名"
+    },
+    {
+      "name": "records_mitm_scope",
+      "value": "只添加此域名，不含子域名，也不修改排除规则。应用更改会清空内存中的抓包记录。请仅调试你有权查看的流量。"
+    },
+    {
+      "name": "records_mitm_both_off",
+      "value": "MITM 托管和 TLS 解密均已关闭，添加域名不会开启这两项。"
+    },
+    {
+      "name": "records_mitm_managed_off",
+      "value": "MITM 托管已关闭，添加域名不会开启托管。"
+    },
+    {
+      "name": "records_mitm_tls_off",
+      "value": "TLS 解密已关闭，添加域名不会开启解密。"
+    },
+    {
+      "name": "records_mitm_saved",
+      "value": "域名已添加，请重新发起请求"
+    },
+    {
+      "name": "records_mitm_saved_both_off",
+      "value": "域名已保存，请开启 MITM 托管和 TLS 解密后重新发起请求"
+    },
+    {
+      "name": "records_mitm_saved_managed_off",
+      "value": "域名已保存，MITM 托管未开启。请开启后重新发起请求"
+    },
+    {
+      "name": "records_mitm_saved_tls_off",
+      "value": "域名已保存，TLS 解密未开启。请开启后重新发起请求"
+    },
+    {
+      "name": "records_mitm_duplicate",
+      "value": "该域名已在 MITM 解密列表中"
+    },
+    {
+      "name": "records_mitm_limit",
+      "value": "MITM 解密域名已达到 %d 条上限"
+    },
+    {
+      "name": "records_mitm_load_failed",
+      "value": "读取 MITM 设置失败，请重试"
+    },
+    {
+      "name": "records_mitm_conflict",
+      "value": "MITM 设置已变化，请重新打开并确认"
+    },
+    {
+      "name": "records_mitm_save_failed",
+      "value": "保存 MITM 解密域名失败，请重试"
+    },
+    {
       "name": "records_detail_failure",
       "value": "失败原因"
     },

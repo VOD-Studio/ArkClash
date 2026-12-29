@@ -5,6 +5,9 @@ import { accessibility } from '@kit.AccessibilityKit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { connection, Connection } from '../../client/Connection';
+import { mitmSummary } from '../../client/Mitm';
+import { MITM_DOMAIN_LIMIT, mitmDomainHost } from '../../client/MitmDomains';
+import { cloneMitmSettings, MitmSettings, readMitmSettings, saveMitmSettings } from '../../client/MitmSettings';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { DestinationTitle } from '../../components/DestinationTitle';
 import { HeaderMoreButton, MenuSwitch } from '../../components/HeaderMenu';
@@ -15,6 +18,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { EmptyKind } from '../../components/IllustratedEmpty';
 import { ScrollSheet } from '../../components/ScrollSheet';
 import { HEADER_GAP, PAGE_GUTTER } from '../../components/Theme';
+import { ConnectionMitmSheet } from './ConnectionMitmSheet';
 import { ConnectionRecordDetails } from './RecordDetails';
 import { RecordFilterChips } from './RecordFilters';
 import {
@@ -26,6 +30,16 @@ import { connectionRecords, ConnectionRecordsStore } from './RecordStores';
 import { LatestPill } from './LatestPill';
 
 let connectionPageOwnerSeq: number = 0;
+
+// 连接元数据不能套用手动输入的 URL 提取逻辑，也不能回退到 IP 或远端地址。
+function connectionMitmHost(host: string): string {
+  return /[^a-zA-Z0-9.-]/.test(host) ? '' : mitmDomainHost(host);
+}
+
+interface ConnectionMitmPrompt {
+  host: string;
+  settings: MitmSettings;
+}
 
 @ComponentV2
 export struct ConnectionsPage {
@@ -45,6 +59,10 @@ export struct ConnectionsPage {
   @Local detailsShown: boolean = false;
   @Local actionsShown: boolean = false;
   @Local actionRecord: ConnectionRecordView | undefined = undefined;
+  @Local private mitmPrompt: ConnectionMitmPrompt | undefined = undefined;
+  @Local private mitmShown: boolean = false;
+  @Local private mitmSaving: boolean = false;
+  private pendingMitmHost: string = '';
   @Local confirmKind: '' | 'closeAll' | 'clearRecent' = '';
   @Local confirmShown: boolean = false;
   @Local preferencePending: boolean = false;
@@ -91,7 +109,15 @@ export struct ConnectionsPage {
     const changed = this.runtimeBoot !== this.conn.bootId || this.runtimeRevision !== this.conn.configRevision;
     const wasActive = this.active;
     const entering = visible && !wasActive;
-    if (visible !== wasActive || changed || ready !== this.runtimeReady) { ++this.generation; }
+    if (visible !== wasActive || changed || ready !== this.runtimeReady) {
+      ++this.generation;
+      if (visible && !this.mitmSaving && (this.mitmShown || this.pendingMitmHost !== '')) {
+        this.toast($r('app.string.records_mitm_conflict'));
+      }
+      this.pendingMitmHost = '';
+      // 写入成功也会触发同一内核的热重载，保留本次提交直到收到保存结果。
+      if (!visible || !this.mitmSaving || this.runtimeBoot !== this.conn.bootId) { this.mitmShown = false; }
+    }
     this.active = visible;
     this.runtimeReady = ready;
     if (changed) { this.runtimeBoot = this.conn.bootId; this.runtimeRevision = this.conn.configRevision; }
@@ -238,18 +264,85 @@ export struct ConnectionsPage {
     return $r('app.string.records_only_all');
   }
 
+  private canOpenSheet(): boolean {
+    return this.active && !this.actionOpen && !this.detailsShown && !this.actionsShown && !this.confirmShown &&
+      !this.detailOpen && !this.confirmationOpen && this.pendingMitmHost === '' &&
+      this.mitmPrompt === undefined && !this.mitmSaving;
+  }
+
   private openDetails(id: string): void {
-    if (!this.active || this.actionOpen || this.detailsShown || this.actionsShown ||
-      this.confirmShown || this.detailOpen || this.confirmationOpen) { return; }
+    if (!this.canOpenSheet()) { return; }
     this.store.select(id);
     this.detailsShown = this.store.selected !== undefined;
   }
 
   private openRowActions(view: ConnectionRecordView): void {
-    if (!this.active || this.actionOpen || this.detailsShown || this.actionsShown ||
-      this.confirmShown || this.detailOpen || this.confirmationOpen) { return; }
+    if (!this.canOpenSheet()) { return; }
     this.actionRecord = view;
     this.actionsShown = true;
+  }
+
+  private requestMitm(view: ConnectionRecordView | undefined): void {
+    if (!this.active || view === undefined || (!this.detailsShown && !this.actionsShown)) { return; }
+    this.pendingMitmHost = connectionMitmHost(view.connection.metadata.host);
+    this.detailsShown = false;
+    this.actionsShown = false;
+  }
+
+  private async openPendingMitm(): Promise<void> {
+    const host = this.pendingMitmHost;
+    if (!this.active || host === '') { return; }
+    const generation = this.generation;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const settings = await readMitmSettings(context.filesDir);
+      if (!this.isCurrent(generation)) { return; }
+      if (settings.hostname.some((name: string): boolean => connectionMitmHost(name) === host)) {
+        this.toast($r('app.string.records_mitm_duplicate'));
+      } else if (settings.hostname.length >= MITM_DOMAIN_LIMIT) {
+        this.toast($r('app.string.records_mitm_limit', MITM_DOMAIN_LIMIT));
+      } else {
+        this.mitmPrompt = { host: host, settings: settings };
+        this.mitmShown = true;
+      }
+    } catch (_error) {
+      if (this.isCurrent(generation)) { this.toast($r('app.string.records_mitm_load_failed')); }
+    } finally {
+      if (this.isCurrent(generation)) { this.pendingMitmHost = ''; }
+    }
+  }
+
+  private async confirmMitm(): Promise<void> {
+    const prompt = this.mitmPrompt;
+    if (!this.active || !this.mitmShown || this.mitmSaving || prompt === undefined) { return; }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const generation = this.generation;
+    this.mitmSaving = true;
+    try {
+      const next = cloneMitmSettings(prompt.settings);
+      next.hostname.push(prompt.host);
+      const saved = await saveMitmSettings(context, prompt.settings.revision, next);
+      if (!this.active || !this.mitmShown || this.mitmPrompt !== prompt) { return; }
+      this.mitmShown = false;
+      if (!saved.enabled && !saved.tlsEnabled) { this.toast($r('app.string.records_mitm_saved_both_off')); }
+      else if (!saved.enabled) { this.toast($r('app.string.records_mitm_saved_managed_off')); }
+      else if (!saved.tlsEnabled) { this.toast($r('app.string.records_mitm_saved_tls_off')); }
+      else { this.toast($r('app.string.records_mitm_saved')); }
+      mitmSummary.refresh(context.filesDir, this.runtimeReady);
+      if (this.isCurrent(generation) && this.runtimeReady && !this.conn.busy) {
+        this.conn.recheck(context).catch((): void => {});
+      }
+    } catch (error) {
+      if (!this.active || !this.mitmShown || this.mitmPrompt !== prompt) { return; }
+      if ((error as Error).message === 'mitm_settings_conflict') {
+        this.mitmShown = false;
+        this.toast($r('app.string.records_mitm_conflict'));
+      } else {
+        this.toast($r('app.string.records_mitm_save_failed'));
+      }
+    } finally {
+      this.mitmSaving = false;
+    }
   }
 
   private async copyText(text: string): Promise<void> {
@@ -265,8 +358,7 @@ export struct ConnectionsPage {
 
   // 确认弹窗按设计稿：贴底浮起的圆角卡，标题居中，左「取消」右红色确认。
   private openConfirm(kind: 'closeAll' | 'clearRecent'): void {
-    if (!this.active || this.detailsShown || this.actionsShown ||
-      this.detailOpen || this.actionOpen || this.confirmationOpen) { return; }
+    if (!this.canOpenSheet()) { return; }
     if (kind === 'closeAll' && (!this.isLive() || !this.store.canAct)) { return; }
     if (kind === 'clearRecent' && (this.isLive() || !this.store.canClearRecent)) { return; }
     this.confirmKind = kind;
@@ -317,6 +409,7 @@ export struct ConnectionsPage {
 
   private handleActionSheet(key: string): void {
     const view = this.actionRecord;
+    if (key === 'mitm') { this.requestMitm(view); return; }
     this.actionsShown = false;
     if (view === undefined) { return; }
     const target = recordHostOrIp(view.connection);
@@ -355,6 +448,9 @@ export struct ConnectionsPage {
     if (recordHostOrIp(view.connection) !== '') {
       items.push({ key: 'rule', label: $r('app.string.records_action_add_rule'), icon: $r('sys.symbol.list_bullet') });
       items.push({ key: 'test', label: $r('app.string.records_action_test_address'), icon: $r('sys.symbol.scope') });
+    }
+    if (connectionMitmHost(view.connection.metadata.host) !== '') {
+      items.push({ key: 'mitm', label: $r('app.string.records_mitm_add'), icon: $r('sys.symbol.lock_shield') });
     }
     return items;
   }
@@ -517,6 +613,8 @@ export struct ConnectionsPage {
       locationText: this.store.selectedLocation,
       live: this.isLive(),
       canClose: this.isLive() && this.store.canAct,
+      canAddMitm: connectionMitmHost(this.store.selected?.connection.metadata.host ?? '') !== '',
+      onAddMitm: (): void => { this.requestMitm(this.store.selected); },
       onCopy: (text: string): void => { this.copyText(text); },
       onAddRule: (target: string): void => {
         this.detailsShown = false;
@@ -535,14 +633,32 @@ export struct ConnectionsPage {
   }
 
   @Builder
+  MitmSheetContent() {
+    if (this.mitmPrompt !== undefined) {
+      ConnectionMitmSheet({
+        host: this.mitmPrompt.host,
+        managed: this.mitmPrompt.settings.enabled,
+        tlsEnabled: this.mitmPrompt.settings.tlsEnabled,
+        saving: this.mitmSaving,
+        onCancel: (): void => { if (!this.mitmSaving) { this.mitmShown = false; } },
+        onConfirm: (): void => { this.confirmMitm(); }
+      })
+    }
+  }
+
+  @Builder
   ActionSheetContent() {
     if (this.actionRecord !== undefined) {
-      ObjectActionSheet({
-        header: this.actionHeader(this.actionRecord),
-        actions: this.actionItems(this.actionRecord),
-        dangerActions: this.actionDangerItems(),
-        onAction: (key: string): void => { this.handleActionSheet(key); }
-      })
+      Scroll() {
+        ObjectActionSheet({
+          header: this.actionHeader(this.actionRecord),
+          actions: this.actionItems(this.actionRecord),
+          dangerActions: this.actionDangerItems(),
+          onAction: (key: string): void => { this.handleActionSheet(key); }
+        })
+      }
+      .width('100%')
+      .scrollBar(BarState.Off)
     }
   }
 
@@ -664,7 +780,11 @@ export struct ConnectionsPage {
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
           onWillAppear: (): void => { this.detailOpen = true; },
-          onDisappear: (): void => { this.detailOpen = false; this.store.select(''); }
+          onDisappear: (): void => {
+            this.detailOpen = false;
+            this.store.select('');
+            this.openPendingMitm();
+          }
         }))
         Column().bindSheet($$this.actionsShown, this.ActionSheetContent, adaptiveSheet({
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
@@ -672,7 +792,20 @@ export struct ConnectionsPage {
           systemMaterial: this.appStyle.sheetMaterial(),
           showClose: false,
           onWillAppear: (): void => { this.actionOpen = true; },
-          onDisappear: (): void => { this.actionOpen = false; this.actionRecord = undefined; }
+          onDisappear: (): void => {
+            this.actionOpen = false;
+            this.actionRecord = undefined;
+            this.openPendingMitm();
+          }
+        }))
+        Column().bindSheet($$this.mitmShown, this.MitmSheetContent, adaptiveSheet({
+          height: SheetSize.MEDIUM,
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          systemMaterial: this.appStyle.sheetMaterial(),
+          showClose: false,
+          dragBar: false,
+          onWillDismiss: (action: DismissSheetAction): void => { if (!this.mitmSaving) { action.dismiss(); } },
+          onDisappear: (): void => { this.mitmPrompt = undefined; }
         }))
     }
   }
