@@ -1055,6 +1055,61 @@ try {
   const leavingQuality = requests.at(-1);
   leaving.cancel(); respondProbe(leavingQuality, {}, 500); await flush();
 
+  const recovery = new exits.ExitIpProbe();
+  const observeRecovery = (active) => recovery.observe('/unused', 'recovery', true, active);
+  observeRecovery(true); await flush();
+  respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); await flush();
+  const secondary = requests.at(-1);
+  assertCoreRequest(secondary, 'https://api.ip.sb/geoip', 'GET');
+  respond(secondary, { message: 'probe_timeout' }, 504); await flush();
+  respondProbe(requests.at(-1), {}, 503); await flush();
+  const lastLookup = requests.at(-1);
+  respondProbe(lastLookup, { ip: 'invalid' }); await flush();
+  assert.equal(recovery.current, undefined); assert.equal(recovery.failed, true);
+  assert.deepEqual(plain(recovery.lookupFailures), [
+    { source: 'ipwho.is', reason: 'tlsClosed', httpCode: 0 },
+    { source: 'api.ip.sb', reason: 'timeout', httpCode: 0 },
+    { source: 'ident.me', reason: 'http', httpCode: 503 },
+    { source: 'ipinfo.io', reason: 'invalidResponse', httpCode: 200 }
+  ]);
+  observeRecovery(true); await flush();
+  assert.equal(requests.at(-1), lastLookup, '页面未离开时不能循环重试');
+  observeRecovery(false); observeRecovery(true); await flush();
+  assertCoreRequest(requests.at(-1), 'https://ipwho.is/', 'GET');
+  respondProbe(requests.at(-1), { ip: ['203.0.113.8'] }); await flush();
+  assertCoreRequest(requests.at(-1), 'https://api.ip.sb/geoip', 'GET');
+  respondProbe(requests.at(-1), { ip: '203.0.113.8', country_code: null, organization: 7 }); await flush();
+  assert.equal(recovery.current.ip, '203.0.113.8'); assert.equal(recovery.current.org, '');
+  assert.equal(recovery.failed, false); assert.deepEqual(plain(recovery.lookupFailures), []);
+  const qualityCapacity = requests.at(-1);
+  respond(qualityCapacity, { message: 'probe_capacity' }, 429); await flush();
+  assert.equal(requests.at(-1), qualityCapacity, '控制面繁忙时不用其他质量源挤占名额');
+  assert.equal(recovery.qualityFailed, true); assert.equal(recovery.failed, false);
+  observeRecovery(false); observeRecovery(true); await flush();
+  assert.equal(recovery.current.ip, '203.0.113.8'); assert.equal(requests.at(-1), qualityCapacity);
+  const throttled = recovery.refresh(); await flush();
+  assert.equal(recovery.current, undefined, '重查时不能把历史值当成当前出口');
+  respondProbe(requests.at(-1), {}, 429); await flush();
+  respondProbe(requests.at(-1), 'not json'); await flush();
+  respondProbe(requests.at(-1), {}, 502); await flush();
+  const invalidSource = requests.at(-1); respondProbe(invalidSource, { success: false }); await throttled;
+  assert.equal(recovery.result.ip, '203.0.113.8'); assert.equal(recovery.current, undefined);
+  assert.deepEqual(plain(recovery.lookupFailures), [
+    { source: 'ipwho.is', reason: 'http', httpCode: 429 },
+    { source: 'api.ip.sb', reason: 'invalidResponse', httpCode: 200 },
+    { source: 'ident.me', reason: 'http', httpCode: 502 },
+    { source: 'ipinfo.io', reason: 'invalidResponse', httpCode: 200 }
+  ]);
+  observeRecovery(false); observeRecovery(true); await flush();
+  assert.equal(requests.at(-1), invalidSource, '查询源限频后回到页面仍尊重刷新间隔');
+  const manuallyRecovered = recovery.refresh(); await flush();
+  respondProbe(requests.at(-1), { ip: '203.0.113.9' }); await flush();
+  respondProbe(requests.at(-1), { ip: '203.0.113.9', type: 'isp' }); await manuallyRecovered;
+  assert.equal(recovery.current.ip, '203.0.113.9'); assert.equal(recovery.quality.type, 'residential');
+  assert.equal(recovery.failed, false); assert.equal(recovery.qualityFailed, false);
+  assert.deepEqual(plain(recovery.lookupFailures), []);
+  observeRecovery(false);
+
   const exit = new exits.ExitIpProbe(); exit.observe('/unused', 'route-a', true, true);
   await flush(); const oldExitRequest = requests.at(-1);
   exit.observe('/unused', 'route-b', true, true); await flush(); const newExitRequest = requests.at(-1);
@@ -1078,6 +1133,7 @@ try {
   assert.equal(exit.stale, true); assert.equal(exit.busy, true);
   respond(requests.at(-1), { message: 'route changed' }, 409); await flush();
   assert.equal(exit.failure, 'routeChanged'); assert.equal(exit.result.ip, '198.51.100.2');
+  assert.equal(exit.current, undefined);
   assert.equal(exit.quality.level, 'good'); assert.equal(exit.stale, true);
   exit.observe('/unused', 'route-d', true, true); await flush();
   assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
@@ -1098,6 +1154,7 @@ try {
   await flush(); respondProbe(requests.at(-1), {}, 503);
   await flush(); respondProbe(requests.at(-1), {}, 503); await retry;
   assert.equal(exit.failed, true); assert.equal(exit.stale, true); assert.equal(exit.result.ip, '198.51.100.2');
+  assert.equal(exit.current, undefined);
   // 前两个出口源被节点断开或限流时，按顺序回退到 ident.me / ipinfo.io 并正确解析地区与 ASN。
   const fallbackIdent = exit.refresh();
   await flush(); assertCoreRequest(requests.at(-1), 'https://ipwho.is/', 'GET'); respond(requests.at(-1), {}, 503);
@@ -1105,7 +1162,8 @@ try {
   await flush(); assertCoreRequest(requests.at(-1), 'https://ident.me/json', 'GET');
   respondProbe(requests.at(-1), { ip: '198.51.100.20', country: 'Taiwan', cc: 'tw', aso: 'Kirino LLC', asn: 41378 }, 200, 11);
   await flush(); respondProbe(requests.at(-1), { ip: '198.51.100.20', type: 'hosting' }, 200, 11); await fallbackIdent;
-  assert.equal(exit.failed, false); assert.equal(exit.result.ip, '198.51.100.20');
+  assert.equal(exit.failed, false); assert.equal(exit.current.ip, '198.51.100.20');
+  assert.deepEqual(plain(exit.lookupFailures), []);
   assert.equal(exit.result.countryCode, 'TW'); assert.equal(exit.result.org, 'Kirino LLC'); assert.equal(exit.result.asn, 'AS41378');
   const identCountry = regionDisplayName(exit.result.countryCode, exit.result.country);
   async function fallbackIpinfo(country, org) {

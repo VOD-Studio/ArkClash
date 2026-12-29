@@ -521,7 +521,7 @@ export struct DashboardHero {
       return true;
     }
     if (this.conn.connected && this.conn.mode !== 'direct') {
-      const hasRoutedResult = this.probe.result?.routed === true;
+      const hasRoutedResult = this.probe.current?.routed === true;
       if (!hasRoutedResult && (!this.link.connected || !this.probe.routed || this.probe.busy || !this.probe.failed)) {
         return true;
       }
@@ -531,8 +531,9 @@ export struct DashboardHero {
 
   // 连接后仅以已走代理的实测出口为准；未连接、直连或还没测到时用节点名里的地区。
   private countryCode(): string {
-    const measured = this.conn.connected && this.conn.mode !== 'direct' && this.probe.result?.routed === true ?
-      this.probe.result.countryCode : '';
+    const current = this.probe.current;
+    const measured = this.conn.connected && this.conn.mode !== 'direct' && current?.routed === true ?
+      current.countryCode : '';
     return measured !== '' ? measured : nodeRegionCode(this.group?.node ?? '');
   }
 

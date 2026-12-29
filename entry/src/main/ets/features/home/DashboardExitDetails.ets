@@ -1,23 +1,23 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { exitIpProbe, ExitIpProbe, ExitLookupFailure } from '../../client/ExitIp';
 import { regionDisplayName } from '../../components/NodeRegion';
-import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
-import { exitIpQualityLabel, exitIpTypeLabel } from './DashboardIpQuality';
+import { exitFailureLabel, exitIpQualityLabel, exitIpTypeLabel, exitSourceError } from './DashboardIpQuality';
 
 interface DashboardExitDetailField {
   label: ResourceStr;
   content: ResourceStr;
   loading?: boolean;
-  retry?: boolean;
+  failed?: boolean;
 }
 
 @ComponentV2
 export struct DashboardExitDetails {
   @Local private appStyle: AppearanceState = appAppearance;
   @Param visible: boolean = false;
+  @Param canRefresh: boolean = false;
   @Param scroller: Scroller = new Scroller();
   @Event onRefresh: () => void = (): void => {};
   @Local probe: ExitIpProbe = exitIpProbe;
@@ -38,8 +38,7 @@ export struct DashboardExitDetails {
   }
 
   private address(): ResourceStr {
-    return this.settings.hideIp ? '*****' : this.probe.result?.ip ??
-      (this.probe.busy ? $r('app.string.exit_ip_loading') : $r('app.string.dash_exit_failed'));
+    return this.settings.hideIp ? '*****' : this.probe.result?.ip ?? $r('app.string.exit_ip_loading');
   }
 
   private country(): string {
@@ -59,7 +58,7 @@ export struct DashboardExitDetails {
   }
 
   private async copyExit(): Promise<void> {
-    const result = this.probe.result;
+    const result = this.probe.current;
     if (!this.appeared || !this.visible || this.copying || this.settings.hideIp ||
       result === undefined) {
       return;
@@ -104,7 +103,7 @@ export struct DashboardExitDetails {
           .fontSize(14)
           .lineHeight(20)
           .fontFeature('"tnum" on')
-          .fontColor(field.retry ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+          .fontColor(field.failed ? $r('app.color.status_error') : $r('sys.color.font_primary'))
           .textAlign(TextAlign.End)
           .wordBreak(WordBreak.BREAK_ALL)
           .layoutWeight(1)
@@ -112,21 +111,37 @@ export struct DashboardExitDetails {
     }
     .width('100%')
     .alignItems(VerticalAlign.Top)
-    .accessibilityDescription(field.retry ? uiResourceText(this.getUIContext(), $r('app.string.dash_retry_exit')) : '')
-    .onClick((): void => {
-      if (field.retry && this.appeared && this.visible && !this.probe.busy && !this.probe.qualityBusy) {
-        this.onRefresh();
-      }
-    })
+  }
+
+  @Builder
+  LookupError() {
+    Column({ space: 12 }) {
+      Text(exitFailureLabel(this.probe))
+        .fontFamily(this.appStyle.fontFamily)
+        .fontSize(16)
+        .fontWeight(600)
+        .fontColor($r('app.color.status_error'))
+      ForEach(this.probe.lookupFailures, (item: ExitLookupFailure): void => {
+        this.DetailField({ label: item.source, content: exitSourceError(item) })
+      }, (item: ExitLookupFailure): string => `${item.source}:${item.reason}:${item.httpCode}`)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(16)
+    .borderRadius(22)
+    .backgroundColor(this.appStyle.palette.tileBackground)
   }
 
   build() {
     Column() {
       Scroll(this.scroller) {
         Column({ space: 16 }) {
+          if (this.probe.failed) {
+            this.LookupError()
+          }
           Column({ space: 16 }) {
             Column({ space: 6 }) {
-              Text($r('app.string.exit_ip'))
+              Text(this.probe.stale ? $r('app.string.dash_exit_previous') : $r('app.string.exit_ip'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(13)
                 .lineHeight(18)
@@ -150,11 +165,10 @@ export struct DashboardExitDetails {
                   .lineHeight(28)
                   .fontWeight(600)
                   .fontFeature('"tnum" on')
-                  .fontColor(this.probe.failed && this.probe.result === undefined &&
-                    !this.settings.hideIp ? $r('app.color.status_error') : $r('sys.color.font_primary'))
+                  .fontColor(this.probe.stale ? $r('sys.color.font_secondary') : $r('sys.color.font_primary'))
                   .width('100%')
                   .wordBreak(WordBreak.BREAK_ALL)
-                  .copyOption(this.settings.hideIp || this.probe.result === undefined ? CopyOptions.None : CopyOptions.LocalDevice)
+                  .copyOption(this.settings.hideIp || this.probe.current === undefined ? CopyOptions.None : CopyOptions.LocalDevice)
               }
             }
             .width('100%')
@@ -172,26 +186,28 @@ export struct DashboardExitDetails {
               content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
                 exitIpTypeLabel(this.probe.quality, false),
               loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
-              retry: this.probe.qualityFailed })
+              failed: this.probe.qualityFailed })
             this.DetailField({ label: $r('app.string.dash_ip_quality'),
               content: this.probe.qualityFailed ? $r('app.string.dash_exit_failed') :
                 exitIpQualityLabel(this.probe.quality, false),
               loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
-              retry: this.probe.qualityFailed })
+              failed: this.probe.qualityFailed })
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
           .padding(16)
           .borderRadius(22)
           .backgroundColor(this.appStyle.palette.tileBackground)
+          .visibility(this.probe.failed && this.probe.result === undefined ? Visibility.None : Visibility.Visible)
           Column({ space: 16 }) {
-            this.DetailField({ label: $r('app.string.dash_probe_source'),
-              content: this.probe.result?.source || '—' })
-            this.DetailField({ label: $r('app.string.dash_ip_quality_source'),
-              content: this.probe.quality?.source || '—' })
-            this.DetailField({ label: this.checkedAtLabel(),
-              content: this.probe.result !== undefined ?
-                new Date(this.probe.result.checkedAt).toLocaleString() : '—' })
+            if (this.probe.result !== undefined) {
+              this.DetailField({ label: $r('app.string.dash_probe_source'),
+                content: this.probe.result.source })
+              this.DetailField({ label: $r('app.string.dash_ip_quality_source'),
+                content: this.probe.quality?.source || '—' })
+              this.DetailField({ label: this.checkedAtLabel(),
+                content: new Date(this.probe.result.checkedAt).toLocaleString() })
+            }
             Row({ space: 16 }) {
               Text($r('app.string.dash_hide_ip'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -219,14 +235,25 @@ export struct DashboardExitDetails {
       .align(Alignment.TopStart)
       .clipContent(ContentClipMode.SAFE_AREA)
       .scrollBar(BarState.Off)
-      Button($r('app.string.dash_copy_ip'))
-        .fontFamily(this.appStyle.fontFamily)
-        .width('100%')
-        .height(40)
-        .enabled(this.visible && !this.copying && !this.settings.hideIp &&
-          this.probe.result !== undefined)
-        .onClick((): void => { this.copyExit(); })
-        .margin({ top: 8 })
+      Row({ space: 12 }) {
+        if (this.probe.current !== undefined && !this.settings.hideIp) {
+          Button($r('app.string.dash_copy_ip'), { buttonStyle: ButtonStyleMode.NORMAL })
+            .fontFamily(this.appStyle.fontFamily)
+            .layoutWeight(1)
+            .height(40)
+            .enabled(this.visible && !this.copying)
+            .onClick((): void => { this.copyExit(); })
+        }
+        Button(this.probe.busy ? $r('app.string.dash_ip_checking') : $r('app.string.dash_exit_refresh'))
+          .fontFamily(this.appStyle.fontFamily)
+          .layoutWeight(1)
+          .height(40)
+          .accessibilityText($r('app.string.dash_retry_exit'))
+          .enabled(this.visible && this.canRefresh && !this.probe.busy)
+          .onClick((): void => { this.onRefresh(); })
+      }
+      .width('100%')
+      .margin({ top: 8 })
     }
     .width('100%')
     .height('100%')

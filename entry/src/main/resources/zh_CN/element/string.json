@@ -989,6 +989,26 @@
       "value": "检测失败"
     },
     {
+      "name": "dash_exit_previous",
+      "value": "上次出口 IP"
+    },
+    {
+      "name": "dash_exit_sources_failed",
+      "value": "各查询源均未成功"
+    },
+    {
+      "name": "dash_exit_retry_hint",
+      "value": "点按查看原因并重新检测"
+    },
+    {
+      "name": "dash_exit_throttled",
+      "value": "查询限频 · 429"
+    },
+    {
+      "name": "dash_exit_refresh",
+      "value": "重新检测"
+    },
+    {
       "name": "dash_groups_empty",
       "value": "当前模式下没有代理组"
     },

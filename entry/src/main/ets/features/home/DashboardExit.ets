@@ -7,7 +7,7 @@ import { ScrollSheet } from '../../components/ScrollSheet';
 import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
-import { DashboardIpQuality } from './DashboardIpQuality';
+import { DashboardIpQuality, exitFailureLabel } from './DashboardIpQuality';
 import { dashboardLink, DashboardLink } from './DashboardLink';
 import { LeafBadge } from '../../components/LeafBadge';
 import { regionDisplayName } from '../../components/NodeRegion';
@@ -44,17 +44,14 @@ export struct DashboardExit {
   }
 
   private address(): ResourceStr {
-    if (this.settings.hideIp) {
-      return '*****';
-    }
-    if (this.probe.result !== undefined) {
-      return this.probe.result.ip;
-    }
-    return this.probe.busy ? $r('app.string.exit_ip_loading') : $r('app.string.dash_exit_failed');
+    if (this.probe.failed) { return exitFailureLabel(this.probe); }
+    if (this.settings.hideIp) { return '*****'; }
+    return this.probe.current?.ip ?? $r('app.string.exit_ip_loading');
   }
 
   private origin(): ResourceStr {
-    const result = this.probe.result;
+    if (this.probe.failed) { return $r('app.string.dash_exit_retry_hint'); }
+    const result = this.probe.current;
     if (result === undefined) { return '—'; }
     const parts: string[] = [];
     const country = regionDisplayName(result.countryCode, result.country);
@@ -71,18 +68,17 @@ export struct DashboardExit {
   }
 
   private async refresh(): Promise<void> {
-    if (!this.appeared || !this.visible || !this.interactive || this.conn.busy || this.probe.busy) {
+    if (!this.appeared || !this.visible || !this.details || !this.interactive || this.conn.busy ||
+      this.conn.modePending || this.probe.busy) {
       return;
     }
     const generation = ++this.refreshGeneration;
     await this.probe.refresh();
-    if (generation !== this.refreshGeneration) {
+    if (generation !== this.refreshGeneration || !this.details) {
       return;
     }
     if (this.probe.failed) {
-      this.showError(this.probe.failure === 'capacity' ? $r('app.string.dash_probe_busy') :
-        this.probe.failure === 'routeChanged' ? $r('app.string.dash_probe_changed') :
-        $r('app.string.dash_exit_failed'));
+      this.showError(exitFailureLabel(this.probe));
     } else if (this.probe.qualityFailed) {
       this.showError($r('app.string.dash_ip_quality_failed'));
     }
@@ -97,6 +93,7 @@ export struct DashboardExit {
       onClose: (): void => { this.details = false; }
     }) {
       DashboardExitDetails({ visible: this.visible && this.details, scroller: this.detailScroller,
+        canRefresh: this.interactive && !this.conn.busy && !this.conn.modePending,
         onRefresh: (): void => { this.refresh(); } })
     }
   }
@@ -141,7 +138,7 @@ export struct DashboardExit {
               .fontWeight(600)
               .letterSpacing(-0.2)
               .fontFeature('"tnum" on')
-              .fontColor(this.probe.failed && this.probe.result === undefined && !this.settings.hideIp ?
+              .fontColor(this.probe.failed ?
                 $r('app.color.status_error') : $r('sys.color.font_primary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -176,8 +173,8 @@ export struct DashboardExit {
         .layoutWeight(1)
         // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
         Stack() {
-          if (this.probe.result !== undefined && this.probe.result.countryCode !== '') {
-            LeafBadge({ code: this.probe.result.countryCode, leafSize: 40, codeSize: 12, active: this.link.connected })
+          if (this.probe.current !== undefined && this.probe.current.countryCode !== '') {
+            LeafBadge({ code: this.probe.current.countryCode, leafSize: 40, codeSize: 12, active: this.link.connected })
           } else {
             LeafBadge({ leafSize: 40, ghost: true })
           }
@@ -190,9 +187,11 @@ export struct DashboardExit {
       .margin({ top: 12 })
       // 始终保留类型与质量行占位，避免加载与连接切换引起卡片高度跳动。
       Stack({ alignContent: Alignment.TopStart }) {
-        DashboardIpQuality({ quality: this.probe.quality,
-          busy: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
-          failed: this.probe.qualityFailed })
+        if (!this.probe.failed) {
+          DashboardIpQuality({ quality: this.probe.stale ? undefined : this.probe.quality,
+            busy: (this.probe.stale || this.probe.quality === undefined) && this.probe.busy,
+            failed: this.probe.qualityFailed })
+        }
       }
       .width('100%')
       .height(22)
@@ -202,7 +201,7 @@ export struct DashboardExit {
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
     .onClick((): void => { if (this.interactive) { this.details = true; } })
-    .accessibilityDescription($r('app.string.dash_exit_hint'))
+    .accessibilityDescription(this.probe.failed ? $r('app.string.dash_exit_retry_hint') : $r('app.string.dash_exit_hint'))
     .bindSheet($$this.details, this.Details, adaptiveSheet({
       detents: [SheetSize.MEDIUM, SheetSize.LARGE], scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       systemMaterial: this.appStyle.sheetMaterial(), showClose: false, dragBar: false

@@ -10,6 +10,7 @@ const LOOKUP_URLS: string[] = [
   'https://ident.me/json',
   IPINFO_URL
 ];
+const LOOKUP_HEADERS: Record<string, string> = { 'Accept': 'application/json', 'User-Agent': 'ArkClash' };
 const COUNTRY_CODE = new RegExp('^[A-Za-z]{2}$');
 const IPINFO_ORG = new RegExp('^(AS[0-9]+)\\s+(\\S.*)$');
 const TIMEOUT_MS = 5000;
@@ -37,6 +38,12 @@ interface ExitLookupResponse {
   aso?: string;
   org?: string;
   asn?: number;
+}
+
+export interface ExitLookupFailure {
+  source: string;
+  reason: RoutedProbeFailure;
+  httpCode: number;
 }
 
 export interface ExitIp {
@@ -77,13 +84,23 @@ export function validExitAddress(address: string): boolean {
     !address.startsWith(':') && !address.endsWith(':');
 }
 
+function parseLookup(text: string): ExitLookupResponse | undefined {
+  let body: ExitLookupResponse;
+  try { body = JSON.parse(text) as ExitLookupResponse; }
+  catch (e) { return undefined; }
+  if (body?.success === false || typeof body?.ip !== 'string' || !validExitAddress(body.ip)) {
+    return undefined;
+  }
+  return body;
+}
+
 @ObservedV2
 export class ExitIpProbe {
   @Trace result: ExitIp | undefined = undefined;
   @Trace busy: boolean = false;
-  @Trace failed: boolean = false;
   @Trace stale: boolean = false;
   @Trace failure: RoutedProbeFailure | '' = '';
+  @Trace lookupFailures: ExitLookupFailure[] = [];
   @Trace quality: ExitIpQuality | undefined = undefined;
   @Trace qualityBusy: boolean = false;
   @Trace qualityFailed: boolean = false;
@@ -96,6 +113,19 @@ export class ExitIpProbe {
   private request?: RoutedProbeRequest;
   private qualityCache: Map<string, ExitIpQuality> = new Map();
   private sourceCooldownUntil: Map<string, number> = new Map();
+
+  get failed(): boolean {
+    return this.failure !== '';
+  }
+
+  get current(): ExitIp | undefined {
+    return this.stale ? undefined : this.result;
+  }
+
+  private clearFailure(): void {
+    this.failure = '';
+    if (this.lookupFailures.length > 0) { this.lookupFailures = []; }
+  }
 
   observe(filesDir: string, route: string, routed: boolean, active: boolean): void {
     const routedChanged = routed !== this.routed;
@@ -115,26 +145,24 @@ export class ExitIpProbe {
         this.stale = this.result !== undefined;
       }
       this.qualityFailed = false;
-      this.failed = false;
-      this.failure = '';
+      this.clearFailure();
       this.lastStartedAt = 0;
     }
-    this.observing = active;
     if (!active) {
-      // 离页时取消了进行中的探测，回来要重测；否则 60 秒内一直停在加载骨架。
-      if (this.busy) {
-        this.lastStartedAt = 0;
-      }
       this.cancel();
-      this.stale = this.result !== undefined;
       return;
     }
-    if (!this.busy && (this.lastStartedAt === 0 || Date.now() - this.lastStartedAt >= REFRESH_MS)) {
+    const retry = !this.observing && this.failed && !this.lookupFailures.some(
+      (failure: ExitLookupFailure): boolean => failure.httpCode === 429);
+    this.observing = true;
+    if (!this.busy && (retry || this.lastStartedAt === 0 || Date.now() - this.lastStartedAt >= REFRESH_MS)) {
       this.refresh(false);
     }
   }
 
   cancel(): void {
+    this.observing = false;
+    if (this.busy) { this.lastStartedAt = 0; }
     this.generation++;
     this.request?.cancel();
     this.request = undefined;
@@ -142,94 +170,77 @@ export class ExitIpProbe {
     this.qualityBusy = false;
   }
 
-  async refresh(forceQuality: boolean = true): Promise<void> {
-    if (!this.observing || this.busy) {
-      return;
+  private async lookup(generation: number): Promise<ExitIp | undefined> {
+    const failures: ExitLookupFailure[] = [];
+    for (const source of LOOKUP_URLS) {
+      const request = new RoutedProbeRequest();
+      this.request = request;
+      try {
+        const response = await request.run(this.filesDir,
+          { url: source, method: 'GET', bodyMode: 'json', headers: LOOKUP_HEADERS }, TIMEOUT_MS, this.routed);
+        if (generation !== this.generation) { return undefined; }
+        const body = response.status === 200 ? parseLookup(response.body) : undefined;
+        if (body === undefined) {
+          failures.push({ source: source.split('/')[2], reason: response.status === 200 ? 'invalidResponse' : 'http',
+            httpCode: response.status });
+          continue;
+        }
+        const country = typeof body.country === 'string' ? body.country.trim() : '';
+        const codeInCountry = exitCountryCode(country);
+        const ipinfoOrg = source === IPINFO_URL && typeof body.org === 'string' ? body.org.trim() : '';
+        const parts = ipinfoOrg !== '' ? IPINFO_ORG.exec(ipinfoOrg) : null;
+        const org = body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
+          body.organization ?? body.aso ?? parts?.[2] ?? ipinfoOrg;
+        const asn = body.connection?.asn ?? body.asn;
+        return {
+          ip: body.ip ?? '',
+          country: codeInCountry === '' ? country : '',
+          countryCode: exitCountryCode(body.country_code) || exitCountryCode(body.cc) || codeInCountry,
+          org: typeof org === 'string' ? org : '',
+          asn: typeof asn === 'number' ? `AS${asn}` : (parts?.[1] ?? ''),
+          source: source, checkedAt: Date.now(), route: this.route, routed: this.routed,
+          bootId: response.bootId, revision: response.revision
+        };
+      } catch (e) {
+        if (generation !== this.generation) { return undefined; }
+        if (!(e instanceof RoutedProbeError) || e.reason === 'routeChanged' || e.reason === 'capacity' ||
+          e.reason === 'controller' || e.reason === 'cancelled') {
+          throw e as Error;
+        }
+        failures.push({ source: source.split('/')[2], reason: e.reason, httpCode: 0 });
+      } finally {
+        if (this.request === request) { this.request = undefined; }
+      }
     }
+    this.lookupFailures = failures;
+    this.failure = failures[failures.length - 1].reason;
+    return undefined;
+  }
+
+  async refresh(forceQuality: boolean = true): Promise<void> {
+    if (!this.observing || this.busy) { return; }
     const generation = ++this.generation;
-    const route = this.route;
-    const routed = this.routed;
     this.busy = true;
-    this.failed = false;
-    this.failure = '';
+    this.clearFailure();
     this.stale = this.result !== undefined;
+    this.qualityFailed = false;
     this.lastStartedAt = Date.now();
     try {
-      for (const source of LOOKUP_URLS) {
-        if (generation !== this.generation) {
-          return;
-        }
-        const request = new RoutedProbeRequest();
-        this.request = request;
-        try {
-          const response = await request.run(this.filesDir, { url: source, method: 'GET', bodyMode: 'json' },
-            TIMEOUT_MS, routed);
-          if (generation !== this.generation) {
-            return;
-          }
-          if (response.status !== 200) {
-            continue;
-          }
-          const body = JSON.parse(response.body) as ExitLookupResponse;
-          const address = body.ip ?? '';
-          if (body.success === false || !validExitAddress(address)) {
-            continue;
-          }
-          const country = typeof body.country === 'string' ? body.country.trim() : '';
-          const codeInCountry = exitCountryCode(country);
-          const ipinfoOrg = source === IPINFO_URL && typeof body.org === 'string' ? body.org.trim() : '';
-          const parts = ipinfoOrg !== '' ? IPINFO_ORG.exec(ipinfoOrg) : null;
-          const asn = body.connection?.asn ?? body.asn;
-          this.result = {
-            ip: address,
-            country: codeInCountry === '' ? country : '',
-            countryCode: exitCountryCode(body.country_code) || exitCountryCode(body.cc) || codeInCountry,
-            org: body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
-              body.organization ?? body.aso ?? parts?.[2] ?? ipinfoOrg,
-            asn: asn !== undefined ? `AS${asn}` : (parts?.[1] ?? ''),
-            source: source,
-            checkedAt: Date.now(),
-            route: route,
-            routed: routed,
-            bootId: response.bootId,
-            revision: response.revision
-          };
-          this.stale = false;
-          await this.refreshQuality(generation, this.result, forceQuality);
-          return;
-        } catch (e) {
-          if (generation !== this.generation) {
-            return;
-          }
-          if (e instanceof RoutedProbeError && (e.reason === 'routeChanged' || e.reason === 'capacity' ||
-            e.reason === 'controller' || e.reason === 'cancelled')) {
-            throw e;
-          }
-        } finally {
-          if (this.request === request) {
-            this.request = undefined;
-          }
-        }
-      }
-      throw new RoutedProbeError('invalidResponse');
+      const result = await this.lookup(generation);
+      if (generation !== this.generation || result === undefined) { return; }
+      this.result = result;
+      this.stale = false;
+      await this.refreshQuality(generation, this.result, forceQuality);
     } catch (e) {
-      if (generation === this.generation) {
-        this.failed = true;
-        this.failure = e instanceof RoutedProbeError ? e.reason : 'transport';
-        if (this.failure === 'routeChanged') {
-          if (forceQuality || !routed) {
-            this.result = undefined;
-            this.quality = undefined;
-            this.stale = false;
-          } else {
-            this.stale = this.result !== undefined;
-          }
-        }
+      if (generation !== this.generation) { return; }
+      this.failure = e instanceof RoutedProbeError ? e.reason : 'transport';
+      if (this.failure === 'routeChanged' && (forceQuality || !this.routed)) {
+        this.result = undefined;
+        this.quality = undefined;
       }
+      this.stale = this.result !== undefined;
     } finally {
-      if (generation === this.generation) {
-        this.busy = false;
-      }
+      if (generation === this.generation) { this.busy = false; }
     }
   }
 
@@ -261,7 +272,7 @@ export class ExitIpProbe {
         const startedAt = Date.now();
         try {
           const response = await request.run(this.filesDir,
-            { url: exitIpQualityUrl(source, result.ip), method: 'GET', bodyMode: 'json' },
+            { url: exitIpQualityUrl(source, result.ip), method: 'GET', bodyMode: 'json', headers: LOOKUP_HEADERS },
             Math.min(TIMEOUT_MS, deadline - Date.now()), result.routed);
           if (generation !== this.generation || this.result !== result) {
             return;
@@ -302,6 +313,10 @@ export class ExitIpProbe {
           }
           if (e instanceof RoutedProbeError && e.reason === 'routeChanged') {
             throw e;
+          }
+          if (e instanceof RoutedProbeError && (e.reason === 'capacity' || e.reason === 'controller' ||
+            e.reason === 'cancelled')) {
+            break;
           }
           const reason = e instanceof RoutedProbeError ? e.reason : 'error';
           hilog.warn(0x0A11, 'ArkClashExit', 'quality source=%{public}s routed=%{public}s err=%{public}s ms=%{public}d',

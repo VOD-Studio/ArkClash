@@ -1009,6 +1009,26 @@
       "value": "Check failed"
     },
     {
+      "name": "dash_exit_previous",
+      "value": "Previous exit IP"
+    },
+    {
+      "name": "dash_exit_sources_failed",
+      "value": "All lookups failed"
+    },
+    {
+      "name": "dash_exit_retry_hint",
+      "value": "Tap for details and retry"
+    },
+    {
+      "name": "dash_exit_throttled",
+      "value": "Rate limited · 429"
+    },
+    {
+      "name": "dash_exit_refresh",
+      "value": "Check again"
+    },
+    {
       "name": "dash_groups_empty",
       "value": "No proxy groups in the current mode"
     },
