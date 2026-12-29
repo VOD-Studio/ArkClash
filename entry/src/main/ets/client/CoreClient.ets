@@ -6,7 +6,8 @@ import { http, vpnExtension } from '@kit.NetworkKit';
 import { EventValue, logEvent, newEventRun } from '../shared/EventLog';
 import {
   clearCoreStartupStage, CONTROLLER_ADDRESS, HOST_BOOTSTRAP_PARAM, HostEvidence, readCoreStartupStage, readHostEvidence,
-  readRuntime, readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped, writeRuntime
+  readRuntime, readRuntimeInstance, runtimeMayBeActive, RuntimeConfig, takeCoreError, wasRuntimeStopped,
+  watchCoreStartup, writeRuntime
 } from '../shared/Runtime';
 import { RuntimeStatus } from './Controller';
 import { readVpnNetworkSettings } from './VpnNetworkSettings';
@@ -16,6 +17,7 @@ import { vpnHostBinding } from './VpnHostBinding';
 // Generous until Geo data is bundled: the first start may download it.
 const READY_TIMEOUT_MS = 30000;
 const READY_POLL_MS = 200;
+const MISSED_NOTIFICATION_MS = 1000;
 // 绑定回调或停止请求可能一直不返回，不能锁死 readyPending / recheck。
 const AUTO_EXTENSION_START_TIMEOUT_MS = 15000;
 const MANUAL_EXTENSION_START_TIMEOUT_MS = READY_TIMEOUT_MS;
@@ -23,6 +25,38 @@ const STOP_TIMEOUT_MS = 5000;
 
 let pendingStart: Promise<CoreStart> | undefined = undefined;
 let hostGeneration: number = 0;
+
+// 在认证请求途中到达的通知也要保留；同一次启动最多挂一个定时器。
+class StartupSignal {
+  notified: boolean = false;
+  private pending: boolean = false;
+  private resume?: () => void;
+
+  wake(): void {
+    this.notified = true;
+    if (this.resume !== undefined) {
+      this.resume();
+    } else {
+      this.pending = true;
+    }
+  }
+
+  async wait(ms: number): Promise<void> {
+    if (this.pending) {
+      this.pending = false;
+      return;
+    }
+    await new Promise<void>((resolve: () => void): void => {
+      const done = (): void => {
+        this.resume = undefined;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.resume = done;
+    });
+  }
+}
 
 interface BootstrapBinding {
   context: common.UIAbilityContext;
@@ -228,6 +262,7 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
   const run = newEventRun();
   const begin = Date.now();
   let reported = false;
+  let stopWatching: (() => void) | undefined = undefined;
   logEvent('info', 'core_start_request', { run: run, kv: { 'manual': recoverUnconfirmed } });
   try {
     const filesDir = context.filesDir;
@@ -291,11 +326,13 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     parameters[HOST_BOOTSTRAP_PARAM] = run;
     want.parameters = parameters;
     let disconnected = false;
+    const signal = new StartupSignal();
     const startPromise = new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
       const id = context.connectServiceExtensionAbility(want, {
         onConnect: (): void => { resolve(); },
         onDisconnect: (): void => {
           disconnected = true;
+          signal.wake();
           reject(new Error('bootstrap_disconnected'));
         },
         onFailed: (code: number): void => { reject(new Error(`bootstrap_failed_${code}`)); }
@@ -353,6 +390,8 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       throw new Error('启动已取消');
     }
 
+    // 先订阅再读一次，覆盖 onConnect 前扩展已完成启动的情况。系统无法监听时保留有界探测。
+    stopWatching = watchCoreStartup(filesDir, (): void => signal.wake());
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (!isCurrent()) {
@@ -373,10 +412,11 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       }
       if (status?.running === true) {
         logEvent('info', 'core_ready', { run: run, ms: Date.now() - begin,
-          kv: { 'boot': status.bootId.slice(0, 8), 'profile': status.profile !== '' } });
+          kv: { 'boot': status.bootId.slice(0, 8), 'profile': status.profile !== '', 'notified': signal.notified } });
         return { status: status, resumeVpn: resumeVpn };
       }
-      await sleep(READY_POLL_MS);
+      const fallback = stopWatching === undefined || signal.notified ? READY_POLL_MS : MISSED_NOTIFICATION_MS;
+      await signal.wait(Math.min(fallback, Math.max(0, deadline - Date.now())));
     }
     const stage = await readCoreStartupStage(filesDir, secret);
     reported = true;
@@ -391,6 +431,7 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     }
     throw new CoreStartError((error as Error).message, extensionStarted);
   } finally {
+    stopWatching?.();
     await releaseBootstrap();
   }
 }

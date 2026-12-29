@@ -99,6 +99,11 @@ const kits = {
   '../shared/Runtime': {
     CONTROLLER_ADDRESS: '127.0.0.1:19090', HOST_BOOTSTRAP_PARAM: 'arkclashBootstrap',
     clearCoreStartupStage: async () => { state.startupStage = undefined; },
+    watchCoreStartup(_dir, wake) {
+      if (!state.watchEnabled) return undefined;
+      state.wake = wake;
+      return () => { state.wake = undefined; };
+    },
     readCoreStartupStage: async (_filesDir, secret) =>
       state.startupStage?.secret === secret ? state.startupStage.stage : undefined,
     readRuntime: async () => state.runtime,
@@ -139,7 +144,7 @@ const realm = vm.createContext({
   Date: Clock, Uint8Array, Promise, Error, JSON, Number, Math,
   setTimeout(callback, milliseconds) {
     const id = nextRealmTimer++;
-    if (milliseconds >= 5000) {
+    if (milliseconds >= 5000 || (state.watchEnabled && state.holdProbeTimer)) {
       realmTimeouts.set(id, { callback, milliseconds });
       return id;
     }
@@ -240,7 +245,7 @@ beforeEach(() => {
   realmTimeouts.clear();
   eventLog.events.length = 0;
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
-    bindings: new Set(), pendingCoreError: undefined,
+    bindings: new Set(), pendingCoreError: undefined, wake: undefined, watchEnabled: false, holdProbeTimer: false,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
     receipt: undefined, startError: undefined, stopError: undefined, stopCleans: false,
     active: false, flushError: false, saved: {}, writingRuntime: false,
@@ -1206,6 +1211,49 @@ test('临时绑定保持到认证就绪，正常解绑不停止宿主', async ()
   assert.equal(state.bindings.size, 0);
   assert.equal((await core.readCoreHostStatus(context)).state, 'running');
   assert.equal(state.stopped, 0);
+});
+
+test('认证途中收到完成通知时立刻复核，不丢通知也不等定时器', async () => {
+  state.watchEnabled = true;
+  let release;
+  state.statusGate = new Promise(resolve => { release = resolve; });
+  const pending = core.startCore(context, 'rule', undefined, () => true);
+  await settle(() => state.requestingStatus);
+  state.status = warm;
+  state.wake();
+  release();
+  assert.equal((await pending).status.bootId, warm.bootId);
+  assert.equal(state.now, 1000);
+  assert.equal(eventLog.events.find(e => e.name === 'core_ready').kv.notified, true);
+  assert.equal(state.wake, undefined);
+});
+
+test('旧代通知不能证明就绪，等待中发布的拒绝原因立即终止并退订', async () => {
+  state.watchEnabled = state.holdProbeTimer = true;
+  const pending = core.startCore(context, 'rule', undefined, () => true);
+  await settle(() => state.requestingStatus && realmTimeouts.size === 1);
+  state.instance = { secret: 'old', instance: 'old' };
+  state.status = warm;
+  state.wake();
+  await settle(() => realmTimeouts.size === 1);
+  assert.equal(eventLog.events.some(e => e.name === 'core_ready'), false);
+  state.pendingCoreError = 'vpn_authorization_denied';
+  state.wake();
+  await assert.rejects(pending, /vpn_authorization_denied/);
+  assert.equal(state.now, 1000);
+  assert.equal(realmTimeouts.size, 0);
+  assert.equal(state.wake, undefined);
+});
+
+test('启动通知缺失时仍能在有界复核中确认同代内核', async () => {
+  state.watchEnabled = state.holdProbeTimer = true;
+  const pending = core.startCore(context, 'rule', undefined, () => true);
+  await settle(() => state.requestingStatus && realmTimeouts.size === 1);
+  state.status = warm;
+  fireRealmTimeouts();
+  assert.equal((await pending).status.bootId, warm.bootId);
+  assert.equal(state.wake, undefined);
+  assert.equal(eventLog.events.find(e => e.name === 'core_ready').kv.notified, false);
 });
 
 test('临时绑定的成功回调不能代替授权，扩展退出时优先显示真实拒绝原因', async () => {

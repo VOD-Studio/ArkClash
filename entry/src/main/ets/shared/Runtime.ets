@@ -3,7 +3,7 @@
 // parameters, so everything it needs lives on disk.
 import { appManager } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { fileIo as fs, WatchEvent } from '@kit.CoreFileKit';
 import { readText, writeText, writeTextAsync } from './Files';
 import { VpnNetworkSettings } from './VpnNetwork';
 
@@ -36,6 +36,28 @@ function errorPath(filesDir: string): string {
 
 function startupStagePath(filesDir: string): string {
   return `${filesDir}/core-startup-stage.json`;
+}
+
+// 扩展移除最后的阶段文件或原子发布错误时叫醒 UI。通知可能丢失或属于旧实例，不能用来证明内核就绪。
+export function watchCoreStartup(filesDir: string, wake: () => void): (() => void) | undefined {
+  const movedTo = 0x80;
+  const deleted = 0x200;
+  const stage = startupStagePath(filesDir);
+  const error = errorPath(filesDir);
+  try {
+    const watcher = fs.createWatcher(filesDir, movedTo | deleted, (event: WatchEvent): void => {
+      if ((event.fileName === stage && (event.event & deleted) !== 0) ||
+        (event.fileName === error && (event.event & movedTo) !== 0)) {
+        wake();
+      }
+    });
+    watcher.start();
+    return (): void => {
+      try { watcher.stop(); } catch (_error) { /* 目录已消失时监听也已失效。 */ }
+    };
+  } catch (_error) {
+    return undefined;
+  }
 }
 
 interface CoreStartupStage {
