@@ -1,0 +1,79 @@
+{
+  "tools": [
+    {
+      "name": "arkclash_search",
+      "title": "Search ArkClash Knowledge Base",
+      "locales": { "zh": "检索 ArkClash 知识库" },
+      "description": "Search ArkClash knowledge base covering installation, signing/ACLs, subscriptions, Tailscale, JS overrides, DNS, MITM capture, keep-alive, backups, troubleshooting, architecture, ADRs, Rust Mahoro core, platform pitfalls, and releases.",
+      "read_only": true
+    },
+    {
+      "name": "arkclash_lookup_error",
+      "title": "Diagnose ArkClash Error or Symptom",
+      "locales": { "zh": "诊断 ArkClash 报错与故障" },
+      "description": "Look up ArkClash error codes (9568289, 2300023, 1017600002, 201, EADDRINUSE, mixed_port_skipped) or common symptoms.",
+      "read_only": true
+    },
+    {
+      "name": "arkclash_get_doc",
+      "title": "Read ArkClash Knowledge Document",
+      "locales": { "zh": "读取 ArkClash 指定知识文档" },
+      "description": "Read a specific ArkClash knowledge document or custom FAQ by document ID, filename, or title.",
+      "read_only": true
+    },
+    {
+      "name": "arkclash_list_topics",
+      "title": "List ArkClash Knowledge Topics",
+      "locales": { "zh": "列出 ArkClash 知识库目录" },
+      "description": "List all available ArkClash knowledge documents, custom FAQs, categories, and sync status.",
+      "read_only": true
+    },
+    {
+      "name": "arkclash_manage_faq",
+      "title": "Manage Custom ArkClash FAQs",
+      "locales": { "zh": "管理 ArkClash 自定义问答" },
+      "description": "Admin-only tool to add, update, delete, or list custom ArkClash FAQ entries.",
+      "admin": true
+    }
+  ],
+  "commands": [
+    {
+      "name": "arkkb",
+      "description": "Search ArkClash knowledge base (install, signing, overrides, MITM, keep-alive, architecture)",
+      "locales": { "zh": "检索 ArkClash 知识库（安装签名、覆写、MITM、保活、架构等）" },
+      "aliases": ["akb", "arkfaq", "查文档"]
+    },
+    {
+      "name": "arkerr",
+      "description": "Diagnose ArkClash error codes (e.g. 9568289, 2300023, 1017600002) or symptoms",
+      "locales": { "zh": "诊断 ArkClash 报错码（如 9568289、2300023）与常见故障" },
+      "aliases": ["aerr", "排错"]
+    },
+    {
+      "name": "arktopics",
+      "description": "List ArkClash knowledge base topics and sync status",
+      "locales": { "zh": "查看 ArkClash 知识库主题目录与当前同步状态" },
+      "aliases": ["atopics", "知识目录"]
+    },
+    {
+      "name": "arksync",
+      "description": "Refresh ArkClash knowledge base from configured local dir or GitHub repo (admin)",
+      "locales": { "zh": "立即从本地目录或 GitHub 同步更新 ArkClash 知识库（管理员）" },
+      "admin": true
+    },
+    {
+      "name": "arkfaq-add",
+      "description": "Add or update a custom FAQ: /arkfaq-add Title | Answer (admin)",
+      "locales": { "zh": "新增或更新自定义问答：/arkfaq-add 标题 | 回答内容（管理员）" },
+      "admin": true
+    },
+    {
+      "name": "arkfaq-del",
+      "description": "Delete a custom FAQ by ID: /arkfaq-del <id> (admin)",
+      "locales": { "zh": "按 ID 删除自定义问答：/arkfaq-del <id>（管理员）" },
+      "admin": true
+    }
+  ],
+  "hooks": ["context"],
+  "health": true
+}
