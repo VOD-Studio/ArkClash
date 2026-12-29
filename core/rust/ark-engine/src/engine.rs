@@ -40,6 +40,18 @@ use crate::{
 // UI 的就绪期限是 30 秒，保留时间给宿主交接、失败清理和错误回传。
 const STARTUP_ASSET_BUDGET: Duration = Duration::from_secs(20);
 
+fn open_cache(path: &std::path::Path) -> Result<(CacheStore, Duration), &'static str> {
+    let start = Instant::now();
+    let cache = CacheStore::open_without_selections(path).map_err(|_| "cache_open_failed")?;
+    Ok((cache, start.elapsed()))
+}
+
+fn measure(fields: &mut EventFields, name: &'static str, duration: Duration) {
+    fields
+        .values
+        .insert(name, (duration.as_millis() as u64).into());
+}
+
 pub struct Engine {
     pub commands: Arc<Commands>,
     pub events: EventBus,
@@ -228,17 +240,26 @@ impl Engine {
         .await;
         let warnings = log.capture_warnings("core_start_log");
         let mut stages = StartupStages::new(&log);
-        let result = Box::pin(Self::boot(opts, commands, log.clone(), &mut stages)).await;
+        let mut fields = EventFields::default();
+        let result = Box::pin(Self::boot(
+            opts,
+            commands,
+            log.clone(),
+            &mut stages,
+            &mut fields,
+        ))
+        .await;
         stages.finish(result.is_ok()).await;
         warnings.finish().await;
-        record(
-            &log,
-            start,
-            "core_started",
-            "core_start_failed",
-            result.as_ref().err(),
-        )
-        .await;
+        fields.duration = start.elapsed();
+        let (level, event) = match &result {
+            Ok(_) => (LogLevel::Info, "core_started"),
+            Err(error) => {
+                fields.message.clone_from(error);
+                (LogLevel::Error, "core_start_failed")
+            }
+        };
+        log.record(level, event, fields).await;
         result
     }
 
@@ -247,6 +268,7 @@ impl Engine {
         commands: Arc<Commands>,
         log: EventLog,
         stages: &mut StartupStages<'_>,
+        fields: &mut EventFields,
     ) -> Result<Arc<Self>, String> {
         if !opts.home_dir.is_absolute() {
             return Err("invalid home directory".into());
@@ -254,28 +276,58 @@ impl Engine {
         let deadline = time::Instant::now() + STARTUP_ASSET_BUDGET;
         let shutdown = CancellationToken::new();
         stages.enter("parse_config").await;
-        let candidate = compose::load(opts, &shutdown)
-            .await
-            .map_err(|e| e.to_string())?;
-        stages.enter("apply_config").await;
-        let (mut view, mitm_spec) = spawn_blocking(move || {
+        // 只预开已有的 Mahoro 库。首次建库仍在配置校验之后，不触碰 Go 的 cache.db。
+        let path = opts.home_dir.join("mahoro.redb");
+        let opening = spawn_blocking(move || path.is_file().then(|| open_cache(&path)));
+        let candidate = compose::load(opts, &shutdown).await;
+        if candidate.is_ok() {
+            stages.enter("apply_config").await;
+        }
+        // 配置错误也等预开任务结束，避免下次启动与遗留的数据库句柄争锁。
+        let waiting = Instant::now();
+        let opened = opening.await;
+        let candidate = candidate.map_err(|e| e.to_string())?;
+        let opened = opened.map_err(|_| "core_start_failed")?;
+        let wait = waiting.elapsed();
+        let (mut view, mitm_spec, timings) = spawn_blocking(move || {
             let compose::Candidate {
                 options,
                 mut config,
                 baseline,
             } = candidate;
-            // Go 的 cache.db 不是 redb，升级和回退都必须留给原实现读取。
-            let cache = CacheStore::open_without_selections(options.home_dir.join("mahoro.redb"))
-                .map_err(|_| "cache_open_failed")?;
-            let tunnel = Tunnel::from_validated_config_at(
+            let (cache, open, wait) = match opened {
+                Some(result) => {
+                    let (cache, elapsed) = result?;
+                    (cache, elapsed, wait)
+                }
+                None => {
+                    let (cache, elapsed) = open_cache(&options.home_dir.join("mahoro.redb"))?;
+                    (cache, elapsed, wait + elapsed)
+                }
+            };
+            let mut timings = EventFields::default();
+            measure(&mut timings, "cache_open", open);
+            measure(&mut timings, "cache_wait", wait);
+            let mut phase = "tunnel";
+            let mut since = Instant::now();
+            let mut begin = |next: &'static str| {
+                let now = Instant::now();
+                measure(&mut timings, phase, now - since);
+                phase = next;
+                since = now;
+            };
+            let tunnel = Tunnel::from_validated_config_at_observed(
                 &config,
                 Some(Arc::new(cache)),
                 ConnectionManager::new(),
                 &options.home_dir,
+                &mut begin,
             )
             .map_err(|_| "invalid_yaml")?;
-            let mitm_spec = MitmSpec::take_from(&mut config);
+            begin("selection");
             Proxies::restore(&tunnel, &options)?;
+            measure(&mut timings, "selection", since.elapsed());
+            let mitm_spec = MitmSpec::take_from(&mut config);
             crate::view::trim_runtime_raw(&mut config.raw);
             Ok::<_, &str>((
                 View {
@@ -289,10 +341,12 @@ impl Engine {
                     revision_cancel: CancellationToken::new(),
                 },
                 mitm_spec,
+                timings,
             ))
         })
         .await
         .map_err(|_| "core_start_failed")??;
+        *fields = timings;
         view.status.profile.clone_from(&view.options.profile);
         let pause = view.tunnel.suspend_forwarding();
         pause.allow_internal();
@@ -371,6 +425,11 @@ impl Engine {
             .await;
         stages.enter("providers").await;
         view.tunnel.initialize_providers().await;
+        if let Some(cache) = view.tunnel.cache() {
+            fields
+                .values
+                .insert("rule_cache_hits", cache.rule_cache_hits().into());
+        }
         let prepared_mitm = match crate::mitm::prepare_mitm(
             &view.options,
             &view.raw,
