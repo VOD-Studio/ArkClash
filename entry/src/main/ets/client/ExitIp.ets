@@ -3,12 +3,15 @@ import { RoutedProbeRequest } from './RoutedProbe';
 import { RoutedProbeError, RoutedProbeFailure } from './ProbeProtocol';
 import { EXIT_IP_QUALITY_SOURCES, ExitIpQuality, exitIpQualityUrl, parseExitIpQuality } from './ExitIpQuality';
 
+const IPINFO_URL = 'https://ipinfo.io/json';
 const LOOKUP_URLS: string[] = [
   'https://ipwho.is/',
   'https://api.ip.sb/geoip',
   'https://ident.me/json',
-  'https://ipinfo.io/json'
+  IPINFO_URL
 ];
+const COUNTRY_CODE = new RegExp('^[A-Za-z]{2}$');
+const IPINFO_ORG = new RegExp('^(AS[0-9]+)\\s+(\\S.*)$');
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 60000;
 const QUALITY_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
@@ -48,6 +51,11 @@ export interface ExitIp {
   routed: boolean;
   bootId: string;
   revision: number;
+}
+
+function exitCountryCode(value?: string): string {
+  const code = typeof value === 'string' ? value.trim() : '';
+  return COUNTRY_CODE.test(code) ? code.toUpperCase() : '';
 }
 
 export function validExitAddress(address: string): boolean {
@@ -167,21 +175,18 @@ export class ExitIpProbe {
           if (body.success === false || !validExitAddress(address)) {
             continue;
           }
-          const rawCountry = body.country ?? '';
-          const isIsoCode = new RegExp('^[A-Za-z]{2}$').test(rawCountry);
-          const countryCode = body.country_code ?? body.cc ?? (isIsoCode ? rawCountry : '');
-          const rawOrg = body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
-            body.organization ?? body.aso ?? body.org ?? '';
-          const asnMatch = new RegExp('^AS([0-9]+)\\s*(.*)$').exec(rawOrg);
-          const asn = body.connection?.asn !== undefined ? `AS${body.connection.asn}` :
-            (body.asn !== undefined ? `AS${body.asn}` : (asnMatch !== null ? `AS${asnMatch[1]}` : ''));
-          const org = asnMatch !== null && asnMatch[2] !== '' ? asnMatch[2] : rawOrg;
+          const country = typeof body.country === 'string' ? body.country.trim() : '';
+          const codeInCountry = exitCountryCode(country);
+          const ipinfoOrg = source === IPINFO_URL && typeof body.org === 'string' ? body.org.trim() : '';
+          const parts = ipinfoOrg !== '' ? IPINFO_ORG.exec(ipinfoOrg) : null;
+          const asn = body.connection?.asn ?? body.asn;
           this.result = {
             ip: address,
-            country: rawCountry,
-            countryCode: countryCode,
-            org: org,
-            asn: asn,
+            country: codeInCountry === '' ? country : '',
+            countryCode: exitCountryCode(body.country_code) || exitCountryCode(body.cc) || codeInCountry,
+            org: body.connection?.org ?? body.connection?.isp ?? body.asn_organization ??
+              body.organization ?? body.aso ?? parts?.[2] ?? ipinfoOrg,
+            asn: asn !== undefined ? `AS${asn}` : (parts?.[1] ?? ''),
             source: source,
             checkedAt: Date.now(),
             route: route,
@@ -317,10 +322,10 @@ export class ExitIpProbe {
 }
 
 export function flagOf(countryCode: string): string {
-  if (!new RegExp('^[A-Za-z]{2}$').test(countryCode)) {
+  const upper = exitCountryCode(countryCode);
+  if (upper === '') {
     return '';
   }
-  const upper = countryCode.toUpperCase();
   // 鸿蒙中文系统字体不绘制台湾地区旗表情，展示时回退为中国国旗。
   const normalized = upper === 'TW' ? 'CN' : upper;
   return String.fromCodePoint(0x1F1E6 + normalized.charCodeAt(0) - 65, 0x1F1E6 + normalized.charCodeAt(1) - 65);
