@@ -532,7 +532,7 @@ export struct DashboardHero {
   // 连接后仅以已走代理的实测出口为准；未连接、直连或还没测到时用节点名里的地区。
   private countryCode(): string {
     const measured = this.conn.connected && this.conn.mode !== 'direct' && this.probe.result?.routed === true ?
-      this.probe.result.countryCode.toUpperCase() : '';
+      this.probe.result.countryCode : '';
     return measured !== '' ? measured : nodeRegionCode(this.group?.node ?? '');
   }
 

@@ -183,17 +183,21 @@ export function nodeRegionCode(name: string): string {
   return matchRegionCodeToken(name);
 }
 
-/** 节点名对应的地区名（按系统语言），认不出时返回空串。 */
-export function nodeRegionName(name: string): string {
-  const code = nodeRegionCode(name);
+export function regionDisplayName(code: string, fallback: string = ''): string {
   if (code === '') {
-    return '';
+    return fallback;
   }
   try {
-    return i18n.System.getDisplayCountry(code, i18n.System.getSystemLocaleInstance().toString(), true);
+    return i18n.System.getDisplayCountry(code, i18n.System.getSystemLocaleInstance().toString(), true) ||
+      fallback || code;
   } catch (e) {
-    return code;
+    return fallback || code;
   }
+}
+
+/** 节点名对应的地区名（按系统语言），认不出时返回空串。 */
+export function nodeRegionName(name: string): string {
+  return regionDisplayName(nodeRegionCode(name));
 }
 
 /** 节点名拆成展示名与倍率/前缀标签；cutStart/cutEnd 记录在原始名中移除的连续区间，供搜索高亮重映射。 */

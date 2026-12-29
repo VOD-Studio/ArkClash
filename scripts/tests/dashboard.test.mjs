@@ -152,6 +152,10 @@ function load(file) {
       } : { getAll: async () => structuredClone(legacyPreferences) }
     } }; }
     if (name === '@kit.NetworkKit') { return { http }; }
+    if (name === '@kit.LocalizationKit') { return { i18n: { System: {
+      getSystemLocaleInstance: () => new Intl.Locale('zh-CN'),
+      getDisplayCountry: (code, locale) => new Intl.DisplayNames(locale, { type: 'region' }).of(code)
+    } } }; }
     if (name === '@kit.ArkTS') { return {
       url: { URL: { parseURL: (address, base) => new URL(address, base) } },
       util: { TextDecoder: { create: () => {
@@ -974,6 +978,7 @@ try {
   assert.deepEqual(plain(singleClick.busyIds), []);
 
   const exits = load(path.join(ets, 'client/ExitIp.ets'));
+  const { regionDisplayName } = load(path.join(ets, 'components/NodeRegion.ets'));
   assert.equal(exits.validExitAddress('2001:db8::1'), true); assert.equal(exits.validExitAddress(':::'), false);
   assert.equal(exits.validExitAddress('999.1.2.3'), false);
   const { parseExitIpQuality, exitIpQualityUrl } = load(path.join(ets, 'client/ExitIpQuality.ets'));
@@ -1013,8 +1018,12 @@ try {
   await flush(); const oldExitRequest = requests.at(-1);
   exit.observe('/unused', 'route-b', true, true); await flush(); const newExitRequest = requests.at(-1);
   respondProbe(oldExitRequest, { ip: '192.0.2.1' });
-  respondProbe(newExitRequest, { ip: '198.51.100.2', country_code: 'US' });
+  respondProbe(newExitRequest, { ip: '198.51.100.2', country_code: 'us', country: 'United States',
+    connection: { asn: 64512, org: 'AS123 Example' } });
   await flush(); assert.equal(oldExitRequest.destroyed, true);
+  assert.equal(exit.result.countryCode, 'US');
+  assert.equal(regionDisplayName(exit.result.countryCode, exit.result.country), '美国');
+  assert.equal(exit.result.org, 'AS123 Example'); assert.equal(exit.result.asn, 'AS64512');
   assert.equal(exit.result.route, 'route-b'); assert.equal(exit.result.ip, '198.51.100.2');
   assertCoreRequest(newExitRequest, 'https://ipwho.is/', 'GET'); assert.equal(exit.result.bootId, 'host-boot');
   assert.equal(exit.qualityBusy, true); assert.equal(exit.quality, undefined);
@@ -1044,8 +1053,40 @@ try {
   exit.observe('/unused', 'route-b', true, true); await flush();
   respondProbe(requests.at(-1), { ip: '198.51.100.2', country_code: 'US' }, 200, 11); await flush();
   const retry = exit.refresh(); await flush(); respondProbe(requests.at(-1), {}, 500);
-  await flush(); respondProbe(requests.at(-1), { success: false }); await retry;
+  await flush(); respondProbe(requests.at(-1), { success: false });
+  await flush(); respondProbe(requests.at(-1), {}, 503);
+  await flush(); respondProbe(requests.at(-1), {}, 503); await retry;
   assert.equal(exit.failed, true); assert.equal(exit.stale, true); assert.equal(exit.result.ip, '198.51.100.2');
+  // 前两个出口源被节点断开或限流时，按顺序回退到 ident.me / ipinfo.io 并正确解析地区与 ASN。
+  const fallbackIdent = exit.refresh();
+  await flush(); assertCoreRequest(requests.at(-1), 'https://ipwho.is/', 'GET'); respond(requests.at(-1), {}, 503);
+  await flush(); assertCoreRequest(requests.at(-1), 'https://api.ip.sb/geoip', 'GET'); respond(requests.at(-1), {}, 503);
+  await flush(); assertCoreRequest(requests.at(-1), 'https://ident.me/json', 'GET');
+  respondProbe(requests.at(-1), { ip: '198.51.100.20', country: 'Taiwan', cc: 'tw', aso: 'Kirino LLC', asn: 41378 }, 200, 11);
+  await flush(); respondProbe(requests.at(-1), { ip: '198.51.100.20', type: 'hosting' }, 200, 11); await fallbackIdent;
+  assert.equal(exit.failed, false); assert.equal(exit.result.ip, '198.51.100.20');
+  assert.equal(exit.result.countryCode, 'TW'); assert.equal(exit.result.org, 'Kirino LLC'); assert.equal(exit.result.asn, 'AS41378');
+  const identCountry = regionDisplayName(exit.result.countryCode, exit.result.country);
+  async function fallbackIpinfo(country, org) {
+    const refresh = exit.refresh();
+    for (let i = 0; i < 3; i++) {
+      await flush(); respond(requests.at(-1), {}, 503);
+    }
+    await flush(); assertCoreRequest(requests.at(-1), 'https://ipinfo.io/json', 'GET');
+    const ip = '198.51.100.21';
+    respondProbe(requests.at(-1), { ip, country, org }, 200, 11);
+    await flush(); respondProbe(requests.at(-1), { ip, type: 'isp' }, 200, 11); await refresh;
+    assert.equal(exit.failed, false); assert.equal(exit.result.ip, ip);
+    return exit.result;
+  }
+  const ipinfo = await fallbackIpinfo('tw', 'AS3462 Data Communication Business Group');
+  assert.equal(ipinfo.countryCode, 'TW');
+  assert.equal(regionDisplayName(ipinfo.countryCode, ipinfo.country), identCountry);
+  assert.equal(ipinfo.org, 'Data Communication Business Group'); assert.equal(ipinfo.asn, 'AS3462');
+  const withoutPrefix = await fallbackIpinfo('Japan', 'AS123-NET');
+  assert.equal(withoutPrefix.org, 'AS123-NET'); assert.equal(withoutPrefix.asn, '');
+  assert.equal(withoutPrefix.countryCode, '');
+  assert.equal(regionDisplayName(withoutPrefix.countryCode, withoutPrefix.country), 'Japan');
   const obsoleteExit = exit.refresh(); await flush(); respond(requests.at(-1), { message: 'route changed' }, 409);
   await obsoleteExit; assert.equal(exit.failure, 'routeChanged'); assert.equal(exit.result, undefined);
   exit.observe('/unused', 'direct', false, true); await flush(); const directExitRequest = requests.at(-1);

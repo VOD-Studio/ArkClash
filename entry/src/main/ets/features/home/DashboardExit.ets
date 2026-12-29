@@ -10,6 +10,7 @@ import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
 import { dashboardLink, DashboardLink } from './DashboardLink';
 import { LeafBadge } from '../../components/LeafBadge';
+import { regionDisplayName } from '../../components/NodeRegion';
 
 /** 出口卡：整行展示当前出口 IP、完整归属与类型质量；点按打开详情抽屉。探测由首屏统一驱动。 */
 @ComponentV2
@@ -56,7 +57,8 @@ export struct DashboardExit {
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
     const parts: string[] = [];
-    if (result.country !== '') { parts.push(result.country); }
+    const country = regionDisplayName(result.countryCode, result.country);
+    if (country !== '') { parts.push(country); }
     if (result.org !== '') { parts.push(result.org); }
     if (result.asn !== '' && !result.org.includes(result.asn)) { parts.push(result.asn); }
     return parts.join(' · ') || '—';
@@ -84,11 +86,6 @@ export struct DashboardExit {
     } else if (this.probe.qualityFailed) {
       this.showError($r('app.string.dash_ip_quality_failed'));
     }
-  }
-
-  private countryCode(): string {
-    const code = this.probe.result?.countryCode ?? '';
-    return new RegExp('^[A-Za-z]{2}$').test(code) ? code.toUpperCase() : '';
   }
 
   @Builder
@@ -179,8 +176,8 @@ export struct DashboardExit {
         .layoutWeight(1)
         // 右侧固定 40×40 地区叶徽占位，与标题栏箭头及编辑态手柄错开，连接切换不挤动左侧文本。
         Stack() {
-          if (this.countryCode() !== '') {
-            LeafBadge({ code: this.countryCode(), leafSize: 40, codeSize: 12, active: this.link.connected })
+          if (this.probe.result !== undefined && this.probe.result.countryCode !== '') {
+            LeafBadge({ code: this.probe.result.countryCode, leafSize: 40, codeSize: 12, active: this.link.connected })
           } else {
             LeafBadge({ leafSize: 40, ghost: true })
           }

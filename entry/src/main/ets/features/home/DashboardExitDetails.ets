@@ -1,7 +1,7 @@
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { i18n } from '@kit.LocalizationKit';
 import { exitIpProbe, ExitIpProbe } from '../../client/ExitIp';
+import { regionDisplayName } from '../../components/NodeRegion';
 import { uiResourceText } from '../../components/ResourceText';
 import { PAGE_GUTTER } from '../../components/Theme';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
@@ -45,12 +45,7 @@ export struct DashboardExitDetails {
   private country(): string {
     const result = this.probe.result;
     if (result === undefined) { return '—'; }
-    try {
-      return result.countryCode !== '' ? i18n.System.getDisplayCountry(result.countryCode,
-        i18n.System.getSystemLocaleInstance().toString(), true) : result.country;
-    } catch (e) {
-      return result.country || '—';
-    }
+    return regionDisplayName(result.countryCode, result.country) || '—';
   }
 
   private async toggleHide(hidden: boolean): Promise<boolean> {
