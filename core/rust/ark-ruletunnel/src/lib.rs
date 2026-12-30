@@ -1,12 +1,16 @@
-//! 控制面请求只经当前 Mahoro 规则拨号。连接由请求和响应体独占，转发暂停时也可用。
+//! 控制面请求只经当前 Mahoro 规则拨号。仅探测可归还同源空闲连接，转发暂停时也可用。
 
 #![forbid(unsafe_code)]
+
+mod pool;
+
+pub use pool::{ProbeConnection, ProbeError, ProbePool};
 
 use std::error::Error as StdError;
 use std::future::{Future, poll_fn};
 use std::io::{self, ErrorKind};
 use std::pin::{Pin, pin};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -248,18 +252,12 @@ impl<'a> RuleTransport<'a> {
             Poll::Ready(result)
         })
         .await?;
-        Ok(response.map(|(incoming, driver)| RuleBody {
-            stream: (!incoming.is_end_stream()).then_some(Stream {
-                incoming,
-                driver,
-                guard,
-            }),
-        }))
+        Ok(response.map(|(incoming, driver)| RuleBody::new(incoming, driver, guard, None)))
     }
 
     async fn send<B>(
         &self,
-        mut request: Request<B>,
+        request: Request<B>,
         cancel: &CancellationToken,
         mut options: Options<'_>,
     ) -> Result<Response<(Incoming, Driver)>, Error>
@@ -273,7 +271,7 @@ impl<'a> RuleTransport<'a> {
             return Err(Error::InvalidUrl);
         }
         // 不在宿主解析域名；调用方未提供现成流时按同一内核规则或出口名拨号。
-        let mut stream: Box<dyn IoStream> = if let Some(stream) = options.stream.take() {
+        let stream: Box<dyn IoStream> = if let Some(stream) = options.stream.take() {
             stream
         } else {
             Box::new(
@@ -282,6 +280,24 @@ impl<'a> RuleTransport<'a> {
                     .map_err(|error| Error::Dial(error.kind()))?,
             )
         };
+        let timed = options.timed;
+        let mut session = self.connect(stream, secure, host, options, cancel).await?;
+        let head = session.exchange(request, timed, false).await?;
+        Ok(head.map(|incoming| (incoming, session.driver)))
+    }
+
+    async fn connect<B>(
+        &self,
+        mut stream: Box<dyn IoStream>,
+        secure: bool,
+        host: &str,
+        options: Options<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<Session<B>, Error>
+    where
+        B: Body<Data = Bytes> + Send + Unpin + 'static,
+        B::Error: Into<Box<dyn StdError + Send + Sync>>,
+    {
         let mut h2 = false;
         if secure {
             let tls = timeout_at(
@@ -297,8 +313,7 @@ impl<'a> RuleTransport<'a> {
         if cancel.is_cancelled() || !(self.still_current)() {
             return Err(Error::Canceled);
         }
-
-        let first_byte = (options.timed && !h2).then(|| Arc::new(OnceLock::new()));
+        let first_byte = (options.timed && !h2).then(|| Arc::new(Mutex::new(None)));
         if let Some(delay) = &first_byte {
             stream = Box::new(TimedStream {
                 stream,
@@ -307,15 +322,12 @@ impl<'a> RuleTransport<'a> {
             });
         }
         let io = TokioIo::new(stream);
-        request.headers_mut().remove(PROXY_AUTHORIZATION);
-        if h2 {
-            *request.version_mut() = Version::HTTP_2;
-            request.headers_mut().remove(HOST);
+        let (sender, driver) = if h2 {
             let (tasks, queue) = mpsc::unbounded();
             let executor = ScopedExecutor(tasks);
             let mut builder = http2::Builder::new(executor.clone());
             builder.max_header_list_size(H2_MAX_HEADER_LIST_SIZE);
-            let (mut sender, connection) =
+            let (sender, connection) =
                 timeout_at(options.handshake_deadline(), builder.handshake(io))
                     .await
                     .map_err(|_| Error::HandshakeTimeout)?
@@ -324,35 +336,86 @@ impl<'a> RuleTransport<'a> {
                 let _ = connection.await;
             });
             let driver = queue.for_each_concurrent(None, |task| task);
-            read_head(sender.send_request(request), driver, options.timed, None).await
+            (Sender::H2(sender), driver.boxed().fuse())
         } else {
-            *request.version_mut() = Version::HTTP_11;
-            let parts = std::mem::take(request.uri_mut()).into_parts();
-            let host = HeaderValue::from_str(parts.authority.ok_or(Error::InvalidUrl)?.as_str())
-                .map_err(|_| Error::InvalidUrl)?;
-            request.headers_mut().insert(HOST, host);
-            request
-                .headers_mut()
-                .insert(CONNECTION, HeaderValue::from_static("close"));
-            *request.uri_mut() = Uri::from(parts.path_and_query.ok_or(Error::InvalidUrl)?);
-            let (mut sender, connection) = http1::handshake(io).await.map_err(|_| Error::Http)?;
-            read_head(
-                sender.send_request(request),
-                async move {
-                    let _ = connection.await;
-                },
-                options.timed,
-                first_byte,
-            )
-            .await
+            let (sender, connection) = http1::handshake(io).await.map_err(|_| Error::Http)?;
+            let driver = async move {
+                let _ = connection.await;
+            };
+            (Sender::H1(sender), driver.boxed().fuse())
+        };
+        Ok(Session {
+            sender,
+            driver,
+            first_byte,
+        })
+    }
+}
+
+enum Sender<B> {
+    H1(http1::SendRequest<B>),
+    H2(http2::SendRequest<B>),
+}
+
+type FirstByte = Arc<Mutex<Option<Duration>>>;
+
+struct Session<B> {
+    sender: Sender<B>,
+    driver: Driver,
+    first_byte: Option<FirstByte>,
+}
+
+impl<B> Session<B>
+where
+    B: Body<Data = Bytes> + Send + Unpin + 'static,
+    B::Error: Into<Box<dyn StdError + Send + Sync>>,
+{
+    async fn exchange(
+        &mut self,
+        mut request: Request<B>,
+        timed: bool,
+        persistent: bool,
+    ) -> Result<Response<Incoming>, Error> {
+        request.headers_mut().remove(PROXY_AUTHORIZATION);
+        let submitted = timed.then(Instant::now);
+        let mut head = match &mut self.sender {
+            Sender::H2(sender) => {
+                *request.version_mut() = Version::HTTP_2;
+                request.headers_mut().remove(HOST);
+                read_head(sender.send_request(request), &mut self.driver).await?
+            }
+            Sender::H1(sender) => {
+                *request.version_mut() = Version::HTTP_11;
+                let parts = std::mem::take(request.uri_mut()).into_parts();
+                let host =
+                    HeaderValue::from_str(parts.authority.ok_or(Error::InvalidUrl)?.as_str())
+                        .map_err(|_| Error::InvalidUrl)?;
+                request.headers_mut().insert(HOST, host);
+                if !persistent {
+                    request
+                        .headers_mut()
+                        .insert(CONNECTION, HeaderValue::from_static("close"));
+                }
+                *request.uri_mut() = Uri::from(parts.path_and_query.ok_or(Error::InvalidUrl)?);
+                read_head(sender.send_request(request), &mut self.driver).await?
+            }
+        };
+        if let Some(submitted) = submitted {
+            let delay = self
+                .first_byte
+                .as_ref()
+                .and_then(|sample| sample.lock().unwrap().take())
+                .unwrap_or_else(|| submitted.elapsed());
+            head.extensions_mut().insert(HeaderDelay(delay));
         }
+        Ok(head)
     }
 }
 
 struct TimedStream<S> {
     stream: S,
     written: Option<Instant>,
-    delay: Arc<OnceLock<Duration>>,
+    delay: FirstByte,
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for TimedStream<S> {
@@ -366,7 +429,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for TimedStream<S> {
         if buf.filled().len() > before
             && let Some(written) = self.written.take()
         {
-            let _ = self.delay.set(written.elapsed());
+            self.delay.lock().unwrap().get_or_insert(written.elapsed());
         }
         Poll::Ready(Ok(()))
     }
@@ -379,7 +442,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TimedStream<S> {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let n = ready!(Pin::new(&mut self.stream).poll_write(cx, buf))?;
-        if n > 0 && self.delay.get().is_none() {
+        if n > 0 {
             self.written = Some(Instant::now());
         }
         Poll::Ready(Ok(n))
@@ -429,8 +492,8 @@ impl Guard {
     }
 }
 
-// Hyper 的 H2 握手会另派连接、上传、响应任务。每条连接只发一次请求，队列只收这几项
-// Future，不收数据帧。由本次请求驱动，不能交给 TokioExecutor 留在后台。
+// Hyper 的 H2 握手会另派连接、上传、响应任务。队列只收任务，不收数据帧。
+// 同一时间只有一条请求独占驱动，丢弃驱动可同步终止全部子任务。
 #[derive(Clone)]
 struct ScopedExecutor(mpsc::UnboundedSender<BoxFuture<'static, ()>>);
 
@@ -444,38 +507,66 @@ type Driver = Fuse<BoxFuture<'static, ()>>;
 
 async fn read_head(
     response: impl Future<Output = Result<Response<Incoming>, hyper::Error>>,
-    driver: impl Future<Output = ()> + Send + 'static,
-    timed: bool,
-    first_byte: Option<Arc<OnceLock<Duration>>>,
-) -> Result<Response<(Incoming, Driver)>, Error> {
-    let submitted = timed.then(Instant::now);
+    driver: &mut Driver,
+) -> Result<Response<Incoming>, Error> {
     let mut response = pin!(response);
-    let mut driver = driver.boxed().fuse();
-    let mut head = poll_fn(|cx| {
+    poll_fn(|cx| {
         // 对端可能发完立即关连接，驱动退出时仍要取出已经入队的响应或错误。
-        let _ = Pin::new(&mut driver).poll(cx);
+        let _ = Pin::new(&mut *driver).poll(cx);
         response.as_mut().poll(cx)
     })
     .await
-    .map_err(|_| Error::Http)?;
-    if let Some(submitted) = submitted {
-        let delay = first_byte
-            .and_then(|sample| sample.get().copied())
-            .unwrap_or_else(|| submitted.elapsed());
-        head.extensions_mut().insert(HeaderDelay(delay));
-    }
-    Ok(head.map(|incoming| (incoming, driver)))
+    .map_err(|_| Error::Http)
 }
 
 struct Stream {
     incoming: Incoming,
     driver: Driver,
     guard: Guard,
+    recycle: Option<Box<pool::Recycle>>,
 }
 
 /// 只在调用方读取时推进连接。到达流末尾、取消或读取失败后不再持有连接和缓冲区。
 pub struct RuleBody {
     stream: Option<Stream>,
+}
+
+impl RuleBody {
+    fn new(
+        incoming: Incoming,
+        driver: Driver,
+        guard: Guard,
+        recycle: Option<Box<pool::Recycle>>,
+    ) -> Self {
+        let complete = incoming.is_end_stream();
+        let mut body = Self {
+            stream: Some(Stream {
+                incoming,
+                driver,
+                guard,
+                recycle,
+            }),
+        };
+        if complete {
+            body.finish(false);
+        }
+        body
+    }
+
+    fn finish(&mut self, discard: bool) {
+        if let Some(stream) = self.stream.take()
+            && let Some(recycle) = stream.recycle
+            && (stream.guard.still_current)()
+        {
+            drop(stream.incoming);
+            recycle.release(stream.driver, discard);
+        }
+    }
+
+    /// 只需状态码时，HTTP/2 可单独取消响应流；HTTP/1 未读完的正文不能留给下次请求。
+    pub fn discard(mut self) {
+        self.finish(true);
+    }
 }
 
 impl Body for RuleBody {
@@ -495,8 +586,11 @@ impl Body for RuleBody {
         }
         let _ = Pin::new(&mut stream.driver).poll(cx);
         let frame = ready!(Pin::new(&mut stream.incoming).poll_frame(cx));
-        if !matches!(frame, Some(Ok(_))) || stream.incoming.is_end_stream() {
+        if matches!(frame, Some(Err(_))) {
             self.stream = None;
+        } else if frame.is_none() || (stream.recycle.is_none() && stream.incoming.is_end_stream()) {
+            // 读到最后一个压缩数据帧不代表上层已接受整份正文。限额或解码失败时直接丢弃连接。
+            self.finish(false);
         }
         Poll::Ready(frame.map(|frame| frame.map_err(|_| Error::Body)))
     }
@@ -520,7 +614,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn unified_delay_uses_last_write_and_first_byte_not_end_of_headers() {
         let (stream, mut peer) = duplex(128);
-        let delay = Arc::new(OnceLock::new());
+        let delay = Arc::new(Mutex::new(None));
         let mut client = TimedStream {
             stream,
             written: None,
@@ -535,6 +629,17 @@ mod tests {
         tokio::time::advance(Duration::from_secs(2)).await;
         peer.write_all(b"T").await.unwrap();
         assert_eq!(client.read_u8().await.unwrap(), b'T');
-        assert_eq!(delay.get(), Some(&Duration::from_millis(11)));
+        assert_eq!(
+            delay.lock().unwrap().take(),
+            Some(Duration::from_millis(11))
+        );
+        client.write_all(b"next").await.unwrap();
+        tokio::time::advance(Duration::from_millis(42)).await;
+        peer.write_all(b"H").await.unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), b'H');
+        assert_eq!(
+            delay.lock().unwrap().take(),
+            Some(Duration::from_millis(42))
+        );
     }
 }

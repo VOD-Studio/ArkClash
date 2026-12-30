@@ -1,4 +1,4 @@
-import { ProbeRequestOptions } from './ProbeProtocol';
+import { ProbeRequestOptions, proxyProbeInterrupted } from './ProbeProtocol';
 import { ServiceProbeReply, ServiceProbeSession, ServiceRuleResult } from './ServiceRuleTypes';
 import { SERVICE_BROWSER_UA, serviceFirstMatch, serviceFormEscape, serviceGet, serviceJsonString, serviceResult,
   serviceStatusFromCode } from './ServiceRuleCommon';
@@ -56,7 +56,8 @@ async function netflixRegion(session: ServiceProbeSession): Promise<string> {
 
 export async function checkNetflix(session: ServiceProbeSession): Promise<ServiceRuleResult> {
   const cdn = await netflixFromCdn(session);
-  if (cdn.availability === 'available' || cdn.availability === 'blocked') { return cdn; }
+  if (cdn.availability === 'available' || cdn.availability === 'blocked' ||
+    proxyProbeInterrupted(cdn.error?.reason ?? '')) { return cdn; }
   const first = await serviceGet(session, 'https://www.netflix.com/title/81280792', 'none');
   const item = serviceResult(first);
   if (first.failure !== '') { return item; }

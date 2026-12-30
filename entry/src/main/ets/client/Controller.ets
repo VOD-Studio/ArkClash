@@ -64,7 +64,7 @@ interface ProxyInfo {
   hidden?: boolean;
 }
 
-interface ProxySummaryReference {
+export interface ProxySummaryReference {
   id: string;
   name: string;
 }
@@ -261,11 +261,32 @@ function lastDelay(node: ProxyInfo | undefined, testUrl: string = ''): number {
   return latest?.delay ?? 0;
 }
 
-export async function getMainGroup(filesDir: string, defaultTestUrl: string = ''): Promise<GroupSummary | undefined> {
+function hasDialerProxy(node: Object): boolean {
+  return !!(node as Record<string, string>)['dialer-proxy'];
+}
+
+// 只保留可确定的下一跳及其实例 ID。负载均衡、已退休节点、额外拨号代理均不能证明出口未变。
+function probePicks(graph: ProxiesResponse): Map<string, ProxySummaryReference> {
+  const picks = new Map<string, ProxySummaryReference>();
+  for (const group of Object.keys(graph.actual)) {
+    const root = graph.nodes[graph.proxies[group]?.id];
+    const id = graph.actual[group];
+    const next = graph.nodes[id];
+    if (root === undefined || (root.type !== 'Selector' && root.type !== 'URLTest' && root.type !== 'Fallback') ||
+      next === undefined || next.type === 'LoadBalance' || next.type === 'Smart' || next.type === 'Relay' ||
+      hasDialerProxy(next) || graph.retired?.[id]) { continue; }
+    picks.set(group, { id: id, name: next.name });
+  }
+  return picks;
+}
+
+export async function getMainGroup(filesDir: string, defaultTestUrl: string = '',
+  onPicks?: (picks: Map<string, ProxySummaryReference>) => void): Promise<GroupSummary | undefined> {
   const loaded = await loadGroupGraph(filesDir);
   if (loaded === undefined) {
     return undefined;
   }
+  if (onPicks !== undefined) { onPicks(probePicks(loaded.graph)); }
   const group = loaded.groups[0];
   const resolved = resolveSelectedNode(loaded.graph, group, defaultTestUrl);
   const shown = resolved.node ?? resolved.through;

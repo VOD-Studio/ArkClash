@@ -33,6 +33,7 @@ flowchart LR
 - 配置覆写脚本与绑定保存在 `profiles/scripts.json`，由 UI 和 VPN 扩展在配置存储锁下提交。运行中的脚本和规则修订随状态推送，已保存修订通过认证的 `/arkclash/scripts/apply` 应用。订阅和普通本地配置先执行已选 QuickJS 脚本，再合并附加规则。结构化自定义配置使用自身的规则。两种路径都经 `ark-config` 应用平台、常规和 DNS 设置。参见 [ADR-0023](adr/0023-profile-scripts-in-vpn.md)、[ADR-0030](adr/0030-composed-overrides-and-live-status.md) 和 [ADR-0032](adr/0032-structured-custom-profile.md)。
 - UI 进程通过 `protectProcessNet()` 和应用排除名单保持直连；Mahoro 出站由 `core/rust/ark-platform` 逐 socket 绑定物理网络，使用 Network Kit 回调驱动的默认网络句柄缓存，故障时保持 fail-closed（[ADR-0008](adr/0008-bind-core-sockets-to-physical-network.md)、[ADR-0053](adr/0053-memory-footprint-and-isolated-source-editor.md)）。在线出口与服务检查走 `POST /arkclash/probe`，由内核按当前规则拨号，不要求订阅开放 HTTP 代理端口；停止时用 SDK 流式直连。两条路径共用 `client/ServiceRules.ets` 的 FlClash `be847366` 服务协议，不能统一用首页 HEAD 或仅凭 HTTP 状态判断服务可用性。
 - 探测请求携带目标 URL、方法、正文模式、可选目标请求头/正文与重定向策略；controller 凭据不进入目标请求，跨源跳转移除目标 Authorization，并禁止 307/308 跨源重放非空正文。UI 与内核各约束四个实际执行名额，旧请求结束才释放；单步最多 10 秒、整批服务最多 60 秒，多步检查也必须保持同一 boot/revision。
+- 每次探测先按当前规则选路；同源、同一节点实例和同一实际目标的无凭据 GET/HEAD 可复用空闲连接，响应的 `reused` 只描述最后一跳。节点首响应前的裸断流和认证关闭通知分别报告 `probe_proxy_eof` 和 `probe_proxy_closed`，连续断流时仅暂停该节点的新探测连接（`probe_cooldown`）。`POST /arkclash/probe/ipv6` 用成功来源 URL、bootId 和 revision 核对出口，再按原规则测试 IPv6 字面量；证据不足返回 `unknown`，不修改路由或 IPv6 配置。见 [ADR-0067](adr/0067-probe-route-lifetime.md)。
 - 探测响应包含目标状态、正文片段、最终 URL、Location、响应头延迟及 boot/revision。目标 403 等状态仍放在成功的 controller 信封内，不混同 controller 的 409/429/503/504。正文按用途限制：`none` 不收集正文，`small`/`html` 保留 16/512 KiB 前缀，`json` 必须是完整的至多 64 KiB，`scan` 最多扫描 8 MiB、返回首次命中起的当前窗口（32 KiB 加 256 字节重叠），保留同窗口内优先于地区的拒绝证据，不积存整页 HTML。
 - 内核取得响应头后可立即停止无正文请求或命中的扫描。SDK 直连若没有提供状态行，则必须等 `requestInStream()` 完成才能可靠取得状态码：正文收集停止后丢弃后续块，应用累计接收超过 8 MiB 或超时即失败；该数值不是包含压缩、在途数据的网络流量上限。直连延迟保留头事件时间，没有状态行时无法严格区分中间响应头与最终响应头。
 
@@ -169,7 +170,7 @@ ZIP 快照与恢复机制、旧版目录兼容及 WebDAV 路由见 [ADR-0031](ad
 
 `arkclash-core` 拥有进程内的运行时和 C 接口，`ark-api` 持有内部控制器。`ark-engine` 统一管理配置代次、转发暂停、TUN、入站端口、外部面板与嵌入式 MITM/脚本模块运行时（[ADR-0063](adr/0063-embedded-mitm-and-script-runtime.md)）。断开仅关闭转发；热切换先准备候选（含远端模块/脚本与 CA 加载），能提交才发布新快照，失败恢复旧监听并保持旧 MITM 与脚本调度器不变。外部面板不能访问 `/arkclash/` 与 `/mitm/`；控制器报告实际开放的端口，不把尚未启动或被跳过的端口当作可用。
 
-Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与反向命令，`ark-proxylink` 只处理内存中的分享链接。`ark-ruleset` 限制解压窗口与展开大小，`ark-ruletunnel` 持有单次请求及响应流，取消或丢弃时释放规则连接。`ark-script` 使用 QuickJS-NG C 桥并与 `mahoro-script` 共享同一份 hidden 静态库，单并发、独立上下文，另按中断检查和 Promise 任务计步。`ark-platform` 统一接入系统库；仅在 Tailscale 设备订阅期间监听链路，按设备发布去掉 VPN 接口的地址快照。
+Rust 基础库之间不相互依赖。`ark-ctrl` 提供请求解码、事件与反向命令，`ark-proxylink` 只处理内存中的分享链接。`ark-ruleset` 限制解压窗口与展开大小，`ark-ruletunnel` 让请求独占连接，取消或丢弃时释放；只有显式使用探测池的请求可以归还空闲连接。`ark-script` 使用 QuickJS-NG C 桥并与 `mahoro-script` 共享同一份 hidden 静态库，单并发、独立上下文，另按中断检查和 Promise 任务计步。`ark-platform` 统一接入系统库；仅在 Tailscale 设备订阅期间监听链路，按设备发布去掉 VPN 接口的地址快照。
 
 `ark-config` 的运行候选和只读预览共享脚本、出站解析、附加规则、平台覆写与 MITM 本地路径隔离（`mitm/`、`mitm/map-local/`、`scripts/`、`modules/`）。预览不创建隧道、不补写规则缓存，也不接收内部控制器密钥。只有新配置发布成功后才能提交暂存的设置和规则集版本。
 

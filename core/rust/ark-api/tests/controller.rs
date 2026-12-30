@@ -116,6 +116,12 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         let before = request(addr, "GET /arkclash/status", "inside", Value::Null, 200).await;
         assert_eq!(before["forward"], "stopped");
         assert_eq!(before["panelOpen"], false);
+        let ipv6 = "POST /arkclash/probe/ipv6";
+        let witness = json!({"url":"https://exit.test/ip", "bootId":before["bootId"], "revision":before["revision"]});
+        request(addr, ipv6, "incoming", witness.clone(), 401).await;
+        request(addr, ipv6, "inside", json!({"url":"https://exit.test/ip"}), 400).await;
+        let absent = request(addr, ipv6, "inside", witness.clone(), 200).await;
+        assert_eq!(absent["status"], "unknown");
         let location = "POST /arkclash/diagnostics/connections/location";
         let mut lookup = json!({
             "expectedBootId": before["bootId"],
@@ -131,6 +137,8 @@ async fn loopback_controller_retains_authority_across_reload_but_not_restart() {
         let body = json!({"path": path, "profile":"p", "expectedProfile":""});
         request(addr, "POST /arkclash/reload", "inside", body.clone(), 204).await;
         lookup["ip"] = json!("192.0.2.1");
+        let retired = request(addr, ipv6, "inside", witness, 409).await;
+        assert_eq!(retired["message"], "probe_runtime_changed");
         let stale = request(addr, location, "inside", lookup, 409).await;
         assert_eq!(stale["message"], "diagnostics_stale_runtime");
         let conflict = request(addr, "POST /arkclash/reload", "inside", body, 400).await;

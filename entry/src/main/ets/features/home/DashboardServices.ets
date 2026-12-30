@@ -62,15 +62,13 @@ export struct DashboardServices {
     'link.connected')
   sync(): void {
     this.manualGeneration++;
-    const route = `${this.profileId}:${this.conn.routeRevision}:${this.conn.mode}:` +
-      `${this.conn.sessionMode}:${this.conn.forward}`;
     const ids = this.enabledIds();
     // 未连接时不检测，卡片和抽屉都显示未测。link.connected 为真时连接一定不在切换中，不另看 conn.busy：
     // 断开那一帧还看 busy 会立刻中止进行中的检测，服务格跟着在眼罩那一帧重算。
-    this.state.observe(this.context.filesDir, route, this.link.connected,
+    this.state.observe(this.context.filesDir, this.conn.routeRevision, this.link.connected,
       this.visible && this.interactive && this.link.connected && this.settings.ready &&
         !this.conn.modePending && !this.managing,
-      this.details ? ids : ids.slice(0, 4));
+      this.details ? ids : ids.slice(0, 4), this.conn.probeStamp(this.profileId));
     if (!this.visible) {
       this.details = false;
       this.managing = false;
@@ -124,7 +122,7 @@ export struct DashboardServices {
       return;
     }
     const generation = ++this.manualGeneration;
-    await this.state.run(this.enabledIds(), true);
+    await this.state.run(this.enabledIds());
     if (generation === this.manualGeneration && this.visible && this.details && this.state.failure !== '') {
       this.getUIContext().getPromptAction().showToast({ message: probeFailureLabel(this.state.failure) });
     }

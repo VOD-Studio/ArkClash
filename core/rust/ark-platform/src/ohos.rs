@@ -2,6 +2,7 @@ use std::ffi::{CStr, c_void};
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Once};
 
 use mahoro_dns::{SystemDnsProvider, set_system_dns_provider};
@@ -109,6 +110,7 @@ unsafe extern "C" {
 }
 
 static NETWORK: DefaultNetwork = DefaultNetwork::new();
+static WATCHED: AtomicBool = AtomicBool::new(false);
 static DNS: LazyLock<Arc<SystemDnsProvider>> =
     LazyLock::new(|| Arc::new(SystemDnsProvider::new(read_system_dns)));
 static INSTALL: Once = Once::new();
@@ -300,6 +302,13 @@ pub fn set_tun_subnets(v4: Option<(Ipv4Addr, u8)>, v6: Option<(Ipv6Addr, u8)>) {
     TAILSCALE.changed();
 }
 
+/// 监听未生效时无法确认是否已切网，不能跨请求保留旧链路。
+pub fn network_generation() -> Option<u32> {
+    WATCHED
+        .load(Ordering::Acquire)
+        .then(|| NETWORK.generation())
+}
+
 /// VPN 宿主进程在首次预下载和构造 Tunnel 前调用。断开与热切换均不得撤掉保护。
 pub fn install_network_hooks() {
     INSTALL.call_once(|| {
@@ -310,6 +319,7 @@ pub fn install_network_hooks() {
         // SAFETY: Once 保证回调表只交付一次，注册后 Rust 不再访问它；id 是同步出参。
         let watched =
             unsafe { OH_NetConn_RegisterDefaultNetConnCallback(&raw mut CALLBACKS, &mut id) } == 0;
+        WATCHED.store(watched, Ordering::Release);
         set_socket_protector(Some(Arc::new(move |fd| {
             NETWORK.protect(watched, current_network, |net_id| {
                 let mut net = NetHandle { net_id };

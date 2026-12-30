@@ -985,6 +985,22 @@
       "value": "出口信息"
     },
     {
+      "name": "dash_exit_ipv6",
+      "value": "IPv6 出口"
+    },
+    {
+      "name": "dash_ipv6_available",
+      "value": "可达"
+    },
+    {
+      "name": "dash_ipv6_unreachable",
+      "value": "暂不可达"
+    },
+    {
+      "name": "dash_ipv6_unknown",
+      "value": "未确认"
+    },
+    {
       "name": "dash_exit_failed",
       "value": "检测失败"
     },
@@ -1749,20 +1765,44 @@
       "value": "检测失败"
     },
     {
+      "name": "dash_probe_proxy_eof",
+      "value": "代理首次响应前断流"
+    },
+    {
+      "name": "dash_probe_proxy_closed",
+      "value": "节点在首次响应前主动关闭连接"
+    },
+    {
+      "name": "dash_probe_cooldown",
+      "value": "连续断流，该节点暂停检测约 10 秒"
+    },
+    {
+      "name": "dash_svc_proxy_eof",
+      "value": "响应前断流"
+    },
+    {
+      "name": "dash_svc_proxy_closed",
+      "value": "节点主动断开"
+    },
+    {
+      "name": "dash_svc_cooldown",
+      "value": "检测暂缓"
+    },
+    {
       "name": "dash_probe_tls_closed",
-      "value": "TLS 握手中断"
+      "value": "目标 TLS 握手中断"
     },
     {
       "name": "dash_probe_tls",
-      "value": "TLS 握手失败"
+      "value": "目标 TLS 握手失败"
     },
     {
       "name": "dash_svc_tls_closed",
-      "value": "握手中断"
+      "value": "TLS 中断"
     },
     {
       "name": "dash_svc_tls",
-      "value": "握手失败"
+      "value": "TLS 失败"
     },
     {
       "name": "dash_svc_dial",

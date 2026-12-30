@@ -1005,6 +1005,22 @@
       "value": "Exit information"
     },
     {
+      "name": "dash_exit_ipv6",
+      "value": "IPv6 egress"
+    },
+    {
+      "name": "dash_ipv6_available",
+      "value": "Reachable"
+    },
+    {
+      "name": "dash_ipv6_unreachable",
+      "value": "Unreachable now"
+    },
+    {
+      "name": "dash_ipv6_unknown",
+      "value": "Unconfirmed"
+    },
+    {
       "name": "dash_exit_failed",
       "value": "Check failed"
     },
@@ -1769,12 +1785,36 @@
       "value": "Check failed"
     },
     {
+      "name": "dash_probe_proxy_eof",
+      "value": "EOF before proxy reply"
+    },
+    {
+      "name": "dash_probe_proxy_closed",
+      "value": "Node closed before reply"
+    },
+    {
+      "name": "dash_probe_cooldown",
+      "value": "Node checks paused for ~10s"
+    },
+    {
+      "name": "dash_svc_proxy_eof",
+      "value": "Early EOF"
+    },
+    {
+      "name": "dash_svc_proxy_closed",
+      "value": "Node closed"
+    },
+    {
+      "name": "dash_svc_cooldown",
+      "value": "Paused"
+    },
+    {
       "name": "dash_probe_tls_closed",
-      "value": "TLS interrupted"
+      "value": "Target TLS interrupted"
     },
     {
       "name": "dash_probe_tls",
-      "value": "TLS handshake failed"
+      "value": "Target TLS failed"
     },
     {
       "name": "dash_svc_tls_closed",

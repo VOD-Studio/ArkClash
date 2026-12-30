@@ -3,7 +3,7 @@ use std::io::ErrorKind;
 use std::time::Duration;
 
 use ark_ctrl::ApiError;
-use ark_ruletunnel::{Error, HeaderDelay, RuleTransport};
+use ark_ruletunnel::{Error, HeaderDelay, ProbeConnection, ProbeError};
 use axum::body::{Body, Bytes};
 use axum::http::header::{
     ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HeaderName,
@@ -16,7 +16,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::{Position, Url};
 
-use crate::{Runtime, body::Mode, decode, expired, invalid};
+use crate::{Runtime, Scope, body::Mode, decode, expired, invalid};
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -50,6 +50,7 @@ pub struct Response {
     pub url: String,
     pub location: String,
     pub delay: u64,
+    pub reused: bool,
     pub boot_id: String,
     pub revision: u64,
 }
@@ -138,7 +139,7 @@ impl Request {
     }
 }
 
-fn target(raw: &str, base: Option<&Url>) -> Option<Url> {
+pub(super) fn target(raw: &str, base: Option<&Url>) -> Option<Url> {
     if raw.len() > 2048
         || raw.trim() != raw
         || raw.bytes().any(|b| b == b'\\' || b.is_ascii_control())
@@ -204,28 +205,30 @@ fn failed() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "probe_failed")
 }
 
-fn transport_error(error: Error) -> ApiError {
+pub(super) fn transport_error(error: ProbeError) -> ApiError {
     let message = match error {
-        Error::Tls => "probe_tls_failed",
-        Error::TlsClosed => "probe_tls_closed",
-        Error::HandshakeTimeout | Error::Dial(ErrorKind::TimedOut) => return expired(),
-        Error::Dial(_) => "probe_dial_failed",
-        Error::Http | Error::Body => "probe_http_failed",
-        Error::Canceled | Error::InvalidUrl => return failed(),
+        ProbeError::ProxyEof => "probe_proxy_eof",
+        ProbeError::ProxyClosed => "probe_proxy_closed",
+        ProbeError::Cooldown => "probe_cooldown",
+        ProbeError::Transport(error) => match error {
+            Error::Tls => "probe_tls_failed",
+            Error::TlsClosed => "probe_tls_closed",
+            Error::HandshakeTimeout | Error::Dial(ErrorKind::TimedOut) => return expired(),
+            Error::Dial(_) => "probe_dial_failed",
+            Error::Http | Error::Body => "probe_http_failed",
+            Error::Canceled | Error::InvalidUrl => return failed(),
+        },
     };
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, message)
 }
 
 pub(super) async fn send(
     runtime: &Runtime,
+    scope: &Scope,
     mut probe: Request,
     cancel: &CancellationToken,
 ) -> Result<Response, ApiError> {
-    let generation = runtime.generation.clone();
-    let route = runtime.route.clone();
-    let transport = RuleTransport::new(&runtime.tunnel, &runtime.raw, move || {
-        !generation.is_cancelled() && !route.is_cancelled()
-    });
+    let transport = runtime.transport();
     let started = Instant::now();
     let mut count = 0;
     loop {
@@ -241,12 +244,17 @@ pub(super) async fn send(
                 .headers_mut()
                 .insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
         }
-        let response = if runtime.raw.unified_delay {
-            transport.request_timed(request, cancel).await
-        } else {
-            transport.request(request, cancel).await
-        }
-        .map_err(transport_error)?;
+        let response = transport
+            .probe(
+                &scope.pool,
+                request,
+                cancel,
+                runtime.raw.unified_delay,
+                None,
+            )
+            .await
+            .map_err(transport_error)?;
+        let connection = *response.extensions().get::<ProbeConnection>().unwrap();
         let delay = response.extensions().get::<HeaderDelay>().map_or_else(
             || started.elapsed().as_millis() as u64,
             |delay| (delay.0.as_millis() as u64).max(1),
@@ -258,10 +266,12 @@ pub(super) async fn send(
             .map(|value| String::from_utf8_lossy(value.as_bytes()))
             .unwrap_or_default();
         if probe.redirect(status, &location, count)? {
+            response.into_body().discard();
             continue;
         }
         let location = location.into_owned();
         let body = if probe.method == Method::HEAD || matches!(probe.mode, Mode::None) {
+            response.into_body().discard();
             String::new()
         } else {
             let gzip = response
@@ -272,10 +282,19 @@ pub(super) async fn send(
                 .mode
                 .collect(response.into_body(), gzip)
                 .await
-                .map_err(|_| transport_error(Error::Body))?
+                .map_err(|_| transport_error(Error::Body.into()))?
         };
+        if count == 1
+            && probe.method == Method::GET
+            && !probe.headers.contains_key(AUTHORIZATION)
+            && status.is_success()
+            && !body.is_empty()
+        {
+            scope.exits.record(&probe.url, connection.node);
+        }
         return Ok(Response {
             status: status.as_u16(),
+            reused: connection.reused,
             body,
             url: probe.url.into(),
             location,

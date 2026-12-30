@@ -22,7 +22,7 @@ export interface RuleTestResult {
   revision: number;
 }
 
-interface RuleTestPayload {
+export interface RuleTestPayload {
   target: string;
   resolveDns: boolean;
 }

@@ -1,3 +1,4 @@
+import { proxyProbeInterrupted } from './ProbeProtocol';
 import { ServiceProbeSession, ServiceRuleResult } from './ServiceRuleTypes';
 import { serviceBodyContains, serviceGet, serviceResult, serviceTraceValue } from './ServiceRuleCommon';
 import { normalizeServiceRegion } from './ServiceRegion';
@@ -33,6 +34,7 @@ export async function checkGemini(session: ServiceProbeSession): Promise<Service
 export async function checkChatGpt(session: ServiceProbeSession): Promise<ServiceRuleResult> {
   const ios = await serviceGet(session, 'https://ios.chat.openai.com/');
   const item = serviceResult(ios);
+  if (proxyProbeInterrupted(ios.error?.reason ?? '')) { return item; }
   if (ios.failure === '') {
     if (serviceBodyContains(ios.body, ['you may be connected to a disallowed isp'])) {
       item.availability = 'disallowed-isp';

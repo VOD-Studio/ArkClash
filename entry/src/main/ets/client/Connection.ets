@@ -12,6 +12,7 @@ import {
 import { backgroundKeep } from './BackgroundKeep';
 import { trustedWifiState } from './TrustedWifi';
 import { flushProxySelections } from './Proxies';
+import { ProbeStamp } from './ProbeProtocol';
 import { traffic } from './Traffic';
 import { vpnHostBinding } from './VpnHostBinding';
 import { logEvent } from '../shared/EventLog';
@@ -124,6 +125,17 @@ export class Connection {
       this.invalidateRoute();
     }
   });
+
+  get directRoute(): string {
+    return `direct/${this.routeEpoch}`;
+  }
+
+  probeStamp(profileId: string): ProbeStamp {
+    return {
+      scope: `${profileId}:${this.bootId}:${this.configRevision}:${this.routeEpoch}:${this.mode}:${this.sessionMode}:${this.forward}`,
+      bootId: this.bootId, revision: this.revision
+    };
+  }
 
   get coreLabel(): string {
     return this.coreVersion.startsWith('mahoro-') ? `Mahoro ${this.coreVersion.slice(7)}` : this.coreVersion;

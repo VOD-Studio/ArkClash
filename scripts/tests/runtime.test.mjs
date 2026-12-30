@@ -1556,6 +1556,8 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   state.status = { ...ready, bootId: 'boot.resume', revision: 7, configRevision: 2 };
   await connection.recheck(context);
   const initialRoute = connection.routeRevision;
+  const initialProbeScope = connection.probeStamp('profile').scope;
+  const initialDirectRoute = connection.directRoute;
 
   connection.observe(context, true);
   await settle();
@@ -1608,6 +1610,8 @@ test('回前台且网络与核心未变化时不刷新路由版本，多网并�
   await settle();
   const switchedRoute = connection.routeRevision;
   assert.notEqual(switchedRoute, initialRoute, '后台切换到底层新网络后回前台必须失效路由');
+  assert.notEqual(connection.probeStamp('profile').scope, initialProbeScope, '默认网络变更应隔离代理出口缓存');
+  assert.notEqual(connection.directRoute, initialDirectRoute, '断开状态下也要隔离不同物理网络的出口');
   const thirdNet = netObservers.at(-1);
   thirdNet.emit('netAvailable', { netId: 101 });
   thirdNet.emit('netCapabilitiesChange', { netHandle: { netId: 101 }, netCap: { bearerTypes: [0] } });

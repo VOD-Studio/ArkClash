@@ -4,7 +4,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ark_probe::{Handler, Request, RuleTestRequest, Runtime};
+use ark_probe::{Handler, Ipv6Request, Request, RuleTestRequest, Runtime};
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -12,6 +12,7 @@ use flate2::{Compression, write::GzEncoder};
 use hickory_proto::op::{Message, OpCode};
 use hickory_proto::rr::{RData, Record};
 use mahoro_core::{config::parse_and_validate, stats::ConnectionManager, tunnel::Tunnel};
+use mahoro_transport::vless::read_request_header;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -49,14 +50,18 @@ async fn request(url: &str, options: Value) -> Request {
         .unwrap()
 }
 
-async fn accept(listener: &TcpListener) -> (TcpStream, String, Vec<u8>) {
-    let (mut stream, _) = listener.accept().await.unwrap();
+async fn read_head(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         assert!(head.len() < 16 << 10);
         head.push(stream.read_u8().await.unwrap());
     }
-    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+    String::from_utf8(head).unwrap().to_ascii_lowercase()
+}
+
+async fn accept(listener: &TcpListener) -> (TcpStream, String, Vec<u8>) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let head = read_head(&mut stream).await;
     let size = head
         .lines()
         .find_map(|line| line.strip_prefix("content-length: "))
@@ -77,6 +82,273 @@ fn proxied(proxy: &TcpListener, unified: bool) -> (Runtime, Arc<Tunnel>) {
         "unified-delay: {unified}\nproxies:\n  - {{name: local, type: http, server: 127.0.0.1, port: {}}}\nrules: ['DOMAIN,origin.test,local','MATCH,REJECT']",
         proxy.local_addr().unwrap().port()
     ))
+}
+
+#[tokio::test]
+async fn only_completed_requests_reuse_the_same_route_until_network_retirement() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NET: AtomicU32 = AtomicU32::new(1);
+    let origin = listener().await;
+    let (mut runtime, tunnel) = configured(LOCAL);
+    runtime.bind_network(|| Some(NET.load(Ordering::Acquire)));
+    let handler = Handler::default();
+    let cancel = CancellationToken::new();
+    let target = url(&origin, "/one");
+    let server = async {
+        let (mut stream, first, _) = accept(&origin).await;
+        assert!(first.starts_with("get /one "));
+        assert!(!first.contains("connection: close"));
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\none")
+            .await
+            .unwrap();
+        let second = read_head(&mut stream).await;
+        assert!(second.starts_with("get /two "));
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\ntwo")
+            .await
+            .unwrap();
+        assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+        let (mut next, _, _) = accept(&origin).await;
+        next.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew")
+            .await
+            .unwrap();
+        assert_eq!(next.read(&mut [0]).await.unwrap(), 0);
+        let (mut after_idle, _, _) = accept(&origin).await;
+        after_idle
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(after_idle.read(&mut [0]).await.unwrap(), 0);
+    };
+    let client = async {
+        let run = async |rt: &Runtime, path: &str| {
+            handler
+                .probe(
+                    Some(rt),
+                    request(&url(&origin, path), json!({})).await,
+                    &cancel,
+                )
+                .await
+        };
+        let first = run(&runtime, "/one").await.unwrap();
+        assert_eq!(first.body, "one");
+        assert!(!first.reused);
+        tunnel.set_rules_disabled(&[(0, true)].into());
+        let denied = run(&runtime, "/denied").await.err().unwrap();
+        assert_eq!(denied.message, "probe_http_failed");
+        tunnel.set_rules_disabled(&[(0, false)].into());
+        let second = run(&runtime, "/two").await.unwrap();
+        assert!(second.reused);
+        assert_eq!(second.body, "two");
+        NET.store(2, Ordering::Release);
+        let stale = handler
+            .probe(Some(&runtime), request(&target, json!({})).await, &cancel)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(stale.status, StatusCode::CONFLICT);
+        runtime.bind_network(|| Some(NET.load(Ordering::Acquire)));
+        let fresh = run(&runtime, "/one").await.unwrap();
+        assert!(!fresh.reused);
+        assert_eq!(fresh.body, "new");
+        pause();
+        advance(Duration::from_secs(46)).await;
+        resume();
+        let after_idle = run(&runtime, "/one").await.unwrap();
+        assert_eq!(after_idle.status, 204);
+        assert!(!after_idle.reused);
+        runtime.generation.cancel();
+    };
+    timeout(Duration::from_secs(55), async {
+        tokio::join!(server, client)
+    })
+    .await
+    .unwrap();
+    assert!(tunnel.stats().is_empty());
+}
+
+async fn accept_vless(listener: &TcpListener, https: bool) -> TcpStream {
+    let (mut peer, _) = listener.accept().await.unwrap();
+    read_request_header(&mut peer).await.unwrap();
+    if https {
+        assert_eq!(peer.read_u8().await.unwrap(), 22);
+        let _version = peer.read_u16().await.unwrap();
+        let size = peer.read_u16().await.unwrap();
+        let mut hello = vec![0; usize::from(size)];
+        peer.read_exact(&mut hello).await.unwrap();
+        assert_eq!(hello[0], 1);
+    } else {
+        assert!(read_head(&mut peer).await.starts_with("get "));
+    }
+    peer
+}
+
+#[tokio::test]
+async fn consecutive_pre_header_eof_blocks_only_new_dials_on_that_node_then_recovers() {
+    let proxy = listener().await;
+    let other = listener().await;
+    let config = format!(
+        "proxies:\n  - {{name: first, type: vless, server: 127.0.0.1, port: {}, uuid: b831381d-6324-4d53-ad4f-8cda48b30811}}\n  - {{name: other, type: vless, server: 127.0.0.1, port: {}, uuid: e23c5f76-7d62-4b55-89e8-b954a794216c}}\nrules: ['DOMAIN,other.test,other','MATCH,first']",
+        proxy.local_addr().unwrap().port(),
+        other.local_addr().unwrap().port()
+    );
+    let (runtime, _) = configured(&config);
+    let cancel = CancellationToken::new();
+    let handler = Handler::default();
+    let run = async |url: &str| {
+        handler
+            .probe(Some(&runtime), request(url, json!({})).await, &cancel)
+            .await
+    };
+    let server = async {
+        let mut warm = accept_vless(&proxy, false).await;
+        warm.write_all(b"\x00\x00HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+        for https in [true, false, true] {
+            accept_vless(&proxy, https).await.shutdown().await.unwrap();
+        }
+        assert!(read_head(&mut warm).await.starts_with("get /again "));
+        warm.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .await
+            .unwrap();
+        let mut independent = accept_vless(&other, false).await;
+        independent
+            .write_all(b"\x00\x00HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+        let mut reopened = accept_vless(&proxy, false).await;
+        reopened
+            .write_all(b"\x00\x00HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let mut last = accept_vless(&proxy, false).await;
+        last.write_all(b"\x00\x00HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+    };
+    let client = async {
+        assert_eq!(run("http://warm.test/").await.unwrap().status, 204);
+        for url in ["https://a.test/", "http://b.test/", "https://c.test/"] {
+            let failed = run(url).await.err().unwrap();
+            assert_eq!(failed.message, "probe_proxy_eof");
+        }
+        assert_eq!(
+            run("https://d.test/").await.err().unwrap().message,
+            "probe_cooldown"
+        );
+        let reply = run("http://warm.test/again").await.unwrap();
+        assert!(reply.reused);
+        assert_eq!(reply.body, "ok");
+        assert_eq!(run("http://other.test/").await.unwrap().status, 204);
+        assert_eq!(
+            run("http://d.test/").await.err().unwrap().message,
+            "probe_cooldown"
+        );
+        pause();
+        advance(Duration::from_secs(11)).await;
+        resume();
+        assert_eq!(run("http://d.test/").await.unwrap().status, 403);
+        assert_eq!(run("http://e.test/").await.unwrap().status, 204);
+    };
+    timeout(Duration::from_secs(20), async {
+        tokio::join!(server, client)
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn ipv6_requires_a_recent_source_and_real_literal_on_the_same_proxy() {
+    use base64::engine::general_purpose::STANDARD;
+    use tokio_rustls::{TlsAcceptor, rustls};
+    let proxy = listener().await;
+    let identity =
+        rcgen::generate_simple_self_signed(vec!["2606:4700:4700::1111".to_owned()]).unwrap();
+    let pem = format!(
+        "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+        STANDARD.encode(identity.cert.der())
+    );
+    let tls =
+        rustls::ServerConfig::builder_with_provider(mahoro_tls::ca::default_crypto_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![identity.cert.der().clone()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der())
+                    .into(),
+            )
+            .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(tls));
+    let listener_config = format!(
+        "find-process-mode: 'off'\nproxies:\n  - {{name: local, type: http, server: 127.0.0.1, port: {}}}\nrules: ['DOMAIN,origin.test,local','IP-CIDR6,2606:4700:4700::1111/128,local,no-resolve','MATCH,REJECT']",
+        proxy.local_addr().unwrap().port()
+    );
+    let mut validated = parse_and_validate(listener_config.as_bytes()).unwrap();
+    validated.raw.tls.custom_certificates = vec![pem];
+    let tunnel = Tunnel::from_validated_config(&validated, None, ConnectionManager::new()).unwrap();
+    let runtime = Runtime::new(tunnel.clone(), Arc::new(validated.raw), "boot", 17);
+    let cancel = CancellationToken::new();
+    let handler = Handler::default();
+    let source = "http://origin.test/ip";
+    let inspect = async || {
+        let request = Ipv6Request::decode(Body::from(
+            json!({"url":source,"bootId":"boot","revision":17}).to_string(),
+        ))
+        .await
+        .unwrap();
+        let reply = handler
+            .ipv6(Some(&runtime), request, &cancel)
+            .await
+            .unwrap();
+        serde_json::to_value(reply).unwrap()["status"].clone()
+    };
+    let server = async {
+        let (mut exit, authority, _) = accept(&proxy).await;
+        assert!(authority.starts_with("connect origin.test:80 "));
+        exit.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        assert!(read_head(&mut exit).await.starts_with("get /ip "));
+        exit.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n192.0.2.1")
+            .await
+            .unwrap();
+        let (mut literal, authority, _) = accept(&proxy).await;
+        assert!(authority.starts_with("connect [2606:4700:4700::1111]:443 "));
+        literal.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        let mut secure = acceptor.accept(literal).await.unwrap();
+        assert!(
+            read_head(&mut secure)
+                .await
+                .starts_with("get /cdn-cgi/trace ")
+        );
+        secure
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+        secure.shutdown().await.unwrap();
+    };
+    let client = async {
+        assert_eq!(inspect().await, "unknown");
+        let result = handler
+            .probe(Some(&runtime), request(source, json!({})).await, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(result.body, "192.0.2.1");
+        tunnel.set_rules_disabled(&[(1, true)].into());
+        assert_eq!(inspect().await, "unknown");
+        tunnel.set_rules_disabled(&[(1, false)].into());
+        assert_eq!(inspect().await, "available");
+        pause();
+        advance(Duration::from_secs(91)).await;
+        resume();
+        assert_eq!(inspect().await, "unknown");
+    };
+    timeout(Duration::from_secs(100), async {
+        tokio::join!(server, client)
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

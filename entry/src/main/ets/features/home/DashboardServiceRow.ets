@@ -179,7 +179,7 @@ export struct DashboardServiceRow {
     if (result.reachability === 'reachable') {
       return $r('app.color.success_foreground');
     }
-    return result.reachability === 'restricted' || result.failure === 'capacity' ?
+    return result.reachability === 'restricted' || result.reachability === 'notChecked' ?
       $r('app.color.warning') : $r('app.color.status_error');
   }
 
