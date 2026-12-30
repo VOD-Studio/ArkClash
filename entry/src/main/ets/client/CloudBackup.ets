@@ -496,7 +496,7 @@ export class CloudBackupState {
     if (this.archiveCloudOnly) {
       await this.downloadCloudFile(path);
       await this.inspectArchive(path);
-      if (this.archiveCloudOnly) {
+      if (!this.archiveExists || this.archiveCloudOnly) {
         throw new Error('backup_cloud_download');
       }
     }

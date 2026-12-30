@@ -383,6 +383,45 @@ test('prepareRestoreFile 对仅云端归档自动调用 CloudFileCache 下载后
   assert.equal(state.archiveCloudOnly, false);
 });
 
+test('云缓存报告完成后重新核实归档，已删除或零字节都不能交给恢复流程', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  for (const size of [undefined, 0, 4096]) {
+    const { state, context, timers } = loadCloudBackup({
+      files: { [target]: { size: 4096, mtime: 1700000100, location: 2 } },
+      downloadAction: async (uri, emit, files) => {
+        if (size === undefined) files.delete(target);
+        else files.set(target, { size, location: 1, mtime: 1700000200 });
+        emit({ uri, state: 1 });
+      }
+    });
+    if (size) assert.equal(await state.prepareRestoreFile(context), target);
+    else await assert.rejects(state.prepareRestoreFile(context), /backup_cloud_download/);
+    assert.equal(state.archiveExists, Boolean(size));
+    assert.equal(timers.some(timer => !timer.cleared), false);
+  }
+});
+
+test('云归档下载忽略其他 URI，完成后仍仅云端或下载失败都不能交付恢复路径', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const { state, context, env, timers } = loadCloudBackup({
+    files: { [target]: { size: 4096, mtime: 1700000100, location: 2 } },
+    downloadAction: async (uri, emit) => { emit({ uri, state: 1 }); }
+  });
+  await assert.rejects(state.prepareRestoreFile(context), /backup_cloud_download/);
+  for (const stop of [2, 3]) {
+    env.downloadAction = async (uri, emit) => { emit({ uri, state: stop }); };
+    await assert.rejects(state.prepareRestoreFile(context), /backup_cloud_download/);
+  }
+  env.downloadAction = async (uri, emit, files) => {
+    emit({ uri: `${uri}.tmp`, state: 2 });
+    files.get(target).location = 3;
+    emit({ uri, state: 1 });
+  };
+  assert.equal(await state.prepareRestoreFile(context), target);
+  assert.equal(state.archiveCloudOnly, false);
+  assert.equal(timers.some(t => !t.cleared), false);
+});
+
 test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，失败回退系统设置首页且绝不传无效 uri', async () => {
   const primary = loadCloudBackup();
   assert.equal(await primary.state.openCloudSettings(primary.context), true);
