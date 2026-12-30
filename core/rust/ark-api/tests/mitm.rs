@@ -190,13 +190,14 @@ async fn cached_module_and_nested_script_boot_offline_and_refresh_on_request() {
                 expected,
             )
         };
-        let (_, ()) = tokio::join!(refresh(502), async {
+        let (failed, ()) = tokio::join!(refresh(502), async {
             let (mut socket, _) = accept_asset(&listener, "/demo.sgmodule").await;
             socket
                 .write_all(b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n")
                 .await
                 .unwrap();
         });
+        assert_eq!(failed["message"], "mitm_module_http_failed");
         assert_eq!(
             second.engine.view().tunnel.rules_info()[0].payload,
             "old.test"
@@ -1189,7 +1190,7 @@ async fn managed_mitm_settings_hot_apply_and_ca_regeneration() {
 }
 
 #[tokio::test]
-async fn managed_remote_module_404_reports_mitm_module_load_failed_and_preserves_state() {
+async fn managed_module_failures_preserve_the_last_commit_and_hide_asset_details() {
     timeout(Duration::from_secs(10), async {
         let home = tempfile::tempdir().unwrap();
         let root = home.path();
@@ -1199,22 +1200,6 @@ async fn managed_remote_module_404_reports_mitm_module_load_failed_and_preserves
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let asset_addr = listener.local_addr().unwrap();
-        let asset_server = tokio::spawn(async move {
-            loop {
-                let Ok((mut sock, _)) = listener.accept().await else {
-                    break;
-                };
-                tokio::spawn(async move {
-                    let mut buf = [0u8; 2048];
-                    let _ = sock.read(&mut buf).await;
-                    let _ = sock
-                        .write_all(
-                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found",
-                        )
-                        .await;
-                });
-            }
-        });
 
         let options = StartOptions {
             home_dir: root.into(),
@@ -1230,30 +1215,79 @@ async fn managed_remote_module_404_reports_mitm_module_load_failed_and_preserves
         let addr = server.local_addr();
         let boot_id = server.engine.view().status.boot_id.clone();
 
-        let err = http_json(
-            addr,
-            "POST /arkclash/mitm/settings",
-            "internal",
-            json!({
-                "bootId": boot_id,
-                "expectedRevision": "default",
-                "settings": {
-                    "revision": "m-404",
-                    "enabled": true,
-                    "modules": [{
-                        "name": "Adblock",
-                        "url": format!("http://{asset_addr}/Adblock.sgmodule"),
-                        "enabled": true
-                    }]
+        let save = |path: &str, previous: &str, expected| {
+            http_json(
+                addr,
+                "POST /arkclash/mitm/settings",
+                "internal",
+                json!({
+                    "bootId": boot_id,
+                    "expectedRevision": previous,
+                    "settings": {
+                        "revision": if previous == "default" { "saved" } else { "rejected" },
+                        "enabled": true,
+                        "tlsEnabled": false,
+                        "modules": [{
+                            "name": "test\": 404",
+                            "url": format!("http://{asset_addr}/{path}?ref=404"),
+                            "enabled": true
+                        }]
+                    }
+                }),
+                expected,
+            )
+        };
+        tokio::join!(save("old.module", "default", 204), async {
+            let (socket, _) = accept_asset(&listener, "/old.module?ref=404").await;
+            send_asset(socket, "[Rule]\nDOMAIN,old.test,REJECT\n", "").await;
+        });
+        let file = root.join("mitm-settings.json");
+        let saved = fs::read(&file).unwrap();
+        let modules = http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await;
+        assert_eq!(modules["modules"][0]["rules"], 1);
+        for (path, expected) in [
+            ("gone.srmodule", "mitm_module_not_found"),
+            ("server.module", "mitm_module_http_failed"),
+            ("closed.module", "mitm_module_network_failed"),
+            ("empty.sgmodule", "mitm_module_compile_failed"),
+            ("bad.stoverride", "mitm_module_compile_failed"),
+            ("nested.module", "mitm_module_not_found"),
+        ] {
+            let (err, ()) = tokio::join!(save(path, "saved", 400), async {
+                let (mut socket, _) = accept_asset(&listener, &format!("/{path}?ref=404")).await;
+                match path {
+                    "closed.module" => return,
+                    "empty.sgmodule" => return send_asset(socket, "", "").await,
+                    "bad.stoverride" => return send_asset(socket, "[invalid", "").await,
+                    "nested.module" => {
+                        let script = format!(
+                            "[Script]\ncheck = type=http-request,pattern=^https://old\\.test/,script-path=http://{asset_addr}/missing.js\n"
+                        );
+                        send_asset(socket, &script, "").await;
+                        (socket, _) = accept_asset(&listener, "/missing.js").await;
+                    }
+                    _ => {}
                 }
-            }),
-            400,
-        )
-        .await;
-        assert_eq!(err["message"], "mitm_module_load_failed");
-        assert!(!root.join("mitm-settings.json").exists());
-
-        asset_server.abort();
+                let status = if path == "server.module" {
+                    "503 Not a 404"
+                } else {
+                    "404 Missing"
+                };
+                let reply =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            });
+            assert_eq!(err["message"], expected, "{path}");
+            assert_eq!(fs::read(&file).unwrap(), saved);
+            assert_eq!(
+                http_json(addr, "GET /mitm/modules", "internal", Value::Null, 200).await,
+                modules
+            );
+            assert_eq!(
+                server.engine.view().tunnel.rules_info()[0].payload,
+                "old.test"
+            );
+        }
         server.stop().await.unwrap();
     })
     .await

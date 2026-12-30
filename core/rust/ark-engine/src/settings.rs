@@ -39,9 +39,6 @@ const PORT_BUSY: &str = "general_settings_port_busy";
 const PANEL_BUSY: &str = "general_settings_controller_busy";
 const SCRIPT_CONFLICT: &str = "script_conflict";
 const BACKUP_APPLY: &str = "backup_apply";
-const MITM_CA_LOAD: &str = "mitm_ca_load_failed";
-const MITM_MODULE_LOAD: &str = "mitm_module_load_failed";
-const MITM_CANCELED: &str = "mitm_canceled";
 
 fn error(code: &'static str) -> ApiError {
     let status = match code {
@@ -61,9 +58,6 @@ fn commit_error(err: ApiError) -> &'static str {
         SCRIPT_CONFLICT => SCRIPT_CONFLICT,
         CONFLICT => CONFLICT,
         mitm::INVALID_PATH => mitm::INVALID_PATH,
-        MITM_CA_LOAD => MITM_CA_LOAD,
-        MITM_MODULE_LOAD => MITM_MODULE_LOAD,
-        MITM_CANCELED => MITM_CANCELED,
         _ if err.status == StatusCode::CONFLICT => CONFLICT,
         _ => APPLY,
     }
@@ -86,9 +80,6 @@ fn mitm_error(code: &'static str) -> ApiError {
         INVALID | mitm::INVALID => mitm::INVALID,
         mitm::INVALID_PATH => mitm::INVALID_PATH,
         IO => "mitm_settings_io",
-        MITM_CA_LOAD => MITM_CA_LOAD,
-        MITM_MODULE_LOAD => MITM_MODULE_LOAD,
-        MITM_CANCELED => MITM_CANCELED,
         _ => "mitm_settings_apply_failed",
     })
 }
@@ -286,7 +277,10 @@ impl Engine {
             .map_err(mitm_error)?;
         self.commit_change(&base, change, move || staged.persist())
             .await
-            .map_err(|err| mitm_error(commit_error(err)))
+            .map_err(|err| match crate::mitm::apply_error_code(&err.message) {
+                Some(code) => error(code),
+                None => mitm_error(commit_error(err)),
+            })
     }
 
     pub async fn update_general_settings(
