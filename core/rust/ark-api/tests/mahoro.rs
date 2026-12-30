@@ -386,6 +386,13 @@ rules:
     .unwrap();
     // 无全局 IPv6 网卡的宿主上 parse_and_validate 会清空 fake_ip_range6，恢复以独立验证 AAAA 开关。
     config.raw.dns.fake_ip_range6 = "fc00::1/64".into();
+    let mut baseline = ark_config::general::GeneralBaseline::capture(
+        &Default::default(),
+        &ark_config::dns::DnsSettings::initial(),
+        true,
+    )
+    .unwrap();
+    baseline.finalize_dns(&config.raw.dns, false);
     let tunnel = Tunnel::from_validated_config(&config, None, ConnectionManager::new()).unwrap();
     let state = RunningConfig {
         raw: Arc::new(config.raw),
@@ -413,7 +420,7 @@ rules:
     let aaaa = request(RecordType::AAAA);
     let original = resolver.exchange(&aaaa).await.unwrap();
     assert!(matches!(original.answers[0].data, RData::AAAA(_)));
-    resolver.set_fake_ipv6_enabled(false);
+    baseline.sync_tun_fake_ipv6(&state.tunnel, Some(false));
     let empty = resolver.exchange(&aaaa).await.unwrap();
     assert_eq!(empty.metadata.response_code, ResponseCode::NoError);
     assert!(empty.answers.is_empty());
@@ -434,16 +441,19 @@ rules:
         .unwrap();
     assert_eq!(result.rule_index, 1);
     assert!(result.blocked);
-    resolver.set_fake_ipv6_enabled(true);
-    assert_eq!(
-        resolver.exchange(&aaaa).await.unwrap().answers,
-        original.answers
-    );
+    for family in [None, Some(true)] {
+        baseline.sync_tun_fake_ipv6(&state.tunnel, family);
+        assert_eq!(
+            resolver.exchange(&aaaa).await.unwrap().answers,
+            original.answers
+        );
+    }
     resolver.set_query_observer(None);
     for (kind, count) in [
         (RecordType::AAAA, 1),
         (RecordType::AAAA, 0),
         (RecordType::A, 1),
+        (RecordType::AAAA, 1),
         (RecordType::AAAA, 1),
     ] {
         assert_eq!(

@@ -164,6 +164,29 @@ async fn cached_module_and_nested_script_boot_offline_and_refresh_on_request() {
             second.engine.view().tunnel.rules_info()[0].payload,
             "old.test"
         );
+        let refresh = |expected| {
+            http_json(
+                addr,
+                "PUT /mitm/modules/demo",
+                "internal",
+                Value::Null,
+                expected,
+            )
+        };
+        let (failed, ()) = tokio::join!(refresh(502), async {
+            let (mut socket, headers) = accept_asset(&listener, "/demo.sgmodule").await;
+            assert!(!headers.contains("if-none-match"));
+            socket
+                .write_all(b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        assert_eq!(failed["message"], "mitm_module_http_failed");
+        assert_eq!(
+            second.engine.view().tunnel.rules_info()[0].payload,
+            "old.test"
+        );
+        // 失败的强制刷新不能销毁校验信息；下一次热重载仍能用旧 ETag 验证本地正文。
         let reload = http_json(
             addr,
             "POST /arkclash/reload",
@@ -181,23 +204,6 @@ async fn cached_module_and_nested_script_boot_offline_and_refresh_on_request() {
             let (socket, _) = accept_asset(&listener, "/check.js").await;
             send_asset(socket, "$done({});", "").await;
         });
-        let refresh = |expected| {
-            http_json(
-                addr,
-                "PUT /mitm/modules/demo",
-                "internal",
-                Value::Null,
-                expected,
-            )
-        };
-        let (failed, ()) = tokio::join!(refresh(502), async {
-            let (mut socket, _) = accept_asset(&listener, "/demo.sgmodule").await;
-            socket
-                .write_all(b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
-        });
-        assert_eq!(failed["message"], "mitm_module_http_failed");
         assert_eq!(
             second.engine.view().tunnel.rules_info()[0].payload,
             "old.test"
@@ -227,6 +233,53 @@ async fn cached_module_and_nested_script_boot_offline_and_refresh_on_request() {
     .unwrap();
 }
 
+#[tokio::test]
+async fn changed_module_source_cannot_boot_from_another_urls_cached_rules() {
+    timeout(Duration::from_secs(8), async {
+        let home = tempfile::tempdir().unwrap();
+        let (options, listener, _) = remote_profile(&home).await;
+        let start = || Server::start(options.clone(), Arc::new(Commands::default()));
+        let (first, ()) = tokio::join!(start(), async {
+            let (socket, _) = accept_asset(&listener, "/demo.sgmodule").await;
+            send_asset(socket, "#!name=demo\n[Rule]\nDOMAIN,old.test,REJECT\n", "").await;
+        });
+        let first = first.unwrap();
+        first.stop().await.unwrap();
+        drop(first);
+
+        let profile = fs::read_to_string(&options.config_path).unwrap();
+        fs::write(
+            &options.config_path,
+            profile.replace("/demo.sgmodule", "/other.sgmodule"),
+        )
+        .unwrap();
+        let (failed, ()) = tokio::join!(start(), async {
+            let (mut socket, headers) = accept_asset(&listener, "/other.sgmodule").await;
+            assert!(!headers.contains("if-none-match"));
+            socket
+                .write_all(b"HTTP/1.1 503 Unavailable\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let error = failed.err().unwrap();
+        assert!(error.contains("mitm_module_load_failed"), "{error}");
+
+        // 失败后立即退回原来源；不能遗留数据库锁，也不能清空原来的离线资源。
+        fs::write(&options.config_path, profile).unwrap();
+        let recovered = tokio::select! {
+            result = start() => result.unwrap(),
+            _ = listener.accept() => panic!("original verified module was discarded"),
+        };
+        assert_eq!(
+            recovered.engine.view().tunnel.rules_info()[0].payload,
+            "old.test"
+        );
+        recovered.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 fn startup_events(home: &tempfile::TempDir) -> Vec<Value> {
     fs::read_to_string(home.path().join("logs/core.jsonl"))
         .unwrap()
@@ -240,7 +293,9 @@ fn startup_events(home: &tempfile::TempDir) -> Vec<Value> {
 async fn slow_module_and_script_share_deadline_and_report_the_pending_stage() {
     let home = tempfile::tempdir().unwrap();
     let (options, listener, module) = remote_profile(&home).await;
-    let startup = Server::start(options, Arc::new(Commands::default()));
+    let commands = Arc::new(Commands::default());
+    commands.set_dispatcher(Some(Arc::new(|_, _, _| panic!("unexpected host command"))));
+    let startup = Server::start(options, commands.clone());
     tokio::pin!(startup);
     for path in ["/demo.sgmodule", "/check.js"] {
         let (socket, _) = tokio::select! {
@@ -261,16 +316,21 @@ async fn slow_module_and_script_share_deadline_and_report_the_pending_stage() {
         if path == "/demo.sgmodule" {
             send_asset(socket, &module, "").await;
         } else {
-            let error = timeout(Duration::from_secs(3), &mut startup)
-                .await
-                .unwrap()
-                .err()
-                .unwrap();
+            // 到期后应主动中断。若仍在等响应，关闭对端使其返回不同的业务错误，不能报成超时。
+            let result = tokio::select! {
+                result = &mut startup => result,
+                () = tokio::time::sleep(Duration::from_secs(1)) => {
+                    drop(socket);
+                    timeout(Duration::from_secs(2), &mut startup).await.unwrap()
+                }
+            };
+            let error = result.err().unwrap();
             assert!(error.contains("mitm_module_load_failed"), "{error}");
             assert!(error.contains("timed out"), "{error}");
         }
     }
     let events = startup_events(&home);
+    assert!(!commands.has_dispatcher());
     let failed = events.last().unwrap();
     assert_eq!(
         failed["kv"],
@@ -312,11 +372,14 @@ async fn startup_logs_distinguish_controller_bind_failure_from_engine_success() 
     let (mut options, listener, _) = remote_profile(&home).await;
     fs::write(&options.config_path, "rules: ['MATCH,DIRECT']\n").unwrap();
     options.controller = listener.local_addr().unwrap().to_string();
-    let error = Server::start(options, Arc::new(Commands::default()))
+    let commands = Arc::new(Commands::default());
+    commands.set_dispatcher(Some(Arc::new(|_, _, _| panic!("unexpected host command"))));
+    let error = Server::start(options, commands.clone())
         .await
         .err()
         .unwrap();
     assert!(error.contains("controller unavailable"), "{error}");
+    assert!(!commands.has_dispatcher());
     let events = startup_events(&home);
     for stage in [
         "parse_config",
@@ -774,6 +837,13 @@ async fn mitm_module_toggle_rebuilds_runtime_through_engine_controller() {
 [URL Rewrite]
 ^https://mod\.test/ad$ - reject-200
 "(?i)\b\/ad\/" - reject-dict
+"^https://mod\.test/old/(.*)" "https://mod.test/new/$1" 302
+
+[Header Rewrite]
+http-request "^https://mod\.test/v1" header-del "X-Ad-Track"
+
+[Body Rewrite]
+http-response "^https://mod\.test/feed" "ads":true "ads":false
 
 [Script]
 demo-req = type=http-request,pattern=^https://mod\.test/api$,script-path=mitm/scripts/mod.js
@@ -817,14 +887,18 @@ rules:
         assert_eq!(list.len(), 1);
         assert_eq!(list[0]["name"], "demo");
         assert_eq!(list[0]["enabled"], true);
-        assert_eq!(list[0]["rewrites"], 2);
+        assert_eq!(list[0]["rewrites"], 5);
         assert_eq!(list[0]["scripts"], 1);
         assert_eq!(capture_scope(addr).await["tlsTargets"], true);
 
         let rewrites_on = http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
         let rules_on = rewrites_on["rules"].as_array().unwrap();
-        assert_eq!(rules_on.len(), 2);
+        assert_eq!(rules_on.len(), 5);
+        assert_eq!(rules_on[0]["pattern"], r"^https://mod\.test/ad$");
         assert_eq!(rules_on[1]["pattern"], r"(?i)\b\/ad\/");
+        assert_eq!(rules_on[2]["pattern"], r"^https://mod\.test/old/(.*)");
+        assert_eq!(rules_on[3]["pattern"], r"^https://mod\.test/v1");
+        assert_eq!(rules_on[4]["pattern"], r"^https://mod\.test/feed");
         let scripts_on = http_json(addr, "GET /mitm/scripts", "internal", Value::Null, 200).await;
         assert_eq!(scripts_on["scripts"].as_array().unwrap().len(), 1);
 
@@ -858,7 +932,7 @@ rules:
         assert_eq!(capture_scope(addr).await["tlsTargets"], true);
         let rewrites_back =
             http_json(addr, "GET /mitm/rewrites", "internal", Value::Null, 200).await;
-        assert_eq!(rewrites_back["rules"].as_array().unwrap().len(), 2);
+        assert_eq!(rewrites_back["rules"], rewrites_on["rules"]);
 
         // 未知模块返回 404。
         http_json(

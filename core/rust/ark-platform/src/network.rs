@@ -222,6 +222,41 @@ mod tests {
     }
 
     #[test]
+    fn failed_cached_bind_cannot_fall_back_to_the_old_network_while_offline() {
+        for offline in [
+            io::ErrorKind::NetworkDown,
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::NetworkUnreachable,
+        ] {
+            let network = DefaultNetwork::new();
+            network.protect(true, || Ok(17), |_| Ok(())).unwrap();
+            let stale = Cell::new(0);
+            let result = network.protect(
+                true,
+                || Err(offline.into()),
+                |id| {
+                    stale.set(id);
+                    Err(io::ErrorKind::NotConnected.into())
+                },
+            );
+            assert_eq!(result.unwrap_err().kind(), offline);
+            assert_eq!(stale.get(), 17);
+            let recovered = Cell::new(0);
+            network
+                .protect(
+                    true,
+                    || Ok(31),
+                    |id| {
+                        recovered.set(id);
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            assert_eq!(recovered.get(), 31);
+        }
+    }
+
+    #[test]
     fn late_failure_cannot_evict_a_reused_id_after_a_network_change() {
         let network = DefaultNetwork::new();
         network.protect(true, || Ok(7), |_| Ok(())).unwrap();

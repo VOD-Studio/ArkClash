@@ -174,14 +174,24 @@ fn detached_boot_reload_identity_and_cleanup_match_the_arkts_contract() {
         assert!(take(ArkClashReload(c"".as_ptr(), c"".as_ptr(), c"".as_ptr())).is_some());
         assert_eq!(take(ArkClashRunningProfile()).unwrap(), "p");
         let options = c"{\"stack\":\"mixed\",\"mtu\":1500,\"ipv6\":false,\"dnsHijacking\":true,\"congestionController\":\"cubic\"}";
-        let error = ArkClashAttachTun(
-            tun.as_raw_fd(),
-            options.as_ptr(),
-            c"stale".as_ptr(),
-            c"p".as_ptr(),
-            loaded["configRevision"].as_u64().unwrap(),
-        );
-        assert_eq!(take(error).as_deref(), Some("stale_attach_identity"));
+        let boot = CString::new(loaded["bootId"].as_str().unwrap()).unwrap();
+        let revision = loaded["configRevision"].as_u64().unwrap();
+        for (id, profile, rev) in [
+            (c"stale", c"p", revision),
+            (&*boot, c"other", revision),
+            (&*boot, c"p", revision - 1),
+            (&*boot, c"p", revision + 1),
+        ] {
+            let error = ArkClashAttachTun(
+                tun.as_raw_fd(),
+                options.as_ptr(),
+                id.as_ptr(),
+                profile.as_ptr(),
+                rev,
+            );
+            assert_eq!(take(error).as_deref(), Some("stale_attach_identity"));
+            assert_eq!(status()["tunAttached"], false);
+        }
         peer.send(b"x").unwrap();
         assert_eq!(tun.recv(&mut [0; 1]).unwrap(), 1);
         assert_eq!(
@@ -195,7 +205,6 @@ fn detached_boot_reload_identity_and_cleanup_match_the_arkts_contract() {
         assert_eq!(status()["vpnCreated"], true);
         #[cfg(target_os = "linux")]
         {
-            let boot = CString::new(loaded["bootId"].as_str().unwrap()).unwrap();
             let attached = ArkClashAttachTun(
                 tun.as_raw_fd(),
                 options.as_ptr(),
@@ -216,6 +225,16 @@ fn detached_boot_reload_identity_and_cleanup_match_the_arkts_contract() {
             assert_eq!(forwarding["tunAttached"], true);
             assert_eq!(forwarding["forward"], "running");
             assert!(forwarding["startedAt"].as_i64().unwrap() > 0);
+            let stale = ArkClashAttachTun(
+                tun.as_raw_fd(),
+                options.as_ptr(),
+                boot.as_ptr(),
+                c"p".as_ptr(),
+                revision - 1,
+            );
+            assert_eq!(take(stale).as_deref(), Some("stale_attach_identity"));
+            assert_eq!(status()["startedAt"], forwarding["startedAt"]);
+            assert_eq!(status()["forward"], "running");
         }
         assert_eq!(take(ArkClashDetachTun()), None);
         assert_eq!(status()["tunAttached"], false);

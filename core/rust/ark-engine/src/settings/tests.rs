@@ -124,11 +124,103 @@ async fn dns_reopens_renamed_candidate_and_rolls_back_on_publish_failure() {
     engine.stop().await.unwrap();
 }
 
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+#[tokio::test]
+async fn failed_persistence_and_listener_rollback_retire_forwarding_until_restart() {
+    use std::{net::TcpListener, os::fd::AsRawFd, os::unix::net::UnixDatagram};
+
+    let home = tempdir().unwrap();
+    let engine = start(home.path()).await;
+    let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dns = reservation.local_addr().unwrap();
+    let udp = std::net::UdpSocket::bind(dns).unwrap();
+    let mut settings = DnsSettings {
+        revision: "original".into(),
+        ..Default::default()
+    };
+    settings.entries.listen = Some(dns.to_string());
+    engine
+        .update_dns_overrides(request(&engine, "default", settings))
+        .await
+        .unwrap();
+    let (tun, owner) = UnixDatagram::pair().unwrap();
+    let boot = engine.view();
+    engine
+        .update_vpn_state("started", "preparing", true)
+        .await
+        .unwrap();
+    drop((reservation, udp));
+    engine
+        .attach_tun(
+            tun.as_raw_fd(),
+            crate::TunNetworkOptions::default(),
+            &boot.status.boot_id,
+            "p",
+            boot.status.config_revision,
+        )
+        .await
+        .unwrap();
+    engine
+        .update_vpn_state("started", "running", true)
+        .await
+        .unwrap();
+    let base = engine.view();
+    assert!(base.status.listeners_open);
+    let mut next = (*base.options).clone();
+    next.dns.revision = "candidate".into();
+    next.dns.entries.listen = None;
+    let file = home.path().join(dns::FILE_NAME);
+    let staged = super::Staged::new(file.clone(), &next.dns).unwrap();
+    let change = super::profile_change(&base, next, true).await.unwrap();
+    let (claim, held) = std::sync::mpsc::channel();
+    // 持久化是候选已绑定、旧端口已释放的确定时刻；同时制造改名失败和旧端口丢失。
+    let err = engine
+        .commit_change(&base, change, move || {
+            claim.send(TcpListener::bind(dns).unwrap()).unwrap();
+            fs::remove_file(&staged.temp).unwrap();
+            staged.persist()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.message, "profile_settings_io");
+    drop(held.try_recv().unwrap());
+    let failed = engine.view();
+    assert_eq!(failed.status.forward, "failed");
+    assert!(!failed.status.listeners_open && !failed.status.tun_attached);
+    assert_eq!(failed.status.started_at, 0);
+    assert_eq!(failed.status.config_revision, base.status.config_revision);
+    assert_eq!(failed.options.dns.revision, "original");
+    let saved: DnsSettings = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(saved.revision, "original");
+    assert!(
+        !failed
+            .tunnel
+            .allows_inbound(mahoro_common::metadata::InboundType::Tun)
+    );
+    owner.send(b"owned").unwrap();
+    assert_eq!(tun.recv(&mut [0; 5]).unwrap(), 5);
+    assert_eq!(
+        engine
+            .attach_tun(
+                tun.as_raw_fd(),
+                crate::TunNetworkOptions::default(),
+                &boot.status.boot_id,
+                "p",
+                boot.status.config_revision,
+            )
+            .await
+            .unwrap_err(),
+        "listener rollback failed"
+    );
+    assert_eq!(engine.stop().await.unwrap_err(), "listener rollback failed");
+}
+
 #[tokio::test]
 async fn general_live_changes_preserve_the_running_source_and_restore_its_baseline() {
     let home = tempdir().unwrap();
     let engine = start(home.path()).await;
     let revision = engine.view().status.config_revision;
+    assert!(engine.view().raw.unified_delay);
     fs::write(home.path().join("profiles/p.yaml"), "rules: [broken").unwrap();
     let mut change = GeneralSettings {
         revision: "conflict".into(),
@@ -199,6 +291,18 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
     assert_eq!(err.message, "general_settings_io");
     assert_eq!(engine.view().raw.global_ua, "overridden");
     assert_eq!(engine.view().options.general.revision, "live");
+    let retained = engine.view();
+    assert!(!retained.raw.unified_delay);
+    assert_eq!(
+        retained
+            .tunnel
+            .resolver()
+            .resolve_real_ip("local.test")
+            .await
+            .unwrap()
+            .ips,
+        [IpAddr::from([192, 0, 2, 2])]
+    );
     fs::remove_dir(&file).unwrap();
     engine
         .update_general_settings(request(&engine, "live", restore))
@@ -206,6 +310,7 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
         .unwrap();
     let view = engine.view();
     assert_eq!(view.raw.global_ua, "original");
+    assert!(view.raw.unified_delay);
     assert_eq!(view.raw.dns.nameserver, ["rcode://success"]);
     assert_eq!(view.status.config_revision, revision);
     let answer = view
@@ -257,6 +362,60 @@ async fn general_live_changes_preserve_the_running_source_and_restore_its_baseli
     assert!(engine.usage.snapshot().is_ok());
 
     engine.stop().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn stop_persists_the_last_delta_of_live_and_already_closed_connections() {
+    use mahoro_common::metadata::{InboundType, Metadata, Network};
+    use mahoro_core::stats::NewTrackerParams;
+
+    let home = tempdir().unwrap();
+    let engine = start(home.path()).await;
+    let stats = engine.view().tunnel.stats().clone();
+    let track = || {
+        stats.track(NewTrackerParams {
+            metadata: Metadata {
+                host: "cdn.example.test".into(),
+                inbound_type: InboundType::Tun,
+                network: Network::Tcp,
+                ..Default::default()
+            },
+            chains: vec!["DIRECT".into()],
+            provider_chains: Vec::new(),
+            rule: String::new(),
+            rule_payload: String::new(),
+            initial_upload: 0,
+            initial_download: 0,
+            push_to_manager: true,
+        })
+    };
+    let live = track();
+    let closed = track();
+    live.record_upload(7);
+    closed.record_download(11);
+    engine.usage.snapshot().unwrap();
+    live.record_upload(13);
+    closed.record_download(17);
+    closed.close();
+    engine.stop().await.unwrap();
+
+    let file = fs::read(home.path().join(ark_usage::FILE_NAME)).unwrap();
+    let doc: Value = serde_json::from_slice(&file).unwrap();
+    // 真正的 UTC 时钟可能恰好跨过小时边界，合计所有桶而不是假定只有一个。
+    for field in ["domains", "outbounds"] {
+        let lines = doc["hourBreakdowns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|hour| hour[field].as_array().unwrap());
+        let total = lines.fold((0, 0), |(up, down), line| {
+            (
+                up + line["upload"].as_i64().unwrap(),
+                down + line["download"].as_i64().unwrap(),
+            )
+        });
+        assert_eq!(total, (20, 28), "{field}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -555,7 +714,7 @@ async fn backup_requires_the_restored_list_and_loads_the_new_store_including_emp
     fs::write(profiles.join("p.yaml"), "rules: ['MATCH,REJECT']\n").unwrap();
     fs::write(
         profiles.join("general-settings.json"),
-        r#"{"revision":"new-general","delayTimeout":5000,"logLevel":"error"}"#,
+        r#"{"revision":"new-general","delayTimeout":5000,"logLevel":"error","captureLogs":true}"#,
     )
     .unwrap();
     let restore = |profile: &str, revision: &str| BackupApplyRequest {
@@ -578,8 +737,11 @@ async fn backup_requires_the_restored_list_and_loads_the_new_store_including_emp
             before.status.config_revision
         );
     }
+    let boot = before.status.boot_id.as_str();
+    assert!(engine.diagnostics.logs(boot).is_err());
     engine.apply_backup(restore("p", "restored")).await.unwrap();
     let after = engine.view();
+    let log_session = engine.diagnostics.logs(boot).unwrap();
     assert_eq!(after.options.store_generation, "restored");
     assert_eq!(after.options.general.revision, "new-general");
     assert!(after.raw.allow_lan);
@@ -594,8 +756,11 @@ async fn backup_requires_the_restored_list_and_loads_the_new_store_including_emp
         r#"{"current":"","revision":"empty","profiles":[]}"#,
     )
     .unwrap();
+    fs::remove_file(profiles.join("general-settings.json")).unwrap();
     engine.apply_backup(restore("", "empty")).await.unwrap();
     let empty = engine.view();
+    assert!(engine.diagnostics.logs(boot).is_err());
+    drop(log_session);
     assert!(empty.options.profile.is_empty() && rule_lines(&empty).is_empty());
     assert!(
         empty.options.content_hash.is_empty() && empty.options.config_path.as_os_str().is_empty()
