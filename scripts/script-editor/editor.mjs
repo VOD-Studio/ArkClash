@@ -98,7 +98,7 @@ function theme(dark) {
     { tag: [tags.meta, tags.operator], color: dark ? '#D8A6FF' : '#8250DF' },
     { tag: [tags.string, tags.regexp], color: dark ? '#98D98E' : '#1B6B3A' },
     { tag: tags.number, color: dark ? '#FFCA80' : '#B35300' },
-    { tag: tags.punctuation, color: dark ? '#8B949E' : '#6E7781' },
+    { tag: tags.punctuation, color: dark ? '#8B949E' : '#57606A' },
     { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: dark ? '#79C0FF' : '#0550AE' },
     { tag: [tags.propertyName, tags.definition(tags.variableName)], color: dark ? '#FFA198' : '#A3371B' },
   ]))];
@@ -140,6 +140,7 @@ let scrollListenerFn = null;
 const wrapping = new Compartment();
 const appearance = new Compartment();
 const gutterCompartment = new Compartment();
+const labelCompartment = new Compartment();
 
 function buildDecorations(matches, activeIndex) {
   if (!matches.length) return Decoration.none;
@@ -273,6 +274,8 @@ function report(update) {
 function applyAppearanceVars(settings) {
   const root = document.documentElement;
   root.classList.toggle('dark', Boolean(settings.dark));
+  if (settings.chinese !== undefined) root.lang = settings.chinese ? 'zh-CN' : 'en';
+  document.title = ariaLabel(root.lang === 'zh-CN');
   if (settings.surface) root.style.setProperty('--surface', settings.surface);
   if (settings.accent) root.style.setProperty('--accent', settings.accent);
   if (settings.divider) root.style.setProperty('--divider', settings.divider);
@@ -293,6 +296,7 @@ function setAppearance(settings) {
       appearance.reconfigure(theme(Boolean(settings.dark))),
       wrapping.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       gutterCompartment.reconfigure(gutterExtensions(settings.lineNumbers)),
+      labelCompartment.reconfigure(EditorView.contentAttributes.of({ 'aria-label': document.title })),
     ],
   });
 }
@@ -313,16 +317,13 @@ function languageExtensions(language, readOnly) {
   return base;
 }
 
-function ariaLabel(settings) {
-  const lang = settings.language;
-  if (settings.chinese) {
-    if (lang === 'yaml') return settings.readOnly ? 'YAML 预览' : 'YAML 编辑器';
-    if (lang === 'rules') return '规则集编辑器';
-    return 'JavaScript 编辑器';
+function ariaLabel(chinese) {
+  if (currentLanguage === 'yaml') {
+    if (readOnlyMode) return chinese ? 'YAML 预览' : 'YAML preview';
+    return chinese ? 'YAML 编辑器' : 'YAML editor';
   }
-  if (lang === 'yaml') return settings.readOnly ? 'YAML preview' : 'YAML editor';
-  if (lang === 'rules') return 'Rule set editor';
-  return 'JavaScript editor';
+  if (currentLanguage === 'rules') return chinese ? '规则集编辑器' : 'Rule set editor';
+  return chinese ? 'JavaScript 编辑器' : 'JavaScript editor';
 }
 
 function detachScrollListener() {
@@ -360,12 +361,12 @@ function attachScrollListener(view) {
 function openDocument(source, settings) {
   detachScrollListener();
   if (metaTimer !== -1) { clearTimeout(metaTimer); metaTimer = -1; }
-  applyAppearanceVars(settings);
   editor?.destroy();
   reported = '';
   searchState = { query: '', matches: [], current: -1, truncated: false };
   readOnlyMode = Boolean(settings.readOnly);
   currentLanguage = settings.language === 'yaml' || settings.language === 'rules' ? settings.language : 'javascript';
+  applyAppearanceVars(settings);
 
   const extensions = [
     gutterCompartment.of(gutterExtensions(settings.lineNumbers)),
@@ -375,8 +376,8 @@ function openDocument(source, settings) {
     bracketMatching(),
     searchMarkField,
     ...languageExtensions(currentLanguage, readOnlyMode),
+    labelCompartment.of(EditorView.contentAttributes.of({ 'aria-label': document.title })),
     EditorView.contentAttributes.of({
-      'aria-label': ariaLabel(settings),
       autocapitalize: 'off',
       autocorrect: 'off',
       spellcheck: 'false',

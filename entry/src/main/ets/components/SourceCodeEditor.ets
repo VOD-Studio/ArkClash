@@ -583,7 +583,7 @@ export struct SourceCodeEditor {
     return await this.inlineWebController.readSelection();
   }
 
-  @Monitor('appStyle.palette', 'appStyle.dark', 'fontIndex', 'wrapLines', 'showLineNumbers')
+  @Monitor('appStyle.palette', 'appStyle.dark', 'appStyle.configEpoch', 'fontIndex', 'wrapLines', 'showLineNumbers')
   updateAppearance(): void {
     const next = this.editorAppearance();
     if (this.useEmbedded) {
