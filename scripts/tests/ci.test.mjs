@@ -768,17 +768,21 @@ test('ArkTS 门禁既拒绝被启动脚本吞掉的错误位，也保留工具�
 printf '%s\\n' "$REPORT"
 exit "$RESULT"
 `, { mode: 0o755 });
-  const lint = (errors, result = 0) => {
-    const report = `-Defects: ${errors + 3}; Errors: ${errors}; Warns: 2; Suggestions: 1;`;
+  const summary = errors => `-Defects: ${errors + 3}; Errors: ${errors}; Warns: 2; Suggestions: 1;`;
+  const lint = (report, result = 0) => {
     const check = run('bash', ['scripts/lint.sh', 'arkts'], {
       HARMONYOS_TOOLS_HOME: dir, REPORT: report, RESULT: String(result)
     });
     assert.ok(check.stdout.includes(report), check.stderr);
     return check.status;
   };
-  assert.equal(lint(0), 0);
-  for (const count of [1, 10, 101]) assert.equal(lint(count), 1);
-  for (const status of [1, 4, 127]) assert.equal(lint(0, status), 1);
+  assert.equal(lint(summary(0)), 0);
+  for (const count of [1, 10, 101]) assert.equal(lint(summary(count)), 1);
+  for (const status of [1, 4, 127]) assert.equal(lint(summary(0), status), 1);
+  const clean = 'No defects found in your code.';
+  const interrupted = 'Some error occurred during linting. This may cause incomplete report results.';
+  assert.equal(lint(clean), 0);
+  for (const end of [clean, summary(0)]) assert.equal(lint(`${interrupted}\n${end}`), 1);
 });
 
 test('机器人分支只清理等待批准的重复运行，派发失败保留原运行', t => {

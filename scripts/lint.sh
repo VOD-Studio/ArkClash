@@ -75,9 +75,10 @@ lint_arch() {
 lint_arkts() {
   echo "== codelinter"
   if [[ -n "${CODELINTER:-}" && -x "$CODELINTER" ]]; then
-    # CLT 26 的启动脚本会把错误位 4 转成成功；同时检查汇总和管道退出码，警告仍只提示。
+    # CLT 26 可能吞掉错误位，或在检查中断后仍打印无缺陷。后面的汇总不能清除前面的错误。
     "$CODELINTER" -c code-linter.json5 -e error . 2>&1 | awk '
       { print }
+      /Some error occurred during linting\./ { errors = 1 }
       /^-Defects: *[0-9]+; *Errors: *[1-9][0-9]*;/ { errors = 1 }
       END { exit errors + 0 }
     ' || failed=1
