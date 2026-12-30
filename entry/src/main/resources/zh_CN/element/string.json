@@ -9946,7 +9946,7 @@
     },
     {
       "name": "mitm_module_url_label",
-      "value": "模块订阅链接（.sgmodule / .srmodule / .plugin / Stash）"
+      "value": "模块地址或安装链接"
     },
     {
       "name": "mitm_module_path_label",
@@ -10006,7 +10006,7 @@
     },
     {
       "name": "mitm_modules_empty_hint",
-      "value": "支持导入 Surge (.sgmodule)、Loon (.plugin) 与 Stash Override 模块。"
+      "value": "支持导入 Shadowrocket、Surge、Loon 和 Stash 模块。"
     },
     {
       "name": "mitm_badge_managed",

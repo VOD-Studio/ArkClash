@@ -1080,20 +1080,27 @@ export struct MitmModulesPage {
   @Builder
   EmptyActions() {
     if (this.query.trim() === '' && !this.pageLoad.holding) {
-      EmptyAction({
-        icon: $r('sys.symbol.link'),
-        label: $r('app.string.mitm_module_import_url'),
-        primary: true,
-        motion: !this.reduceMotion,
-        onPress: (): void => this.openEditor()
-      })
-      EmptyAction({
-        icon: $r('sys.symbol.folder'),
-        label: $r('app.string.mitm_module_import_file'),
-        primary: false,
-        motion: !this.reduceMotion,
-        onPress: (): void => { this.importLocalFile(); }
-      })
+      Flex({
+        wrap: FlexWrap.Wrap,
+        justifyContent: FlexAlign.Center,
+        space: { main: { value: 12, unit: 1 }, cross: { value: 8, unit: 1 } }
+      }) {
+        EmptyAction({
+          icon: $r('sys.symbol.link'),
+          label: $r('app.string.mitm_module_import_url'),
+          primary: true,
+          motion: !this.reduceMotion,
+          onPress: (): void => this.openEditor()
+        })
+        EmptyAction({
+          icon: $r('sys.symbol.folder'),
+          label: $r('app.string.mitm_module_import_file'),
+          primary: false,
+          motion: !this.reduceMotion,
+          onPress: (): void => { this.importLocalFile(); }
+        })
+      }
+      .width('100%')
     }
   }
 

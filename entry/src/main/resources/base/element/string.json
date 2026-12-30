@@ -9958,15 +9958,15 @@
     },
     {
       "name": "mitm_module_import_url",
-      "value": "Import from URL"
+      "value": "From URL"
     },
     {
       "name": "mitm_module_import_file",
-      "value": "Import from File"
+      "value": "From File"
     },
     {
       "name": "mitm_module_url_label",
-      "value": "Module URL (.sgmodule / .srmodule / .plugin / Stash)"
+      "value": "Module URL or install link"
     },
     {
       "name": "mitm_module_path_label",
@@ -10026,7 +10026,7 @@
     },
     {
       "name": "mitm_modules_empty_hint",
-      "value": "Import Surge (.sgmodule), Loon (.plugin) or Stash Override modules."
+      "value": "Import a Shadowrocket, Surge, Loon or Stash module."
     },
     {
       "name": "mitm_badge_managed",
