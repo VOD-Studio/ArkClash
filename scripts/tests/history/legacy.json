@@ -1,0 +1,132 @@
+[
+  {
+    "ids": "d1fd8eda",
+    "test": "TestForwardingCompletedCloseErrorAllowsReloadAndReconnect",
+    "file": "deps/mihomo/tunnel/arkclash_forwarding.go",
+    "before": "if g.closed {\n\t\tg.err = errors.Join(g.err, err)",
+    "after": "if true {\n\t\tg.err = errors.Join(g.err, err)",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-001"
+  },
+  {
+    "ids": "32cbfe8b",
+    "test": "TestForwardingDetachIgnoresBenignClosedAndCanceledStreamErrors",
+    "file": "deps/mihomo/tunnel/arkclash_forwarding.go",
+    "before": "if g == nil || arkClashIgnoreForwardingCloseError(err) {",
+    "after": "if g == nil || err == nil || errors.Is(err, net.ErrClosed) {",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-002"
+  },
+  {
+    "ids": "32cbfe8b",
+    "test": "TestForwardingDetachIgnoresBenignClosedAndCanceledStreamErrors",
+    "file": "deps/mihomo/tunnel/arkclash_forwarding.go",
+    "before": "if !arkClashIgnoreForwardingCloseError(sub) {\n\t\t\t\treturn false",
+    "after": "if arkClashIgnoreForwardingCloseError(sub) {\n\t\t\t\treturn true",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-003"
+  },
+  {
+    "ids": "48893b80",
+    "test": "TestDNSRuleProviderAsyncPriorityAndCacheInvalidation",
+    "file": "deps/mihomo/hub/executor/executor.go",
+    "before": "dnsDeps := collectDNSRuleProviders(cfg.DNS)",
+    "after": "dnsDeps := collectDNSRuleProviders(nil)",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-004"
+  },
+  {
+    "ids": "48893b80",
+    "test": "TestDNSRuleProviderAsyncPriorityAndCacheInvalidation",
+    "file": "core/internal/engine/dns_rule_cache.go",
+    "before": "state.resolver.ClearCache()",
+    "after": "_ = state.resolver",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-005"
+  },
+  {
+    "ids": "486d5331",
+    "test": "TestArkClashTailscaleTCPAddress",
+    "file": "deps/mihomo/adapter/outbound/tailscale.go",
+    "before": "if metadata.DNSMode == C.DNSMapping && metadata.DstIP.IsValid() {",
+    "after": "if false {",
+    "pkg": "github.com/metacubex/mihomo/adapter/outbound",
+    "tags": "-tags=with_gvisor",
+    "key": "Go-006"
+  },
+  {
+    "ids": "094012c5",
+    "test": "TestRedactedPolicyMasksAddressesInStructuredFields",
+    "file": "core/internal/diagnostics/logs.go",
+    "before": "if p.redact {\n\t\treturn maskLogAddresses(text)\n\t}",
+    "after": "",
+    "pkg": "./internal/diagnostics",
+    "tags": "",
+    "key": "Go-007"
+  },
+  {
+    "ids": "a1615ae1",
+    "test": "TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback",
+    "file": "core/internal/usage/usage.go",
+    "before": "dayEnd := dayStart + 24",
+    "after": "dayEnd := dayStart + 24\n\t\tvar hasHourly bool\n\t\tfor h := range s.hourBreakdowns { if h/24 == day { hasHourly=true } }\n\t\tif hasHourly { continue }",
+    "pkg": "./internal/usage",
+    "tags": "",
+    "key": "Go-008"
+  },
+  {
+    "ids": "91721566",
+    "test": "TestServeBreakdownIsolatesLocalTimezoneWindowAndKeepsLegacyFallback",
+    "file": "core/internal/usage/usage.go",
+    "before": "if hour < startHour || hour >= endHour {",
+    "after": "if hour < startHour-1 || hour >= endHour {",
+    "pkg": "./internal/usage",
+    "tags": "",
+    "key": "Go-009"
+  },
+  {
+    "ids": "c10566e7",
+    "test": "TestRecorderIgnoresDuplicateCloseAndLeaveRace",
+    "file": "core/internal/usage/usage.go",
+    "before": "if closing {\n\t\ts.seenTrackers[id] = trackerState{",
+    "after": "if closing {\n\t\tdelete(s.seenTrackers, id)\n\t} else if false {\n\t\ts.seenTrackers[id] = trackerState{",
+    "pkg": "./internal/usage",
+    "tags": "",
+    "key": "Go-010"
+  },
+  {
+    "ids": "95b7de1e",
+    "test": "TestInboundBusyMixedPortKeepsTun",
+    "file": "core/internal/engine/inbound.go",
+    "before": "if requireMixedPort || !errors.Is(bindErr, syscall.EADDRINUSE) {",
+    "after": "if requireMixedPort || bindErr != nil || !errors.Is(bindErr, syscall.EADDRINUSE) {",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-011"
+  },
+  {
+    "ids": "75165ace",
+    "test": "TestDelayCancellationPreservesHealthHistoryAndAutomaticConsumers",
+    "file": "deps/mihomo/adapter/adapter.go",
+    "before": "if ctx.Err() == context.Canceled {",
+    "after": "if false {",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-012"
+  },
+  {
+    "ids": "3d00599a c6df98d0",
+    "test": "TestProxyHealthAlerts",
+    "file": "core/internal/engine/proxy_health.go",
+    "before": "go e.applyProxyHealth(w, nil)",
+    "after": "return",
+    "pkg": "./internal/engine",
+    "tags": "",
+    "key": "Go-013"
+  }
+]

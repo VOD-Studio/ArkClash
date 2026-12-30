@@ -47,7 +47,10 @@ if [[ $# -eq 1 && $1 == local ]]; then
 fi
 
 # 用例名对应 scripts/tests/<名字>.test.mjs，先解析再装依赖，写错名字时立即退出。
-if [[ $# -eq 0 ]]; then
+history_suite=0
+if [[ $# -eq 1 && $1 == history ]]; then
+  history_suite=1
+elif [[ $# -eq 0 ]]; then
   set -- "$ROOT"/scripts/tests/*.test.mjs
 else
   test_files=()
@@ -75,5 +78,8 @@ fi
 export ARKCLASH_TYPESCRIPT
 if [[ "${SKIP_OHPM:-0}" != "1" ]]; then
   "$OHPM" install --all
+fi
+if ((history_suite)); then
+  exec bash "$ROOT/scripts/tests/history/run.sh"
 fi
 exec node --test "$@"

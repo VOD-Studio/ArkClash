@@ -24,6 +24,28 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 
 `make test TESTS=render-history` 在同一浏览器中回放历史前后版本，需要本地有相关提交及其父提交。父版本须触发对应断言，修复版须通过。这两项不属于默认宿主套件。
 
+## 历史故障回放
+
+`scripts/tests/history/history.tsv` 按故障列出提交、根因、不变量、测试入口与验证边界。`proof.tsv` 用反例编号对应到测试名和输入。一次提交可以修多种故障；同一故障也可以有多个反例。仅有相关测试不代表复现过原故障。
+
+这些检查按需运行，不属于默认测试。需要完整 Git 历史（含相关分支和 Mahoro 对象），只在可信的工程副本上执行。执行历史程序和替换单个源文件都不是安全沙箱。Linux 上先准备通常的开发依赖、Node.js 24、Python 3、DevEco 工具链，安装 `bubblewrap` 并允许用户命名空间。用 `make test TESTS=history` 加下列参数：
+
+- 默认：回放旧界面方法、控件参数与历史测试夹具，要求父版出现指定差异、修复版通过。不模拟 ArkUI 排版和合成。
+- `HISTORY_SET=replay CASES='Current-004 Gate-001'`：在挂载副本里让当前测试读到旧实现或等价错误。`CASES` 可填反例号、组名、套件名或短提交号，省略则全部运行。先跑所选模块的正常测试；Rust 回放需要已准备的 `core/rust/target` 和独立编译空间。日志在 `dist/history-runs/`，源代码已变化导致替换不适用时会报错。
+- `HISTORY_SET=ci`：用本地 Go、zip 和 PyYAML 回放冷缓存、工具选择、发版条件与缓存键。不执行发布。
+- `HISTORY_SET=native`：用无外网的网络命名空间验证 Rust 夹具，检查本地 `origin` 跟踪分支及标签是否包含指定 Mahoro 版本。先运行 `make test TESTS=core` 准备依赖。
+- `HISTORY_SET=compiler`：比较配套历史 ArkTS 源码的编译错误与告警。先运行 `make core ABI=x86_64` 和 `make hap ABI=x86_64`。
+- `HISTORY_SET=go`：仅在临时归档中回放已退役的 Go 测试，需要旧工具链及依赖，首次可能下载。`CASES=Go-001` 可单选。
+- `HISTORY_SET=arm`：用 SDK 的 LLVM 编译历史 ARM64 助手，由 `uv` 准备 Unicorn 执行指令。只测静态 TLS 调用约定，不验证系统动态链接或 VPN。
+- `HISTORY_SET=phone`：**仅供可覆盖安装的空白测试机**。需已准备 0.7.4 的 x86_64 调试包、ImageMagick、英文浅色 API 26 手机模拟器（1320×2232，已完成键盘首次设置）。将 `HDC_TARGET` 和 `ARK_DISPOSABLE_PHONE` 都显式设为同一回环地址，依次传 `SCENE=before`、`after`、`current`。前两项会隔离构建历史标题栏，三项均会安装应用。禁止用于日常设备。
+
+- `HISTORY_SET=go-build`：用历史命令编译最小消费者、查询真实编译器目录。需 Linux、NDK、本机与 1.26.5 不同的 Go，以及可由 `GOTOOLCHAIN` 取得的 Go 1.26.5、1.27.4 和归档依赖。不会运行 CodeQL 或把产物放入应用。
+- `HISTORY_SET=locks`：在历史 Go 包上比较诊断订阅与引擎锁的先后顺序。需要相应 Go 工具链和模块。
+- `HISTORY_SET=abi`：需要 OHOS NDK、Unicorn 2.1.4 和 `ARKCLASH_GO_CACHE`（默认 `.toolchain`）下原两种架构的 Go 1.26.5 工具链。比较历史入口参数和合成线程槽读写，不启动系统加载器。
+- `HISTORY_SET=upstream`：需要完整 Mahoro 子模块历史和对应 Cargo 离线依赖。在隔离网络里回放本地 TCP、UDP 目标追踪及拨号代次释放。
+
+网页和编辑器的真实浏览器回放使用上面的 `render-history`。计时、原生合成、VPN 转发与长时间待机仍需对应设备，不能由宿主回放推断。
+
 ## Mahoro 嵌入验证
 
 先按[首次准备](agents/fork-setup.md)初始化 `third_party/mahoro` 并安装 Rust 目标和 `protoc`。内核测试和构建任务检出锁定的子模块提交。升级子模块时，须同步其工作区根清单的 `[patch]` 到 `core/rust/Cargo.toml`，再刷新 `core/rust/Cargo.lock`。常规构建、测试与 Clippy 均用 `--locked`。
