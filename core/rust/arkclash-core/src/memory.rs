@@ -150,12 +150,7 @@ mod tests {
 
     use super::*;
 
-    fn test_engine() -> (
-        tempfile::TempDir,
-        crate::bridge::Binding,
-        tokio::runtime::Runtime,
-        Arc<Engine>,
-    ) {
+    fn test_engine() -> (tempfile::TempDir, tokio::runtime::Runtime, Arc<Engine>) {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("profiles")).unwrap();
         let runtime = Builder::new_multi_thread()
@@ -163,7 +158,8 @@ mod tests {
             .worker_threads(2)
             .build()
             .unwrap();
-        let (binding, commands) = crate::bridge::Binding::open();
+        // 使用独立命令桥，避免并发单测误调用全局 bridge::Binding::drop 干扰 ABI 测试。
+        let commands = Arc::new(ark_ctrl::Commands::default());
         let options = StartOptions {
             home_dir: home.path().to_path_buf(),
             controller: "127.0.0.1:0".into(),
@@ -172,12 +168,12 @@ mod tests {
             ..StartOptions::default()
         };
         let engine = runtime.block_on(Engine::start(options, commands)).unwrap();
-        (home, binding, runtime, engine)
+        (home, runtime, engine)
     }
 
     #[test]
     fn reclaimer_escalates_and_restores_once_after_quiet_window() {
-        let (_home, _binding, runtime, engine) = test_engine();
+        let (_home, runtime, engine) = test_engine();
         let handle = runtime.handle();
         let closing = CancellationToken::new();
         let reclaimer = Reclaimer::with_restore_delay(Duration::from_millis(40));
@@ -218,7 +214,7 @@ mod tests {
 
     #[test]
     fn reclaimer_cancels_pending_restore_when_session_closes() {
-        let (_home, _binding, runtime, engine) = test_engine();
+        let (_home, runtime, engine) = test_engine();
         let handle = runtime.handle();
         let closing = CancellationToken::new();
         let reclaimer = Reclaimer::with_restore_delay(Duration::from_millis(40));
