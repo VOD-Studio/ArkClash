@@ -179,14 +179,13 @@ function collectIssueContributors(existing) {
 }
 
 // ohpm 包的许可证取自已安装包自己的 oh-package.json5，取不到返回空串。
-function ohPackageLicense(pkg) {
-  const manifest = path.join(ROOT, 'oh_modules', ...pkg.split('/'), 'oh-package.json5');
-  try {
-    const match = fs.readFileSync(manifest, 'utf8').match(/"license"\s*:\s*"([^"]+)"/);
-    return match ? match[1].trim() : '';
-  } catch {
-    return '';
-  }
+function ohPackageLicense(dir, pkg) {
+  const relative = path.join('oh_modules', pkg, 'oh-package.json5');
+  const local = path.join(dir, relative);
+  const manifest = fs.existsSync(local) ? local : path.join(ROOT, relative);
+  if (!fs.existsSync(manifest)) return '';
+  const match = fs.readFileSync(manifest, 'utf8').match(/"license"\s*:\s*"([^"]+)"/);
+  return match ? match[1].trim() : '';
 }
 
 // 只列运行时直接依赖；工作区内部 crate 不重复列，Mahoro 各库合并为一项。
@@ -225,14 +224,12 @@ function collectOssComponents() {
     { name: 'CodeMirror 6', license: 'MIT', url: 'https://codemirror.net' }
   );
   const seen = new Set(items.map(i => i.name.toLowerCase()));
-  const ohPkgPath = path.join(ROOT, 'oh-package.json5');
-  if (fs.existsSync(ohPkgPath)) {
-    const text = fs.readFileSync(ohPkgPath, 'utf8');
-    for (const match of text.matchAll(/"(@[^"]+|[^"]+)":\s*"([\^~]?\d[^"]*)"/g)) {
-      const pkg = match[1];
-      if (pkg === 'modelVersion' || seen.has(pkg.toLowerCase())) { continue; }
+  for (const dir of [ROOT, path.join(ROOT, 'entry')]) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'oh-package.json5'), 'utf8'));
+    for (const [pkg, spec] of Object.entries(manifest.dependencies ?? {})) {
+      if (spec.startsWith('file:') || seen.has(pkg.toLowerCase())) continue;
       seen.add(pkg.toLowerCase());
-      items.push({ name: pkg, license: ohPackageLicense(pkg), url: '' });
+      items.push({ name: pkg, license: ohPackageLicense(dir, pkg), url: '' });
     }
   }
   const unknown = items.filter(item => item.license === '').map(item => item.name);

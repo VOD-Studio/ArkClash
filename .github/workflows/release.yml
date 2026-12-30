@@ -263,11 +263,6 @@ jobs:
           fresh-build: "true"
           lint: "true"
           upload-artifact: "false"
-      - name: 刷新贡献者与开源组件数据
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/tools/gen-about-data.mjs --strict
       - name: Mahoro 宿主回归
         run: make test TESTS=core
       - uses: ./.github/actions/build-hap

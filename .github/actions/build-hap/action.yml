@@ -82,6 +82,12 @@ runs:
       if: steps.ohpm-cache.outputs.cache-hit != 'true'
       shell: bash
       run: scripts/ci/ohpm-install.sh
+    - name: 从已安装依赖刷新发版开源清单与贡献者
+      if: inputs.mode == 'release'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: node scripts/tools/gen-about-data.mjs --strict
     # 离线脚本编辑器极少变动，命中哈希时跳过 npm ci 与 esbuild。
     - id: editor-cache
       if: inputs.fresh-build != 'true'

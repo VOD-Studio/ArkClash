@@ -186,7 +186,7 @@ gh run download <运行编号> -R VOD-Studio/ArkClash -n hap-debug
 2. 准备发版时，先确认上一版 Draft Release 已点击 **Publish release**（`v<版本>` tag 已生成；公开后又撤回成草稿的版本 tag 仍在，可以直接发下一版），再在 Actions → `Release` 手动点击 **Run workflow**，保持默认 `action = prepare`（如需覆盖自动推导的版本号，可在可选字段 `version` 中填写如 `0.7.1`，留空则按提交自动推导）。`release-please` 会创建（或更新）唯一的发版 PR（含新版本号、`AppScope/app.json5` 的 `versionName`、`.release-please-manifest.json` 和 `CHANGELOG.md`），并在填写了 `version` 时将其同步改写为指定版本号，随后自动触发发版 PR 的 `CI`。默认规则下（`0.x` 阶段开启 `bump-patch-for-minor-pre-major`），`feat`、`fix` 和 `perf` 默认升修订号，仅破坏性变更或手动指定 `version` 才升次版本号；`refactor`、`docs`、`ci`、`build`、`chore` 不进更新日志也不触发发版。
 3. （可选）合入发版 PR 前，在 `docs/releases/v<版本>.md` 写入面向用户的纯文本商店级更新说明（见 `docs/releases/README.md`，不使用表情）。
 4. 审核并合并发版 PR。该提交改动了 `.release-please-manifest.json`，自动触发 `release.yml`：
-   - 构建任务以 `fetch-depth: 0` 拉取完整历史并执行 `node scripts/tools/gen-about-data.mjs --strict` 刷新贡献者与开源组件清单，再复用经 SHA-256 校验的 NDK / CLT 工具链下载缓存（`fresh-tools: false`），但**不复用任何编译产物缓存**（`fresh-build: true`），同机干净构建一次 release 模式的未签名包；
+   - 构建任务以 `fetch-depth: 0` 拉取完整历史，复用经 SHA-256 校验的 NDK / CLT 工具链下载缓存（`fresh-tools: false`），但**不复用任何编译产物缓存**（`fresh-build: true`）。安装 ohpm 依赖后执行 `node scripts/tools/gen-about-data.mjs --strict`，从根工程和 entry 的运行时直接依赖刷新开源组件清单，同时刷新贡献者，再在同机干净构建 release 模式的未签名包；
    - 生成 **Draft Release**（`draft: true`），上传 `ArkClash-<版本>-ohos-arm64-unsigned.hap`、`ArkClash-<版本>-ohos-tablet-2in1-arm64-unsigned.hap`、`SHA256SUMS` 与来源证明；
    - 发布说明由 `scripts/ci/format-release-notes.py` 自动排版为双层结构：顶部为纯文本「新增功能 / 体验优化 / 问题修复」（优先采用 `docs/releases/v<版本>.md`，否则自动去除英文 scope、commit SHA 链接与内部项），底部以 `<details>` 折叠保留原始技术变更与校验命令；
    - 维护者在 GitHub Releases 页面预览草稿确认无误后，点击 **Publish release** 正式公开并创建 `v<版本>` tag。

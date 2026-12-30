@@ -35,9 +35,17 @@ test('预发布草稿绑定构建提交，只续传缺失文件并拒绝重用�
     mkdirSync(dist);
     mkdirSync(bin);
     writeFileSync(script, readFileSync(path.join(ROOT, 'scripts/ci/publish-release.sh')));
+    writeFileSync(path.join(scripts, 'format-release-notes.py'), readFileSync(FORMAT_NOTES_PY));
     writeFileSync(path.join(dist, `ArkClash-${version}-release-unsigned.hap`), 'default');
     writeFileSync(path.join(dist, `ArkClash-${version}-release-tablet-pc-unsigned.hap`), 'tablet-pc');
-    writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit "${BETA_TAG_STATUS:-2}"\n', { mode: 0o755 });
+    writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+case "$*" in
+  ls-remote*) exit "\${BETA_TAG_STATUS:-2}" ;;
+  *rev-parse*v0.7.2*) exit 0 ;;
+  *log*v0.7.2..HEAD) printf 'abcdef1\\tfix(vpn): 恢复断线重连\\nabcdef2\\tfeat(ui): 新增订阅搜索\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
     writeFileSync(path.join(bin, 'gh'), `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
@@ -53,7 +61,10 @@ if (args[0] === 'api') {
     name: args[args.indexOf('--title') + 1] };
   save();
 } else if (args[1] === 'view' && args.includes('.body')) {
-  process.stdout.write('<!-- arkclash-release-notes -->');
+  process.stdout.write(state.body ?? "## What's Changed\\n* feat(ui): 新增订阅搜索 by @user in https://example.invalid/pull/1\\n");
+} else if (args[1] === 'edit') {
+  state.body = fs.readFileSync(args[args.indexOf('--notes-file') + 1], 'utf8');
+  save();
 } else if (args[1] === 'view' && state.release) {
   print(state.release);
 } else if (args[1] === 'upload') {
@@ -80,11 +91,16 @@ if (args[0] === 'api') {
     assert.equal(draft.release.targetCommitish, sha);
     assert.equal(draft.create.at(-1), 'v0.7.2');
     assert.deepEqual(draft.uploads, [[hap, tablet, 'SHA256SUMS']]);
+    const summary = draft.body.split('<details>')[0];
+    assert.match(summary, /### 问题修复\n\n- 恢复断线重连/);
+    assert.equal(summary.match(/新增订阅搜索/g)?.length, 1);
+    assert.doesNotMatch(summary, /by @|pull\/1/);
 
     draft.assets = [{ name: hap, digest: `sha256:${createHash('sha256').update('default').digest('hex')}` }];
     save(draft);
     assert.equal(run(publish).status, 0);
     assert.deepEqual(load().uploads.at(-1), [tablet, 'SHA256SUMS']);
+    assert.equal(load().body, draft.body);
 
     draft.assets[0].digest = 'sha256:mismatch';
     save(draft);
@@ -475,20 +491,46 @@ tcpip = { path = "../tcpip" }
     }));
     mkdirSync(path.join(dir, 'oh_modules/@example/ui'), { recursive: true });
     writeFileSync(path.join(dir, 'oh_modules/@example/ui/oh-package.json5'), JSON.stringify({ license: 'ISC' }));
+    mkdirSync(path.join(dir, 'entry/oh_modules/@module/image'), { recursive: true });
+    writeFileSync(path.join(dir, 'entry/oh-package.json5'), JSON.stringify({
+      name: 'entry', version: '1.0.0',
+      dependencies: { '@module/image': '2.0.0', codec: '~3.4.5', '@example/ui': '^1.2.3', native: 'file:./types' },
+      devDependencies: { harness: '1.0.0' }
+    }));
+    const image = path.join(dir, 'entry/oh_modules/@module/image/oh-package.json5');
+    writeFileSync(image, JSON.stringify({ license: 'Apache-2.0' }));
+    mkdirSync(path.join(dir, 'oh_modules/codec'));
+    writeFileSync(path.join(dir, 'oh_modules/codec/oh-package.json5'), JSON.stringify({ license: 'BSD-3-Clause' }));
+    // 与宿主检出深度、提交作者及 gh 登录状态无关；保留 Cargo 实际解析的依赖图。
+    writeFileSync(path.join(dir, 'git'), `#!/bin/sh
+case "$1" in
+  rev-parse) echo "\${SHALLOW:-false}" ;;
+  shortlog) printf '  3 mizuki\\n  2 robot[bot]\\n  1 new-author\\n' ;;
+  log) printf 'mizuki\\t2026-09-01\\nnew-author\\t2026-12-01\\nmizuki\\t2026-12-02\\n' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
+case "$*" in
+  */commits*) test "$ONLINE" != no || exit 1
+    echo '[[{"commit":{"author":{"name":"new-author"}},"author":{"login":"online"}}]]' ;;
+  */issues*) test "$ONLINE" = yes || exit 1
+    echo '[[{"user":{"login":"reporter"},"created_at":"2026-12-02"}],[{"pull_request":{}},{"user":{"login":"reporter"},"created_at":"2026-10-01"}]]' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
     const offlineEnv = {
-      ...process.env,
-      GIT_DIR: execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: ROOT, encoding: 'utf8' }).trim(),
-      GITHUB_REPOSITORY: 'invalid/nonexistent-repo-for-test',
-      GH_HOST: '127.0.0.1:1',
-      CARGO_NET_OFFLINE: 'true',
+      PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME, ONLINE: 'no', CARGO_NET_OFFLINE: 'true',
     };
-    execFileSync(process.execPath, [script, '--out-dir', dir], {
+    const offline = spawnSync(process.execPath, [script, '--out-dir', dir], {
       cwd: ROOT,
       encoding: 'utf8',
       env: offlineEnv,
     });
+    assert.equal(offline.status, 0, offline.stderr);
     const merged = JSON.parse(readFileSync(path.join(dir, 'contributors.json'), 'utf8'));
-    assert.ok(merged.totalCommits > 100);
+    assert.equal(merged.totalCommits, 4);
+    assert.equal(merged.code.find(entry => entry.name === 'mizuki').firstAt, '2026-09-01');
     assert.equal(merged.totalIssues, 98);
     assert.deepEqual(merged.issues, seed.issues);
     assert.equal(merged.code.find((entry) => entry.name === 'mizuki')?.login, 'xunrua');
@@ -496,23 +538,41 @@ tcpip = { path = "../tcpip" }
     const oss = JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'), 'utf8'));
     assert.deepEqual(oss.map(item => [item.name, item.license]).sort(), [
       ['@example/ui', 'ISC'],
+      ['@module/image', 'Apache-2.0'],
       ['CodeMirror 6', 'MIT'],
       ['Mahoro', 'GPL-3.0-only'],
+      ['codec', 'BSD-3-Clause'],
       ['quickjs-ng', 'MIT'],
       ['tcpip', 'MIT'],
       ['tokio', 'MIT'],
     ]);
 
-    assert.throws(
-      () =>
-        execFileSync(process.execPath, [script, '--strict', '--out-dir', dir], {
-          cwd: ROOT,
-          encoding: 'utf8',
-          env: offlineEnv,
-          stdio: 'pipe',
-        }),
-      /拉取 GitHub/
-    );
+    const strict = env => spawnSync(process.execPath, [script, '--strict', '--out-dir', dir], {
+      cwd: dir, encoding: 'utf8', env: { ...offlineEnv, ONLINE: 'yes', ...env },
+    });
+    for (const [env, reason] of [[{ SHALLOW: 'true' }, /浅克隆/], [{ ONLINE: 'no' }, /拉取 GitHub commits/],
+      [{ ONLINE: 'commits' }, /拉取 GitHub issues/]]) {
+      const refused = strict(env);
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, reason);
+      assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'contributors.json'))), merged);
+    }
+    const refreshed = strict({});
+    assert.equal(refreshed.status, 0, refreshed.stderr);
+    const fresh = JSON.parse(readFileSync(path.join(dir, 'contributors.json')));
+    assert.equal(fresh.code.find(entry => entry.name === 'new-author').login, 'online');
+    assert.equal(fresh.totalIssues, 2);
+    assert.deepEqual(fresh.issues.map(entry => [entry.login, entry.count, entry.firstAt]), [['reporter', 2, '2026-10-01']]);
+    rmSync(image);
+    const missingModule = strict({});
+    assert.equal(missingModule.status, 1);
+    assert.match(missingModule.stderr, /缺少许可证信息.*@module\/image/);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'))), oss);
+    rmSync(path.join(dir, 'oh_modules/@example/ui/oh-package.json5'));
+    const missing = strict({});
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /缺少许可证信息.*@example\/ui/);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'oss-licenses.json'))), oss);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

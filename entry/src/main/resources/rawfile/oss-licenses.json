@@ -228,5 +228,15 @@
     "name": "CodeMirror 6",
     "license": "MIT",
     "url": "https://codemirror.net"
+  },
+  {
+    "name": "@ohos/zxing",
+    "license": "Apache License 2.0",
+    "url": ""
+  },
+  {
+    "name": "yaml",
+    "license": "ISC",
+    "url": ""
   }
 ]
