@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { loadComponent } from './arkui-controls.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require(process.env.ARKCLASH_TYPESCRIPT);
@@ -147,7 +148,7 @@ export function createToolsHarness(extraKits = {}) {
     const module = { exports: {} };
     modules.set(absolute, module);
     const bindings = {
-      module, exports: module.exports, console, ...clock, $r: name => ({ name }),
+      module, exports: module.exports, console, ...clock, $r: (name, ...params) => ({ name, params }),
       DataOperationType: { ADD: 'add', DELETE: 'delete', CHANGE: 'change', EXCHANGE: 'exchange' },
       require(name) {
         if (name in extraKits) return extraKits[name];
@@ -212,6 +213,69 @@ async function contributorLayoutCase(run) {
   try { run(h.load('features/tools/ContributorLayout.ets')); }
   finally { await h.cleanup(); }
 }
+
+test('贡献者跨名单按账号合并，首次日期取较早者，人数与两类贡献量分别计数', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {} });
+  try {
+    const { buildContributorPeople, contributorTotals, contributorsTotal } = h.load('features/tools/ContributorsData.ets');
+    const code = [
+      { name: '甲', login: 'One', count: 7, firstAt: '2026-07-01' },
+      { name: '甲', login: 'two', count: 2, firstAt: '2026-03-02' }
+    ];
+    const issues = [
+      { name: '别名', login: 'ONE', count: 5, firstAt: '2026-03-02' },
+      { name: '访客', count: 3 }
+    ];
+    for (const bundle of [{ code, issues }, { code: code.toReversed(), issues: issues.toReversed() }]) {
+      assert.equal(contributorsTotal(bundle), 3);
+      assert.deepEqual(contributorTotals(bundle), { commits: 9, issues: 8 });
+      assert.deepEqual(buildContributorPeople(bundle).map(p => [p.firstAt, p.codeCount, p.issueCount]),
+        [['2026-03-02', 7, 5], ['2026-03-02', 2, 0], ['', 0, 3]]);
+    }
+  } finally { await h.cleanup(); }
+});
+
+test('贡献回顾等待最后一份解码通知，离页取消等待，缺通知时有界起播', async () => {
+  let complete;
+  let nextId = 0;
+  const pending = [];
+  const h = createToolsHarness({
+    '@kit.AudioKit': { audio: { StreamUsage: { STREAM_USAGE_AUDIOBOOK: 1 } } },
+    '@kit.MediaKit': { media: { async createSoundPool() {
+      return {
+        on(name, cb) { if (name === 'loadComplete') complete = cb; },
+        off(name) { if (name === 'loadComplete') complete = undefined; },
+        async load() { pending.push(++nextId); return nextId; },
+        async release() {}
+      };
+    } } }
+  });
+  const context = { resourceManager: {
+    async getRawFd() { return { fd: 1, offset: 0, length: 100 }; },
+    async closeRawFd() {}
+  } };
+  const { ReplaySound } = h.load('features/tools/ContributorReplaySound.ets');
+  const sound = new ReplaySound();
+  try {
+    const results = [];
+    for (const action of ['release', 'complete', 'timeout']) {
+      pending.length = 0;
+      const before = results.length;
+      sound.prepare(context).then(ready => results.push(ready));
+      await h.flush();
+      const last = pending.shift();
+      for (const id of pending.reverse()) complete(id);
+      await h.flush();
+      assert.equal(results.length, before, '载入句柄不能代替解码完成');
+      if (action === 'release') sound.release();
+      if (action === 'complete') complete(last);
+      if (action === 'timeout') await h.advance(2000);
+      await h.flush();
+      assert.deepEqual(results.slice(before), [action !== 'release']);
+      sound.release();
+    }
+  } finally { sound.release(); await h.cleanup(); }
+});
 
 test('贡献者合影第八人起用最右一席显示余数，贡献最多的人仍在中央', () => contributorLayoutCase(({ ContributorPhoto }) => {
   const people = Array.from({ length: 8 }, (_, i) => ({ key: `${i}`, codeCount: i, issueCount: i === 0 ? 9 : 0 }));
@@ -366,6 +430,23 @@ test('详情查库失败不影响地址和诊断流，换配置后丢弃迟到�
   await h.flush();
   assert.equal(store.selectedLocation, '');
   assert.equal(store.selected, undefined);
+}));
+
+test('同一 IP 关闭详情再打开，前一次查询晚到不能覆盖本次位置', async () => toolsCase(async h => {
+  const metadata = { destinationGeoIP: [], destinationIPASN: '' };
+  const { store } = await onlineTools(h, 'connections', { live: [toolConnection('same', { metadata })] });
+  const old = deferredTools();
+  h.controls.httpHandler = () => old.promise;
+  store.select('same');
+  await h.flush();
+  store.select('');
+  h.controls.httpHandler = () => ({ responseCode: 200, result: '{"codes":["GB"],"asn":"64512"}' });
+  store.select('same');
+  await h.flush();
+  assert.equal(store.selectedLocation, 'GB · 64512');
+  old.resolve({ responseCode: 200, result: '{"codes":["DE"],"asn":"64513"}' });
+  await h.flush();
+  assert.equal(store.selectedLocation, 'GB · 64512');
 }));
 
 test('活跃连接的流量原地更新；一帧内关闭、新增和换位不会重建存活行', async () => toolsCase(async h => {
@@ -1466,15 +1547,21 @@ test('暂停浏览时显式清空日志，同步清掉暂停窗口并保持暂�
       ({ id: String(start + index), time: start + index, level: 'info', message: 'Fixture event' }));
     history.receive(batch(0, 10), 'snapshot', true);
     history.setFollowing(false);
+    history.window.anchor = '3';
     history.receive(batch(10, 5), 'delta', false);
     assert.equal(history.filter('', '').length, 15);
     assert.equal(history.pending, 5);
     history.receive([], 'reset', false);
+    assert.equal(history.window.anchor, '');
     assert.equal(history.window.latestCount, 0);
     assert.equal(history.filter('', '').length, 0);
     assert.equal(history.pending, 0);
     assert.equal(history.window.following, false);
-    history.receive(batch(20, 2), 'delta', false);
+    const reused = batch(0, 2);
+    reused[0].message = 'after clear';
+    history.receive(reused, 'delta', false);
+    assert.deepEqual(ids(history.filter('after', '')), ['0']);
+    assert.equal(history.pending, 1);
     assert.equal(history.filter('', '').length, 2);
     assert.equal(history.pending, 2);
     history.setFollowing(true);
@@ -1784,6 +1871,77 @@ test('日志中文搜索、详情快照和单条复制独立于完整实时导�
   } finally { h.cleanup(); }
 });
 
+test('缓存日志重建脱敏窗口时清除旧搜索命中，结构化字段与复制同步遮盖且不误伤符号', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
+  try {
+    const { LogHistory } = h.load('features/tools/LogHistory.ets');
+    const { logCopyText } = h.load('features/tools/LogLabels.ets');
+    const { redactLogRecord } = h.load('client/Logs.ets');
+    const history = new LogHistory(8, record => record.message);
+    const trace = '20:05:12 OHOS::AppExecFwk::EventQueueBase::GetEvent() Foo::create';
+    const privateText = 'lookup hidden.example via https://sub.example/a 192.0.2.1:53 [fe80::1%eth0]:443 2001:db8::2';
+    const fields = ['message', 'reason', 'target', 'source', 'rule', 'proxy', 'detail'];
+    const raw = { id: 'same', time: 123, level: 'warning', event: 'component', tag: 'DNS' };
+    for (const key of fields) raw[key] = `${trace} ${privateText}`;
+    history.receive([raw], 'snapshot', true);
+    assert.equal(history.filter('hidden.example', '').length, 1);
+    history.setFollowing(false);
+    const safe = redactLogRecord(raw);
+    history.receive([safe], 'snapshot', true);
+    assert.deepEqual(history.filter('hidden.example', ''), []);
+    const [row] = history.filter('Foo::create', 'warning');
+    assert.ok(row, '脱敏不得破坏符号搜索');
+    for (const key of fields) {
+      assert.equal(row.record[key], `${trace} lookup … via https://… … … …`, key);
+      assert.equal(raw[key], `${trace} ${privateText}`, '脱敏不能修改原始快照');
+    }
+    assert.ok(logCopyText(row.record, row.summary).endsWith(row.record.message));
+    assert.deepEqual(redactLogRecord(safe), safe);
+  } finally { await h.cleanup(); }
+});
+
+test('链接脱敏覆盖 IPv6 主机、端口与整个路径，保留相邻文字及外层括号', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
+  try {
+    const { redactAppEvent, redactDiagnosticLines, sanitizeDiagnosticText } = h.load('shared/EventLog.ets');
+    assert.equal(sanitizeDiagnosticText('检查 https://[::1/private?x=1 完成'), '检查 https://… 完成');
+    for (const host of ['[::1]', '[2001:db8::1]:443', '[fe80::1%25eth0]:8443', 'user@[::1]', 'example.test']) {
+      for (const tail of ['', '/private?x=1', '/a?items[]=private#name']) {
+        const input = `检查 [https://${host}${tail}] (wss://${host}${tail}) Foo::create`;
+        const expected = '检查 [https://…] (wss://…) Foo::create';
+        assert.equal(sanitizeDiagnosticText(input), expected);
+        assert.equal(sanitizeDiagnosticText(expected), expected);
+        assert.equal(redactDiagnosticLines(input + '\n'), expected + '\n');
+        const event = redactAppEvent({ t: 1, src: 'ui', lv: 'error', ev: 'fetch', msg: input, kv: { url: input } });
+        assert.equal(event.msg, expected);
+        assert.equal(event.kv.url, expected);
+      }
+    }
+  } finally { await h.cleanup(); }
+});
+
+test('同毫秒启动失败事件分别可查，脱敏导出保留关联号、阶段、耗时与崩溃栈行界', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
+  try {
+    const { appEventRecords } = h.load('features/tools/LogEvents.ets');
+    const { LogHistory } = h.load('features/tools/LogHistory.ets');
+    const { redactAppEvent, redactDiagnosticLines } = h.load('shared/EventLog.ets');
+    const { eventLine } = h.load('client/Logs.ets');
+    const event = { t: 1000, src: 'ui', pid: 12, lv: 'error', ev: 'core_start_failed', run: 'run-1', ms: 1510,
+      msg: 'fetch https://sub.example/private', kv: { stage: 'parse_config', endpoint: '192.0.2.1:53', ok: false } };
+    const safe = redactAppEvent(event);
+    const history = new LogHistory(8, record => record.message);
+    history.receive(appEventRecords([safe, { ...safe, run: 'run-2', msg: 'timeout' }]), 'snapshot', true);
+    assert.deepEqual(history.filter('run-1 parse_config', 'error').map(row => row.record.appEvent), [safe]);
+    assert.deepEqual(history.filter('run-2 timeout', 'error').map(row => row.record.appEvent.run), ['run-2']);
+    assert.match(eventLine(safe), /core_start_failed run=run-1 pid=12 ms=1510 stage=parse_config endpoint=… ok=false .*https:\/\/…/);
+    assert.match(eventLine(event), /192\.0\.2\.1:53 .*sub\.example\/private/);
+    const trace = 'OHOS::AppExecFwk::EventQueueBase::GetEvent()+40';
+    assert.equal(redactDiagnosticLines(`panic 2001:db8::1\n${trace}\nfetch https://sub.example/private\n`),
+      `panic …\n${trace}\nfetch https://…\n`);
+  } finally { await h.cleanup(); }
+});
+
 test('诊断导出按需拉取核心日志快照并在收到首帧或失败后立即关闭连接', async () => {
   const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
   try {
@@ -1810,6 +1968,31 @@ test('诊断导出按需拉取核心日志快照并在收到首帧或失败后�
 
     assert.deepEqual(await fetchDiagnosticLogSnapshot(h.context.filesDir, '', 500), []);
   } finally { h.cleanup(); }
+});
+
+test('导出快照不把增量当全量，接受跨修订 reset，拒绝跨启动帧且超时后释放流', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
+  try {
+    const { fetchDiagnosticLogSnapshot } = h.load('client/Logs.ets');
+    const record = { id: 'reset', time: 1, level: 'info', message: 'complete' };
+    for (const scenario of ['timeout', 'reset', 'stale', 'malformed']) {
+      const result = fetchDiagnosticLogSnapshot(h.context.filesDir, 'boot-a', 100);
+      await h.flush();
+      const socket = h.sockets.at(-1);
+      socket.open();
+      socket.emit(toolFrame('logs', 'delta', 1, { logs: [{ ...record, id: 'partial' }] }));
+      await h.advance(99);
+      assert.equal(socket.closed, false);
+      if (scenario === 'timeout') await h.advance(1);
+      else socket.emit(toolFrame('logs', 'reset', 2, {
+        bootId: scenario === 'stale' ? 'boot-b' : 'boot-a', configRevision: 42,
+        logs: scenario === 'malformed' ? [record, { ...record, appEvent: {} }] : [record]
+      }));
+      await h.flush();
+      assert.equal(socket.closed, true, scenario);
+      assert.deepEqual(await result, scenario === 'reset' ? [record] : []);
+    }
+  } finally { await h.cleanup(); }
 });
 
 test('诊断头记录安装包变体、签名类型、分发方式与设备 ABI', async () => {
@@ -1890,12 +2073,13 @@ test('日志结构化搜索、多等级筛选、24小时时钟与清空接口', 
     assert.equal(history.filter('', ['info', 'warning']).length, 2);
     assert.deepEqual(history.levelCounts(), { info: 1, debug: 1, warning: 1 });
     assert.equal(history.filter('gro', ['warning'])[0].summary, 'disabled TUN TCP & UDP GRO');
-    h.controls.http = async (url, options) => {
-      assert.match(url, /\/arkclash\/diagnostics\/logs\/clear$/);
-      assert.deepEqual(JSON.parse(options.extraData), { expectedBootId: 'boot-a' });
-      return { responseCode: 204, result: '' };
-    };
     await clearDiagnosticLogs(h.context.filesDir, 'boot-a');
+    const [request] = h.requests;
+    assert.equal(request.route, '/arkclash/diagnostics/logs/clear');
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(request.body, { expectedBootId: 'boot-a' });
+    h.controls.actionStatus = 409;
+    await assert.rejects(clearDiagnosticLogs(h.context.filesDir, 'boot-b'));
   } finally { h.cleanup(); }
 });
 
@@ -2462,6 +2646,36 @@ test('应用访问控制草稿支持目录搜索、进入置顶不跳行、可�
   assert.deepEqual(draft.excluded, ['com.custom.bankapp']);
 }));
 
+test('白名单清空的离开摘要、脏检查与生效状态一致，切回黑名单不丢选择', () => toolsCase(h => {
+  const { VpnNetworkSettings } = h.load('shared/VpnNetwork.ets');
+  const { AccessControlDraft } = h.load('features/tools/AccessControlLogic.ets');
+  for (const mode of ['off', 'blocked', 'trusted']) {
+    const initial = new VpnNetworkSettings();
+    initial.appAccessMode = mode;
+    initial.excludedApplications = ['demo.blocked'];
+    if (mode === 'trusted') initial.trustedApplications = ['demo.trusted'];
+    const draft = new AccessControlDraft(initial);
+    draft.setMode('trusted');
+    if (mode !== 'trusted') draft.toggle('demo.trusted');
+    draft.toggleVisible(['demo.trusted']);
+    assert.equal(draft.validationError(), '');
+    assert.equal(draft.emptiesToOff(), true);
+    assert.equal(draft.changes().toMode, 'off');
+    assert.equal(draft.isDirty(), mode !== 'off');
+    assert.equal(draft.effectiveChanged(), mode !== 'off');
+    const saved = draft.toSettings();
+    assert.equal(saved.appAccessMode, 'off');
+    assert.deepEqual(saved.trustedApplications, []);
+    assert.deepEqual(saved.excludedApplications, ['demo.blocked']);
+    draft.setMode('blocked');
+    assert.deepEqual(draft.activeList(), ['demo.blocked']);
+    draft.clearActive();
+    assert.equal(draft.toSettings().appAccessMode, 'blocked');
+    assert.equal(draft.emptiesToOff(), false);
+    assert.deepEqual(saved.excludedApplications, ['demo.blocked']);
+  }
+}));
+
 test('工具一级页设置搜索索引按关键词命中并精确拆分高亮片段', async () => toolsCase(async h => {
   const { buildToolSearchIndex, filterToolSearchItems, splitToolHighlight } =
     h.load('features/tools/ToolSearchIndex.ets');
@@ -2539,6 +2753,36 @@ test('DiagnosticStats 多消费方共享同一条统计流，全部退出后才�
   stats.stop('tools');
   await h.flush();
   assert.equal(socket.closed, true);
+}));
+
+test('记录列表只折叠默认端口，详情保留端口和 IPv6 括号，规则与时钟不丢信息', () => toolsCase(h => {
+  const { recordTargetText, diagnosticEndpoint, connectionRuleLine } = h.load('features/tools/RecordLogic.ets');
+  const { recordClock } = h.load('features/tools/RecordLabels.ets');
+  for (const [host, shown] of [['host.test', 'host.test'], ['192.0.2.1', '192.0.2.1'],
+    ['2001:db8::1', '[2001:db8::1]'], ['[2001:db8::1]', '[2001:db8::1]']]) {
+    for (const port of ['80', '443']) {
+      assert.equal(recordTargetText(host, port), shown);
+      assert.equal(diagnosticEndpoint(host, port), `${shown}:${port}`);
+    }
+    for (const port of ['8080', '8443', '19302']) assert.equal(recordTargetText(host, port), `${shown}:${port}`);
+  }
+  for (const [rule, rulePayload, label] of [['RuleSet', 'ads', 'RULE-SET • ads'], ['GeoIP', 'CN', 'GEOIP • CN'],
+    ['GeoSite', 'media', 'GEOSITE • media'], ['Match', '', 'MATCH'], ['', 'fallback', 'fallback']]) {
+    assert.equal(connectionRuleLine(toolConnection('id', { rule, rulePayload })), label);
+  }
+  assert.equal(recordClock(new Date(2026, 3, 5, 19, 4, 9).toISOString()), '19:04:09');
+}));
+
+test('拨号失败与规则拒绝独立分类，组合筛选不改变详情的拒绝原因', () => toolsCase(h => {
+  const { connectionIsFailed, filterConnections } = h.load('features/tools/RecordLogic.ets');
+  for (const [leaf, route] of [['REJECT', 'reject'], ['REJECT-DROP', 'reject'], ['DIRECT', 'direct'], ['Exit', 'proxy']]) {
+    const rejected = route === 'reject';
+    const rows = [undefined, '', 'dial timeout'].map((error, i) =>
+      ({ key: String(i), connection: toolConnection(String(i), { chains: [leaf, 'Group'], error }) }));
+    assert.deepEqual(ids(filterConnections(rows, '', { status: ['failed'], route: [route] })), ['2']);
+    assert.deepEqual(ids(filterConnections(rows, '', { status: ['ok'] })), ['0', '1']);
+    assert.deepEqual(rows.map(row => connectionIsFailed(row.connection)), [rejected, rejected, true]);
+  }
 }));
 
 test('记录模块支持只看代理/直连/失败筛选、域名规则建议与实时暂停攒新连接', async () => toolsCase(async h => {
@@ -2842,6 +3086,21 @@ test('TrafficUsage 非 UTC 跨日与夏令时 23/25 小时切换日严格按本�
     const week = trafficRangeReport(hours, [], 'week', now, legacyDays);
     assert.equal(week.total, 1000);
     assert.deepEqual(plain(week.outbounds), [{ name: 'DIRECT', upload: 100, download: 900 }]);
+
+    // 升级后的小时不参与旧天桶权重；无论它在今日窗口内外或流量多大，旧数据都只分到 1/5。
+    for (const amount of [1, 7777]) {
+      for (const hour of [yesterdayHour + 1, todayEarlyHour + 1]) {
+        const extra = { hour, upload: amount, download: 0 };
+        const modern = [{ hour, outbounds: [{ name: 'DIRECT', upload: amount, download: 0 }], domains: [] }];
+        const mixed = trafficRangeReport([...hours, extra], modern, 'today', now, legacyDays);
+        assert.deepEqual(plain(mixed.domains), [{ name: 'legacy.example', upload: 20, download: 180 }]);
+        assert.deepEqual(plain(mixed.outbounds), [
+          { name: 'DIRECT', upload: hour === todayEarlyHour + 1 ? 20 + amount : 20, download: 180 }
+        ]);
+      }
+    }
+    const uncoveredYesterday = trafficRangeReport([hours[0]], [], 'today', now, legacyDays);
+    assert.deepEqual(plain(uncoveredYesterday.domains), []);
   `);
 });
 
@@ -2969,6 +3228,44 @@ test('TrafficUsage 明细请求在途期间离开并重进统计页时立即重�
   } finally { await h.cleanup(); }
 });
 
+test('TrafficUsage 换内核立即重拉，旧请求收尾不能放开新请求，失败后合并到最后一次切换', async () => {
+  const h = createToolsHarness({ '@kit.CoreFileKit': { fileIo: { access: async () => false } } });
+  const { TrafficUsage, trafficRangeWindow } = h.load('client/TrafficUsage.ets');
+  const usage = new TrafficUsage();
+  const requests = [];
+  h.controls.httpHandler = () => {
+    const gate = deferredTools();
+    requests.push(gate);
+    return gate.promise;
+  };
+  try {
+    for (const boot of ['first', 'second']) {
+      usage.observe(h.context.filesDir, true, true, boot, 'traffic-stats');
+      await h.flush();
+    }
+    assert.equal(requests.length, 2);
+    requests[0].resolve({ responseCode: 503, result: '' });
+    await h.flush();
+    usage.setRange('week');
+    usage.setRange('month');
+    await h.flush();
+    assert.equal(requests.length, 2, '旧请求结束不能让新代次并发拉取');
+    requests[1].resolve({ responseCode: 503, result: '' });
+    await h.flush();
+    assert.equal(requests.length, 3);
+    const query = new URL(h.requests[2].address).searchParams;
+    const { startHour, endHour } = trafficRangeWindow('month', h.now);
+    assert.equal(query.get('startHour'), String(startHour));
+    assert.equal(query.get('endHour'), String(endHour));
+    const outbounds = [{ name: 'current', upload: 7, download: 41 }];
+    requests[2].resolve({ responseCode: 200, result: JSON.stringify({ startHour, endHour, breakdownRev: 3, outbounds }) });
+    await h.flush();
+    assert.deepEqual(usage.report('month').outbounds, outbounds);
+    assert.deepEqual(usage.report('today').outbounds, []);
+    assert.deepEqual(usage.report('week').outbounds, []);
+  } finally { usage.stop('traffic-stats'); await h.cleanup(); }
+});
+
 test('TrafficUsage 关闭流量统计时不订阅内核流、不拉取明细，并仍可读取本地历史记录', async () => {
   const hour = Math.floor(Date.parse('2026-01-01T00:00:00Z') / 3600000);
   const stored = JSON.stringify({
@@ -3027,6 +3324,28 @@ test('TrafficUsage 关闭流量统计时不订阅内核流、不拉取明细，�
   } finally { await h.cleanup(); }
 });
 
+test('常规设置行忙碌提示相互独立，快速完成、重复通知和离页不能留下旧计时', () => toolsCase(async h => {
+  const { DelayedBusy } = h.load('components/DelayedBusy.ets');
+  const first = new DelayedBusy();
+  const second = new DelayedBusy();
+  first.sync(true, 100);
+  await h.advance(80);
+  first.sync(false);
+  second.sync(true, 100);
+  await h.advance(50);
+  assert.equal(first.visible, false);
+  assert.equal(second.visible, false);
+  second.sync(true, 100);
+  await h.advance(50);
+  assert.equal(second.visible, true);
+  second.sync(false);
+  assert.equal(second.visible, false);
+  first.sync(true, 100);
+  first.reset();
+  await h.advance(100);
+  assert.equal(first.visible, false);
+}));
+
 test('GeneralSettingsState.load 内容未变化时不替换 saved 引用，避免惊动订阅方', async () => {
   const files = new Map();
   const h = createToolsHarness({
@@ -3066,6 +3385,21 @@ test('GeneralSettingsState.load 内容未变化时不替换 saved 引用，避�
     await state.load(h.context);
     assert.notStrictEqual(state.saved, firstRef);
     assert.equal(state.saved.trafficStatistics, true);
+
+    const old = deferredTools();
+    files.set(target, old.promise);
+    const staleLoad = state.load(h.context);
+    await h.flush();
+    files.set(target, JSON.stringify({ ...state.saved, revision: 'g-3', captureLogs: true, userAgent: 'Restored' }));
+    await state.load(h.context);
+    old.resolve(JSON.stringify(firstRef));
+    await staleLoad;
+    assert.equal(state.saved.captureLogs, true);
+    assert.equal(state.saved.userAgent, 'Restored');
+    files.set(target, '{');
+    await assert.rejects(state.load(h.context), /general_settings_invalid/);
+    assert.equal(state.saved.captureLogs, true);
+    assert.equal(state.saved.userAgent, 'Restored');
   } finally { await h.cleanup(); }
 });
 
@@ -3360,9 +3694,203 @@ test('recordDurationText 对非有限时长安全回退为 0 秒', async () => {
   const h = createToolsHarness();
   try {
     const { recordDurationText } = h.load('features/tools/RecordLabels.ets');
-    const fromNaN = recordDurationText(Number.NaN);
-    const fromInf = recordDurationText(Number.POSITIVE_INFINITY);
-    assert.deepEqual(fromNaN, recordDurationText(0));
-    assert.deepEqual(fromInf, recordDurationText(0));
+    for (const duration of [Number.NaN, Infinity, -Infinity, -1, 999]) {
+      assert.deepEqual(recordDurationText(duration).params, [0]);
+    }
+    for (const [duration, args] of [[59999, [59]], [60000, [1, '00']], [3599999, [59, '59']],
+      [3600000, [1, '00']], [3723000, [1, '02']]]) {
+      assert.deepEqual(recordDurationText(duration).params, args);
+    }
+  } finally { await h.cleanup(); }
+});
+
+test('日志缺口提示忽略首帧累计值，合并连续丢帧，跳号帧不进入历史', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {}, '@kit.CoreFileKit': {} });
+  const { logStream, LOG_LIMIT } = h.load('client/Logs.ets');
+  const { LogHistory } = h.load('features/tools/LogHistory.ets');
+  const viewport = loadComponent('../features/tools/RecordList', { '@kit.ArkUI': { FrameCallback: class {} } },
+    { Scroller: class {} }, { scope: ['RecordAfterLayout', 'RecordListViewport'] });
+  const { LogsPage } = loadComponent('../features/tools/LogsPage', {
+    '../../client/Logs': h.load('client/Logs.ets'),
+    './RecordList': viewport, '../../components/KeyedListSource': h.load('components/KeyedListSource.ets')
+  }, { $r: name => name, Date: { now: () => h.now } }, {
+    scope: ['LOG_GAP_TOAST_COOLDOWN_MS', 'cachedLogsState'],
+    classes: { LogsPage: ['session', 'seq', 'seenDropped', 'gapToastAt', 'query', 'levelFilters', 'rows', 'viewport',
+      'active', 'currentHistory', 'receive', 'notifyGap', 'toast', 'refreshRows'] }
+  });
+  const notices = [];
+  const page = Object.assign(new LogsPage(), {
+    shown: true, foreground: true, reduceMotion: true, boot: 'boot-a', logView: 'core',
+    history: new LogHistory(LOG_LIMIT, record => record.message),
+    getUIContext: () => ({ getPromptAction: () => ({ showToast: ({ message }) => notices.push(message) }) })
+  });
+  const states = [];
+  page.socket = h.track(logStream(page.boot, frame => page.receive(frame), state => states.push(state)));
+  try {
+    page.socket.start(h.context.filesDir);
+    await h.flush();
+    const socket = h.sockets.at(-1);
+    socket.open();
+    const emit = (seq, dropped, kind = 'delta') => socket.emit(toolFrame('logs', kind, seq, {
+      dropped, logs: [{ id: `row-${seq}`, time: seq, level: 'info', message: 'safe' }]
+    }));
+    emit(1, 40, 'snapshot');
+    emit(2, 40);
+    assert.deepEqual(notices, []);
+    emit(3, 41);
+    assert.deepEqual(notices, ['app.string.logs_gap']);
+    await h.advance(1000);
+    emit(4, 42);
+    await h.advance(14000);
+    emit(5, 42);
+    assert.deepEqual(notices, ['app.string.logs_gap'], '被合并的增量也推进基线');
+    emit(7, 42);
+    assert.deepEqual(notices, ['app.string.logs_gap', 'app.string.logs_gap']);
+    assert.equal(states.at(-1), 'failed');
+    assert.equal(page.rows.getData(0).id, 'row-5');
+  } finally { await h.cleanup(); }
+});
+
+test('DNS 覆写加载完成前不打开添加器，空配置启用后可添加，关闭后保留的条目不能重开', async t => {
+  const pending = deferredTools();
+  const h = createToolsHarness({
+    '@kit.ArkTS': {}, '@kit.CryptoArchitectureKit': {}, '@kit.PerformanceAnalysisKit': {},
+    '@kit.CoreFileKit': { fileIo: {
+      access: async () => false,
+      readText: async file => {
+        if (file.endsWith('/dns-overrides.json')) return pending.promise;
+        throw Object.assign(new Error('missing'), { code: 2 });
+      }
+    } }
+  });
+  t.after(() => h.cleanup());
+  const { DnsOverridesPage } = loadComponent('../features/tools/DnsOverridesPage', {
+    '../../client/DnsOverrides': h.load('client/DnsOverrides.ets'),
+    '../../shared/MemoryTrim': h.load('shared/MemoryTrim.ets'),
+    './DnsOverrideFields': h.load('features/tools/DnsOverrideFields.ets')
+  }, {}, {
+    scope: ['cachedDnsOverrides', 'dnsOverridesTrimmerRegistered', 'setCachedDnsOverrides', 'initialDnsOverrides',
+      'enhancedModeIndexOf', 'serverListOf', 'sameStringArray', 'countAvailableFields', 'sameOverrideEntries'],
+    classes: { DnsOverridesPage: ['loading', 'loadFailed', 'overrideOn', 'overrideEntries', 'entryCount',
+      'availableCount', 'upstreamServers', 'fallbackServers', 'pickerShown', 'context', 'aboutToAppear', 'load',
+      'syncViewFromEntries', 'syncViewFromSettings', 'showHeaderAdd', 'openPicker'] }
+  });
+  const page = Object.assign(new DnsOverridesPage(), {
+    getUIContext: () => ({ getHostContext: () => h.context }), general: h.load('client/GeneralSettings.ets').generalSettingsState
+  });
+  page.aboutToAppear();
+  page.openPicker();
+  assert.equal(page.pickerShown, false);
+  pending.resolve(JSON.stringify({ enabled: true, entries: {}, revision: '1' }));
+  await h.flush();
+  page.openPicker();
+  assert.equal(page.pickerShown, true);
+  page.pickerShown = false;
+  page.syncViewFromSettings({ enabled: false, entries: { ipv6: true }, revision: '2' });
+  page.openPicker();
+  assert.equal(page.pickerShown, false);
+  page.syncViewFromSettings({ entries: { ipv6: true }, revision: '3' });
+  page.openPicker();
+  assert.equal(page.pickerShown, true, '旧配置缺少总开关时仍按已有条目启用');
+});
+
+test('长按后卡片直接回收，复用的请求和 DNS 行恢复正常缩放并只打开新记录', () => toolsCase(h => {
+  const { ConnectionRecordLine, DnsRecordLine } = loadComponent('../features/tools/RecordList', {
+    '../../components/AppearanceState': { appAppearance: {} }, '../../components/Format': h.load('components/Format.ets'),
+    './RecordLogic': h.load('features/tools/RecordLogic.ets'), './RecordLabels': h.load('features/tools/RecordLabels.ets')
+  }, { $r: name => name }, {
+    scope: ['recordCellsForSlots', 'recordConnectionCell', 'recordDnsCell', 'recordDnsSummary'],
+    classes: { ConnectionRecordLine: true, DnsRecordLine: true }
+  });
+  for (const [Line, makeRecord] of [[ConnectionRecordLine, row], [DnsRecordLine, toolDns]]) {
+    const opens = [];
+    const actions = [];
+    const line = Object.assign(new Line(), {
+      active: true, reduceMotion: false, layout: { slots: [] }, row: { record: makeRecord('a') },
+      onOpen: id => opens.push(id), onActions: record => actions.push(record)
+    });
+    line.aboutToAppear();
+    line.pressed = true;
+    line.pop();
+    line.open();
+    assert.deepEqual(actions, [line.row.record]);
+    assert.deepEqual(opens, []);
+    assert.ok(line.cardScale().x > 1);
+    line.aboutToRecycle();
+    line.row = { record: makeRecord('b') };
+    line.aboutToReuse();
+    assert.deepEqual(line.cardScale(), { x: 1, y: 1 }, Line.name);
+    line.open();
+    assert.deepEqual(opens, ['b']);
+  }
+}));
+
+test('贡献回顾来回拖过头像登场点就发出提示，不等飞行动画结束且不重复提示', async () => {
+  const h = createToolsHarness({ '@kit.ArkTS': {} });
+  try {
+    const { buildContributorPeople } = h.load('features/tools/ContributorsData.ets');
+    const { ReplayModel, FLY_MS } = h.load('features/tools/ContributorReplayModel.ets');
+    const { ContributorReplay } = loadComponent('../features/tools/ContributorReplay', {},
+      { Date: { now: () => h.now } }, {
+        scope: [], classes: { ContributorReplay: ['lastScrubTickAt', 'scrubSound', 'panOf'] }
+      });
+    const model = new ReplayModel(buildContributorPeople({
+      code: [{ name: '甲', login: 'one', count: 7, firstAt: '2026-01-01' }],
+      issues: [{ name: '乙', login: 'two', count: 3, firstAt: '2026-02-01' }]
+    }));
+    const ticks = [];
+    const replay = Object.assign(new ContributorReplay(), {
+      model, soundOn: true, sound: { scrubTick: index => ticks.push(index) }
+    });
+    const at = model.people[1].arriveAt;
+    replay.scrubSound(at - 1, at);
+    assert.deepEqual(ticks, [1]);
+    await h.advance(100);
+    replay.scrubSound(at, at + FLY_MS);
+    assert.deepEqual(ticks, [1]);
+    replay.scrubSound(at + FLY_MS, at - 1);
+    assert.deepEqual(ticks, [1, 1]);
+  } finally { await h.cleanup(); }
+});
+
+test('脚本链接不变也请求远程更新，失败可在原抽屉重试并替换旧脚本', async () => {
+  const item = { id: 'one', revision: 'a', name: 'remote', url: 'https://example.test/r.js', source: 'old' };
+  const updated = { ...item, revision: 'b', source: 'updated' };
+  const h = createToolsHarness({
+    './CoreClient': { readCoreHostStatus: async () => ({ state: 'running', status: { forward: 'running' } }) },
+    '../shared/profiles/Download': {},
+    '../shared/profiles/Scripts': {
+      isScriptLoopback: () => false,
+      readConfigScripts: async () => ({ version: 1, scripts: [updated], bindings: [] })
+    },
+    './Store': { readListAsync: async () => ({ current: '' }) }, './Scripts': {}
+  });
+  try {
+    const { ScriptsPage } = loadComponent('../features/profiles/ScriptsPage', {
+      '../../client/ScriptDownloads': h.load('client/ScriptDownloads.ets'),
+      '../../components/SheetParts': {},
+      '../../shared/profiles/ScriptApply': h.load('shared/profiles/ScriptApply.ets'),
+      '../../components/KeyedListSource': h.load('components/KeyedListSource.ets'),
+      './ScriptMessages': h.load('features/profiles/ScriptMessages.ets'),
+      './ScriptUrlSheet': loadComponent('../features/profiles/ScriptUrlSheet', {}, {}, { scope: ['ScriptUrlDraft'] })
+    }, { $r: name => name }, {
+      scope: ['ScriptListItem', 'cachedConfigScripts'],
+      classes: { ScriptsPage: ['busy', 'readId', 'query', 'rows', 'openUrl', 'sync', 'accept', 'filterRows', 'animated', 'toast'] }
+    });
+    const page = Object.assign(new ScriptsPage(), { context: h.context, getUIContext: () => ({}) });
+    page.accept({ version: 1, scripts: [item], bindings: [] });
+    page.openUrl(item);
+    h.controls.actionStatus = 503;
+    h.controls.actionMessage = 'script_timeout';
+    await page.sync(item.url, item);
+    assert.equal(page.urlShown, true);
+    assert.equal(page.urlIssue.name, 'app.string.script_err_timeout');
+    assert.equal(page.rows.getData(0).script.source, 'old');
+    h.controls.actionStatus = 204;
+    await page.sync(` ${item.url} `, item);
+    assert.equal(page.urlShown, false);
+    assert.equal(page.rows.getData(0).script.source, 'updated');
+    const command = { id: item.id, revision: item.revision, url: item.url };
+    assert.deepEqual(h.requests.map(request => request.body), [command, command]);
   } finally { await h.cleanup(); }
 });

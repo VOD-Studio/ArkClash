@@ -42,7 +42,8 @@ export const EVENT_READ_LIMIT = 2000;
 const CRASH_READ_BYTES = 64 * 1024;
 const CRASH_FILE_PATTERN = new RegExp('^core-crash(?:-([0-9]+))?\\.txt$');
 
-const URL_PATTERN = new RegExp('([A-Za-z][A-Za-z0-9+.-]*)://[^\\s"\'<>)\\]]+', 'g');
+// 成对方括号属于 URL（IPv6 主机或查询参数），外层日志的右括号仍是分隔符。
+const URL_PATTERN = new RegExp('([A-Za-z][A-Za-z0-9+.-]*)://(?:\\[[^\\s\\[\\]"\'<>]*\\]|[^\\s"\'<>)\\]])+', 'g');
 const BEARER_PATTERN = new RegExp('\\bbearer\\s+\\S+', 'gi');
 const SECRET_PATTERN = new RegExp(
   '\\b(authorization|token|password|passwd|pwd|secret|private_key|preshared_key|api[_-]?key|access[_-]?key|auth)\\s*[:=]\\s*\\S+',
