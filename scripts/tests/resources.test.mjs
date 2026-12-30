@@ -303,6 +303,46 @@ test('bundle升级替换未接管资源，内置全套四项，版本相同不�
   assert.deepEqual((await fsp.readdir(dir)).sort(), ['ASN.mmdb', 'GeoIP.dat', 'geo.version', 'geoip.metadb', 'geosite.dat']);
 }));
 
+test('首次离线安装与等长升级按版本区分，升级中断后重试不跳过尚未替换的库', async () => sandbox(async (dir, h) => {
+  const files = ['geoip.metadb', 'geosite.dat', 'GeoIP.dat', 'ASN.mmdb'];
+  const contents = () => Promise.all(files.map(file => fsp.readFile(path.join(dir, file), 'utf8')));
+  await h.installer.installGeoData(h.context, dir);
+  const original = ['bundled-mmdb', 'bundled-geosite', 'bundled-geoip', 'bundled-asn'];
+  assert.deepEqual((await fsp.readdir(dir)).sort(), [...files, 'geo.version'].sort());
+  assert.deepEqual(await contents(), original);
+  const next = original.map(text => text.replace('bundled', 'updated'));
+  h.resources.set('geo/VERSION', Buffer.from('bundle-v3'));
+  files.forEach((file, index) => {
+    h.resources.set(`geo/${file}.zip`, Buffer.from(JSON.stringify({ [file]: next[index] })));
+  });
+
+  h.controls.fail = (op, file) => op === 'rename' && file.endsWith('/ASN.mmdb');
+  await assert.rejects(h.installer.installGeoData(h.context, dir));
+  assert.equal(await fsp.readFile(path.join(dir, 'geo.version'), 'utf8'), 'bundle-v2');
+  assert.equal(await fsp.readFile(path.join(dir, 'ASN.mmdb'), 'utf8'), original[3]);
+  h.controls.fail = undefined;
+  await h.installer.installGeoData(h.context, dir);
+  assert.deepEqual(await contents(), next);
+  assert.equal(await fsp.readFile(path.join(dir, 'geo.version'), 'utf8'), 'bundle-v3');
+  assert.deepEqual((await fsp.readdir(dir)).sort(), [...files, 'geo.version'].sort());
+}));
+
+test('Geo 成功校验时间只提升已接管且存在的库，不用失败尝试时间冒充更新', async () => sandbox(async (dir, { geo }) => {
+  const modified = 1700000000000;
+  await existingBundle(dir);
+  await fsp.unlink(path.join(dir, 'GeoIP.dat'));
+  for (const item of await geo.readGeoFileInfos(dir)) {
+    if (item.exists) await fsp.utimes(path.join(dir, item.fileName), modified / 1000, modified / 1000);
+    await fsp.writeFile(path.join(dir, `geo-${item.id}.json`), JSON.stringify({
+      version: 1, managed: item.id !== 'asn', lastAttemptAt: modified + 2000,
+      lastUpdatedAt: item.id === 'geosite' ? modified - 1000 : modified + 1000
+    }));
+  }
+  assert.deepEqual(plain((await geo.readGeoFileInfos(dir)).map(item => [item.id, item.modifiedAt])), [
+    ['mmdb', modified + 1000], ['asn', modified], ['geoip', 0], ['geosite', modified]
+  ]);
+}));
+
 test('升级保护managed与损坏元数据，大小写别名不会另建重复文件', async () => sandbox(async (dir, h) => {
   await existingBundle(dir);
   await fsp.rename(path.join(dir, 'geoip.metadb'), path.join(dir, 'Country.mmdb'));
@@ -923,8 +963,9 @@ test('当前受理失败仅抛脱敏错误，不产生重复notice；推送错�
 function resourcePageActions(store, bindings = {}) {
   const source = fs.readFileSync(new URL('../../entry/src/main/ets/features/resources/ResourcesPage.ets', import.meta.url), 'utf8');
   const methods = ['isCurrent', 'toast', 'saveAutomatic', 'syncResources', 'updating', 'syncAll', 'syncScripts',
-    'canSyncProviders', 'isAnySyncing'].map(name => {
-    const method = source.match(new RegExp(`^  private (?:async )?${name}\\([^\\n]*\\)[^\\n]*\\{[\\s\\S]*?^  \\}`, 'm'))?.[0];
+    'canSyncProviders', 'isAnySyncing', 'canSyncAll', 'scopedProviderItems', 'scopedProviderPlaceholder',
+    'ownerKey', 'aboutToAppear', 'syncLifecycle'].map(name => {
+    const method = source.match(new RegExp(`^  (?:private )?(?:async )?${name}\\([^\\n]*\\)[^\\n]*\\{[\\s\\S]*?^  \\}`, 'm'))?.[0];
     assert.ok(method, `missing resource page action ${name}`);
     return method.replace(/^  private /, '  ');
   }).join('\n');
@@ -936,6 +977,7 @@ function resourcePageActions(store, bindings = {}) {
     getHostContext: () => ({ filesDir: store.filesDir }) };
   const compiled = ts.transpileModule(`${errors.replace(/^export /, '')}
 let cachedRemoteScripts = [];
+const RESOURCES_PAGE_OWNER_PREFIX = 'resources:';
 class ResourcePageActions {
   scope = 'all';
   providers = { canRefreshRemote: false, bulkRefreshing: false };
@@ -986,6 +1028,60 @@ test('正文自动更新草稿在真实保存失败后回滚，离线重试仍�
   assert.equal(h.store.settings.autoUpdate, true);
   assert.equal((await h.geo.readGeoSettings(h.dir)).autoUpdate, true);
   assert.equal(h.requests.length, 0);
+}));
+
+test('内核就绪但 VPN 未接管时资源页可更新，连接忙碌暂停，恢复后按作用域刷新', async () => resourceStoreCase(async h => {
+  const { page } = resourcePageActions(h.store);
+  const p = runtimeProvidersHarness(h.dir);
+  page.providers = p.store;
+  p.store.load(p.context);
+  const remote = { name: 'shared', vehicleType: 'http', count: 1, updatedAt: 10, updatable: true,
+    replaceable: true, phase: 'idle', outcome: 'none', error: '' };
+  const snap = { bootId: 'boot-a', configRevision: 1, profile: 'p1', revision: 1,
+    items: [{ ...remote, kind: 'proxy' }, { ...remote, kind: 'rule' }] };
+  p.server.get = async () => JSON.stringify(snap);
+  p.server.update = async () => JSON.stringify({ ...snap, revision: ++snap.revision });
+  Object.assign(page.conn, { coreReady: true, busy: false, connected: false });
+  page.shown = page.foreground = true;
+  try {
+    h.store.setVisible(true, 'kernel_resources');
+    page.aboutToAppear();
+    await h.store.load(h.context);
+    assert.equal(h.store.canSync, true);
+    page.syncLifecycle();
+    h.store.setVisible(false, 'kernel_resources');
+    await untilResource(() => p.store.loaded);
+    page.conn.busy = true;
+    page.syncLifecycle();
+    assert.equal(page.canSyncAll(), false);
+    page.conn.busy = false;
+    page.syncLifecycle();
+    await h.store.load(h.context);
+    assert.equal(h.store.canSync, true);
+    await untilResource(() => p.store.loaded);
+    h.server.update = async (_body, response) => response(resourceBatch(2, 'idle'), 202);
+    await page.syncResources(['asn']);
+    assert.deepEqual(h.requests.filter(r => r.route.endsWith('/update')).map(r => r.body.ids), [['asn']]);
+
+    for (const scope of ['proxy', 'rule']) {
+      page.scope = scope;
+      assert.equal(page.canSyncAll(), true);
+      assert.equal(page.scopedProviderPlaceholder(), false);
+      await page.syncAll();
+    }
+    assert.deepEqual(p.calls.filter(c => c.method === 'POST').map(c => c.body.kind), ['proxy', 'rule']);
+    assert.equal(h.requests.filter(r => r.route.endsWith('/update')).length, 1);
+    p.sockets.at(-1).emit({ ...snap, revision: ++snap.revision, items: [snap.items[0]] });
+    assert.equal(page.scopedProviderPlaceholder(), true);
+    assert.equal(page.canSyncAll(), false);
+    page.scope = 'proxy';
+    assert.equal(page.scopedProviderPlaceholder(), false);
+    assert.equal(page.canSyncAll(), true);
+  } finally {
+    p.store.setVisible(false, 'resources:all');
+    h.store.setVisible(false, 'resources:all');
+    h.store.setVisible(false, 'kernel_resources');
+  }
 }));
 
 test('全部更新在受理和queued/updating期间均拒绝重复提交，实际完成后恢复', async () => resourceStoreCase(async h => {
@@ -1073,6 +1169,29 @@ test('全部更新等最后一项 Geo 结束才下载脚本；部分失败不阻
   assert.deepEqual(calls, ['fetch:script', 'apply:script']);
   assert.equal(page.isAnySyncing(), false);
   assert.equal(h.store.notice.items.at(-1).error, 'geo_http_503');
+}));
+
+test('四项任一项最后结束时脚本都等终态；同批过时终态不能提前放行', async () => resourceStoreCase(async h => {
+  await h.online();
+  const { page, calls } = resourceScriptPage(h);
+  let revision = 1;
+  for (const id of ['mmdb', 'asn', 'geoip', 'geosite']) {
+    calls.length = 0;
+    h.server.update = async (_body, response) => response(resourceBatch(++revision, 'updating'), 202);
+    const pending = page.syncAll();
+    await untilResource(() => !page.submitting);
+    const stale = resourceBatch(++revision, 'idle');
+    const partial = resourceOperation(resourceBatch(++revision, 'idle'), id, `batch-${id}`, 'updating');
+    h.emit(partial);
+    h.emit(stale);
+    assert.equal(page.isAnySyncing(), true, id);
+    assert.deepEqual(calls, [], id);
+    h.emit(resourceOperation(resourceBatch(++revision, 'idle'), id, `batch-${id}`, 'idle', 'unchanged'));
+    await pending;
+    assert.deepEqual(calls, ['fetch:script', 'apply:script'], id);
+    assert.equal(h.store.notice.items.find(item => item.id === id).outcome, 'unchanged');
+    h.store.clearNotice();
+  }
 }));
 
 test('Geo 终态早于受理时，全部更新仍等正在刷新的 Provider，再应用一次脚本', async () => resourceStoreCase(async h => {
@@ -1320,6 +1439,46 @@ test('运行中 Provider 明确区分同名 proxy 与 rule，离页退订且按�
   assert.equal(h.sockets.at(-1).stopped, 1);
 }));
 
+test('Provider 新推送早于旧回执，单刷、批量、文件替换均还原最新阶段', async () => sandbox(async dir => {
+  const local = path.join(dir, 'source.yaml');
+  await fsp.writeFile(local, "payload:\n  - 'ok.example.test'\n");
+  for (const action of ['single', 'batch', 'replace']) {
+    for (const phase of ['idle', 'updating']) {
+      const h = runtimeProvidersHarness(dir);
+      const replace = action === 'replace';
+      const snapshot = (revision, state = 'idle') => ({
+        bootId: 'boot-1', configRevision: 1, profile: 'p1', revision,
+        items: [{ kind: 'rule', name: 'source', vehicleType: replace ? 'file' : 'http', count: revision,
+          updatedAt: 1000, updatable: !replace, replaceable: replace, phase: state, outcome: 'updated', error: '' }]
+      });
+      h.server.get = async () => JSON.stringify(snapshot(1));
+      h.store.load(h.context);
+      h.store.setVisible(true);
+      h.store.setConnection(true, true, 'boot-1', 1);
+      try {
+        await untilResource(() => h.store.loaded);
+        const gate = deferredResource();
+        h.server.update = h.server.replace = async () => {
+          h.sockets.at(-1).emit(snapshot(3, phase));
+          await gate.promise;
+          return JSON.stringify(snapshot(2));
+        };
+        const pending = replace ? h.store.replaceProvider('rule', 'source', local)
+          : action === 'single' ? h.store.refreshProvider('rule', 'source') : h.store.refreshAllRemote();
+        await untilResource(() => h.store.ruleItems[0].count === 3);
+        assert.equal(h.store.isBusy('rule', 'source'), true);
+        gate.resolve();
+        await pending;
+        assert.equal(h.store.ruleItems[0].count, 3);
+        assert.equal(h.store.ruleItems[0].phase, phase, action);
+        assert.equal(h.store.isBusy('rule', 'source'), phase === 'updating', action);
+        h.sockets.at(-1).emit(snapshot(4));
+        assert.equal(h.store.isBusy('rule', 'source'), false);
+      } finally { h.store.setVisible(false); }
+    }
+  }
+}));
+
 test('本地文件替换暂存并自动清理候选文件，失败时保留安全错误码', async () => sandbox(async dir => {
   const h = runtimeProvidersHarness(dir);
   const snap = {
@@ -1473,6 +1632,54 @@ test('多页面共享 ResourcesStore 与 RuntimeProvidersStore 交接可见性�
     assert.equal(h.sockets[0].active, false);
   });
 });
+
+test('Provider 批量换代丢弃未派发项，旧请求成败不释放新配置的同名刷新', async () => sandbox(async dir => {
+  const h = runtimeProvidersHarness(dir);
+  const items = Array.from({ length: 6 }, (_, i) => ({ name: `p${i}`, kind: 'proxy', vehicleType: 'http',
+    count: 2, updatedAt: 0, updatable: true, replaceable: false, phase: 'idle', outcome: 'none', error: '' }));
+  const first = { bootId: 'boot-1', configRevision: 1, profile: 'p1', revision: 1, items };
+  const second = { ...first, configRevision: 2, profile: 'p2', items: [{ ...items[0], count: 7 }] };
+  const oldGate = deferredResource();
+  const newGate = deferredResource();
+  const started = [];
+  h.server.get = async () => JSON.stringify(first);
+  h.server.update = async ({ name }) => {
+    started.push(name);
+    await oldGate.promise;
+    if (name === 'p0') throw new Error('provider_timeout');
+    return JSON.stringify({ ...first, revision: 2 });
+  };
+  h.store.load(h.context);
+  h.store.setVisible(true);
+  h.store.setConnection(true, false, 'boot-1', 1);
+  await untilResource(() => h.store.loaded);
+  const old = h.store.refreshAllRemote();
+  await untilResource(() => started.length === 4);
+  h.server.get = async () => JSON.stringify(second);
+  h.store.setConnection(true, false, 'boot-1', 2);
+  await untilResource(() => h.store.proxyItems[0]?.count === 7);
+  h.server.update = async ({ name }) => {
+    started.push(name);
+    await newGate.promise;
+    return JSON.stringify({ ...second, revision: 2, items: [{ ...items[0], count: 9, outcome: 'updated' }] });
+  };
+  const current = h.store.refreshAllRemote();
+  await untilResource(() => started.length === 5);
+  oldGate.resolve();
+  await old;
+  assert.equal(h.store.notice, undefined);
+  assert.equal(h.store.bulkRefreshing, true);
+  assert.equal(h.store.isBusy('proxy', 'p0'), true);
+  assert.equal(h.store.proxyItems[0].count, 7);
+  const duplicate = h.store.refreshProvider('proxy', 'p0');
+  newGate.resolve();
+  await Promise.all([current, duplicate]);
+  assert.equal(started.length, 5);
+  assert.equal(h.store.proxyItems[0].count, 9);
+  assert.equal(h.store.notice.completed, 1);
+  assert.equal(h.store.notice.failed, 0);
+  h.store.setVisible(false);
+}));
 
 test('refreshAllRemote 点击后全部待刷新项同时进入更新态并按 4 路并发逐项落定', async () => {
   await sandbox(async filesDir => {

@@ -112,7 +112,8 @@ export class RuntimeProvidersStore {
   private generation: number = 0;
   private socket?: ControllerSocket;
   private visibleOwners: Set<string> = new Set<string>();
-  private pendingKeys: Set<string> = new Set<string>();
+  // 行上显示本地更新态；请求结束时还原最近一次有效推送的状态，而不是旧 HTTP 回执的状态。
+  private pendingPhases: Map<string, RuntimeProviderPhase> = new Map<string, RuntimeProviderPhase>();
   private rowsByKey: Map<string, RuntimeProviderRowModel> = new Map<string, RuntimeProviderRowModel>();
 
   get hasProviders(): boolean {
@@ -151,7 +152,7 @@ export class RuntimeProvidersStore {
 
   isBusy(kind: RuntimeProviderKind, name: string): boolean {
     const key = runtimeProviderKey(kind, name);
-    if (this.pendingKeys.has(key)) {
+    if (this.pendingPhases.has(key)) {
       return true;
     }
     const row = this.rowsByKey.get(key);
@@ -215,7 +216,13 @@ export class RuntimeProvidersStore {
     this.socket?.stop();
     this.socket = undefined;
     this.snapshotRevision = -1;
-    this.pendingKeys.clear();
+    if (!clearItems) {
+      this.pendingPhases.forEach((phase: RuntimeProviderPhase, key: string): void => {
+        const row = this.rowsByKey.get(key);
+        if (row !== undefined) { row.phase = phase; }
+      });
+    }
+    this.pendingPhases.clear();
     this.bulkRefreshing = false;
     if (clearItems) {
       this.loaded = false;
@@ -295,7 +302,8 @@ export class RuntimeProvidersStore {
       } else {
         row = new RuntimeProviderRowModel(item);
       }
-      if (this.pendingKeys.has(key) && row.phase === 'idle') {
+      if (this.pendingPhases.has(key)) {
+        this.pendingPhases.set(key, item.phase);
         row.phase = 'updating';
       }
       nextMap.set(key, row);
@@ -308,6 +316,24 @@ export class RuntimeProvidersStore {
     this.rowsByKey = nextMap;
     this.proxyItems = nextProxies;
     this.ruleItems = nextRules;
+  }
+
+  private beginPending(key: string): void {
+    const row = this.rowsByKey.get(key);
+    this.pendingPhases.set(key, row?.phase ?? 'idle');
+    if (row !== undefined) {
+      row.phase = 'updating';
+      row.error = '';
+    }
+  }
+
+  private endPending(key: string): void {
+    const phase = this.pendingPhases.get(key);
+    this.pendingPhases.delete(key);
+    const row = this.rowsByKey.get(key);
+    if (row !== undefined && phase !== undefined) {
+      row.phase = phase;
+    }
   }
 
   private async refreshProviderInternal(kind: RuntimeProviderKind, name: string,
@@ -323,19 +349,14 @@ export class RuntimeProvidersStore {
     const bootId = this.bootId;
     const configRevision = this.configRevision;
     if (!alreadyQueued) {
-      this.pendingKeys.add(key);
-      const row = this.rowsByKey.get(key);
-      if (row !== undefined) {
-        row.phase = 'updating';
-        row.error = '';
-      }
+      this.beginPending(key);
     }
     try {
       const snapshot = await updateRuntimeProvider(this.filesDir, bootId, configRevision, kind, name);
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
         return 'skipped';
       }
-      this.pendingKeys.delete(key);
+      this.endPending(key);
       this.applySnapshot(snapshot, generation);
       const updated = this.rowsByKey.get(key);
       const outcome: 'updated' | 'unchanged' = updated?.outcome === 'unchanged' ? 'unchanged' : 'updated';
@@ -352,15 +373,12 @@ export class RuntimeProvidersStore {
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
         return 'skipped';
       }
-      this.pendingKeys.delete(key);
+      this.endPending(key);
       const code = runtimeProviderError(error as Object);
       const current = this.rowsByKey.get(key);
-      if (current !== undefined) {
-        current.phase = 'idle';
-        if (code !== 'provider_stale_config') {
-          current.outcome = 'failed';
-          current.error = code;
-        }
+      if (current !== undefined && current.phase === 'idle' && code !== 'provider_stale_config') {
+        current.outcome = 'failed';
+        current.error = code;
       }
       if (emitSingleNotice) {
         this.emitNotice({ kind: 'error', providerKind: kind, name: name, error: code });
@@ -399,17 +417,9 @@ export class RuntimeProvidersStore {
     const bootId = this.bootId;
     const configRevision = this.configRevision;
     this.bulkRefreshing = true;
-    const batchKeys: string[] = [];
     // 点击全部更新时立即让所有待刷新的集合一齐进入刷新态，逐个完成后各自落回最新结果。
     for (const target of targets) {
-      const key = runtimeProviderKey(target.kind, target.name);
-      batchKeys.push(key);
-      this.pendingKeys.add(key);
-      const row = this.rowsByKey.get(key);
-      if (row !== undefined) {
-        row.phase = 'updating';
-        row.error = '';
-      }
+      this.beginPending(runtimeProviderKey(target.kind, target.name));
     }
     let completed = 0;
     let failed = 0;
@@ -449,14 +459,6 @@ export class RuntimeProvidersStore {
       }
     } finally {
       if (generation === this.generation && bootId === this.bootId && configRevision === this.configRevision) {
-        for (const key of batchKeys) {
-          if (this.pendingKeys.delete(key)) {
-            const row = this.rowsByKey.get(key);
-            if (row !== undefined && row.phase === 'updating') {
-              row.phase = 'idle';
-            }
-          }
-        }
         this.bulkRefreshing = false;
       }
     }
@@ -473,18 +475,13 @@ export class RuntimeProvidersStore {
     const generation = this.generation;
     const bootId = this.bootId;
     const configRevision = this.configRevision;
-    this.pendingKeys.add(key);
-    const row = this.rowsByKey.get(key);
-    if (row !== undefined) {
-      row.phase = 'updating';
-      row.error = '';
-    }
+    this.beginPending(key);
     try {
       const snapshot = await replaceRuntimeProviderFromUri(this.filesDir, bootId, configRevision, kind, name, uri);
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
         return;
       }
-      this.pendingKeys.delete(key);
+      this.endPending(key);
       this.applySnapshot(snapshot, generation);
       const updated = this.rowsByKey.get(key);
       this.emitNotice({
@@ -497,15 +494,12 @@ export class RuntimeProvidersStore {
       if (generation !== this.generation || bootId !== this.bootId || configRevision !== this.configRevision) {
         return;
       }
-      this.pendingKeys.delete(key);
+      this.endPending(key);
       const code = runtimeProviderError(error as Object);
       const current = this.rowsByKey.get(key);
-      if (current !== undefined) {
-        current.phase = 'idle';
-        if (code !== 'provider_stale_config') {
-          current.outcome = 'failed';
-          current.error = code;
-        }
+      if (current !== undefined && current.phase === 'idle' && code !== 'provider_stale_config') {
+        current.outcome = 'failed';
+        current.error = code;
       }
       this.emitNotice({ kind: 'error', providerKind: kind, name: name, error: code });
     }
