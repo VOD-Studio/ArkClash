@@ -91,6 +91,7 @@ const kits = {
     vpnExtension: {
       async stopVpnExtensionAbility() {
         state.stopped++;
+        if (state.stopGate) await state.stopGate;
         if (state.stopError) { throw state.stopError; }
         if (state.stopCleans) { state.receipt = state.runtime.secret; state.active = false; }
       }
@@ -247,7 +248,7 @@ beforeEach(() => {
   Object.assign(state, { now: 1000, started: 0, stopped: 0, status: undefined,
     bindings: new Set(), pendingCoreError: undefined, wake: undefined, watchEnabled: false, holdProbeTimer: false,
     runtime: { secret: 'fixture-session', stack: 'gvisor', mode: 'rule' },
-    receipt: undefined, startError: undefined, stopError: undefined, stopCleans: false,
+    receipt: undefined, startError: undefined, stopError: undefined, stopGate: undefined, stopCleans: false,
     active: false, flushError: false, saved: {}, writingRuntime: false,
     instance: { secret: 'fixture-session', instance: 'fixture.instance' },
     random: 0, commands: [], commandGate: Promise.resolve(), commandTimeout: false, commandError: undefined,
@@ -419,6 +420,28 @@ test('旧会话回执不能把当前会话误判为已停止', async () => {
   await assert.rejects(core.stopCore(context), /尚未确认代理已停止/);
 });
 
+test('系统停止回调挂起时只凭停止证据解锁，超时或迟到回调不能伪造停止', async () => {
+  state.active = true;
+  state.status = ready;
+  let release;
+  state.stopGate = new Promise(resolve => { release = resolve; });
+  const stopping = core.stopCore(context);
+  await settle(() => state.stopped === 1);
+  assert.equal(realmTimeouts.size, 1);
+  fireRealmTimeouts();
+  await assert.rejects(stopping, /extension_stop_timeout/);
+  release();
+  assert.equal((await core.readCoreHostStatus(context)).state, 'running');
+
+  state.stopGate = new Promise(resolve => { release = resolve; });
+  const retry = core.stopCore(context);
+  await settle(() => state.stopped === 2);
+  state.receipt = state.runtime.secret;
+  fireRealmTimeouts();
+  await retry;
+  release();
+  assert.equal((await core.readCoreHostStatus(context)).state, 'stopped');
+});
 test('系统停止失败且内核仍运行时传播错误', async () => {
   state.active = true;
   state.status = ready;
@@ -1000,6 +1023,34 @@ test('宿主留下停止回执、用户已断开或界面在后台时，绑定�
   assert.equal(background.fixture.starts, 1);
 });
 
+test('预热交接时不向观察者闪回断开，授权期间取消也不短暂恢复连接意图', async () => {
+  for (const cancel of [false, true]) {
+    const observations = [];
+    const { Connection: ObservedConnection } = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
+      ...connectionBindings,
+      './BackgroundKeep': { backgroundKeep: { ...keep, setTunnelConnected() {
+        observations.push([connection.busy, connection.intent, connection.forward]);
+      } } },
+      '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } }
+    });
+    const connection = new ObservedConnection();
+    connection.restore(context);
+    observations.length = 0;
+    let grant;
+    state.startGate = new Promise(resolve => { grant = resolve; });
+    state.status = warmStatus('warming');
+    const starting = connection.connect(context);
+    await settle(() => state.bindings.size === 1);
+    assert.equal(state.bindings.size, 1);
+    const stopping = cancel ? connection.disconnect(context) : undefined;
+    grant();
+    await Promise.all([starting, stopping]);
+    assert.deepEqual(observations[0], [true, cancel ? 'stopped' : 'started', 'preparing']);
+    assert.equal(connection.connected, !cancel);
+    if (!cancel) await connection.disconnect(context);
+    state.active = false;
+  }
+});
 test('连接途中的中间状态不释放后台保持，连接失败时释放', async () => {
   keep.syncs = [];
   const { connection, context: localContext } = await connectedConsumers();
@@ -1893,6 +1944,33 @@ test('recheck 等待 hostInterrupted 期间并发重连时，过期复核结果�
   assert.equal(keep.wanted, false);
 });
 
+test('正常或中断转发只有资源释放失败才升级停止，普通命令失败仍保留宿主', async () => {
+  for (const forward of ['running', 'interrupted']) {
+    for (const [message, escalate] of [
+      ['conflict', false], ['vpn_detach_failed', true], ['vpn_destroy_failed', true]
+    ]) {
+      const connection = new Connection();
+      connection.restore(context);
+      state.active = true;
+      state.receipt = undefined;
+      state.stopCleans = true;
+      state.status = { ...ready, forward };
+      await connection.recheck(context);
+      const before = state.stopped;
+      state.commandReply = { responseCode: 500, result: JSON.stringify({ message }) };
+      if (escalate) {
+        await connection.disconnect(context);
+        assert.equal(connection.offlineWritable, true);
+        assert.equal(state.runtime.vpnIntent, 'stopped');
+      } else {
+        await assert.rejects(connection.disconnect(context), /conflict/);
+        assert.equal(connection.hostState, 'running');
+        assert.equal(connection.forward, forward);
+      }
+      assert.equal(state.stopped - before, escalate ? 1 : 0, `${forward}/${message}`);
+    }
+  }
+});
 test('内核锁存 vpn_detach_failed 或处于 failed 清理态时，disconnect 升级停止扩展进程以解除死锁', async () => {
   const connection = new Connection();
   connection.restore(context);
@@ -1957,6 +2035,8 @@ test('转发中断态不提示清理未确认，清除旧错误并正常经宿�
 
 test('启动阶段标记只对同一 secret 有效，清除后读不到', async () => {
   const files = new Map();
+  let release;
+  const writing = new Promise(resolve => { release = resolve; });
   const runtimeMod = loadConsumer('../../entry/src/main/ets/shared/Runtime.ets', {
     '@kit.AbilityKit': { appManager: {} },
     '@kit.ArkTS': { process: { pid: 1 } },
@@ -1964,7 +2044,7 @@ test('启动阶段标记只对同一 secret 有效，清除后读不到', async 
     './Files': {
       async readText(file) { return files.get(file); },
       writeText(file, text) { files.set(file, text); },
-      async writeTextAsync(file, text) { files.set(file, text); }
+      async writeTextAsync(file, text) { await writing; files.set(file, text); }
     },
     './VpnNetwork': {}
   });
@@ -1972,7 +2052,10 @@ test('启动阶段标记只对同一 secret 有效，清除后读不到', async 
   runtimeMod.writeCoreError(dir, 'parse failed');
   assert.equal(await runtimeMod.takeCoreError(dir), 'parse failed');
   assert.equal(await runtimeMod.takeCoreError(dir), undefined);
-  await runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
+  const stage = runtimeMod.writeCoreStartupStage(dir, 'secret-1', 'core_start');
+  assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), undefined);
+  release();
+  await stage;
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-1'), 'core_start');
   assert.equal(await runtimeMod.readCoreStartupStage(dir, 'secret-2'), undefined);
   await runtimeMod.clearCoreStartupStage(dir);

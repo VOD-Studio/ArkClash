@@ -20,7 +20,8 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
+function fixture(t, { empty = false, historicalIntent = 'stopped', denyAuthorization = false,
+  attributionAcl = false, attributionGrant = -1 } = {}) {
   const files = new Map();
   const calls = [];
   const failures = new Map();
@@ -115,6 +116,12 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
   const vpnNet = { netId: 42, bearer: 4, address: '172.19.0.1' };
   const network = {
     NetBearType: { BEARER_VPN: 4 },
+    ProtocolType: { PROTO_TYPE_TCP: 6, PROTO_TYPE_UDP: 17 },
+    owner: 47,
+    async getConnectOwnerUid(protocol) {
+      await invoke('getConnectOwnerUid', [protocol]);
+      return this.owner;
+    },
     nets: [vpnNet],
     observers: [],
     async getAllNets() {
@@ -212,12 +219,30 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     resourceManager: { getStringByNameSync: name => name },
     getApplicationContext: () => applicationContext };
   const bindings = new Map([
-    ['@kit.AbilityKit', { appManager: {}, wantAgent: {
-      OperationType: { START_ABILITY: 1 }, WantAgentFlags: { UPDATE_PRESENT_FLAG: 1 },
-      async getWantAgent(options) { return options; }
-    }, AbilityConstant: { MemoryLevel: {
-      MEMORY_LEVEL_LOW: 1, MEMORY_LEVEL_CRITICAL: 2, MEMORY_LEVEL_BACKGROUND_LOW: 5, MEMORY_LEVEL_BACKGROUND_CRITICAL: 6
-    } } }],
+    ['@kit.AbilityKit', { appManager: {},
+      bundleManager: {
+        BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1 },
+        async getBundleInfoForSelf() { return { appInfo: { accessTokenId: 35 } }; },
+        async getBundleNameByUid(uid) {
+          await invoke('getBundleNameByUid', [uid]);
+          return `fixture.app${uid}`;
+        }
+      },
+      abilityAccessCtrl: {
+        GrantStatus: { PERMISSION_GRANTED: 0 },
+        createAtManager: () => ({
+          async checkAccessToken(token, permission) {
+            await invoke('checkAccessToken', [token, permission]);
+            return attributionGrant;
+          }
+        })
+      },
+      wantAgent: {
+        OperationType: { START_ABILITY: 1 }, WantAgentFlags: { UPDATE_PRESENT_FLAG: 1 },
+        async getWantAgent(options) { return options; }
+      }, AbilityConstant: { MemoryLevel: {
+        MEMORY_LEVEL_LOW: 1, MEMORY_LEVEL_CRITICAL: 2, MEMORY_LEVEL_BACKGROUND_LOW: 5, MEMORY_LEVEL_BACKGROUND_CRITICAL: 6
+      } } }],
     ['@kit.NotificationKit', { notificationManager: {
       SlotType: { SERVICE_INFORMATION: 2 }, ContentType: { NOTIFICATION_CONTENT_BASIC_TEXT: 0 },
       async isNotificationEnabled() { return true; },
@@ -233,12 +258,15 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
     ['@kit.PerformanceAnalysisKit', { hilog: { info() {}, error() {}, warn() {} } }],
     ['@kit.NetworkKit', { connection: network, VpnExtensionAbility: class { constructor() { this.context = context; } },
       vpnExtension: {
-        async startVpnExtensionAbility(want) { await invoke('startVpnExtensionAbility', [want]); },
+        async startVpnExtensionAbility(want) {
+          await invoke('startVpnExtensionAbility', [want]);
+          if (denyAuthorization) throw undefined;
+        },
         createVpnConnection() { calls.push({ name: 'createVpnConnection', args: [] }); return connection; },
         async stopVpnExtensionAbility() { await invoke('stopVpnExtensionAbility'); }
       } }],
     ['libarkclash.so', { default: native }],
-    ['BuildProfile', { default: { MAHORO_VERSION: '1.19.35' } }],
+    ['BuildProfile', { default: { MAHORO_VERSION: '1.19.35', TRAFFIC_APP_ATTRIBUTION_ACL: attributionAcl } }],
     [new URL('shared/profiles/Updater.ets', root).href, { UpdateScheduler: Scheduler,
       async downloadNewSubscription() { throw new Error('unexpected subscription download'); } }],
     [new URL('vpn/GeoData.ets', root).href, { async installGeoData() { await invoke('installGeoData'); } }],
@@ -254,6 +282,7 @@ function fixture(t, { empty = false, historicalIntent = 'stopped' } = {}) {
   const deterministicMath = Object.create(Math);
   deterministicMath.random = () => ++randomSequence / 100000;
   const globals = {
+    canIUse: cap => cap === 'SystemCapability.Communication.NetManager.Core',
     Promise, Error, JSON, Number, Math: deterministicMath, Set, Map, Date: Clock, Uint8Array, TextEncoder,
     setTimeout(callback, milliseconds) { const id = nextTimer++; timers.set(id, { callback, milliseconds }); return id; },
     clearTimeout(id) { timers.delete(id); }
@@ -364,8 +393,11 @@ test('临时绑定冷启等待系统许可，划掉界面解除绑定后原隧�
   const since = f.snapshot().startedAt;
   f.advance(500);
   f.instance.onDisconnect({});
+  await drainNetwork();
   assertConnected(f);
   assert.equal(f.snapshot().startedAt, since);
+  assert.equal(f.count('destroy'), 0);
+  assert.equal(f.receipt(), undefined);
 });
 
 test('运行期绑定误拉起扩展不申请授权，不恢复历史转发', async t => {
@@ -377,6 +409,19 @@ test('运行期绑定误拉起扩展不申请授权，不恢复历史转发', as
   assert.equal(f.receipt(), undefined);
 });
 
+test('系统拒绝授权没有错误对象时，只有当前启动请求能留下拒绝原因', async t => {
+  for (const current of [true, false]) {
+    const f = fixture(t, { denyAuthorization: true });
+    f.replaceRuntime({ attempt: 'current' });
+    f.instance.onCreate({ parameters: { arkclashBootstrap: current ? 'current' : 'expired' } });
+    await assert.rejects(f.instance.startup, current ? /vpn_authorization_denied/ : /bootstrap_attempt_changed/);
+    assert.equal(f.count('startVpnExtensionAbility'), current ? 1 : 0);
+    assert.equal(f.files.get(`${filesDir}/core_error.txt`), current ? 'vpn_authorization_denied' : undefined);
+    assert.equal(f.files.has(instancePath), false);
+    assert.equal(f.count('start'), 0);
+    assert.equal(f.count('create'), 0);
+  }
+});
 test('扩展正式启动被拒绝时向界面报告失败，不创建内核和隧道', async t => {
   const f = fixture(t);
   f.replaceRuntime({ attempt: 'trial' });
@@ -455,6 +500,50 @@ test('VPN宿主预热不创建系统VPN，历史连接意图也不自动接管',
 });
 
 const drainNetwork = () => new Promise(resolve => setImmediate(resolve));
+
+test('应用归因只在安装包声明且系统明确授权时启用，查询失败不阻止预热', async t => {
+  for (const [acl, grant, failed, enabled] of [
+    [false, 0, false, false], [true, -1, false, false], [true, 0, true, false], [true, 0, false, true]
+  ]) {
+    const f = fixture(t, { attributionAcl: acl, attributionGrant: grant });
+    if (failed) f.fail('checkAccessToken');
+    await f.warm();
+    assertWarm(f);
+    const check = f.calls.find(call => call.name === 'checkAccessToken');
+    assert.deepEqual(check?.args, acl ? [35, 'ohos.permission.GET_BUNDLE_INFO_PRIVILEGED'] : undefined);
+    assert.equal(f.calls.find(call => call.name === 'start').args[0].trafficAppAttribution, enabled);
+  }
+});
+
+test('应用归因事件按协议记录首次命中，未命中及系统错误限频且不泄露端点', async t => {
+  const f = fixture(t, { attributionAcl: true, attributionGrant: 0 });
+  await f.warm();
+  const lookup = protocol => f.command('usage/connection-app', {
+    protocol, local: { address: '192.0.2.1', port: 8888 }, remote: { address: '203.0.113.5', port: 443 }
+  }).result;
+  for (const protocol of ['udp', 'tcp', 'udp', 'tcp']) {
+    const reply = await lookup(protocol);
+    assert.deepEqual(reply.body, { bundle: 'fixture.app47', disabled: false });
+  }
+  f.network.owner = -1;
+  for (let i = 0; i < 2; ++i) assert.equal((await lookup('udp')).body.bundle, '');
+  f.network.owner = 48;
+  f.fail('getBundleNameByUid', 'unavailable', 2100003);
+  assert.deepEqual((await lookup('tcp')).body, { bundle: '', disabled: false });
+  f.fail('getConnectOwnerUid', 'denied', 201);
+  assert.deepEqual((await lookup('tcp')).body, { bundle: '', disabled: true });
+  const queries = f.count('getConnectOwnerUid');
+  assert.equal((await lookup('udp')).body.disabled, true);
+  assert.equal(f.count('getConnectOwnerUid'), queries);
+  await drainNetwork();
+  const events = f.events().filter(event => event.ev.startsWith('usage_app_'));
+  assert.deepEqual(events.map(event => [event.ev, event.kv]), [
+    ['usage_app_owner_found', { protocol: 'udp' }], ['usage_app_bundle_found', undefined],
+    ['usage_app_owner_found', { protocol: 'tcp' }], ['usage_app_owner_missing', { protocol: 'udp' }],
+    ['usage_app_bundle_error', { code: 2100003 }], ['usage_app_owner_error', { code: 201 }]
+  ]);
+  assert.doesNotMatch(JSON.stringify(events), /192\.0\.2\.1|203\.0\.113\.5|fixture\.app47/);
+});
 
 test('普通网速通知命令只接受当前隧道，断开后拒绝迟到请求', async t => {
   const f = fixture(t);
@@ -855,6 +944,23 @@ test('预取失败也归还闲置页，预取期间销毁宿主则跳过', async
     assert.equal(f.count('reclaimMemory'), destroy ? 0 : 1);
     if (!destroy) {
       assert.equal(f.calls.find(call => call.name === 'reclaimMemory').args[0], 0);
+    }
+  }
+});
+
+test('旧协议栈在首次接管和恢复时均回退，其他网络选项与本应用排除不丢失', async t => {
+  for (const stack of ['mixed', 'system']) {
+    const f = fixture(t);
+    await f.warm();
+    f.replaceRuntime({ network: { stack, mtu: 1390, excludedApplications: ['com.example.direct'] } });
+    await connect(f);
+    await loseTunnel(f);
+    assertConnected(f);
+    const attachments = f.calls.filter(call => call.name === 'attachTun');
+    assert.deepEqual(attachments.map(call => call.args[1].stack), ['gvisor', 'gvisor']);
+    for (const { args: [config] } of f.calls.filter(call => call.name === 'create')) {
+      assert.equal(config.mtu, 1390);
+      assert.deepEqual([...config.blockedApplications], ['fixture.application', 'com.example.direct']);
     }
   }
 });
@@ -1279,6 +1385,26 @@ test('create等待期间secret换代拒绝旧宿主继续连接并释放迟到�
   assert.equal(f.snapshot().tunAttached, false);
 });
 
+test('销毁卡在平台释放时看门狗仅撤销本会话的恢复意图，不提前签发回执', async t => {
+  for (const replaced of [false, true]) {
+    const f = fixture(t);
+    await f.warm();
+    await connect(f);
+    const gate = f.hold('destroy');
+    f.instance.onDestroy();
+    await gate.entered;
+    if (replaced) f.replaceRuntime({ secret: 'new.secret', vpnOperation: 'new-connect' });
+    f.fireTimers(3000);
+    await drainNetwork();
+    assert.equal(f.count('exit'), 1);
+    assert.equal(f.receipt(), undefined);
+    assert.equal(f.runtime().vpnIntent, replaced ? 'started' : 'stopped');
+    if (replaced) assert.equal(f.runtime().vpnOperation, 'new-connect');
+    gate.release();
+    await f.instance.cleanupPending;
+    assert.equal(f.runtime().vpnIntent, replaced ? 'started' : 'stopped');
+  }
+});
 test('完整退出等平台destroy完成后才写实例停止回执', async t => {
   const f = fixture(t);
   await f.warm();

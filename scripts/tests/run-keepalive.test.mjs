@@ -1182,6 +1182,56 @@ test('WindowInsets 在自由多窗与非自由多窗间切换沉浸式布局和�
     'windowSizeChange', 'systemDensityChange']);
 });
 
+test('保活偏好写入失败只回滚当前操作，旧失败不得撤销后选的模式或重启旧任务', async () => {
+  for (const superseded of [false, true]) {
+    const { env, keep, context } = createKeepFixture({ saved: { backgroundKeepMode: 'notice' } });
+    keep.sync(true);
+    await flushQueue();
+    env.deferFlush = true;
+    const first = keep.setMode(context, 'audio');
+    assert.equal(keep.mode, 'audio');
+    const failFirst = env.flushResolvers.shift();
+    if (superseded) {
+      const next = keep.setMode(context, 'pip');
+      env.flushResolvers.shift()();
+      await next;
+      await flushQueue();
+    }
+    failFirst(Promise.reject(new Error('write failure')));
+    await assert.rejects(first, /write failure/);
+    await flushQueue();
+    const expected = superseded ? 'pip' : 'notice';
+    assert.equal(keep.mode, expected);
+    assert.equal(env.saved.backgroundKeepMode, expected);
+    assert.equal(keep.state, 'active');
+    assert.deepEqual(env.startedModes, [['dataTransfer']]);
+    assert.equal(env.stopCount, superseded ? 1 : 0);
+  }
+});
+
+test('切换保活任务后，旧任务的取消、暂停和恢复不能改变新任务状态', async () => {
+  const { env, keep, context } = createKeepFixture({ taskKeepingSupported: true });
+  keep.sync(true);
+  await flushQueue();
+  const old = env.nextTaskId;
+  await keep.setNoticeChannel(context, 'dataTransfer');
+  await flushQueue();
+  const current = env.nextTaskId;
+  assert.notEqual(current, old);
+  const suspend = env.listeners.get('continuousTaskSuspend');
+  const activate = env.listeners.get('continuousTaskActive');
+  const cancel = env.listeners.get('continuousTaskCancel');
+  suspend({ continuousTaskId: old, suspendReason: 7 });
+  cancel({ id: old, reason: 2 });
+  assert.equal(keep.running, true);
+  suspend({ continuousTaskId: current, suspendReason: 9 });
+  activate({ id: old });
+  assert.equal(keep.state, 'suspended');
+  assert.equal(keep.suspendReason, 9);
+  activate({ id: current });
+  assert.equal(keep.running, true);
+  assert.equal(keep.channel, 'dataTransfer');
+});
 test('保活开关与模式切换即时更新且清除旧失败态，权限弹窗挂起期间仍可关闭且晚到回调不重启', async () => {
   const { env, keep, context } = createKeepFixture({
     taskKeepingSupported: false,

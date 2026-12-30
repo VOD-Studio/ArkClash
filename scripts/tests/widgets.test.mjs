@@ -134,6 +134,18 @@ test('卡片只用运行事实显示 VPN、仅代理、暂停及待清理状态'
   assert.equal(state.sockets.length, 0);
 });
 
+test('卡片断开后只要还有任一转发资源就只允许重试停止，全部释放后才可连接', async () => {
+  const { state, snapshot } = dataFixture();
+  for (const resource of ['listenersOpen', 'tunAttached', 'vpnCreated']) {
+    state.status = { ...running, intent: 'stopped', forward: 'stopped', listenersOpen: false,
+      tunAttached: false, vpnCreated: false, [resource]: true };
+    const residual = await snapshot();
+    assert.deepEqual([residual.state, residual.vpnAction], ['failed', 'stop'], resource);
+    state.status[resource] = false;
+    const clean = await snapshot();
+    assert.deepEqual([clean.state, clean.vpnAction], ['off', 'start'], resource);
+  }
+});
 test('控制器应答期间实例换代，旧应答不能证明新实例已连接', async () => {
   const { state, snapshot } = dataFixture();
   let release;
