@@ -34,7 +34,7 @@ export struct ProxyDelay {
   }
 
   private canTap(): boolean {
-    return this.env.active && this.node.testable && this.node.phase === 'idle';
+    return this.env.active && this.node.testable && this.node.phase !== 'running';
   }
 
   build() {
@@ -71,7 +71,7 @@ export struct ProxyDelay {
     .borderRadius(4)
     .backgroundColor(Color.Transparent)
     // 不随收起或切页切换 Button.enabled，避免系统禁用态半透明导致收起首帧整列延迟突然发灰。
-    .stateEffect(this.node.testable && this.node.phase === 'idle')
+    .stateEffect(this.node.testable && this.node.phase !== 'running')
     .accessibilityText($r('app.string.proxy_test_node'))
     .accessibilityDescription(this.accessibleState())
     .onClick(() => {

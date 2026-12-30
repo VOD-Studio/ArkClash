@@ -8,10 +8,15 @@ use ark_ctrl::Commands;
 use http::StatusCode;
 use mahoro_core::{config::parse_and_validate_at, stats::ConnectionManager, tunnel::Tunnel};
 use serde_json::Value;
-use tokio::{io::AsyncReadExt, net::TcpListener, sync::mpsc, time::timeout};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpListener,
+    sync::mpsc,
+    time::timeout,
+};
 use tokio_util::sync::CancellationToken;
 
-use super::{DelayRequest, Proxies, ProxyDefinitionRequest, SelectionRequest};
+use super::{DELAY_SLOTS, DelayRequest, Proxies, ProxyDefinitionRequest, SelectionRequest};
 use crate::{Status, View};
 
 const LIMIT: Duration = Duration::from_secs(3);
@@ -319,7 +324,54 @@ rules: ['MATCH,backup']",
 }
 
 #[tokio::test]
-async fn eight_live_requests_hold_slots_until_client_or_configuration_cancels() {
+async fn unified_delay_distinguishes_a_stalled_second_head_from_a_closed_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let home = tempfile::tempdir().unwrap();
+    let view = build(home.path(), "unified-delay: true\nrules: ['MATCH,DIRECT']");
+    let proxies = Proxies::default();
+    let graph = proxies.snapshot(&view).unwrap();
+    let id = &graph.proxies["DIRECT"].id;
+    for stall in [false, true] {
+        let serve = async {
+            let mut peer = BufReader::new(listener.accept().await.unwrap().0);
+            for attempt in 0..2 {
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    assert_ne!(peer.read_line(&mut head).await.unwrap(), 0);
+                }
+                assert!(head.starts_with("HEAD /check HTTP/1.1\r\n"));
+                if attempt == 0 {
+                    peer.get_mut()
+                        .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+            }
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(if stall { 6 } else { 2 })).await;
+            tokio::time::resume();
+            if stall {
+                assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+            }
+        };
+        let (result, ()) = timeout(Duration::from_secs(10), async {
+            tokio::join!(proxies.delay(&view, delay("", id, &url)), serve)
+        })
+        .await
+        .unwrap();
+        if stall {
+            assert_eq!(result.unwrap_err().status, StatusCode::GATEWAY_TIMEOUT);
+            let graph = proxies.snapshot(&view).unwrap();
+            assert_eq!(graph.nodes[id].extra[&url].history.last().unwrap().delay, 0);
+        } else {
+            assert!(result.unwrap() < 2000);
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_delay_requests_hold_slots_until_client_or_configuration_cancels() {
     timeout(LIMIT, async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -333,7 +385,7 @@ async fn eight_live_requests_hold_slots_until_client_or_configuration_cancels() 
         let id = &graph.proxies["DIRECT"].id;
         let node = view.tunnel.get_proxy("DIRECT").unwrap();
         let mut requests = Vec::new();
-        for _ in 0..8 {
+        for _ in 0..DELAY_SLOTS {
             let proxies = proxies.clone();
             let view = view.clone();
             let req = delay("", id, &url);
@@ -363,7 +415,7 @@ async fn eight_live_requests_hold_slots_until_client_or_configuration_cancels() 
             peer.read_to_end(&mut Vec::new()).await.unwrap();
         }
         assert!(node.delay_history().is_empty());
-        assert_eq!(proxies.slots.available_permits(), 8);
+        assert_eq!(proxies.slots.available_permits(), DELAY_SLOTS);
     })
     .await
     .unwrap();

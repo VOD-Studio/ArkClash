@@ -31,6 +31,9 @@ use crate::View;
 
 type Node = Arc<dyn ProxyAdapter>;
 
+// 与 UI 的 ProxyDelayScheduler 对齐：整组满载时另留一个手动单测名额。
+const DELAY_SLOTS: usize = 16 + 1;
+
 pub struct Proxies {
     identities: Mutex<graph::Identities>,
     operations: Mutex<selection::Operations>,
@@ -44,7 +47,7 @@ impl Default for Proxies {
         Self {
             identities: Mutex::default(),
             operations: Mutex::default(),
-            slots: Semaphore::new(8),
+            slots: Semaphore::new(DELAY_SLOTS),
             speedtest_slot: Arc::new(Semaphore::new(1)),
             health: health::Health::default(),
         }

@@ -194,11 +194,44 @@ async function consumerHarness() {
         };
       }
     };
+    export const rcp = {
+      Request: class {
+        constructor(url, method, headers) { Object.assign(this, { url, method, headers }); }
+      },
+      createSession() {
+        const active = new Map();
+        let closed = false;
+        return {
+          async fetch(request) {
+            if (closed) throw new Error('session_closed');
+            const transport = http.createHttp();
+            active.set(request, transport);
+            try {
+              const response = await transport.request(request.url, request);
+              return { statusCode: response.responseCode, toString: () => response.result };
+            } finally {
+              active.delete(request);
+            }
+          },
+          cancel(request) {
+            if (request === undefined) {
+              for (const transport of active.values()) transport.destroy();
+            } else {
+              active.get(request)?.destroy();
+            }
+          },
+          close() {
+            closed = true;
+            this.cancel();
+          }
+        };
+      }
+    };
   `;
   const fixtureUrl = `data:text/javascript;base64,${Buffer.from(fixtureSource).toString('base64')}`;
   const native = await import(fixtureUrl);
   const boundClientUrl = await sourceModule('../../entry/src/main/ets/client/Proxies.ets',
-    `import { http, CONTROLLER_ADDRESS, readRuntime, newId, readSelected, writeSelected, call, getMode, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
+    `import { http, rcp, CONTROLLER_ADDRESS, readRuntime, newId, readSelected, writeSelected, call, getMode, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
   const speedClientUrl = await sourceModule('../../entry/src/main/ets/client/SpeedTest.ets',
     `import { webSocket, CONTROLLER_ADDRESS, readRuntime, newId, registerMemoryTrimmer } from ${JSON.stringify(fixtureUrl)};\n`);
   const preferencesUrl = await sourceModule('../../entry/src/main/ets/features/proxies/ProxyPreferences.ets',
@@ -655,7 +688,75 @@ test('迟到视图重试不能覆盖重试期间的新展开意图', async () =>
   assert.deepEqual(saved.view.expanded, ['Auto']);
 });
 
-test('重叠单节点和组测试不提前改变活动组的排序隐藏快照', async () => {
+test('取消一页的在途和排队任务不打断另一页独立的点测，空闲后可继续测', async t => {
+  const harness = await consumerHarness();
+  const current = snapshot();
+  current.online = true;
+  current.bootId = 'boot.cancel';
+  current.nodes.Main.members = Array.from({ length: 48 }, (_, i) => `other-${i}`);
+  for (const id of current.nodes.Main.members) current.nodes[id] = { ...current.nodes['Alpha US'], id, name: id };
+  const group = new harness.ProxyTestSession(() => {}, () => {});
+  const picker = new harness.ProxyTestSession(() => {}, () => {});
+  t.after(() => { group.cancel(); picker.cancel(); });
+  const { requests } = harness.native;
+  group.start('/fixture', current, 'Main', '');
+  await drainConsumers();
+  const first = current.nodes.Main.members[0];
+  picker.start('/fixture', current, 'Main', '', first);
+  await drainConsumers();
+  const sent = requests.length;
+  group.cancel();
+  await drainConsumers();
+  requests.find(req => new URL(req.url).searchParams.get('id') === first).reply(200, '{"delay":31}');
+  await drainConsumers();
+  assert.equal(requests.length, sent);
+  assert.deepEqual([...picker.latest.values()], [31]);
+  picker.start('/fixture', current, 'Main', '', first);
+  await drainConsumers();
+  requests.at(-1).reply(200, '{"delay":58}');
+  await drainConsumers();
+  assert.deepEqual([...picker.latest.values()], [58]);
+});
+
+test('整组满载时点测排队节点立即启动，后续点测先于普通队列且共享原请求', async t => {
+  const harness = await consumerHarness();
+  const current = snapshot();
+  current.online = true;
+  current.bootId = 'boot.priority';
+  const ids = Array.from({ length: 64 }, (_, i) => `leaf-${i}`);
+  current.nodes.Main.members = ids;
+  for (const id of ids) current.nodes[id] = { ...current.nodes['Alpha US'], id, name: id };
+  const group = new harness.ProxyTestSession(() => {}, () => {});
+  const picker = new harness.ProxyTestSession(() => {}, () => {});
+  t.after(() => { group.cancel(); picker.cancel(); });
+  const { requests } = harness.native;
+  const target = req => new URL(req.url).searchParams.get('id');
+  group.start('/fixture', current, 'Main', '');
+  await drainConsumers();
+  const full = requests.length;
+  assert.ok(full > 1 && full < ids.length - 2);
+  picker.start('/fixture', current, 'Main', '', ids.at(-1));
+  group.start('/fixture', current, 'Main', '', ids.at(-2));
+  await drainConsumers();
+  assert.deepEqual(requests.slice(full).map(target), [ids.at(-1)]);
+  picker.cancel();
+  requests[full].reply(200, '{"delay":74}');
+  await drainConsumers();
+  assert.equal(target(requests[full + 1]), ids.at(-2));
+  for (const req of requests.slice(0, full)) req.reply(200, '{"delay":90}');
+  requests[full + 1].reply(200, '{"delay":68}');
+  await drainConsumers();
+  for (let i = full + 2; i < requests.length; i++) {
+    requests[i].reply(200, '{"delay":100}');
+    await drainConsumers();
+  }
+  assert.deepEqual(requests.map(target).sort(), ids.slice().sort());
+  assert.equal(group.running(), false);
+  const promoted = logic.resolveProxyLeaf(current, ids.at(-1), '', 'Main');
+  assert.equal(group.latest.get(logic.proxyDelayKey(current, promoted)), 74);
+});
+
+test('重叠单节点和组测试不提前改变活动组的隐藏快照', async () => {
   for (const firstGroup of ['Quick', 'Main']) {
     const harness = await consumerHarness();
     const current = snapshot();

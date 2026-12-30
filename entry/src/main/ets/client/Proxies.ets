@@ -1,4 +1,5 @@
 import { http } from '@kit.NetworkKit';
+import { rcp } from '@kit.RemoteCommunicationKit';
 import { ProfileSummary, SummaryGroup } from '../shared/profiles/Summary';
 import { newId, readSelected, writeSelected } from '../shared/profiles/Store';
 import { registerMemoryTrimmer } from '../shared/MemoryTrim';
@@ -6,8 +7,10 @@ import { CONTROLLER_ADDRESS, readRuntime } from '../shared/Runtime';
 import { call, getMode, OutboundMode, RuntimeStatus } from './Controller';
 
 export const PROXY_TEST_URL = 'https://www.gstatic.com/generate_204';
-export const PROXY_TEST_TIMEOUT = 8000;
-const MAX_ACTIVE_TESTS = 8;
+// 节点超时由内核按用户设置执行。回环请求须能等到最长 10 秒的测速结论。
+const DELAY_TRANSFER_MS = 12000;
+// 内核 DELAY_SLOTS 额外留一个名额给手动点测，不让它等待整组中最慢的一批。
+const MAX_BATCH_TESTS = 16;
 const MAX_QUEUED_TESTS = 2048;
 const MAX_SHARED_DELAYS = 8192;
 
@@ -578,7 +581,7 @@ class ProxyDelayJob {
   filesDir: string;
   phase: ProxyDelayPhase = 'queued';
   batches: Map<string, ProxyDelayBatch> = new Map<string, ProxyDelayBatch>();
-  request?: http.HttpRequest;
+  request?: rcp.Request;
   cancelled: boolean = false;
 
   constructor(filesDir: string, target: ProxyDelayTarget) {
@@ -605,32 +608,52 @@ export function proxyDelayResponse(status: number, text: string): number | undef
 class ProxyDelayScheduler {
   private jobs: Map<string, ProxyDelayJob> = new Map<string, ProxyDelayJob>();
   private queue: ProxyDelayJob[] = [];
+  private singles: ProxyDelayJob[] = [];
   private active: number = 0;
   private batches: Map<string, ProxyDelayBatch> = new Map<string, ProxyDelayBatch>();
+  private transport?: rcp.Session;
 
-  start(filesDir: string, owner: string, targets: ProxyDelayTarget[],
+  // 普通 HTTP 对同一地址只并发 6 路，排队也会消耗请求超时。只为手动测速单独开池。
+  private session(): rcp.Session {
+    if (this.transport === undefined) {
+      this.transport = rcp.createSession({
+        connectionConfiguration: { maxConnectionsPerHost: MAX_BATCH_TESTS + 1 },
+        requestConfiguration: {
+          proxy: 'no-proxy',
+          transfer: { autoRedirect: false, timeout: { connectMs: 3000, transferMs: DELAY_TRANSFER_MS } }
+        }
+      });
+    }
+    return this.transport;
+  }
+
+  start(filesDir: string, owner: string, targets: Map<string, ProxyDelayTarget>,
     onUpdate: (update: ProxyDelayUpdate) => void, onFinish: () => void): ProxyDelayBatch {
     const batch = new ProxyDelayBatch(owner, onUpdate, onFinish);
-    const unique: Map<string, ProxyDelayTarget> = new Map<string, ProxyDelayTarget>();
-    for (const target of targets) {
-      unique.set(target.key, target);
-    }
+    const single = targets.size === 1;
     let fresh = 0;
-    unique.forEach((_target: ProxyDelayTarget, key: string): void => {
+    targets.forEach((_target: ProxyDelayTarget, key: string): void => {
       if (!this.jobs.has(key)) {
         fresh++;
       }
     });
-    if (this.queue.length + fresh > MAX_QUEUED_TESTS) {
+    if (this.queue.length + this.singles.length + fresh > MAX_QUEUED_TESTS) {
       throw new Error('proxy_delay_capacity');
     }
     this.batches.set(batch.id, batch);
-    unique.forEach((target: ProxyDelayTarget, key: string): void => {
+    targets.forEach((target: ProxyDelayTarget, key: string): void => {
       let job = this.jobs.get(key);
       if (job === undefined) {
         job = new ProxyDelayJob(filesDir, target);
         this.jobs.set(key, job);
-        this.queue.push(job);
+        (single ? this.singles : this.queue).push(job);
+      } else if (single && job.phase === 'queued') {
+        // 复用原任务和订阅者，已在单测队列里的任务保留先后顺序。
+        const index = this.queue.indexOf(job);
+        if (index >= 0) {
+          this.queue.splice(index, 1);
+          this.singles.push(job);
+        }
       }
       batch.pending.add(key);
       job.batches.set(batch.id, batch);
@@ -657,7 +680,10 @@ class ProxyDelayScheduler {
         job?.batches.delete(batch.id);
         if (job !== undefined && job.batches.size === 0) {
           job.cancelled = true;
-          job.request?.destroy();
+          // cancel 不传请求会取消整个会话，不能让排队中的任务影响其他页面。
+          if (job.request !== undefined) {
+            this.transport?.cancel(job.request);
+          }
           this.jobs.delete(key);
         }
       }
@@ -665,13 +691,14 @@ class ProxyDelayScheduler {
       this.batches.delete(batch.id);
     }
     this.queue = this.queue.filter((job: ProxyDelayJob): boolean => !job.cancelled);
+    this.singles = this.singles.filter((job: ProxyDelayJob): boolean => !job.cancelled);
   }
 
   private pump(): void {
-    while (this.active < MAX_ACTIVE_TESTS && this.queue.length > 0) {
-      const job = this.queue.shift();
-      if (job === undefined || job.cancelled) {
-        continue;
+    while (this.active < MAX_BATCH_TESTS || (this.active === MAX_BATCH_TESTS && this.singles.length > 0)) {
+      const job = this.singles.shift() ?? this.queue.shift();
+      if (job === undefined) {
+        return;
       }
       this.active++;
       job.phase = 'running';
@@ -689,22 +716,19 @@ class ProxyDelayScheduler {
       if (runtime === undefined || job.cancelled) {
         return;
       }
-      const request = http.createHttp();
-      job.request = request;
-      const header: Record<string, string> = { 'Authorization': `Bearer ${runtime.secret}` };
+      const session = this.session();
       const path = `/arkclash/delay?profile=${encodeURIComponent(job.target.profile)}` +
         `&id=${encodeURIComponent(job.target.id)}&url=${encodeURIComponent(job.target.url)}` +
         `&group=${encodeURIComponent(job.target.group)}&expectedBootId=${encodeURIComponent(job.target.expectedBootId)}` +
         `&expectedRevision=${job.target.expectedRevision}`;
-      const response = await request.request(`http://${CONTROLLER_ADDRESS}${path}`, {
-        method: http.RequestMethod.GET, header: header, connectTimeout: 3000,
-        readTimeout: PROXY_TEST_TIMEOUT + 2000, expectDataType: http.HttpDataType.STRING
+      job.request = new rcp.Request(`http://${CONTROLLER_ADDRESS}${path}`, 'GET', {
+        authorization: `Bearer ${runtime.secret}`
       });
-      delay = proxyDelayResponse(response.responseCode, response.result as string);
+      const response = await session.fetch(job.request);
+      delay = proxyDelayResponse(response.statusCode, response.toString() ?? '');
     } catch (e) {
       // controller 断连、客户端取消或请求未被受理都不是节点失败。
     } finally {
-      job.request?.destroy();
       job.request = undefined;
       this.active--;
       if (!job.cancelled) {
@@ -729,6 +753,10 @@ class ProxyDelayScheduler {
         });
       }
       this.pump();
+      if (this.active === 0) {
+        this.transport?.close();
+        this.transport = undefined;
+      }
     }
   }
 
@@ -742,7 +770,7 @@ class ProxyDelayScheduler {
 
 const proxyDelayScheduler: ProxyDelayScheduler = new ProxyDelayScheduler();
 
-export function testProxyDelays(filesDir: string, owner: string, targets: ProxyDelayTarget[],
+export function testProxyDelays(filesDir: string, owner: string, targets: Map<string, ProxyDelayTarget>,
   onUpdate: (update: ProxyDelayUpdate) => void, onFinish: () => void): ProxyDelayBatch {
   return proxyDelayScheduler.start(filesDir, owner, targets, onUpdate, onFinish);
 }
