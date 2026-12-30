@@ -837,7 +837,8 @@ try {
     assert.equal(failed.failure, code === 429 ? 'capacity' : code === 504 ? 'timeout' : code === 503 ? 'transport' : 'controller');
     if (code === 429) { assert.equal(failed.reachability, 'notChecked'); }
   }
-  const { probeFailureLabel, exitFailureLabel, exitSourceError, exitIpv6Label, exitQualityFailureLabel } =
+  const { probeFailureLabel, exitFailureLabel, exitSourceError, exitIpv6Label, exitQualityFailureLabel,
+    exitCardLoading, exitCardQualityLoading, exitDetailsLoading, exitDetailsQualityLoading } =
     load(path.join(homeSource, 'DashboardProbe.ets'));
   const google = [{ id: 'google', url: probeTarget }];
   for (const [message, reason, short, detail] of [
@@ -1654,9 +1655,18 @@ try {
   }
   assert.equal(exitQualityFailureLabel(pausedExit), 'app.string.dash_probe_cooldown');
   assert.equal(pausedExit.failed, false);
+  assert.equal(exitCardLoading(pausedExit), false);
+  assert.equal(exitCardQualityLoading(pausedExit), false);
+  assert.equal(exitDetailsLoading(pausedExit), false);
+  assert.equal(exitDetailsQualityLoading(pausedExit), false);
   pausedExit.cancel();
 
   const routeExit = new exits.ExitIpProbe();
+  // 首次尚未发起探测时，首页出口卡与详情抽屉均应显示骨架占位，不先露「正在获取」或「类型未知」。
+  assert.equal(exitCardLoading(routeExit), true);
+  assert.equal(exitCardQualityLoading(routeExit), true);
+  assert.equal(exitDetailsLoading(routeExit), true);
+  assert.equal(exitDetailsQualityLoading(routeExit), true);
   const setExitRoute = (revision, id = 'instance-a', scope = 'wifi:config-1') => {
     const key = `revision-${revision}`;
     routeExit.observe('/unused', key, true, true, { ...stamped(revision), scope });
@@ -1687,11 +1697,36 @@ try {
     await flush();
   }
   setExitRoute(15); await flush();
-  await answerExit(15, '192.0.2.15');
+  assert.equal(exitCardLoading(routeExit), true);
+  assert.equal(exitCardQualityLoading(routeExit), true);
+  const firstExitIndex = requests.length;
+  respondTrace(requests.at(-1), '192.0.2.15', 'JP', 15); await flush();
+  // IP 已返回但质量仍在拉取时：IP 与国家显示真实内容，类型质量仍保持骨架。
+  assert.equal(exitCardLoading(routeExit), false);
+  assert.equal(exitCardQualityLoading(routeExit), true);
+  assert.equal(exitDetailsLoading(routeExit), false);
+  assert.equal(exitDetailsQualityLoading(routeExit), true);
+  const firstFollows = requests.slice(firstExitIndex);
+  replyRule(firstFollows.find(r => r.url.endsWith('/rule-test')), 15);
+  const firstQualityRequest = firstFollows.find(r => r.url.endsWith('/probe'));
+  assertCoreRequest(firstQualityRequest, 'https://api.ipquery.io/192.0.2.15', 'GET');
+  respondProbe(firstQualityRequest, { ip: '192.0.2.15', type: 'business', isp: { asn: 'AS12', org: 'Network' } }, 200, 15);
+  await flush();
+  assert.equal(exitCardLoading(routeExit), false);
+  assert.equal(exitCardQualityLoading(routeExit), false);
+  assert.equal(exitDetailsLoading(routeExit), false);
+  assert.equal(exitDetailsQualityLoading(routeExit), false);
   const originalMeasurement = routeExit.current.checkedAt;
   const initialQuality = routeExit.quality;
   const beforeAutomaticChange = requests.length;
-  setExitRoute(16); await advance(100); setExitRoute(17);
+  setExitRoute(16);
+  // 切换路由进入 stale 防抖期时，首页出口卡 IP、国家与类型质量须统一回骨架，不退回文字占位；详情保留「上次出口」。
+  assert.equal(routeExit.stale, true);
+  assert.equal(routeExit.busy, false);
+  assert.equal(exitCardLoading(routeExit), true);
+  assert.equal(exitCardQualityLoading(routeExit), true);
+  assert.equal(exitDetailsLoading(routeExit), false);
+  await advance(100); setExitRoute(17);
   assert.equal(routeExit.current, undefined, '未验证新路由前旧地址不能用于复制');
   await advance(299); assert.equal(requests.length, beforeAutomaticChange);
   await advance(1); replyRule(requests.at(-1), 17); await flush();

@@ -8,7 +8,7 @@ import { DashboardCardHeader } from './DashboardCardHeader';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { DashboardExitDetails } from './DashboardExitDetails';
 import { DashboardIpQuality } from './DashboardIpQuality';
-import { exitFailureLabel, exitQualityFailureLabel } from './DashboardProbe';
+import { exitCardLoading, exitCardQualityLoading, exitFailureLabel, exitQualityFailureLabel } from './DashboardProbe';
 import { dashboardLink, DashboardLink } from './DashboardLink';
 import { LeafBadge } from '../../components/LeafBadge';
 import { regionDisplayName } from '../../components/NodeRegion';
@@ -110,7 +110,7 @@ export struct DashboardExit {
   }
 
   private loadingExit(): boolean {
-    return this.probe.result === undefined && !this.probe.failed;
+    return exitCardLoading(this.probe);
   }
 
   build() {
@@ -210,7 +210,7 @@ export struct DashboardExit {
       Stack({ alignContent: Alignment.TopStart }) {
         if (!this.probe.failed) {
           DashboardIpQuality({ quality: this.probe.stale ? undefined : this.probe.quality,
-            busy: (this.probe.stale || this.probe.quality === undefined) && this.probe.busy,
+            busy: exitCardQualityLoading(this.probe),
             failureLabel: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe) : '' })
         }
       }

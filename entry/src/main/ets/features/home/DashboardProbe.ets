@@ -52,3 +52,25 @@ export function exitIpv6Label(probe: ExitIpProbe): ResourceStr {
     default: return '—';
   }
 }
+
+/** 出口卡片尚无当前有效结果（含切节点或手动刷新产生的 stale 态）且未失败时，IP 与归属行统一显示骨架占位。 */
+export function exitCardLoading(probe: ExitIpProbe): boolean {
+  return probe.current === undefined && !probe.failed;
+}
+
+/** 出口卡片类型与质量行在主结果加载中，或已有当前结果且正在探测质量时统一显示骨架占位。 */
+export function exitCardQualityLoading(probe: ExitIpProbe): boolean {
+  return exitCardLoading(probe) ||
+    (probe.quality === undefined && !probe.qualityFailed && (probe.busy || probe.qualityBusy));
+}
+
+/** 出口详情抽屉尚无任何结果（含首次进入或切换连接清空旧值后等待探测启动）且未失败时显示骨架占位。 */
+export function exitDetailsLoading(probe: ExitIpProbe): boolean {
+  return probe.result === undefined && !probe.failed;
+}
+
+/** 出口详情抽屉类型与质量行在无主结果或正在探测质量时显示骨架占位。 */
+export function exitDetailsQualityLoading(probe: ExitIpProbe): boolean {
+  return exitDetailsLoading(probe) ||
+    (probe.quality === undefined && !probe.qualityFailed && (probe.busy || probe.qualityBusy));
+}

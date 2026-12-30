@@ -7,7 +7,8 @@ import { PAGE_GUTTER } from '../../components/Theme';
 import { uiResourceText } from '../../components/ResourceText';
 import { dashboardSettings, DashboardSettings } from './DashboardSettings';
 import { exitIpQualityLabel, exitIpTypeLabel } from './DashboardIpQuality';
-import { exitFailureLabel, exitIpv6Label, exitQualityFailureLabel, exitSourceError } from './DashboardProbe';
+import { exitDetailsLoading, exitDetailsQualityLoading, exitFailureLabel, exitIpv6Label, exitQualityFailureLabel,
+  exitSourceError } from './DashboardProbe';
 
 interface DashboardExitDetailField {
   label: ResourceStr;
@@ -157,7 +158,7 @@ export struct DashboardExitDetails {
                 .fontSize(13)
                 .lineHeight(18)
                 .fontColor($r('sys.color.font_secondary'))
-              if (this.probe.result === undefined && this.probe.busy && !this.settings.hideIp) {
+              if (exitDetailsLoading(this.probe) && !this.settings.hideIp) {
                 Row() {
                   Row()
                     .width('64%')
@@ -186,13 +187,13 @@ export struct DashboardExitDetails {
             .alignItems(HorizontalAlign.Start)
             this.DetailField({ label: $r('app.string.region_label'),
               content: this.country(),
-              loading: this.probe.result === undefined && this.probe.busy })
+              loading: exitDetailsLoading(this.probe) })
             this.DetailField({ label: $r('app.string.dash_ip_organization'),
               content: this.probe.result?.org || '—',
-              loading: this.probe.result === undefined && this.probe.busy })
+              loading: exitDetailsLoading(this.probe) })
             this.DetailField({ label: $r('app.string.dash_ip_asn'),
               content: this.probe.result?.asn || '—',
-              loading: this.probe.result === undefined && this.probe.busy })
+              loading: exitDetailsLoading(this.probe) })
             if (this.probe.routed) {
               Row() {
                 this.DetailField({ label: $r('app.string.dash_exit_ipv6'), content: exitIpv6Label(this.probe),
@@ -205,12 +206,12 @@ export struct DashboardExitDetails {
             this.DetailField({ label: $r('app.string.dash_ip_type'),
               content: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe, true) :
                 exitIpTypeLabel(this.probe.quality, false),
-              loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
+              loading: exitDetailsQualityLoading(this.probe),
               failed: this.probe.qualityFailed })
             this.DetailField({ label: $r('app.string.dash_ip_quality'),
               content: this.probe.qualityFailed ? exitQualityFailureLabel(this.probe, true) :
                 exitIpQualityLabel(this.probe.quality, false),
-              loading: this.probe.quality === undefined && (this.probe.busy || this.probe.qualityBusy),
+              loading: exitDetailsQualityLoading(this.probe),
               failed: this.probe.qualityFailed })
           }
           .width('100%')
