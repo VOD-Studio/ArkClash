@@ -1,24 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-
-const require = createRequire(import.meta.url);
-const ts = require(process.env.ARKCLASH_TYPESCRIPT);
-function loadComponent(file, imports = {}, globals = {}) {
-  const source = readFileSync(new URL(`../../entry/src/main/ets/components/${file}.ets`, import.meta.url), 'utf8');
-  const code = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, experimentalDecorators: true }
-  }).outputText;
-  const exports = {};
-  const extraNames = Object.keys(globals);
-  const extraValues = extraNames.map(key => globals[key]);
-  new Function('exports', 'require', 'ObservedV2', 'Trace', 'Computed', ...extraNames, code)(exports, name => {
-    assert.ok(name in imports, `unexpected import ${name}`);
-    return imports[name];
-  }, type => type, () => {}, () => {}, ...extraValues);
-  return exports;
-}
+import { loadComponent } from './arkui-controls.mjs';
 
 const palette = loadComponent('AppearancePalette');
 const { appearanceHex, appearancePalette, parseAppearanceHex } = palette;
@@ -44,10 +26,15 @@ async function appearanceFixture(flush, system = { dark: false }) {
       resourceManager: { getSysResourceManager: () => ({ getColorByNameSync: () => palette.DEFAULT_APPEARANCE_SEED }) }
     },
     '@kit.PerformanceAnalysisKit': { hilog: { warn() {}, error() {} } }
-  });
+  }, { $r: id => ({ id }) });
   const state = new AppearanceState();
-  await state.load({ config: {}, setColorMode() {} });
-  return { prefs, state };
+  const scales = [];
+  const context = {
+    config: {}, setColorMode() {},
+    getApplicationContext: () => ({ setFontSizeScale: value => scales.push(value) })
+  };
+  await state.load(context);
+  return { prefs, state, context, scales };
 }
 
 test('rapid theme selections merge in tap order and repeating the current value skips the write', async () => {
@@ -135,6 +122,22 @@ test('system mode follows config.colorMode even when uiAppearance.getDarkMode la
   state.updateSystem({ colorMode: 1 });
   assert.equal(state.isDark, false);
   assert.equal(state.palette.pageBackground, lightBg);
+});
+
+test('page theme updates native accents while menu text keeps system color resources across theme changes', async () => {
+  const { state } = await appearanceFixture(async () => {});
+  const initial = state.componentTheme.colors;
+  await state.save(next => { next.seed = 0xFFAA0044; next.style = 'soft'; });
+  assert.notEqual(state.componentTheme.colors.brand, initial.brand);
+  for (const colorMode of [0, 1, 0]) {
+    state.updateSystem({ colorMode });
+    const colors = state.componentTheme.colors;
+    assert.equal(colors.brand, state.palette.brand);
+    assert.equal(colors.interactiveActive, state.palette.brand);
+    assert.equal(colors.fontOnPrimary, state.palette.onBrand);
+    assert.deepEqual(colors.fontPrimary, { id: 'sys.color.font_primary' });
+    assert.deepEqual(colors.fontSecondary, { id: 'sys.color.font_secondary' });
+  }
 });
 
 test('forced mode ignores overridden Ability colorMode and tracks system callback before returning to system', async () => {
@@ -291,22 +294,57 @@ test('runButton defaults to false and preserves explicit true when decoding save
   assert.equal((await loadWith(JSON.stringify({ floating: true, runButton: false }))).runButton, false);
 });
 
+test('theme segments track committed settings across queued taps, failed writes and reloads', async () => {
+  const { state, context, scales } = await appearanceFixture(async n => {
+    if (n === 2) throw new Error('flush failed');
+  });
+  const { ThemeSegRow, ThemePage } = loadComponent('../features/tools/ThemePage', {
+    '../../components/AppearanceState': { appAppearance: state }
+  }, { $r: id => ({ id }) }, {
+    scope: ['STYLE_KEYS', 'GLASS_KEYS'],
+    classes: { ThemeSegRow: true, ThemePage: ['appStyle', 'change', 'selectScale', 'displayedScale'] }
+  });
+  const row = new ThemeSegRow();
+  const page = new ThemePage();
+  row.field = 'scale';
+  state.updateSystemFontScale(1.3);
+  assert.equal(row.selectedIndex(), 2);
+  page.selectScale(0);
+  page.selectScale(2);
+  await state.load(context);
+  assert.equal(row.selectedIndex(), 0);
+  assert.equal(page.displayedScale, 0.85);
+  assert.deepEqual(scales, [0.85]);
+  page.selectScale(1);
+  page.selectScale(2);
+  await state.load(context);
+  assert.equal(row.selectedIndex(), 2);
+  assert.equal(page.displayedScale, 1.15);
+  assert.deepEqual(scales, [0.85, 1, 1.15]);
+  for (const [field, options] of [
+    ['glass', ['none', 'standard', 'ultra']],
+    ['motion', ['slide', 'fade']],
+    ['mode', ['system', 'light', 'dark']],
+    ['style', ['vivid', 'tinted', 'soft', 'monochrome']]
+  ]) {
+    row.field = field;
+    for (const [index, value] of options.entries()) {
+      await state.save(next => { next[field] = value; });
+      assert.equal(row.selectedIndex(), index, `${field}=${value}`);
+      await state.load(context);
+      assert.equal(row.selectedIndex(), index, `restart ${field}=${value}`);
+    }
+  }
+});
+
+const symbol = name => ({ id: `sys.symbol.${name}` });
+
 function loadMenuIcon(state) {
   const boldData = loadComponent('BoldIconData');
-  const styles = {
-    line: { base: 1.5, fillStroke: 1.5, ring: 2.1, cut: 1.5, gradient: undefined, filled: false },
-    solid: { base: 2, fillStroke: 1.6, ring: 2.3, cut: 1.8, gradient: undefined, filled: true },
-    bold: { base: 2.2, fillStroke: 2.2, ring: 2.7, cut: 2, gradient: undefined, filled: false },
-    flow: { base: 1.6, fillStroke: 1.6, ring: 2.1, cut: 1.6, gradient: ['#18C8F0', '#0A4FE6'], filled: false },
-    glass: { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
-    sticker: { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
-  };
-  const symbols = new Map([
-    [1, { key: 'edit', solid: false }],
-    [2, { key: 'refresh', solid: false }],
-    [3, { key: 'more', solid: false }],
-    [4, { key: 'delete', solid: false }]
-  ]);
+  const appIcon = loadComponent('AppIcon', {
+    './BoldIconData': boldData, '../shared/MemoryTrim': loadComponent('../shared/MemoryTrim')
+  }, {}, {});
+  const symbols = loadComponent('SymbolIcon', {}, { $r: id => ({ id }) }, {});
   const mod = loadComponent('MenuIcon', {
     '@kit.ArkTS': {
       util: {
@@ -315,13 +353,9 @@ function loadMenuIcon(state) {
       }
     },
     './AppearanceState': { appAppearance: state },
-    './AppIcon': {
-      iconStyleOf: (set) => styles[set] ?? styles.bold,
-      STICKER_INK: '#1F2633',
-      STICKER_EDGE: '#DCE1E8'
-    },
+    './AppIcon': appIcon,
     './BoldIconData': boldData,
-    './SymbolIcon': { symbolIconRule: (symbol) => symbols.get(symbol.id) }
+    './SymbolIcon': symbols
   });
   return { mod, boldData };
 }
@@ -338,7 +372,9 @@ test('menu icons follow all icon sets including sticker and adapt danger/ink col
   const { menuIcon } = mod;
 
   await state.save(next => { next.iconSet = 'sticker'; next.mode = 'light'; });
-  const editSticker = decodeMenuSvg(menuIcon({ id: 1 }));
+  const edit = symbol('square_and_pencil');
+  const remove = symbol('trash');
+  const editSticker = decodeMenuSvg(menuIcon(edit));
   assert.ok(editSticker.includes('viewBox="-3 -3 30 30"'));
   assert.ok(editSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
   assert.ok(editSticker.includes('stroke="#FFFFFF" stroke-width="5.2"'));
@@ -348,86 +384,149 @@ test('menu icons follow all icon sets including sticker and adapt danger/ink col
   assert.ok(editSticker.includes('mask="url(#c)"'));
   assert.ok(editSticker.includes('translate(-1.3 -1.3)'));
 
-  const refreshSticker = decodeMenuSvg(menuIcon({ id: 2 }));
+  const refreshSticker = decodeMenuSvg(menuIcon(symbol('arrow_clockwise')));
   assert.ok(refreshSticker.includes('stroke="#DCE1E8" stroke-width="6.6"'));
   assert.ok(refreshSticker.includes(`rotate(${boldData.BOLD_ICONS.refresh.rot} 12 12)`));
   assert.ok(!refreshSticker.includes('mask="url(#c)"'));
 
-  const deleteSticker = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  const deleteSticker = decodeMenuSvg(menuIcon(remove, true));
   assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.c}"`));
   assert.ok(deleteSticker.includes(`fill="${boldData.BOLD_ICONS.delete.sh}"`));
 
   // 切回圆润风格并切换浅/深色：普通图标与删除图标均跟随深浅色语义色刷新。
   await state.save(next => { next.iconSet = 'bold'; next.mode = 'light'; });
-  const editBoldLight = decodeMenuSvg(menuIcon({ id: 1 }));
-  const deleteBoldLight = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  const editBoldLight = decodeMenuSvg(menuIcon(edit));
+  const deleteBoldLight = decodeMenuSvg(menuIcon(remove, true));
   assert.ok(editBoldLight.includes('stroke="#182431"'));
   assert.ok(deleteBoldLight.includes('stroke="#E5484D"'));
 
   await state.save(next => { next.mode = 'dark'; });
-  const editBoldDark = decodeMenuSvg(menuIcon({ id: 1 }));
-  const deleteBoldDark = decodeMenuSvg(menuIcon({ id: 4 }, true));
+  const editBoldDark = decodeMenuSvg(menuIcon(edit));
+  const deleteBoldDark = decodeMenuSvg(menuIcon(remove, true));
   assert.ok(editBoldDark.includes('stroke="#F2F3F5"'));
   assert.ok(deleteBoldDark.includes('stroke="#FF6B6B"'));
 
   await state.save(next => { next.iconSet = 'glass'; });
-  const editGlass = decodeMenuSvg(menuIcon({ id: 1 }));
+  const editGlass = decodeMenuSvg(menuIcon(edit));
   assert.ok(editGlass.includes('linearGradient'));
   assert.ok(editGlass.includes('#7CC8FF'));
   assert.ok(editGlass.includes('mask="url(#m)"'));
 
   await state.save(next => { next.iconSet = 'flow'; });
-  const editFlow = decodeMenuSvg(menuIcon({ id: 1 }));
+  const editFlow = decodeMenuSvg(menuIcon(edit));
   assert.ok(editFlow.includes('#18C8F0'));
   assert.ok(editFlow.includes('stroke="url(#g)"'));
 });
 
-test('memory release clean symbol maps to custom icon set and renders across icon styles', async () => {
+test('clean, back and palette symbols render the correct glyph after every style change', async () => {
   const { state } = await appearanceFixture(async () => {});
-  const boldData = loadComponent('BoldIconData');
-  const symbolSource = readFileSync(new URL('../../entry/src/main/ets/components/SymbolIcon.ets', import.meta.url), 'utf8');
-  const match = symbolSource.match(/\$r\('sys\.symbol\.clean'\)\.id,\s*rule\('([^']+)'\)/);
-  assert.ok(match, 'SymbolIcon.ets must map sys.symbol.clean into SYMBOL_RULES');
-  const key = match[1];
-  const def = boldData.BOLD_ICONS[key];
-  assert.ok(def, `BOLD_ICONS must define ${key}`);
-  assert.ok(Array.isArray(def.l) && def.l.length > 0);
-  assert.ok(Array.isArray(def.f) && def.f.length > 0);
+  const { mod, boldData } = loadMenuIcon(state);
+  for (const [resource, key] of [['clean', 'clean'], ['chevron_left', 'back'], ['paintpalette', 'theme']]) {
+    const def = boldData.BOLD_ICONS[key];
+    const images = new Map();
+    for (const iconSet of ['line', 'solid', 'bold', 'flow', 'glass', 'sticker', 'line']) {
+      await state.save(next => { next.iconSet = iconSet; });
+      const svg = decodeMenuSvg(mod.menuIcon(symbol(resource)));
+      const layers = ['sticker', 'glass', 'solid'].includes(iconSet) ? def.f : def.l;
+      const body = layers.find(([kind]) => !kind.startsWith('cut'));
+      assert.ok(svg.includes(`d=\"${body[1]}\"`), `${key}/${iconSet}`);
+      if (images.has(iconSet)) assert.equal(svg, images.get(iconSet));
+      images.set(iconSet, svg);
+    }
+    assert.notEqual(images.get('line'), images.get('bold'));
+    assert.notEqual(images.get('solid'), images.get('sticker'));
+    assert.match(images.get('glass'), /linearGradient/);
+    assert.match(images.get('flow'), /linearGradient/);
+  }
+  assert.equal(mod.menuIcon(symbol('not_mapped')), '');
+});
 
-  const styles = {
-    line: { base: 1.5, fillStroke: 1.5, ring: 2.1, cut: 1.5, gradient: undefined, filled: false },
-    solid: { base: 2, fillStroke: 1.6, ring: 2.3, cut: 1.8, gradient: undefined, filled: true },
-    bold: { base: 2.2, fillStroke: 2.2, ring: 2.7, cut: 2, gradient: undefined, filled: false },
-    flow: { base: 1.6, fillStroke: 1.6, ring: 2.1, cut: 1.6, gradient: ['#18C8F0', '#0A4FE6'], filled: false },
-    glass: { base: 1.7, fillStroke: 1.7, ring: 2.3, cut: 1.6, gradient: ['#7CC8FF', '#3784FF', '#0A52E8'], filled: true },
-    sticker: { base: 2, fillStroke: 1.9, ring: 2.2, cut: 1.9, gradient: undefined, filled: true }
-  };
-  const { menuIcon } = loadComponent('MenuIcon', {
-    '@kit.ArkTS': {
-      util: {
-        TextEncoder: class { encodeInto(text) { return Buffer.from(text, 'utf8'); } },
-        Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); } }
+test('theme tool uses the palette glyph and scales its offscreen paths, not its vp canvas, across densities', () => {
+  const routes = loadComponent('../features/tools/ToolRoutes');
+  const $r = id => ({ id });
+  const { ToolGroup, toolGroupEntries } = loadComponent('../features/tools/ToolRowMeta', {
+    './ToolRoutes': routes
+  }, { $r }, { scope: ['ToolsEntry', 'ToolGroup', 'TOOLS_DAILY_ENTRIES', 'toolGroupEntries'] });
+  const tool = toolGroupEntries(ToolGroup.Daily, false).find(row => row.route === routes.ToolRoute.Theme);
+  const glyphs = loadComponent('BoldIconData');
+  // 只记录离屏绘制送给原生画布的指令，不在宿主模拟光栅化。
+  class Canvas {
+    strokes = [];
+    layers = [];
+    globalAlpha = 1;
+    save() {}
+    restore() {}
+    translate() {}
+    rotate() {}
+    scale() {}
+    clearRect() { this.strokes = []; }
+    fill() {}
+    stroke(path) { this.strokes.push(path.d); }
+    drawImage(layer) { this.layers.push({ layer, alpha: this.globalAlpha }); }
+    getPixelMap(x, y, width, height) {
+      return { width, height, strokes: this.strokes, layers: this.layers, async release() { this.released = true; } };
+    }
+  }
+  const state = { config: { iconSet: 'line' } };
+  const { AppIcon } = loadComponent('AppIcon', {
+    './AppearanceState': { appAppearance: state }, './BoldIconData': glyphs,
+    '../shared/MemoryTrim': loadComponent('../shared/MemoryTrim')
+  }, {
+    $r, Color: {}, RenderingContextSettings: class {}, OffscreenCanvasRenderingContext2D: Canvas,
+    Path2D: class { constructor(d) { this.d = d; } }
+  }, { classes: { AppIcon: true } });
+  const icon = Object.assign(new AppIcon(), { name: tool.icon, iconSize: 24, iconColor: '#112233' });
+  for (const set of ['line', 'bold', 'solid', 'glass', 'flow', 'sticker']) {
+    state.config.iconSet = set;
+    const palette = glyphs.BOLD_ICONS.theme;
+    assert.deepEqual(icon.currentLayers(), ['solid', 'glass', 'sticker'].includes(set) ? palette.f : palette.l, set);
+  }
+  for (const set of ['line', 'sticker']) {
+    state.config.iconSet = set;
+    for (const density of [1, 2, 2.625, 3, 1]) {
+      icon.getUIContext = () => ({ vp2px: vp => vp * density });
+      const { pixelMap, pad } = icon.renderedIcon;
+      assert.equal(pixelMap.width, icon.iconSize + pad * 2);
+      assert.equal(pixelMap.height, pixelMap.width);
+      const firstArc = pixelMap.strokes[0].match(/^M([\d.]+) ([\d.]+) a([\d.]+) ([\d.]+) 0 1 0 /);
+      assert.ok(firstArc, '圆弧方向和大弧标记不能随密度缩放');
+      const [x, y, rx, ry] = firstArc.slice(1).map(Number);
+      assert.equal(x, 12 * density);
+      assert.ok(Math.abs(y + ry - x) < 0.02);
+      assert.equal(rx, ry);
+      if (set === 'sticker') {
+        const [outer, inner, body] = pixelMap.layers;
+        assert.ok(outer.alpha > 0 && outer.alpha < inner.alpha && inner.alpha < 1);
+        assert.equal(body.alpha, 1);
+        for (const { layer } of pixelMap.layers) {
+          assert.equal(layer.strokes[0], pixelMap.strokes[0]);
+          assert.ok(layer.released);
+        }
       }
-    },
-    './AppearanceState': { appAppearance: state },
-    './AppIcon': {
-      iconStyleOf: (set) => styles[set] ?? styles.bold,
-      STICKER_INK: '#1F2633',
-      STICKER_EDGE: '#DCE1E8'
-    },
-    './BoldIconData': boldData,
-    './SymbolIcon': { symbolIconRule: (symbol) => symbol.id === 99 ? { key, solid: false } : undefined }
-  });
+    }
+  }
+});
 
-  for (const iconSet of ['line', 'solid', 'bold', 'flow', 'glass', 'sticker']) {
-    await state.save(next => { next.iconSet = iconSet; next.mode = 'light'; });
-    const svg = decodeMenuSvg(menuIcon({ id: 99 }));
-    assert.ok(svg.includes('<svg'), `expected svg output for ${iconSet}`);
-    if (iconSet === 'sticker') {
-      assert.ok(svg.includes(`fill="${def.c}"`));
-      assert.ok(svg.includes(`fill="${def.sh}"`));
-    } else if (iconSet === 'flow' || iconSet === 'glass') {
-      assert.ok(svg.includes('linearGradient'));
+test('resizing an existing badge keeps its path centered and inside the new pixel bounds', () => {
+  const { LeafBadge } = loadComponent('LeafBadge', { './LeafShape': loadComponent('LeafShape') }, {}, {
+    classes: { LeafBadge: ['density', 'aboutToAppear', 'badgeCommands'] }
+  });
+  for (const density of [1, 1.5, 2.625, 4]) {
+    const badge = new LeafBadge();
+    badge.getUIContext = () => ({ vp2px: value => value * density });
+    badge.aboutToAppear();
+    for (const size of [48, 24, 36, 16, 48]) {
+      badge.leafSize = size;
+      const path = badge.badgeCommands();
+      const coords = Array.from(path.matchAll(/[ML]([\d.]+) ([\d.]+)/g));
+      const px = size * density;
+      for (const axis of [1, 2]) {
+        const positions = coords.map(pair => Number(pair[axis]));
+        const low = Math.min(...positions);
+        const high = Math.max(...positions);
+        assert.ok(low >= 0 && high <= px && high - low > px * 0.75, `${size}vp @ ${density}`);
+        assert.ok(Math.abs(low + high - px) < 0.05, `axis ${axis} @ ${size}vp`);
+      }
     }
   }
 });
@@ -436,6 +535,7 @@ function loadLauncherIconFixture(options = {}) {
   const store = new Map(Object.entries(options.saved ?? {}));
   let active = options.initialSystemIcon ?? '';
   const calls = [];
+  const reads = [];
   const prefs = {
     async get(key, fallback) { return store.has(key) ? store.get(key) : fallback; },
     async put(key, value) { store.set(key, value); },
@@ -443,6 +543,7 @@ function loadLauncherIconFixture(options = {}) {
   };
   const bundleManager = {
     async getAlternateIcons() {
+      reads.push('system');
       return active === '' ? [] : [{ iconName: active, iconId: 1, enabled: true }];
     },
     async setAlternateIcon(name) {
@@ -455,7 +556,7 @@ function loadLauncherIconFixture(options = {}) {
   };
   const mod = loadComponent('AppLauncherIcon', {
     '@kit.AbilityKit': { bundleManager },
-    '@kit.ArkData': { preferences: { getPreferences: async () => prefs } },
+    '@kit.ArkData': { preferences: { getPreferences: async context => { reads.push(context); return prefs; } } },
     '@kit.BasicServicesKit': { deviceInfo: { deviceType: 'phone' } },
     '@kit.ArkUI': {},
     '@kit.ImageKit': {},
@@ -463,9 +564,10 @@ function loadLauncherIconFixture(options = {}) {
     './AppearancePalette': palette
   }, {
     $r: name => ({ name }),
-    canIUse: () => true
+    canIUse: () => true,
+    ...options.clock
   });
-  return { mod, state: new mod.AppLauncherIconState(), store, calls, getActive: () => active };
+  return { mod, state: new mod.AppLauncherIconState(), store, calls, reads, getActive: () => active };
 }
 
 test('matchThemeIconBg maps all 8 theme presets and dark/soft/pure-black/monochrome variants accurately', () => {
@@ -532,6 +634,65 @@ test('AppLauncherIconState keeps original, theme-sync, and custom modes independ
   assert.equal(state.currentId, 'felt_mist_05');
   assert.equal(store.get('customBgId'), 'mist_05');
   assert.ok(calls.length >= 6);
+});
+
+test('launcher cold start defers preference and bundle reads, while explicit refresh joins a single load', async () => {
+  const timers = new Set();
+  const { state, reads } = loadLauncherIconFixture({
+    initialSystemIcon: 'felt', saved: { activeIcon: 'felt', customBgId: 'mist_05' },
+    clock: {
+      setTimeout(task) { timers.add(task); return task; },
+      clearTimeout(task) { timers.delete(task); }
+    }
+  });
+  state.attach({ stage: 'closed' });
+  state.detach();
+  assert.equal(timers.size, 0);
+  const context = { stage: 'current' };
+  state.attach(context);
+  assert.deepEqual(reads, []);
+  assert.equal(timers.size, 1);
+  await Promise.all([state.refresh(), state.refresh()]);
+  assert.deepEqual(reads, [context, 'system']);
+  assert.equal(timers.size, 0);
+  assert.equal(state.currentId, 'felt');
+  assert.equal(state.customBgId, 'mist_05');
+});
+
+test('launcher preview selects the pending icon without waiting for system confirmation', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { state, getActive } = loadLauncherIconFixture({
+    initialSystemIcon: 'felt', onSet: () => promise
+  });
+  state.attach({});
+  await state.refresh();
+  const theme = { seed: 0xFF0A59F7, dark: false, pureBlack: false, style: 'vivid' };
+  const pending = state.applySelection('felt', 'custom', theme, 'mist_05');
+  const preview = [getActive(), state.currentId, state.bgMode, state.customBgId];
+  resolve();
+  await pending;
+  assert.deepEqual(preview, ['felt', 'felt_mist_05', 'custom', 'mist_05']);
+  assert.equal(getActive(), 'felt_mist_05');
+});
+
+test('launcher preview changes before IPC settles and rolls back all fields on rejection', async () => {
+  let reject;
+  const gate = new Promise((_, fail) => { reject = fail; });
+  const { state, store } = loadLauncherIconFixture({
+    initialSystemIcon: 'felt', saved: { activeIcon: 'felt', bgMode: 'original', customBgId: 'classic_02' },
+    onSet: () => gate
+  });
+  state.attach({});
+  await state.refresh();
+  const theme = { seed: 0xFF0A59F7, dark: false, pureBlack: false, style: 'vivid' };
+  const result = state.applySelection('felt', 'custom', theme, 'mist_05');
+  const preview = [state.currentId, state.bgMode, state.customBgId];
+  reject(new Error('icon not configured'));
+  assert.equal(await result, 'failed');
+  assert.deepEqual(preview, ['felt_mist_05', 'custom', 'mist_05']);
+  assert.deepEqual([state.currentId, state.bgMode, state.customBgId], ['felt', 'original', 'classic_02']);
+  assert.equal(store.get('activeIcon'), 'felt');
+  assert.equal(store.get('customBgId'), 'classic_02');
 });
 
 test('AppLauncherIconState rapid toggle reversal during in-flight IPC settles on the final user choice', async () => {
