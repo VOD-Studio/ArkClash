@@ -282,13 +282,13 @@ pub(super) fn update_vpn_state(intent: &str, forward: &str, created: bool) -> Re
     }
     if !matches!(
         forward,
-        "stopped" | "preparing" | "running" | "paused" | "failed"
+        "stopped" | "preparing" | "running" | "paused" | "interrupted" | "failed"
     ) {
         return Err("invalid_vpn_forward".into());
     }
     let mut stopped = (*STOPPED.load_full()).clone();
     let status = &mut stopped.status;
-    let inconsistent = matches!(forward, "running" | "preparing")
+    let inconsistent = matches!(forward, "running" | "preparing" | "interrupted")
         || (forward == "stopped" && (created || status.tun_attached || status.listeners_open))
         || stopped.failure.is_some();
     status.vpn_created = created;

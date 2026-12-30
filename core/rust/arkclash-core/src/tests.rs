@@ -112,6 +112,16 @@ fn invalid_native_inputs_and_failed_start_allow_host_cleanup_and_restart() {
         assert_eq!(take(ArkClashDetachTun()), None);
         assert_eq!(
             take(ArkClashUpdateVpnState(
+                c"started".as_ptr(),
+                c"interrupted".as_ptr(),
+                0
+            ))
+            .as_deref(),
+            Some("vpn_resources_inconsistent")
+        );
+        assert_eq!(status()["forward"], "failed");
+        assert_eq!(
+            take(ArkClashUpdateVpnState(
                 c"stopped".as_ptr(),
                 c"stopped".as_ptr(),
                 0
