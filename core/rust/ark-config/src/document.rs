@@ -10,10 +10,21 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     compose::Error,
     options::{StartOptions, check_profile_path, valid_profile_id},
-    scripts::script_input,
+    script_input,
 };
 
 type Document = Map<String, Value>;
+
+// yaml.v3 只对目标类型为 bool 的字段转换这些拼写，节点名、Hosts 和扩展字段中的 NO 仍是字符串。
+pub(crate) fn normalize_bool(value: &mut Value) {
+    if let Value::String(text) = value {
+        match text.as_str() {
+            "y" | "Y" | "yes" | "Yes" | "YES" | "on" | "On" | "ON" => *value = true.into(),
+            "n" | "N" | "no" | "No" | "NO" | "off" | "Off" | "OFF" => *value = false.into(),
+            _ => (),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Container {
@@ -126,7 +137,7 @@ fn decode(data: &[u8]) -> Result<Document, ()> {
 
 enum Raw {
     Plain(Document),
-    Input(Vec<u8>),
+    Input(Vec<u8>, script_input::Inherited),
 }
 
 fn read(opts: &mut StartOptions, reopen: bool) -> Result<Raw, Error> {
@@ -177,7 +188,8 @@ fn read(opts: &mut StartOptions, reopen: bool) -> Result<Raw, Error> {
     if opts.script.source.is_empty() || opts.custom_rules {
         Ok(Raw::Plain(doc))
     } else {
-        Ok(Raw::Input(script_input(doc)?))
+        let (input, defaults) = script_input::prepare(doc)?;
+        Ok(Raw::Input(input, defaults))
     }
 }
 
@@ -201,18 +213,33 @@ pub(crate) async fn raw_profile(
                     "invalid_yaml"
                 }
             })??;
-    let doc = match raw {
+    let mut doc = match raw {
         Raw::Plain(doc) => doc,
-        Raw::Input(input) => {
+        Raw::Input(input, defaults) => {
             let result = ark_script::evaluate(opts.script.source.clone(), input, cancel).await?;
-            tokio::task::spawn_blocking(move || serde_json::from_slice(&result))
-                .await
-                .map_err(|_| "script_config")?
-                .map_err(|_| "script_config")?
+            tokio::task::spawn_blocking(move || {
+                let mut doc = serde_json::from_slice(&result).map_err(|_| "script_config")?;
+                defaults.remove_unchanged(&mut doc);
+                Ok::<_, &'static str>(doc)
+            })
+            .await
+            .map_err(|_| "script_config")??
         }
     };
     if cancel.is_cancelled() {
         return Err("script_canceled".into());
+    }
+    // 热更新基线先于内核解码采集，必须从脚本最终结果读取真实开关。
+    for key in ["ipv6", "tcp-concurrent"] {
+        if let Some(value) = doc.get_mut(key) {
+            normalize_bool(value);
+        }
+    }
+    if let Some(value) = doc
+        .get_mut("profile")
+        .and_then(|p| p.get_mut("store-fake-ip"))
+    {
+        normalize_bool(value);
     }
     Ok((opts, doc))
 }
