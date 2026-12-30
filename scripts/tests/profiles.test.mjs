@@ -2574,7 +2574,8 @@ test('generalUserAgent 遵循备份恢复后的便携设置路径', async () => 
 });
 
 test('无详情配置错误不传空参数，中英文文案无多余末尾冒号', () => {
-  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'));
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined,
+    { $r: (...args) => args }, false);
   for (const [code, key] of [
     ['invalid_yaml', 'app.string.err_invalid_yaml'],
     ['rejected', 'app.string.err_rejected'],
@@ -2582,7 +2583,7 @@ test('无详情配置错误不传空参数，中英文文案无多余末尾冒�
     ['io', 'app.string.err_io'],
     ['unknown_fallback', 'app.string.err_network'],
   ]) {
-    assert.equal(describeError(code), key);
+    assert.deepEqual(describeError(code), [key]);
   }
   const resourcesDir = path.resolve(etsDir, '../resources');
   for (const locale of ['base', 'zh_CN']) {
