@@ -41,3 +41,36 @@ fn mapped_exits_disabled_rules_and_missing_match_are_atomic() {
         ])
     );
 }
+
+#[test]
+fn implicit_exits_inherit_the_last_match_target_without_its_parameters() {
+    let settings: AddedRules = serde_json::from_value(json!({
+        "revision":"a",
+        "rules":[
+            {"id":"legacy","kind":"DOMAIN","payload":"one.test","target":"MATCH"},
+            {"id":"named","kind":"DOMAIN","payload":"two.test","target":"Gone","customExit":true}
+        ]
+    }))
+    .unwrap();
+    for (line, expected) in [
+        ("match,REJECT", "REJECT"),
+        (" MaTcH , Group A ,no-resolve", "Group A"),
+        ("MATCH,Group A,src", "Group A"),
+    ] {
+        let mut doc = json!({
+            "proxy-groups":[{"name":"Group A"}],
+            "rules":["MATCH,DIRECT",line,"DOMAIN-REGEX,^a,b$,REJECT"]
+        });
+        settings
+            .prepend(doc.as_object_mut().unwrap(), "p", false)
+            .unwrap();
+        assert_eq!(doc["rules"][0], format!("DOMAIN,one.test,{expected}"));
+        assert_eq!(doc["rules"][1], format!("DOMAIN,two.test,{expected}"));
+        assert_eq!(doc["rules"][3], line);
+    }
+    let mut missing = json!({"rules":["MATCH,REJECT", "match,missing"]});
+    assert_eq!(
+        settings.prepend(missing.as_object_mut().unwrap(), "p", false),
+        Err("added_rules_match_target")
+    );
+}
