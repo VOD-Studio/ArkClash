@@ -36,6 +36,7 @@ async fn request(addr: SocketAddr, line: &str, secret: &str, body: Value, expect
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn occupied_mixed_port_does_not_mask_the_bound_http_port() {
+    use ark_config::{Ports, SettingsRequest};
     use ark_engine::TunNetworkOptions;
     use std::{os::fd::AsRawFd, os::unix::net::UnixDatagram};
 
@@ -43,14 +44,32 @@ async fn occupied_mixed_port_does_not_mask_the_bound_http_port() {
     fs::create_dir(home.path().join("profiles")).unwrap();
     let path = home.path().join("profiles/p.yaml");
     let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mixed = occupied.local_addr().unwrap().port();
+    let mixed_addr = occupied.local_addr().unwrap();
+    let mixed = mixed_addr.port();
+    let udp = tokio::net::UdpSocket::bind(mixed_addr).await.unwrap();
     let reserved = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let http = reserved.local_addr().unwrap().port();
+    let http_addr = reserved.local_addr().unwrap();
+    let http = http_addr.port();
+    let panel = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let external = panel.local_addr().unwrap();
     fs::write(
         &path,
-        format!("mixed-port: {mixed}\nport: {http}\nrules: ['MATCH,REJECT']\n"),
+        format!(
+            "mixed-port: {mixed}\nport: {http}\nsocks-port: {}\nexternal-controller: {external}\nsecret: outside\nrules: ['MATCH,REJECT']\n",
+            external.port()
+        ),
     )
     .unwrap();
+    fs::write(
+        home.path().join("general-settings.json"),
+        json!({
+            "revision": "panel", "delayTimeout": 5000, "logLevel": "error",
+            "controllerSecret": "fallback", "controllerFromProfile": true
+        })
+        .to_string(),
+    )
+    .unwrap();
+    drop(panel);
     let options = StartOptions {
         home_dir: home.path().into(),
         controller: "127.0.0.1:0".into(),
@@ -65,35 +84,104 @@ async fn occupied_mixed_port_does_not_mask_the_bound_http_port() {
     let addr = server.local_addr();
     let boot = server.engine.view();
     let (tun, _peer) = UnixDatagram::pair().unwrap();
-    drop(reserved);
-    server
-        .engine
-        .update_vpn_state("started", "preparing", true)
-        .await
-        .unwrap();
-    server
-        .engine
-        .attach_tun(
-            tun.as_raw_fd(),
-            TunNetworkOptions::default(),
-            &boot.status.boot_id,
-            "p",
-            boot.status.config_revision,
-        )
-        .await
-        .unwrap();
-    let live = request(addr, "GET /configs", "inside", Value::Null, 200).await;
-    assert_eq!(live["mixed-port"], 0);
-    assert_eq!(live["port"], http);
-    assert_eq!(server.engine.view().status.skipped_mixed_port, mixed);
-    server.engine.detach_tun().await.unwrap();
-    let detached = request(addr, "GET /configs", "inside", Value::Null, 200).await;
-    assert_eq!(detached["port"], 0);
-    assert_eq!(
-        server.engine.view().raw.port,
-        isize::try_from(http).unwrap()
-    );
-    server.stop().await.unwrap();
+    let check = |expected_http: u16, expected_mixed: u16| async move {
+        for (endpoint, key) in [(addr, "inside"), (external, "outside")] {
+            let config = request(endpoint, "GET /configs", key, Value::Null, 200).await;
+            assert_eq!(config["port"], expected_http);
+            assert_eq!(config["mixed-port"], expected_mixed);
+            for field in ["socks-port", "redir-port", "tproxy-port"] {
+                assert_eq!(config[field], 0, "{field} on {endpoint}");
+            }
+        }
+    };
+    timeout(Duration::from_secs(10), async {
+        check(0, 0).await;
+        drop(reserved);
+        server
+            .engine
+            .update_vpn_state("started", "preparing", true)
+            .await
+            .unwrap();
+        let attach = || {
+            server.engine.attach_tun(
+                tun.as_raw_fd(),
+                TunNetworkOptions::default(),
+                &boot.status.boot_id,
+                "p",
+                boot.status.config_revision,
+            )
+        };
+        attach().await.unwrap();
+        check(http, 0).await;
+        assert_eq!(server.engine.view().status.skipped_mixed_port, mixed);
+        // 软件设置只接受 1024..=49151，系统分配的临时端口可能越过上限。
+        let busy = (20_000..=49_151)
+            .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
+            .unwrap();
+        let mut settings = boot.options.general.clone();
+        settings.revision = "changed".into();
+        settings.ports = Some(Ports {
+            mixed: busy.local_addr().unwrap().port().into(),
+            ..Default::default()
+        });
+        let change_to_busy_port = || {
+            server.engine.update_general_settings(SettingsRequest {
+                boot_id: boot.status.boot_id.clone(),
+                expected_revision: boot.options.general.revision.clone(),
+                settings: settings.clone(),
+            })
+        };
+        let error = change_to_busy_port().await.unwrap_err();
+        assert_eq!(error.message, "general_settings_port_busy");
+        check(http, 0).await;
+        TcpStream::connect(http_addr).await.unwrap();
+        server.engine.detach_tun().await.unwrap();
+        check(0, 0).await;
+        TcpListener::bind(http_addr).await.unwrap();
+
+        // 仅剩 UDP 冲突时也不能留下半开的 TCP，下一次挂载要重试而非永久删去配置。
+        drop(occupied);
+        attach().await.unwrap();
+        TcpListener::bind(mixed_addr).await.unwrap();
+        check(http, 0).await;
+        server.engine.detach_tun().await.unwrap();
+        attach().await.unwrap();
+        check(http, 0).await;
+        drop(udp);
+        // 候选端口仍忙，回滚却能重新拿到旧端口。两个控制器必须报告此刻真正监听的入口。
+        let before = server.engine.view();
+        let error = change_to_busy_port().await.unwrap_err();
+        assert_eq!(error.message, "general_settings_port_busy");
+        let after = server.engine.view();
+        assert_eq!(after.status.config_revision, before.status.config_revision);
+        assert_eq!(
+            after.options.general.revision,
+            before.options.general.revision
+        );
+        assert_eq!(after.status.skipped_mixed_port, 0);
+        check(http, mixed).await;
+        server.engine.detach_tun().await.unwrap();
+        attach().await.unwrap();
+        check(http, mixed).await;
+        assert_eq!(server.engine.view().status.skipped_mixed_port, 0);
+        let mut client = TcpStream::connect(mixed_addr).await.unwrap();
+        client.write_all(&[5, 1, 0]).await.unwrap();
+        let mut method = [0; 2];
+        client.read_exact(&mut method).await.unwrap();
+        assert_eq!(method, [5, 0]);
+        server.engine.detach_tun().await.unwrap();
+        check(0, 0).await;
+        assert_eq!(
+            server.engine.view().raw.port,
+            isize::try_from(http).unwrap()
+        );
+        assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+        TcpListener::bind(mixed_addr).await.unwrap();
+        tokio::net::UdpSocket::bind(mixed_addr).await.unwrap();
+        server.stop().await.unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

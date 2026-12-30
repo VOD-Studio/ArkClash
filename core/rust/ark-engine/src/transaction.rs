@@ -281,7 +281,14 @@ impl Engine {
                 state.pause(old).await;
                 state.close_tun(old).await;
             }
-            if state.failure.is_some() || state.panel.is_some() != old.status.panel_open {
+            // 重绑时原先被占用的混合端口可能已经空闲，不能继续发布跳过端口的旧状态。
+            if state.failure.is_some()
+                || state.panel.is_some() != old.status.panel_open
+                || state
+                    .listeners
+                    .as_ref()
+                    .is_some_and(|set| set.skipped_mixed_port() != old.status.skipped_mixed_port)
+            {
                 self.publish(state, (**old).clone());
             }
             state.resume();
