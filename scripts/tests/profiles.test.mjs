@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { loadComponent } from './arkui-controls.mjs';
 
 const require = createRequire(import.meta.url);
 const compilerPath = process.env.ARKCLASH_TYPESCRIPT ??
@@ -115,7 +116,7 @@ function componentControl(name, overrides = {}) {
   const members = declaration.members.filter(member => {
     const decorators = ts.getDecorators(member) ?? [];
     return member.name !== undefined && member.name.getText(ast) !== 'build' &&
-      (ts.isPropertyDeclaration(member) || ts.isMethodDeclaration(member)) &&
+      (ts.isPropertyDeclaration(member) || ts.isMethodDeclaration(member) || ts.isGetAccessorDeclaration(member)) &&
       !decorators.some(decorator => decorator.expression.getText(ast) === 'Builder');
   }).map(member => {
     const decorators = ts.getDecorators(member) ?? [];
@@ -151,8 +152,9 @@ test('VPN subscription downloads use system HTTP during standby and preserve nat
     const identity = { ageSecretKey: 'fixture-identity', canceled: () => false };
     const target = store.candidatePath(dir, 'p1');
     let forward = 'stopped';
+    let running = true;
     let preparationError;
-    native.runtimeStatus = async () => JSON.stringify({ running: true, forward, bootId: 'boot', forwardRevision: 7 });
+    native.runtimeStatus = async () => JSON.stringify({ running, forward, bootId: 'boot', forwardRevision: 7 });
     native.fetch = async (input) => {
       const request = JSON.parse(input);
       calls.push({ native: request });
@@ -168,18 +170,20 @@ test('VPN subscription downloads use system HTTP during standby and preserve nat
     };
     Object.assign(kit, { RequestMethod: { GET: 'GET' }, HttpDataType: { ARRAY_BUFFER: 1 },
       createHttp: () => ({ destroy() {}, async request(address, options) {
-        calls.push({ address, usingProxy: options.usingProxy });
+        calls.push({ address, usingProxy: options.usingProxy, limit: options.maxLimit, ua: options.header['User-Agent'] });
         return { responseCode: 200, result: new TextEncoder().encode(body).buffer,
           header: { 'Content-Disposition': 'attachment; filename=fixture.yaml' } };
       } }) });
     try {
       const downloader = new KernelDownloader(dir);
-      for (const state of ['stopped', 'paused']) {
+      for (const [state, maxBytes, limit] of [['stopped', undefined, 64 * 1024 * 1024],
+        ['paused', 100 * 1024 * 1024, 64 * 1024 * 1024], ['paused', body.length, body.length]]) {
         forward = state;
         calls.length = 0;
-        assert.equal((await downloader.download(url, target, identity)).name, 'fixture.yaml');
-        assert.deepEqual(calls[0], { address: url, usingProxy: false });
+        assert.equal((await downloader.download(url, target, { ...identity, maxBytes })).name, 'fixture.yaml');
+        assert.deepEqual(calls[0], { address: url, usingProxy: false, limit, ua: 'clash.meta/1.19.35 ArkClash' });
         assert.equal(calls.length, 2);
+        assert.equal(calls[1].native.maxBytes, limit);
         assert.equal(await fsp.readFile(target, 'utf8'), body);
         await fsp.unlink(target);
       }
@@ -193,10 +197,15 @@ test('VPN subscription downloads use system HTTP during standby and preserve nat
       assert.equal(calls.length, 1);
       assert.equal(calls[0].native.url, url);
       assert.equal(calls[0].native.sourcePath, undefined);
+      assert.equal(calls[0].native.header['User-Agent'], 'clash.meta/1.19.35 ArkClash');
+      assert.deepEqual(calls[0].native.route, { bootId: 'boot', forwardRevision: 7 });
 
       calls.length = 0;
-      forward = 'preparing';
-      await assert.rejects(downloader.download(url, target, identity), /busy/);
+      for (const [alive, state] of [[true, 'preparing'], [true, 'stopping'], [false, 'stopped'], [false, 'running']]) {
+        running = alive;
+        forward = state;
+        await assert.rejects(downloader.download(url, target, identity), /busy/);
+      }
       assert.deepEqual(calls, []);
     } finally {
       for (const key of Object.keys(kit)) { delete kit[key]; }
@@ -326,6 +335,25 @@ test('manual batches use at most four tasks and retain partial successes and fai
   assert.equal(result.failures.length, 2);
 });
 
+test('批量任务在乱序返回、同步抛错和异步拒绝时各结算一次，跳过项不占进度', async () => {
+  const progress = [];
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  const tasks = [() => slow, () => { throw new Error('http:503'); },
+    async () => { throw new Error('context deadline exceeded'); }, async () => undefined, async () => 'tls'];
+  const jobs = tasks.map((run, i) => ({ id: `p${i}`, name: `Item ${i}`, line: i + 2, run }));
+  const batch = runProfileBatch(jobs, 3, (done, total) => progress.push([done, total]));
+  await flushProfileCallbacks();
+  assert.deepEqual(progress, [[0, 5], [1, 5], [2, 5], [3, 5], [4, 5]]);
+  release('network');
+  const result = await batch;
+  assert.deepEqual(progress.slice(5), [[5, 5]]);
+  assert.deepEqual([result.total, result.succeeded, result.skipped], [5, 1, 3]);
+  assert.deepEqual(Array.from(result.failures, f => [f.id, f.line, f.error]).sort(), [
+    ['p0', 2, 'network'], ['p1', 3, 'http:503'], ['p2', 4, 'timeout'], ['p4', 6, 'tls']
+  ]);
+});
+
 test('failure result rows retain duplicate invalid links and a separate description for each error group', () => {
   const failures = [
     { id: '', name: '', error: 'url_invalid', line: 7 },
@@ -415,24 +443,14 @@ test('saving an order appends profiles created while the sorting panel was open'
 test('startup checks immediately, runs serially, and retries failures after a 20-minute round', { timeout: 3000 }, async () => {
   await sandbox(async (dir) => {
     const file = path.join(etsDir, 'shared/profiles/Updater.ets');
-    const text = fs.readFileSync(file, 'utf8');
-    const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const declaration = ast.statements.find((node) => ts.isClassDeclaration(node) && node.name?.text === 'UpdateScheduler');
-    assert.ok(declaration);
-    const scheduleDeclarations = ast.statements.filter((node) =>
-      (ts.isVariableStatement(node) && node.declarationList.declarations.some((entry) =>
-        ['MINUTE_MS', 'CHECK_INTERVAL_MS'].includes(entry.name.getText(ast)))) ||
-      (ts.isFunctionDeclaration(node) && node.name?.text === 'nextDue'))
-      .map((node) => node.getText(ast)).join('\n');
     let now = 10000;
     let finishRound;
     const timers = [];
-    const prelude = "import { checkProfileCommit, readListAsync, readStateAsync, findSubscription, intervalMinutes } from './Store';\nimport { ProfileError } from './Errors';";
-    const Scheduler = load(file, `${prelude}\n${scheduleDeclarations}\n${declaration.getText(ast)}`, {
+    const Scheduler = load(file, undefined, {
       Date: { now: () => now },
       setTimeout(callback, delay) { timers.push({ callback, delay }); finishRound?.(); return timers.length; },
       clearTimeout() {}
-    }).UpdateScheduler;
+    }, false).UpdateScheduler;
     await store.writeList(dir, { version: 1, current: 'p1',
       profiles: ['p1', 'p2', 'p3', 'p4'].map((id, index) =>
         ({ id, name: id, nameEdited: false, subscription: `s${index + 1}` })),
@@ -476,21 +494,11 @@ test('startup checks immediately, runs serially, and retries failures after a 20
 test('reschedule triggers immediate due check when idle and queues a follow-up check while busy', { timeout: 3000 }, async () => {
   await sandbox(async (dir) => {
     const file = path.join(etsDir, 'shared/profiles/Updater.ets');
-    const text = fs.readFileSync(file, 'utf8');
-    const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const declaration = ast.statements.find((node) => ts.isClassDeclaration(node) && node.name?.text === 'UpdateScheduler');
-    assert.ok(declaration);
-    const scheduleDeclarations = ast.statements.filter((node) =>
-      (ts.isVariableStatement(node) && node.declarationList.declarations.some((entry) =>
-        ['MINUTE_MS', 'CHECK_INTERVAL_MS'].includes(entry.name.getText(ast)))) ||
-      (ts.isFunctionDeclaration(node) && node.name?.text === 'nextDue'))
-      .map((node) => node.getText(ast)).join('\n');
     let now = 10000;
     let finishRound;
     const timers = [];
     let cleared = 0;
-    const prelude = "import { checkProfileCommit, readListAsync, readStateAsync, findSubscription, intervalMinutes } from './Store';\nimport { ProfileError } from './Errors';";
-    const Scheduler = load(file, `${prelude}\n${scheduleDeclarations}\n${declaration.getText(ast)}`, {
+    const Scheduler = load(file, undefined, {
       Date: { now: () => now },
       setTimeout(callback, delay) { timers.push({ callback, delay }); finishRound?.(); return timers.length; },
       clearTimeout() { cleared++; }
@@ -519,7 +527,9 @@ test('reschedule triggers immediate due check when idle and queues a follow-up c
         return { subscription, ok: true, state };
       }
     }
-    const scheduler = new ControlledScheduler({ filesDir: dir, downloader: {} }, () => {});
+    let rounds = 0;
+    const scheduler = new ControlledScheduler({ filesDir: dir, downloader: {},
+      updateResources: async () => { rounds++; } }, () => {});
     const initialDone = new Promise((resolve) => { finishRound = resolve; });
     scheduler.start();
     await initialDone;
@@ -527,18 +537,36 @@ test('reschedule triggers immediate due check when idle and queues a follow-up c
     assert.equal(timers.length, 1);
 
     // 超过更新周期后，reschedule 应立即取消原 20 分钟定时并立刻发起检查，且检查期间再次 reschedule 会排入下一轮。
-    now += 24 * 60 * 60000;
-    const afterFollowUp = new Promise((resolve) => { finishRound = resolve; });
+    now += 24 * 60 * 60000 - 1;
+    const justBefore = new Promise(resolve => { finishRound = resolve; });
     scheduler.reschedule();
-    await firstEntered;
-    assert.ok(cleared >= 1);
+    await justBefore;
+    assert.deepEqual(calls, []);
+    now++;
+    const afterFollowUp = new Promise(resolve => { finishRound = resolve; });
     scheduler.reschedule();
+    assert.equal(await Promise.race([firstEntered.then(() => 'update'), afterFollowUp.then(() => 'timer')]), 'update');
+    assert.ok(cleared >= 2);
+
+    // 首轮扫描已读过清单，新订阅只能由补查发现；损坏项不能挡住后面的到期项。
+    const list = await store.readListAsync(dir);
+    for (const id of ['bad', 'new', 'off']) {
+      list.subscriptions.push({ id, url: `https://${id}.invalid/config`, autoUpdate: id !== 'off', intervalMinutes: 1 });
+      list.profiles.push({ id: `p-${id}`, name: id, nameEdited: false, subscription: id });
+    }
+    await store.writeList(dir, list);
+    await fsp.writeFile(store.statePath(dir, 'bad'), '{');
+    for (let i = 0; i < 8; i++) scheduler.reschedule();
     holdFirst();
     await afterFollowUp;
-    assert.deepEqual(calls, ['s1', 's1']);
+    assert.deepEqual(calls, ['s1', 's1', 'new']);
+    assert.equal(rounds, 4);
     assert.equal((await store.readStateAsync(dir, 's1')).updatedAt, now);
-    assert.equal(timers.length, 2);
+    assert.equal(await fsp.readFile(store.statePath(dir, 'bad'), 'utf8'), '{');
+    assert.equal(timers.length, 3);
     scheduler.stop(true);
+    scheduler.reschedule();
+    assert.equal(timers.length, 3);
   });
 });
 
@@ -1332,14 +1360,16 @@ test('returning to foreground while coreReady notifies VPN scheduler to recheck 
     const fixture = await actualProfileConsumer(dir, { subscription: true, autoUpdate: true });
     try {
       await fixture.connect(profileRuntime('p1', 1));
-      fixture.view.setForeground(false);
-      fixture.view.setForeground(true);
-      const changed = await fixture.take('/arkclash/profiles/changed');
-      changed.respond({ ok: true });
-      const resumed = await fixture.take('/arkclash/status');
-      resumed.respond(profileRuntime('p1', 1));
-      await flushProfileCallbacks();
-      assert.equal(fixture.requests.filter((request) => request.path === '/arkclash/profiles/changed').length, 1);
+      for (const count of [1, 2]) {
+        fixture.view.setForeground(false);
+        fixture.view.setForeground(true);
+        fixture.view.setForeground(true);
+        const resumed = await fixture.take('/arkclash/status');
+        resumed.respond(profileRuntime('p1', 1));
+        await fixture.idle();
+        assert.equal(fixture.requests.filter(request => request.path === '/arkclash/profiles/changed').length, count);
+        (await fixture.take('/arkclash/profiles/changed')).respond({ ok: true });
+      }
     } finally { await fixture.close(); }
   });
 });
@@ -1705,7 +1735,7 @@ test('saving from dirty editor dismissal keeps failed changes open and closes on
   assert.equal(dismissed, 1);
 });
 
-test('配置批量失败在后台保留，恢复可见后只展示一次', async () => {
+function profilePage() {
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
   const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
   const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
@@ -1715,40 +1745,110 @@ test('配置批量失败在后台保留，恢复可见后只展示一次', async
     ListSource, PageLoad, uiResourceText, describeError, qrScanSupported: () => true, $r: resources, appAppearance: testAppearance, windowInsets,
     setInterval: () => 1, clearInterval: () => {}
   });
-  for (const count of [1, 2]) {
-    let finish;
-    const result = { failures: Array.from({ length: count }, (_, index) =>
-      ({ id: `profile-${index}`, name: `Profile ${index}`, error: 'download' })) };
-    const toasts = [];
-    const page = new Page();
-    page.store = { applyError: 'download', updateAll: () => new Promise(resolve => { finish = resolve; }) };
-    page.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) });
-    page.clockVisible(true);
-    toasts.length = 0;
-    const updating = page.updateAll();
-    page.visible = false;
-    page.onVisibilityChange();
-    finish(result);
-    await updating;
-    assert.equal(page.resultShown, false);
-    assert.deepEqual(toasts, []);
-    page.visible = true;
-    page.onVisibilityChange();
-    assert.equal(page.resultShown, count > 1);
-    assert.equal(page.result, result);
-    assert.deepEqual(toasts, count === 1 ? ['app.string.profile_update_failed'] : []);
-    page.resultShown = false;
-    page.visible = false;
-    page.onVisibilityChange();
-    page.visible = true;
-    page.onVisibilityChange();
-    assert.equal(page.resultShown, false);
-    assert.equal(toasts.length, count === 1 ? 1 : 0);
-    page.aboutToDisappear();
+  const page = new Page();
+  const toasts = [];
+  page.store = { applyError: '' };
+  page.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) });
+  page.clockVisible(true);
+  return { page, toasts };
+}
+
+test('配置批量失败在后台保留，恢复可见后只展示一次', async () => {
+  for (const count of [0, 1, 2]) {
+    for (const appFirst of [true, false]) {
+      const { page, toasts } = profilePage();
+      let finish;
+      page.store.updateAll = () => new Promise(resolve => { finish = resolve; });
+      const updating = page.updateAll();
+      page.visible = false;
+      page.onVisibilityChange();
+      page.clockVisible(false);
+      page.store.applyError = count === 0 ? '' : 'network';
+      page.onApplyErrorChanged();
+      const failures = Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: `P${i}`, error: 'network' }));
+      finish({ failures });
+      await updating;
+      const foreground = () => { page.visible = true; page.onVisibilityChange(); };
+      const tab = () => page.clockVisible(true);
+      (appFirst ? foreground : tab)();
+      assert.equal(page.resultShown, false);
+      assert.deepEqual(toasts, []);
+      (appFirst ? tab : foreground)();
+      assert.equal(page.resultShown, count > 1);
+      assert.deepEqual(page.result.failures, failures);
+      assert.deepEqual(toasts, count === 1 ? ['app.string.profile_update_failed'] : []);
+      page.resultShown = false;
+      page.clockVisible(false);
+      page.clockVisible(true);
+      page.onApplyErrorChanged();
+      assert.equal(page.resultShown, false);
+      assert.equal(toasts.length, count === 1 ? 1 : 0);
+      page.aboutToDisappear();
+    }
   }
 });
 
-test('编辑保存失败在后台不提前消费，返回前台只提示一次并保留草稿', async () => {
+test('应用错误与手动结果去重，清空后相同错误可再提示；删除确认期间锁定对象', async () => {
+  const { page, toasts } = profilePage();
+  const removed = [];
+  let finish;
+  page.store.remove = id => new Promise(resolve => { removed.push(id); finish = resolve; });
+  page.confirmRemove({ id: 'p1' });
+  assert.equal(page.removeShown, true);
+  assert.deepEqual(removed, []);
+  const deleting = page.remove();
+  page.confirmRemove({ id: 'p2' });
+  assert.equal(page.removeItem.id, 'p1');
+  const duplicate = page.remove();
+  assert.deepEqual(removed, ['p1']);
+  page.store.applyError = 'io';
+  page.onApplyErrorChanged();
+  assert.deepEqual(toasts, []);
+  finish('io');
+  await Promise.all([deleting, duplicate]);
+  assert.equal(page.removeShown, false);
+  page.onApplyErrorChanged();
+  assert.deepEqual(toasts, ['app.string.err_io']);
+  page.store.applyError = '';
+  page.onApplyErrorChanged();
+  page.clockVisible(false);
+  page.store.applyError = 'io';
+  page.onApplyErrorChanged();
+  assert.equal(toasts.length, 1);
+  page.clockVisible(true);
+  assert.deepEqual(toasts, ['app.string.err_io', 'app.string.err_io']);
+  page.aboutToDisappear();
+});
+
+test('添加菜单退出后才打开选择的入口，取消、重复回调和切后台不重复导入', async () => {
+  const { page } = profilePage();
+  let imports = 0;
+  page.store.importLocal = async () => { imports++; };
+  page.showAddMenu();
+  page.finishAddMenu();
+  assert.equal(page.addShown, false);
+  page.showAddMenu();
+  page.addChoice = 'file';
+  assert.equal(imports, 0);
+  page.finishAddMenu();
+  page.finishAddMenu();
+  await flushProfileCallbacks();
+  assert.equal(imports, 1);
+  page.showAddMenu();
+  page.addChoice = 'link';
+  page.visible = false;
+  page.finishAddMenu();
+  page.visible = true;
+  page.finishAddMenu();
+  assert.equal(page.addShown, false);
+  page.showAddMenu();
+  page.addChoice = 'link';
+  page.finishAddMenu();
+  assert.equal(page.addShown, true);
+  page.aboutToDisappear();
+});
+
+function profileEditor(overrides = {}) {
   const resources = (key) => key;
   const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
   const { errorString } = load(path.join(etsDir, 'shared/profiles/Errors.ets'));
@@ -1760,10 +1860,14 @@ test('编辑保存失败在后台不提前消费，返回前台只提示一次�
     async reloadText(value) { this.text = value; return true; }
   }
   const Editor = componentControl('ProfileEditor', { describeError, errorString, $r: resources,
-    appAppearance: testAppearance, YamlCodeEditorController: MockYamlController });
+    appAppearance: testAppearance, YamlCodeEditorController: MockYamlController, ...overrides });
+  return { editor: new Editor(), describeError };
+}
+
+test('编辑保存失败在后台不提前消费，返回前台只提示一次并保留草稿', async () => {
   await sandbox(async (dir) => {
     const fixture = await actualProfileConsumer(dir);
-    const editor = new Editor();
+    const { editor, describeError } = profileEditor();
     const toasts = [];
     try {
       editor.store = fixture.view;
@@ -1792,6 +1896,71 @@ test('编辑保存失败在后台不提前消费，返回前台只提示一次�
   });
 });
 
+
+test('订阅源码先校验再入草稿，取消自动更新选择不写盘，明确选择才一起提交', async () => {
+  await sandbox(async dir => {
+    const fixture = await actualProfileConsumer(dir, { subscription: true });
+    let sheet;
+    const { editor } = profileEditor({ showConfirmSheet: (_context, options) => { sheet = options; } });
+    const toasts = [];
+    editor.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) });
+    editor.visible = true;
+    editor.store = fixture.view;
+    editor.draft = fixture.draft('p1');
+    editor.draft.autoUpdate = true;
+    editor.aboutToAppear();
+    try {
+      const before = await profileBusinessFiles(dir);
+      await editor.openSource();
+      await editor.yamlController.replaceText('proxies: [\n');
+      const validating = editor.saveSource();
+      editor.visible = false;
+      assert.equal(await validating, false);
+      assert.equal(editor.sourceShown, true);
+      assert.equal(editor.draft.content, undefined);
+      assert.deepEqual(toasts, []);
+      editor.visible = true;
+      editor.consumeFailure();
+      editor.consumeFailure();
+      assert.equal(toasts.length, 1);
+
+      const yaml = 'base: &base { type: direct }\nproxies:\n  - { <<: *base, name: 本地 }\n';
+      await editor.yamlController.replaceText(yaml);
+      assert.equal(await editor.saveSource(), true);
+      assert.equal(editor.draft.content, yaml);
+      assert.equal(editor.sourceShown, false);
+      const canceled = editor.draft.save();
+      sheet.onDidDisappear();
+      assert.equal(await canceled, false);
+      assert.equal(editor.draft.dirty(), true);
+      assert.equal(editor.draft.autoUpdate, true);
+      assert.deepEqual(await profileBusinessFiles(dir), before);
+      editor.draft.name = 'manual';
+      editor.draft.interval = '17';
+      const saving = editor.draft.save();
+      assert.equal(await editor.draft.save(), false);
+      sheet.actions.find(action => action.label === 'app.string.profile_disable_auto_update').action();
+      sheet.onDidDisappear();
+      assert.equal(await saving, true);
+      assert.equal(editor.draft.dirty(), false);
+      const list = await store.readListAsync(dir);
+      assert.equal(list.current, 'p1');
+      assert.equal(list.profiles[0].name, 'manual');
+      assert.equal(list.subscriptions[0].autoUpdate, false);
+      assert.equal(list.subscriptions[0].intervalMinutes, 17);
+      assert.equal(await fixture.view.source('p1'), yaml);
+      assert.deepEqual(JSON.parse(await fsp.readFile(store.summaryPath(dir, 'p1'), 'utf8')).nodes,
+        [{ name: '本地', type: 'direct' }]);
+      await fixture.idle();
+      assert.equal(fixture.view.cachedSummary('p1')?.proxies, 1);
+      assert.equal(fixture.view.cachedSummary('p2'), undefined);
+      assert.deepEqual(fixture.requests, []);
+    } finally {
+      editor.aboutToDisappear();
+      await fixture.close();
+    }
+  });
+});
 
 const scriptsPath = path.join(etsDir, 'shared/profiles/Scripts.ets');
 const scripts = load(scriptsPath, fs.readFileSync(scriptsPath, 'utf8').replace(/^@Concurrent\s*$/gm, ''));
@@ -1931,6 +2100,62 @@ test('批量快编复用已有节点 ID，保留非分享字段与不可编码�
   assert.notEqual(next[2].id, last.id);
   assert.equal(m.localProxyMatches(next[1], 'HTTP 192.0.2.11'), true);
   assert.equal(m.localProxyProblem({ ...first.definition, port: 65536 }), 'local_proxy_port');
+});
+
+test('脚本和节点库首次进入时接手内部代次，并发刷新只让最后一轮结束加载', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+  await sandbox(async filesDir => {
+    await store.ensureProfilesDir(filesDir);
+    await scripts.saveConfigScript(filesDir, undefined, 'Example', scripts.SCRIPT_TEMPLATE);
+    await localProxyStore.saveLocalProxy(filesDir, await localProxyStore.readLocalProxies(filesDir), '',
+      { name: 'Example', type: 'direct' }, []);
+    const imports = {
+      '../../components/PageLoad': loadComponent('PageLoad'),
+      '../../components/SheetParts': loadComponent('SheetParts', {
+        '@kit.ArkUI': { curves: { responsiveSpringMotion: (...points) => points } }
+      }, {}, { scope: ['SETTLE_SPRING'] }),
+      '../../components/KeyedListSource': loadComponent('KeyedListSource'),
+      '../../components/ListSource': loadComponent('ListSource'),
+      '../../shared/profiles/Scripts': scripts,
+      '../../shared/profiles/LocalProxies': localProxyModel,
+      '../../shared/profiles/LocalProxyStore': localProxyStore,
+      '../../client/LocalProxyCore': { validateProxyDefinitions: async () => { throw new Error('core offline'); } }
+    };
+    for (const name of ['ScriptsPage', 'LocalProxiesPage']) {
+      for (const slow of [false, true]) {
+        const Page = loadComponent(`../features/profiles/${name}`, imports, {}, {
+          scope: ['cachedConfigScripts', 'cachedLocalProxies', 'ScriptListItem'],
+          classes: { [name]: ['query', 'readId', 'generation', 'shown', 'foreground', 'reduceMotion', 'rows', 'source',
+            'loading', 'snapshot', 'visible', 'selected', 'pageLoad', 'refresh', 'accept', 'filterRows', 'showRows',
+            'validate', 'animated', 'aboutToAppear', 'aboutToDisappear'] }
+        })[name];
+        const page = new Page();
+        page.context = { filesDir };
+        page.shown = true;
+        page.aboutToAppear();
+        const first = page.refresh();
+        const last = page.refresh();
+        if (slow) {
+          t.mock.timers.tick(200);
+          t.mock.timers.tick(3000);
+          assert.equal(page.pageLoad.phase, 'slow', name);
+        }
+        await Promise.all([first, last]);
+        assert.equal(page.loading, false, name);
+        // 慢加载先交接给就绪动画，再推进它新建的结束计时器。
+        t.mock.timers.tick(500);
+        t.mock.timers.tick(500);
+        assert.equal(page.pageLoad.phase, 'done', `${name}, slow=${slow}`);
+        assert.equal((page.rows ?? page.source).totalCount(), 1, name);
+        page.aboutToDisappear();
+        const warm = new Page();
+        warm.aboutToAppear();
+        assert.equal(warm.pageLoad.holding, false);
+        assert.equal((warm.rows ?? warm.source).totalCount(), 1);
+        warm.aboutToDisappear();
+      }
+    }
+  });
 });
 
 test('节点库原子提交拒绝旧版本与重名，保留已有顺序和空选项', async () => {
@@ -2398,8 +2623,94 @@ test('配置卡随窗口切换列数，空状态和加载失败始终占满一�
   assert.equal(page.profileColumns(), 1);
 });
 
+test('详情页全部更新同时标忙，乱序回执不回退数据，同名规则和代理集合分别结算', async () => {
+  const providers = path.join(etsDir, 'client/RuntimeProviders.ets');
+  const runtimeProviderKey = exportedFunction(providers, 'runtimeProviderKey', '');
+  const sameRuntimeProviderUsage = exportedFunction(providers, 'sameRuntimeProviderUsage', '');
+  const card = path.join(featureDir, 'ProfileProvidersCard.ets');
+  const text = fs.readFileSync(card, 'utf8');
+  const ast = ts.createSourceFile(card, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const row = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'DetailProviderRow');
+  const { DetailProviderRow } = load(card, row.getText(ast), { runtimeProviderKey, sameRuntimeProviderUsage });
+  const connection = { coreReady: true, connected: true, busy: false, bootId: 'boot', configRevision: 5 };
+  const calls = [];
+  const toasts = [];
+  const Details = componentControl('ProfileDetails', {
+    connection, appAppearance: testAppearance, NumericTextTransition: class {}, FlipDirection: { UP: 1 },
+    runtimeProviderKey, DetailProviderRow, $r: (key, ...args) => [key, ...args],
+    updateRuntimeProvider: (_dir, _boot, _revision, kind, name) =>
+      new Promise((resolve, reject) => calls.push({ kind, name, resolve, reject }))
+  });
+  const details = new Details();
+  details.store = { running: 'p1' };
+  details.item = { id: 'p1' };
+  details.getUIContext = () => ({ getHostContext: () => ({ filesDir: '/fixture' }),
+    getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) });
+  const items = ['same', 'same', 'a', 'b', 'c', 'd', 'local'].map((name, i) => ({
+    name, kind: i === 0 ? 'rule' : 'proxy', vehicleType: i === 6 ? 'file' : 'http', count: 1,
+    phase: 'idle', error: '', updatable: i !== 6, updatedAt: 10, intervalSeconds: 60
+  }));
+  const snapshot = revision => ({ revision, bootId: 'boot', configRevision: 5, profile: 'p1',
+    items: items.map(item => ({ ...item, count: revision })) });
+  details.applyProvidersSnapshot(snapshot(1));
+  const pending = details.refreshAllProviders();
+  const busy = () => Array.from(details.providerRows, row => row.localBusy);
+  assert.deepEqual(busy(), [true, true, true, true, true, true, false]);
+  await details.refreshAllProviders();
+  assert.equal(calls.length, 4);
+  calls[1].resolve(snapshot(3));
+  calls[3].reject(new Error('provider_timeout'));
+  await flushProfileCallbacks();
+  assert.deepEqual(busy(), [true, false, true, false, true, true, false]);
+  assert.deepEqual(calls.map(call => [call.kind, call.name]), items.slice(0, 6).map(item => [item.kind, item.name]));
+  for (const index of [0, 2, 4, 5]) calls[index].resolve(snapshot(2));
+  await pending;
+  assert.ok(details.providerRows.every(row => !row.localBusy && row.count === 3));
+  assert.deepEqual(toasts, [['app.string.provider_batch_result', 5, 1]]);
+});
+
+test('长按配置只显示适用操作，预览收起前不打开新面板，回收时丢弃旧操作', () => {
+  const { ProfileCard } = loadComponent('../features/profiles/ProfileCard', {}, { $r: key => key }, {
+    classes: { ProfileCard: ['detailOptions', 'moreRows', 'queueMenuAction', 'aboutToRecycle'] }
+  });
+  const card = new ProfileCard();
+  const calls = [];
+  card.press = { recycle: () => calls.push('recycle') };
+  card.onRuntimePreview = () => calls.push('runtime');
+  card.onEdit = () => calls.push('edit');
+  for (const isSubscription of [false, true]) {
+    for (const updating of [false, true]) {
+      for (const removable of [false, true]) {
+        card.item = { isSubscription, updating };
+        card.removable = removable;
+        card.extensionAvailable = !isSubscription;
+        const rows = card.moreRows();
+        const options = rows.find(row => row.key === 'more').options.map(option => option.key);
+        assert.equal(rows.some(row => row.key === 'update'), isSubscription);
+        assert.equal(rows.some(row => row.key === 'extension'), !isSubscription);
+        assert.equal(options.includes('copy'), isSubscription);
+        assert.equal(options.includes('share'), isSubscription);
+        assert.ok(options.includes('runtime') && options.includes('export'));
+        assert.equal(rows.find(row => row.key === 'delete').disabled, updating || !removable);
+        assert.equal(rows.find(row => row.key === 'edit').disabled, updating);
+      }
+    }
+  }
+  card.item = { isSubscription: true, updating: false };
+  card.queueMenuAction('runtime');
+  assert.deepEqual(calls, []);
+  card.aboutToRecycle();
+  assert.equal(card.pendingMenuAction, undefined);
+  card.queueMenuAction('edit');
+  assert.deepEqual(calls, ['recycle']);
+  card.pendingMenuAction();
+  assert.deepEqual(calls, ['recycle', 'edit']);
+});
+
 test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失败留页与未保存放弃保护', async () => {
-  const { KeyedListSource } = load(path.join(etsDir, 'components/KeyedListSource.ets'));
+  const { KeyedListSource } = loadComponent('KeyedListSource', {}, {
+    DataOperationType: { EXCHANGE: 'exchange', ADD: 'add', DELETE: 'delete', CHANGE: 'change' }
+  });
   const resources = (key) => key;
   const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
   const sortModule = load(path.join(featureDir, 'ProfileSortSheet.ets'),
@@ -2481,7 +2792,7 @@ test('配置排序抽屉静默同步拖拽、追踪脏状态并支持保存失�
   assert.deepEqual(savingEvents, [true, false, true, false]);
   assert.deepEqual(dirtyEvents, [true, false, true, false]);
 
-  // 宿主 ProfilesPage 在未保存时拦住下滑/关闭并弹出居中放弃确认弹窗，保存中拒绝关闭。
+  // 未保存时等确认面板消失再关闭，保存中拒绝关闭。
   const { ListSource } = load(path.join(etsDir, 'components/ListSource.ets'));
   const { PageLoad } = load(path.join(etsDir, 'components/PageLoad.ets'));
   const { uiResourceText } = load(path.join(etsDir, 'components/ResourceText.ets'));
@@ -2662,6 +2973,163 @@ test('脚本错误位置与已保存应用失败提示不嵌套 Resource 且无�
   assert.equal(applyYamlText, '已保存，应用失败：YAML 语法错误（第 8 行，第 3 列）');
   for (const text of [posText, applyPosText, applyHttpText, applyYamlText]) {
     assert.equal(text.includes('%s'), false, `unexpected literal %s in ${text}`);
+  }
+});
+
+test('导入链接可用态随单条和批量文本切换，失败时只提示一次且可重试', async () => {
+  const resources = key => key;
+  const { describeError } = load(path.join(featureDir, 'ProfileErrors.ets'), undefined, { $r: resources });
+  const { errorString } = load(path.join(etsDir, 'shared/profiles/Errors.ets'));
+  const Sheet = componentControl('ProfileImportSheet', { appAppearance: testAppearance, describeError, errorString });
+  await sandbox(async dir => {
+    const fixture = await actualProfileConsumer(dir, { subscription: true });
+    const sheet = new Sheet();
+    const toasts = [];
+    sheet.store = fixture.view;
+    sheet.getUIContext = () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) });
+    sheet.aboutToAppear();
+    try {
+      const before = await profileBusinessFiles(dir);
+      sheet.source = ' \t ';
+      assert.equal(sheet.canSave(), false);
+      sheet.source = 'https://one.invalid/new';
+      assert.equal(sheet.canSave(), true);
+      const first = sheet.save();
+      assert.equal(sheet.canSave(), false);
+      sheet.toggleBatch();
+      assert.equal(sheet.importingMany, false);
+      const request = await fixture.take('/new');
+      request.fail(Object.assign(new Error('connect failed'), { code: 2300007 }));
+      await first;
+      assert.equal(sheet.canSave(), true);
+      assert.deepEqual(toasts, ['app.string.err_network_code']);
+      assert.deepEqual(await profileBusinessFiles(dir), before);
+      sheet.toggleBatch();
+      assert.equal(sheet.batchSource, sheet.source);
+      sheet.batchSource = ' ';
+      assert.equal(sheet.canSave(), false);
+      sheet.batchSource = `${sheet.source}\r\ninvalid\r\nhttps://two.invalid/bad`;
+      await sheet.save();
+      assert.deepEqual(Array.from(sheet.result.failures, failure => failure.line), [2]);
+      assert.equal(fixture.requests.length, 1);
+
+      sheet.batchSource = [sheet.source, 'https://subscription.invalid/source', sheet.source,
+        'https://two.invalid/bad'].join('\r\n');
+      const retry = sheet.save();
+      const ok = await fixture.take('/new');
+      const bad = await fixture.take('/bad');
+      bad.fail(Object.assign(new Error('write failed'), { code: 2300023 }));
+      ok.respondSource('proxies: []\n', { 'Content-Disposition': ['attachment; filename=imported.yaml'] });
+      await retry;
+      assert.deepEqual([sheet.result.total, sheet.result.succeeded, sheet.result.skipped], [2, 1, 2]);
+      assert.deepEqual(Array.from(sheet.result.failures, f => [f.line, f.name, f.error]),
+        [[4, 'two.invalid', 'too_large:2300023']]);
+      const saved = await store.readListAsync(dir);
+      assert.equal(saved.current, 'p1');
+      assert.deepEqual(Array.from(saved.subscriptions, sub => sub.url), ['https://subscription.invalid/source', sheet.source]);
+      assert.equal(saved.profiles.at(-1).name, 'imported.yaml');
+      assert.deepEqual(toasts, ['app.string.err_network_code']);
+    } finally {
+      sheet.aboutToDisappear();
+      await fixture.close();
+    }
+  });
+});
+
+test('订阅失败不丢已生效配置，迟到的旧来源结果不能污染新订阅状态', async () => {
+  await sandbox(async dir => {
+    const fixture = await actualProfileConsumer(dir, { subscription: true });
+    try {
+      const usage = { upload: 1, download: 2, total: 30, expire: 0 };
+      await store.writeState(dir, 's1', { updatedAt: 1234, failures: 0, usage });
+      const failed = fixture.view.update('p1');
+      (await fixture.take('/source')).fail(new Error('TLS handshake: context DEADLINE EXCEEDED'));
+      assert.equal(await failed, 'timeout');
+      const state = await store.readStateAsync(dir, 's1');
+      assert.equal(state.updatedAt, 1234);
+      assert.equal(state.failures, 1);
+      assert.equal(state.error, 'timeout');
+      assert.deepEqual({ ...state.usage }, usage);
+      assert.equal(await fixture.view.source('p1'), 'proxies: []\n');
+      for (const success of [false, true]) {
+        const stale = fixture.view.update('p1');
+        const pending = await fixture.take('/source');
+        const list = await store.readListAsync(dir);
+        list.subscriptions[0].revision += '.new';
+        await store.writeList(dir, list);
+        const before = await profileBusinessFiles(dir);
+        if (success) pending.respondSource('proxies: []\nmode: global\n');
+        else pending.fail(new Error('certificate invalid'));
+        assert.equal(await stale, 'conflict');
+        assert.deepEqual(await profileBusinessFiles(dir), before);
+      }
+      const retry = fixture.view.update('p1');
+      (await fixture.take('/source')).respondSource('proxies: []\nmode: direct\n');
+      assert.equal(await retry, undefined);
+      const restored = await store.readStateAsync(dir, 's1');
+      assert.equal(restored.failures, 0);
+      assert.equal(restored.error, undefined);
+      assert.ok(restored.updatedAt > 1234);
+      assert.equal(restored.usage.total, 0);
+      assert.equal(await fixture.view.source('p1'), 'proxies: []\nmode: direct\n');
+    } finally { await fixture.close(); }
+  });
+});
+
+test('直连请求按 UTF-8 字节守住上限，分开记录 HTTP 状态与系统错误码', async t => {
+  const log = t.mock.method(load(path.join(etsDir, 'shared/EventLog.ets')), 'logEvent');
+  const kit = kits['@kit.NetworkKit'].http;
+  const payload = 'proxies: []\n# 中文\n';
+  const data = new TextEncoder().encode(payload);
+  const requests = [];
+  let status = 200;
+  let error;
+  let canceled = false;
+  Object.assign(kit, { RequestMethod: { GET: 'GET' }, HttpDataType: { ARRAY_BUFFER: 1 },
+    createHttp: () => ({ destroy() {}, async request(_url, options) {
+      requests.push(options);
+      if (error) throw error;
+      return { responseCode: status, result: data.buffer, header: {} };
+    } }) });
+  try {
+    await sandbox(async dir => {
+      const downloader = new download.DirectDownloader(dir);
+      const address = 'https://example.invalid/test';
+      const target = path.join(dir, 'source.yaml');
+      const get = (maxBytes, identity) => downloader.download(address, target, { canceled: () => canceled, maxBytes, ...identity });
+      for (const max of [undefined, 0, -1, NaN, Infinity]) {
+        await get(max, { bypassProxy: false });
+        assert.equal(Object.hasOwn(requests.at(-1), 'maxLimit'), false);
+        assert.equal(Object.hasOwn(requests.at(-1), 'usingProxy'), false);
+      }
+      await fsp.writeFile(path.join(dir, 'general-settings.json'), JSON.stringify({ userAgent: 'Custom-UA' }));
+      await get(data.length, { ageSecretKey: '' });
+      assert.equal(requests.at(-1).header['User-Agent'], 'Custom-UA');
+      assert.equal(requests.at(-1).usingProxy, false);
+      assert.equal(await fsp.readFile(target, 'utf8'), payload);
+      const lastFetch = () => {
+        assert.ok(log.mock.calls.length > 0);
+        const [level, event, detail] = log.mock.calls.at(-1).arguments;
+        assert.equal(event, 'profile_fetch');
+        assert.ok(detail.ms >= 0);
+        return [level, { ...detail.kv }];
+      };
+      assert.deepEqual(lastFetch(), ['info', { via: 'direct', status: 200 }]);
+      await fsp.writeFile(target, 'keep');
+      await assert.rejects(get(data.length - 1), /^Error: too_large$/);
+      assert.deepEqual(lastFetch(), ['warning', { via: 'direct', status: 200, error: 'too_large' }]);
+      status = 503;
+      await assert.rejects(get(1), /http:503/);
+      assert.deepEqual(lastFetch(), ['warning', { via: 'direct', status: 503 }]);
+      error = Object.assign(new Error('failed'), { code: 2300006 });
+      await assert.rejects(get(1), /dns/);
+      assert.deepEqual(lastFetch(), ['warning', { via: 'direct', error: 'dns', code: 2300006 }]);
+      canceled = true;
+      await assert.rejects(get(1), /canceled/);
+      assert.equal(await fsp.readFile(target, 'utf8'), 'keep');
+    });
+  } finally {
+    for (const key of Object.keys(kit)) delete kit[key];
   }
 });
 

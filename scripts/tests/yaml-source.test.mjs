@@ -59,6 +59,34 @@ test('空文本与顶层大纲提取（含 CRLF、引号键与二分查找）', 
   assert.equal(model.activeSectionForLine(doc.sections, 8), 4);
 });
 
+test('锚点、合并键与块标量混排时预览与编辑大纲一致，搜索位置按原文计而大小按 UTF-8 计', () => {
+  for (const eol of ['\n', '\r\n']) {
+    for (const style of ['|-', '>2+', '|2']) {
+      const text = [
+        'base: &base {type: select}', 'proxy-groups:', '  - <<: *base', '    name: "𠮷组"',
+        `note: ${style} # 示例`, '  rules:', '    - MATCH,𠮷组', '', '"rules":', '  - MATCH,𠮷组', ''
+      ].join(eol);
+      const expected = [
+        { key: 'base', lineIndex: 0 }, { key: 'proxy-groups', lineIndex: 1 },
+        { key: 'note', lineIndex: 4 }, { key: 'rules', lineIndex: 8 }
+      ];
+      const doc = model.parseYamlSourceDocument(text);
+      assert.deepEqual(doc.sections, expected);
+      assert.deepEqual(model.extractYamlSections(text), expected);
+      assert.equal(doc.byteSize, Buffer.byteLength(text));
+      assert.equal(doc.lines[6].inBlockScalar, true);
+      assert.equal(doc.lines[6].inRulesSection, false);
+      assert.equal(doc.lines[9].inRulesSection, true);
+      const hits = model.findYamlMatches(doc.lines, '组').matches;
+      assert.deepEqual(hits.map(hit => hit.lineIndex), [3, 6, 9]);
+      for (const hit of hits) {
+        const line = doc.lines[hit.lineIndex].text;
+        assert.equal(line.slice(hit.start, hit.start + hit.length), '组');
+      }
+    }
+  }
+});
+
 test('多行块标量（含空行与退出缩进）追踪正确', () => {
   const yaml = [
     'tls:',

@@ -258,6 +258,51 @@ function loadEditorBridge(overrides = {}) {
   return { bridge: modRecord.exports, files, dirs, state };
 }
 
+test('编辑器分片在每个 UTF-8 字节边界都只交付完整消息，忽略缓冲尾部', () => {
+  const { bridge } = loadEditorBridge();
+  const lines = ['{"kind":"meta","text":"𠮷组\\n第二行"}', '{"kind":"painted"}'];
+  const payload = new TextEncoder().encode(`${lines[0]}\r\n\n${lines[1]}\n`);
+  for (let cut = 0; cut <= payload.length; cut++) {
+    const decoder = new bridge.JsonLineDecoder();
+    const first = decoder.push(payload.buffer, cut);
+    const rest = payload.slice(cut);
+    const second = decoder.push(rest.buffer, rest.length);
+    assert.deepEqual([...first, ...second], lines, `分片位置 ${cut}`);
+  }
+});
+
+test('编辑器并发检索按请求配对乱序回执，不重放旧结果，关闭结清待处理请求', async () => {
+  const { bridge } = loadEditorBridge();
+  const received = [];
+  const events = [];
+  const socket = '/cache/editor.sock';
+  const server = new bridge.SourceEditorIpcServer(socket, 'fixture', message => events.push(message), () => {});
+  const client = new bridge.SourceEditorIpcClient(socket, 'fixture', message => received.push(message), () => {});
+  await server.start();
+  try {
+    const first = server.request({ kind: 'find', query: 'old' });
+    await client.connect();
+    const second = server.request({ kind: 'find', query: 'new' });
+    assert.deepEqual(received.map(message => message.query), ['old', 'new']);
+    const reply = (index, total) => client.send({ kind: 'reply', id: received[index].id, ok: true,
+      summary: { total, current: 0, truncated: false } });
+    reply(1, 3);
+    reply(1, 99);
+    reply(0, 1);
+    assert.deepEqual((await Promise.all([first, second])).map(message => message.summary.total), [1, 3]);
+    assert.deepEqual(events, []);
+    const reading = server.request({ kind: 'read' });
+    client.close();
+    await assert.rejects(reading, /editor_ipc_disconnected/);
+    const waiting = server.request({ kind: 'find', query: 'next' });
+    server.close();
+    await assert.rejects(waiting, /editor_ipc_closed/);
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
 test('SourceEditorBridge 分片 UTF-8 解码、路径守卫、令牌鉴权与进程身份清理', async () => {
   const { bridge, files, state } = loadEditorBridge();
 
