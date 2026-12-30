@@ -165,7 +165,7 @@ export struct ResourcesPage {
   }
 
   private async syncScripts(items: ConfigScript[]): Promise<void> {
-    if (this.syncingScript !== '' || items.length === 0) { return; }
+    if (!this.active || this.isAnySyncing() || items.length === 0) { return; }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const generation = this.generation;
     for (const item of items) {
@@ -216,14 +216,26 @@ export struct ResourcesPage {
     return this.updating() || this.providers.bulkRefreshing || this.syncingScript !== '';
   }
 
-  private syncAll(): void {
+  private async syncAll(): Promise<void> {
+    if (!this.active || this.isAnySyncing()) { return; }
     if (this.scope === 'proxy' || this.scope === 'rule') {
-      if (this.canSyncProviders()) { this.providers.refreshAllRemote(this.scope); }
+      if (this.canSyncProviders()) { await this.providers.refreshAllRemote(this.scope); }
       return;
     }
-    if (this.store.canSync) { this.syncResources(GEO_RESOURCE_IDS); }
-    if (this.canSyncProviders()) { this.providers.refreshAllRemote(); }
-    this.syncScripts(this.remoteScripts);
+    const generation = this.generation;
+    const bootId = this.conn.bootId;
+    const configRevision = this.conn.configRevision;
+    const scripts = this.remoteScripts;
+    const geo = this.store.canSync ? this.syncResources(GEO_RESOURCE_IDS) : undefined;
+    const providers = this.canSyncProviders() ? this.providers.refreshAllRemote() : undefined;
+    // Geo 换库会中断脚本下载，脚本热重载也会取消未完成的 Geo 和 Provider 任务。
+    const idle = scripts.length > 0 ? this.store.waitForIdle() : undefined;
+    await geo;
+    await providers;
+    if (idle !== undefined && await idle && this.isCurrent(generation) &&
+      this.conn.bootId === bootId && this.conn.configRevision === configRevision) {
+      await this.syncScripts(scripts);
+    }
   }
 
   private isCurrent(generation: number): boolean {
@@ -337,7 +349,8 @@ export struct ResourcesPage {
   }
 
   private async syncResources(ids: GeoResourceId[]): Promise<void> {
-    if (!this.active || !this.store.canSync || this.submitting || (ids.length > 1 && this.updating())) { return; }
+    if (!this.active || !this.store.canSync || this.syncingScript !== '' || this.submitting ||
+      (ids.length > 1 && this.updating())) { return; }
     const generation = this.generation;
     this.submitting = true;
     try { await this.store.sync(ids); }
@@ -396,11 +409,7 @@ export struct ResourcesPage {
   }
 
   private updating(): boolean {
-    if (this.submitting) { return true; }
-    for (const item of this.store.items) {
-      if (item.phase === 'queued' || item.phase === 'updating') { return true; }
-    }
-    return false;
+    return this.submitting || this.store.updating;
   }
 
   private confirmReset(): void {
@@ -462,7 +471,7 @@ export struct ResourcesPage {
         (this.scope === 'all' ? $r('app.string.geo_updating') : $r('app.string.provider_updating')) :
         (this.canSyncAll() ? $r('app.string.action_update_all') :
           (this.scope === 'all' ? $r('app.string.geo_connect_to_update') : $r('app.string.provider_not_ready_title'))))
-      .onClick((): void => this.syncAll())
+      .onClick((): void => { this.syncAll(); })
     }
     .height('100%')
     .alignItems(VerticalAlign.Center)
@@ -639,7 +648,7 @@ export struct ResourcesPage {
           .fontColor($r('sys.color.font_secondary'))
           .width('100%')
           .padding({ left: 4, right: 4, bottom: 4 })
-        if (this.store.canSync && this.geoMenuTarget.phase === 'idle') {
+        if (this.store.canSync && this.syncingScript === '' && this.geoMenuTarget.phase === 'idle') {
           this.ActionMenuButton($r('app.string.action_update'), $r('sys.symbol.arrow_clockwise'), (): void => {
             this.geoMenuChoice = 'sync';
             this.geoMenuShown = false;
@@ -872,10 +881,10 @@ export struct ResourcesPage {
               } else {
                 SymbolIcon({ symbol: $r('sys.symbol.arrow_clockwise'), iconSize: 20, iconColor: $r('sys.color.font_secondary') })
               }
-            }.width(40).height(40).backgroundColor(Color.Transparent).enabled(this.syncingScript === '')
+            }.width(40).height(40).backgroundColor(Color.Transparent).enabled(!this.isAnySyncing())
               .accessibilityText($r('app.string.script_sync')).onClick((): void => { this.syncScripts([item]); })
           }.width('100%').height(64).padding({ left: 16, right: 8 })
-        }, (item: ConfigScript): string => item.id)
+        }, (item: ConfigScript): string => `${item.id}:${item.revision}:${item.updatedAt}`)
       }.width('100%').borderRadius(22).clip(true).backgroundColor(this.appStyle.palette.cardBackground)
     }
   }

@@ -1770,6 +1770,32 @@ test('配置脚本创建、导入重名、排序、单选绑定和删除可跨�
   });
 });
 
+test('远程脚本相同只推进同步时间，内容或来源变化才换修订，旧修订不能覆盖新来源', async () => {
+  await sandbox(async dir => {
+    const url = 'https://example.test/main.js';
+    const source = scripts.SCRIPT_TEMPLATE;
+    const created = await scripts.saveConfigScript(dir, undefined, 'Script', source, url);
+    const original = created.scripts[0];
+    original.updatedAt = 1;
+    await fsp.writeFile(path.join(store.profilesDir(dir), 'scripts.json'), JSON.stringify(created));
+    const sync = async (item, text, address = url) => {
+      const saved = await scripts.downloadConfigScript(dir, {
+        download: (_url, file) => fsp.writeFile(file, text)
+      }, address, item);
+      return saved.scripts[0];
+    };
+    const same = await sync(original, source);
+    assert.equal(same.revision, original.revision);
+    assert.ok((await scripts.readConfigScripts(dir)).scripts[0].updatedAt > original.updatedAt);
+    const changed = await sync(same, 'const main = c => c');
+    assert.notEqual(changed.revision, same.revision);
+    const moved = await sync(changed, changed.source, 'https://example.test/moved.js');
+    assert.notEqual(moved.revision, changed.revision);
+    await assert.rejects(sync(changed, changed.source), /script_conflict/);
+    assert.equal((await scripts.readConfigScripts(dir)).scripts[0].url, moved.url);
+  });
+});
+
 test('同步错误保留脚本与 URL，旧下载不能覆盖用户更晚的编辑', async () => {
   await sandbox(async (dir) => {
     const source = 'https://example.test/original.js';

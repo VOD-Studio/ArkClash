@@ -920,9 +920,10 @@ test('当前受理失败仅抛脱敏错误，不产生重复notice；推送错�
   assert.equal(h.store.notice, undefined);
 }));
 
-function resourcePageActions(store) {
+function resourcePageActions(store, bindings = {}) {
   const source = fs.readFileSync(new URL('../../entry/src/main/ets/features/resources/ResourcesPage.ets', import.meta.url), 'utf8');
-  const methods = ['isCurrent', 'toast', 'saveAutomatic', 'syncResources', 'updating'].map(name => {
+  const methods = ['isCurrent', 'toast', 'saveAutomatic', 'syncResources', 'updating', 'syncAll', 'syncScripts',
+    'canSyncProviders', 'isAnySyncing'].map(name => {
     const method = source.match(new RegExp(`^  private (?:async )?${name}\\([^\\n]*\\)[^\\n]*\\{[\\s\\S]*?^  \\}`, 'm'))?.[0];
     assert.ok(method, `missing resource page action ${name}`);
     return method.replace(/^  private /, '  ');
@@ -931,9 +932,16 @@ function resourcePageActions(store) {
   const errors = editor.match(/^export function geoErrorText\([^\n]*\)[^\n]*\{[\s\S]*?^}/m)?.[0];
   assert.ok(errors, 'missing real resource error mapping');
   const notices = [];
-  const ui = { getPromptAction: () => ({ showToast: notice => notices.push(notice.message) }) };
+  const ui = { getPromptAction: () => ({ showToast: notice => notices.push(notice.message) }),
+    getHostContext: () => ({ filesDir: store.filesDir }) };
   const compiled = ts.transpileModule(`${errors.replace(/^export /, '')}
+let cachedRemoteScripts = [];
 class ResourcePageActions {
+  scope = 'all';
+  providers = { canRefreshRemote: false, bulkRefreshing: false };
+  conn = { bootId: 'boot-a', configRevision: 1 };
+  remoteScripts = [];
+  syncingScript = '';
   active: boolean = true;
   generation: number = 1;
   automaticDraft: boolean | undefined = undefined;
@@ -947,7 +955,8 @@ module.exports = ResourcePageActions;`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(compiled, { module, exports: module.exports, ui, $r: key => key });
+  vm.runInNewContext(compiled, { module, exports: module.exports, ui, $r: key => key,
+    GEO_RESOURCE_IDS: store.items.map(item => item.id), ...bindings });
   return { page: new module.exports(store), notices };
 }
 
@@ -1017,6 +1026,133 @@ test('全部更新在受理和queued/updating期间均拒绝重复提交，实�
   await page.syncResources(ids);
   assert.equal(calls, 2);
 }));
+
+function resourceBatch(revision, phase) {
+  const snapshot = resourceSnapshot(revision);
+  for (const item of snapshot.items) {
+    resourceOperation(snapshot, item.id, `batch-${item.id}`, phase, phase === 'idle' ? 'updated' : 'none');
+  }
+  return snapshot;
+}
+
+function resourceScriptPage(h, gate) {
+  const script = { id: 'script', name: 'Script', url: 'https://example.test/script.js' };
+  const calls = [];
+  const { page, notices } = resourcePageActions(h.store, {
+    async fetchConfigScript(_context, _url, item) {
+      calls.push(`fetch:${item.id}`);
+      await gate;
+      return { scripts: [item] };
+    },
+    async applyConfigScript(_dir, _snapshot, _profile, id) { calls.push(`apply:${id}`); }
+  });
+  page.remoteScripts = [script];
+  return { page, notices, calls };
+}
+
+test('全部更新等最后一项 Geo 结束才下载脚本；部分失败不阻断，单项和重复点击不插队', async () => resourceStoreCase(async h => {
+  await h.online();
+  const script = deferredResource();
+  const { page, calls } = resourceScriptPage(h, script.promise);
+  h.server.update = async (_body, response) => response(resourceBatch(2, 'queued'), 202);
+  const pending = page.syncAll();
+  await untilResource(() => !page.submitting);
+  await page.syncAll();
+  await page.syncScripts(page.remoteScripts);
+  const partial = resourceOperation(resourceBatch(3, 'idle'), 'geosite', 'batch-geosite', 'updating');
+  h.emit(partial);
+  assert.deepEqual(calls, []);
+  h.emit(resourceOperation(resourceBatch(4, 'idle'), 'geosite', 'batch-geosite', 'idle', 'failed', 'geo_http_503'));
+  await untilResource(() => calls.length === 1);
+  await page.syncResources(['asn']);
+  await page.syncAll();
+  assert.equal(h.requests.filter(r => r.route.endsWith('/update')).length, 1);
+  assert.deepEqual(calls, ['fetch:script']);
+  script.resolve();
+  await pending;
+  assert.deepEqual(calls, ['fetch:script', 'apply:script']);
+  assert.equal(page.isAnySyncing(), false);
+  assert.equal(h.store.notice.items.at(-1).error, 'geo_http_503');
+}));
+
+test('Geo 终态早于受理时，全部更新仍等正在刷新的 Provider，再应用一次脚本', async () => resourceStoreCase(async h => {
+  await h.online();
+  const { page, calls } = resourceScriptPage(h);
+  const provider = runtimeProvidersHarness(h.dir);
+  provider.server.get = async () => JSON.stringify({ bootId: 'boot-a', configRevision: 1, profile: 'p1', revision: 1,
+    items: [{ kind: 'proxy', name: 'remote', vehicleType: 'http', count: 1, updatedAt: 1000,
+      updatable: true, replaceable: true, phase: 'idle', outcome: 'none', error: '' }] });
+  const gate = deferredResource();
+  provider.server.update = async () => { await gate.promise; return provider.server.get(); };
+  page.providers = provider.store;
+  page.providers.load(provider.context);
+  page.providers.setConnection(true, true, 'boot-a', 1);
+  page.providers.setVisible(true);
+  try {
+    await untilResource(() => page.providers.loaded);
+    h.server.update = async (_body, response) => {
+      h.emit(resourceBatch(3, 'idle'));
+      return response(resourceBatch(2, 'queued'), 202);
+    };
+    const pending = page.syncAll();
+    await untilResource(() => h.store.notice && !page.submitting);
+    assert.equal(page.providers.bulkRefreshing, true);
+    assert.deepEqual(calls, []);
+    gate.resolve();
+    await pending;
+    assert.deepEqual(calls, ['fetch:script', 'apply:script']);
+  } finally { page.providers.setVisible(false); }
+}));
+
+test('Geo 受理失败仍可更新脚本，但受理期间失联不改走离线下载', async () => resourceStoreCase(async h => {
+  await h.online();
+  const { page, calls, notices } = resourceScriptPage(h);
+  h.server.update = async () => { throw new Error('network'); };
+  await page.syncAll();
+  assert.deepEqual(calls, ['fetch:script', 'apply:script']);
+  assert.ok(notices.includes('app.string.script_synced'));
+  const gate = deferredResource();
+  h.server.update = async (_body, response) => {
+    await gate.promise;
+    return response(resourceBatch(2, 'queued'), 202);
+  };
+  const pending = page.syncAll();
+  await untilResource(() => h.requests.filter(r => r.route.endsWith('/update')).length === 2);
+  h.store.setConnection(false, 'boot-a');
+  gate.resolve();
+  await pending;
+  assert.deepEqual(calls, ['fetch:script', 'apply:script']);
+}));
+
+test('等待 Geo 时离页、核心失联或配置切换不再触发旧脚本，下一次更新仍可用', async () => {
+  for (const change of ['hide', 'disconnect', 'reload']) {
+    await resourceStoreCase(async h => {
+      await h.online();
+      const { page, calls } = resourceScriptPage(h);
+      h.server.update = async (_body, response) => response(resourceBatch(2, 'queued'), 202);
+      const pending = page.syncAll();
+      await untilResource(() => !page.submitting);
+      if (change === 'hide') {
+        page.active = false;
+        page.generation++;
+        h.store.setVisible(false);
+      } else if (change === 'disconnect') {
+        h.store.setConnection(false, 'boot-a');
+      } else {
+        page.conn.configRevision++;
+        h.emit(resourceBatch(3, 'idle'));
+      }
+      await pending;
+      assert.deepEqual(calls, []);
+      page.active = true;
+      h.server.snapshot = resourceSnapshot(4);
+      await h.online();
+      h.server.update = async (_body, response) => response(resourceBatch(5, 'idle'), 202);
+      await page.syncAll();
+      assert.deepEqual(calls, ['fetch:script', 'apply:script']);
+    });
+  }
+});
 
 test('旧页面受理失败不能清掉新页面提交状态或回放Toast', async () => resourceStoreCase(async h => {
   await h.online();

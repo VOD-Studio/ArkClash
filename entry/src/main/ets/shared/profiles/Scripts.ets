@@ -146,9 +146,14 @@ export function saveConfigScript(filesDir: string, expected: ConfigScript | unde
     if (label.length > 64) { throw new Error('name_long'); }
     const id = expected?.id ?? newId('js');
     if (!availableName(store, label, id)) { throw new Error('name_taken'); }
-    const next: ConfigScript = { id: id, name: label, source: source, url: url, revision: newId('r'), updatedAt: Date.now() };
-    if (expected === undefined) { store.scripts.push(next); }
-    else { store.scripts[requireConfigScript(store, expected)] = next; }
+    const index = expected === undefined ? store.scripts.length : requireConfigScript(store, expected);
+    const previous = store.scripts[index];
+    // 同步时间参与下次调度，修订号则决定运行中的配置是否需要重载。
+    if (previous !== undefined && previous.name === label && previous.url === url && previous.source === source) {
+      previous.updatedAt = Date.now();
+    } else {
+      store.scripts[index] = { id: id, name: label, source: source, url: url, revision: newId('r'), updatedAt: Date.now() };
+    }
     return Promise.resolve();
   }, eligible);
 }

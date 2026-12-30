@@ -80,7 +80,8 @@ export class ResourcesStore {
   private clock: number = -1;
   private attemptedGeneration: number = -1;
   private batches: GeoPageBatch[] = [];
-  private admissions: number = 0;
+  @Trace private admissions: number = 0;
+  private idleWaiters: Array<(current: boolean) => void> = [];
   private terminalBeforeAdmission: Map<string, GeoResourceStatus> = new Map<string, GeoResourceStatus>();
   private notices: GeoResourceNotice[] = [];
 
@@ -88,6 +89,22 @@ export class ResourcesStore {
     return this.visible && this.ready && this.bootId !== '' && this.loaded && this.localGeneration === this.generation &&
       this.settingsError === '' && !this.saving && this.snapshotRevision >= 0 && !this.pendingApply &&
       this.appliedRevision === this.settings.revision;
+  }
+
+  get updating(): boolean {
+    return this.admissions > 0 || this.items.some((item: GeoResourceItem): boolean => item.phase !== 'idle');
+  }
+
+  // sync 只等 HTTP 受理。后续会重载配置的任务需等推送确认空闲；退订或换代时放弃后续任务。
+  waitForIdle(): Promise<boolean> {
+    if (!this.updating) { return Promise.resolve(true); }
+    return new Promise<boolean>((resolve: (current: boolean) => void): void => { this.idleWaiters.push(resolve); });
+  }
+
+  private settleIdle(current: boolean): void {
+    if (this.idleWaiters.length === 0 || (current && this.updating)) { return; }
+    for (const resolve of this.idleWaiters) { resolve(current); }
+    this.idleWaiters.length = 0;
   }
 
   load(context: common.UIAbilityContext): Promise<void> {
@@ -132,6 +149,7 @@ export class ResourcesStore {
     this.pendingApply = false;
     this.batches = [];
     this.admissions = 0;
+    this.settleIdle(false);
     this.terminalBeforeAdmission.clear();
     this.notices = [];
     this.notice = undefined;
@@ -232,6 +250,7 @@ export class ResourcesStore {
       this.mergeItem(status);
     }
     this.finishBatches();
+    this.settleIdle(true);
   }
 
   private mergeItem(status: GeoResourceStatus): void {
@@ -368,6 +387,7 @@ export class ResourcesStore {
       if (this.current(generation)) {
         --this.admissions;
         if (this.admissions === 0) { this.terminalBeforeAdmission.clear(); }
+        this.settleIdle(true);
       }
     }
   }
