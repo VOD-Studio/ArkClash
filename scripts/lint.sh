@@ -75,8 +75,12 @@ lint_arch() {
 lint_arkts() {
   echo "== codelinter"
   if [[ -n "${CODELINTER:-}" && -x "$CODELINTER" ]]; then
-    # -e error：有错误级别的问题时返回非零；警告只提示，不拦截。
-    "$CODELINTER" -c code-linter.json5 -e error . || failed=1
+    # CLT 26 的启动脚本会把错误位 4 转成成功；同时检查汇总和管道退出码，警告仍只提示。
+    "$CODELINTER" -c code-linter.json5 -e error . 2>&1 | awk '
+      { print }
+      /^-Defects: *[0-9]+; *Errors: *[1-9][0-9]*;/ { errors = 1 }
+      END { exit errors + 0 }
+    ' || failed=1
   else
     echo "跳过：codelinter 只在 Command Line Tools 里有（CI 会跑）"
   fi

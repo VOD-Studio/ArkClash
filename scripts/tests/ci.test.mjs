@@ -26,7 +26,7 @@ test('预发布草稿绑定构建提交，只续传缺失文件并拒绝重用�
   const tablet = `ArkClash-${version}-ohos-tablet-2in1-arm64-unsigned.hap`;
   const script = path.join(scripts, 'publish-release.sh');
   const state = path.join(dir, 'state.json');
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
+  const env = { HOME: dir, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha, BETA_STATE: state, GITHUB_STEP_SUMMARY: '' };
   const run = (args, options = {}) => spawnSync('bash', [script, ...args], { cwd: dir, env: { ...env, ...options }, encoding: 'utf8' });
   const load = () => JSON.parse(readFileSync(state, 'utf8'));
   const save = value => writeFileSync(state, JSON.stringify(value));
@@ -614,6 +614,170 @@ test('override-release-version.py 精确改写发版 PR 文件与标题正文并
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function sandbox(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'arkclash-ci-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (command, args, env = {}) => spawnSync(command, args, {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { HOME: dir, RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}`, ...env },
+  });
+  return { dir, run };
+}
+
+function writeArchive(file, entries) {
+  execFileSync('python3', ['-c', `
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+    for name, data in json.load(sys.stdin).items():
+        archive.writestr(name, data)
+`, file], { input: JSON.stringify(entries) });
+}
+
+test('分卷工具链校验后保留两套 SDK 的 previewer，损坏卷不能进入缓存', t => {
+  const { dir, run } = sandbox(t);
+  const assets = path.join(dir, 'assets');
+  mkdirSync(assets);
+  writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
+while [ "$1" != "-D" ]; do shift || exit 1; done
+cp assets/* "$2/"
+`, { mode: 0o755 });
+  const archive = path.join(dir, 'tools.zip');
+  writeArchive(archive, {
+    'release/clt/sdk/default/openharmony/previewer/module': 'ohos',
+    'release/clt/sdk/default/hms/previewer/module': 'hms',
+    'release/clt/bin/hvigorw': '#!/bin/sh\nprintf ready',
+    'release/clt/emulator/data': 'extra',
+  });
+  const data = readFileSync(archive);
+  const digest = createHash('sha256').update(data).digest('hex');
+  writeFileSync(path.join(assets, 'SHA256'), `${digest}  example.zip\n`);
+  const part = path.join(assets, 'commandline-tools-linux-x64-test.zip.part-');
+  writeFileSync(`${part}ab`, data.subarray(57));
+  writeFileSync(`${part}aa`, data.subarray(0, 57));
+  const extract = dest => run('bash', [path.join(ROOT, 'scripts/ci/fetch-harmonyos-tools.sh'), 'fixture/clt', 'test', dest],
+    { LC_ALL: 'C.UTF-8' });
+  const good = extract('tools');
+  assert.equal(good.status, 0, good.stderr);
+  const home = path.resolve(dir, good.stdout.trim());
+  for (const [sdk, module] of [['openharmony', 'ohos'], ['hms', 'hms']]) {
+    const file = path.join(home, `sdk/default/${sdk}/previewer/module`);
+    assert.ok(existsSync(file), `${sdk} 的 previewer 必须随 SDK 一起交付`);
+    assert.equal(readFileSync(file, 'utf8'), module);
+  }
+  assert.equal(run(path.join(home, 'bin/hvigorw'), []).stdout, 'ready');
+  writeFileSync(`${part}aa`, data.subarray(0, 56));
+  const bad = extract('damaged');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, new RegExp(`校验失败.*${digest}.*[a-f0-9]{64}`));
+  assert.ok(!existsSync(path.join(dir, 'damaged')));
+});
+
+function lintSandbox(t) {
+  const fixture = sandbox(t);
+  mkdirSync(path.join(fixture.dir, 'scripts'));
+  for (const file of ['env.sh', 'lint.sh']) {
+    writeFileSync(path.join(fixture.dir, 'scripts', file), readFileSync(path.join(ROOT, 'scripts', file)));
+  }
+  return fixture;
+}
+
+test('脚本检查拒绝裸变量紧跟中文，后续检查成功不能抹去前面的错误', t => {
+  const { dir, run } = lintSandbox(t);
+  mkdirSync(path.join(dir, '.github'));
+  writeFileSync(path.join(dir, 'Makefile'), '');
+  writeFileSync(path.join(dir, 'shellcheck'), '#!/bin/sh\nexit "$CHECK_STATUS"\n', { mode: 0o755 });
+  const check = (input, status = '0') => {
+    writeFileSync(path.join(dir, '.github', 'fixture.yml'), `run: echo "${input}"\n`);
+    return run('bash', ['scripts/lint.sh', 'shell'], { DEVECO_HOME: dir, CHECK_STATUS: status });
+  };
+  for (const suffix of ['。', '，错误', '（无效）', '失败']) {
+    assert.equal(check('${RUN_URL}' + suffix).status, 0);
+    const invalid = check('$RUN_URL' + suffix);
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /fixture\.yml/);
+  }
+  assert.equal(check('${RUN_URL}。', '2').status, 1);
+});
+
+test('ArkTS 门禁既拒绝被启动脚本吞掉的错误位，也保留工具执行失败，只放行警告和建议', t => {
+  const { dir, run } = lintSandbox(t);
+  writeFileSync(path.join(dir, 'codelinter'), `#!/bin/sh
+printf '%s\\n' "$REPORT"
+exit "$RESULT"
+`, { mode: 0o755 });
+  const lint = (errors, result = 0) => {
+    const report = `-Defects: ${errors + 3}; Errors: ${errors}; Warns: 2; Suggestions: 1;`;
+    const check = run('bash', ['scripts/lint.sh', 'arkts'], {
+      HARMONYOS_TOOLS_HOME: dir, REPORT: report, RESULT: String(result)
+    });
+    assert.ok(check.stdout.includes(report), check.stderr);
+    return check.status;
+  };
+  assert.equal(lint(0), 0);
+  for (const count of [1, 10, 101]) assert.equal(lint(count), 1);
+  for (const status of [1, 4, 127]) assert.equal(lint(0, status), 1);
+});
+
+test('机器人分支只清理等待批准的重复运行，派发失败保留原运行', t => {
+  const { dir, run } = sandbox(t);
+  const deleted = path.join(dir, 'deleted');
+  writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
+case "$1 $2" in
+  'workflow run') exit "$DISPATCH_EXIT" ;;
+  'run list')
+    case "$*" in
+      *'--branch bot/test'*'--event pull_request'*'--status action_required'*) printf '21\\n23\\n' ;;
+      *) printf '21\\n22\\n23\\n' ;;
+    esac ;;
+  'api -X') test "$3" = DELETE && echo "$4" >> deleted ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+  const dispatch = status => run('bash', ['-c', 'sleep() { :; }; source "$1" example/repo bot/test', 'fixture',
+    path.join(ROOT, 'scripts/ci/dispatch-bot-ci.sh')], { DISPATCH_EXIT: status });
+  assert.notEqual(dispatch('1').status, 0);
+  assert.ok(!existsSync(deleted));
+  const good = dispatch('0');
+  assert.equal(good.status, 0, good.stderr);
+  assert.deepEqual(readFileSync(deleted, 'utf8').trim().split('\n'), [
+    'repos/example/repo/actions/runs/21', 'repos/example/repo/actions/runs/23',
+  ]);
+});
+
+test('HAP 验包拒绝缺失贡献或许可数据，平板包不能带手机专用权限', t => {
+  const { dir, run } = sandbox(t);
+  const hap = path.join(dir, 'fixture.hap');
+  const resources = ['contributors.json', 'oss-licenses.json', 'licenses/quickjs.txt', 'geo/geoip.metadb.zip',
+    'geo/geosite.dat.zip', 'geo/GeoIP.dat.zip', 'geo/ASN.mmdb.zip', 'geo/VERSION', 'script-editor/index.html',
+    'script-editor/style.css', 'script-editor/editor.js', 'script-editor/third-party.txt'];
+  const libs = ['libclash', 'libarkclash', 'libarkstore', 'libarkstore_impl', 'libc++_shared'];
+  const check = (omit, permission) => {
+    const files = { 'ets/modules.abc': 'abc', 'module.json': JSON.stringify({ module: {
+      deviceTypes: ['tablet', '2in1'],
+      abilities: [{ name: 'EntryAbility', backgroundModes: ['taskKeeping', 'dataTransfer', 'audioPlayback', 'location'] }],
+      requestPermissions: permission ? [{ name: permission }] : [],
+    } }) };
+    for (const resource of resources) {
+      if (resource !== omit) files[`resources/rawfile/${resource}`] = '{}';
+    }
+    for (const lib of libs) files[`libs/arm64-v8a/${lib}.so`] = lib;
+    writeArchive(hap, files);
+    return run('python3', [path.join(ROOT, 'scripts/ci/check-hap.py'), hap, '--variant', 'tablet-pc']);
+  };
+  const valid = check();
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const name of ['contributors.json', 'oss-licenses.json']) {
+    const missing = check(name);
+    assert.equal(missing.status, 1);
+    assert.ok(missing.stderr.includes(`resources/rawfile/${name}`));
+  }
+  for (const permission of ['ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM', 'ohos.permission.USE_FRAUD_APP_PICKER']) {
+    const invalid = check(undefined, permission);
+    assert.equal(invalid.status, 1);
+    assert.ok(invalid.stderr.includes(permission));
   }
 });
 
