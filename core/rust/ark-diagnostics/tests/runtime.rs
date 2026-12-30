@@ -190,6 +190,61 @@ async fn capture_gap_keeps_history_without_pinning_trackers_or_replaying_opens()
 }
 
 #[tokio::test(start_paused = true)]
+async fn last_receiver_order_does_not_change_capture_history_or_totals() {
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let tunnel = tunnel();
+        let hub = Hub::new();
+        hub.start(Identity::new("a", 1), &tunnel);
+        let mut capture = Some(hub.capture("a").unwrap());
+        let mut page = Some(hub.connections("a", 1).unwrap());
+        let mut stats = Some(hub.stats("a", 1).unwrap());
+        let mut expected = Vec::new();
+        for receiver in order {
+            let conn = track(&tunnel);
+            expected.push(conn.id_string().to_owned());
+            conn.close();
+            match receiver {
+                0 => drop(capture.take()),
+                1 => drop(page.take()),
+                _ => drop(stats.take()),
+            }
+        }
+        track(&tunnel).close();
+        let baseline = track(&tunnel);
+        let mut page = hub.connections("a", 1).unwrap();
+        let frame = page.next_frame().await.unwrap();
+        let ids: Vec<&str> = frame.recent.iter().map(|r| r.id.as_ref()).collect();
+        assert_eq!(ids, expected, "drop order {order:?}");
+        assert_eq!(frame.live.len(), 1);
+        assert_eq!(frame.live[0].id.as_ref(), baseline.id_string());
+        hub.clear_connections("a", 1).unwrap();
+        let totals = hub.stats("a", 1).unwrap().next_frame().await.unwrap();
+        assert_eq!((totals.opened, totals.recent, totals.live), (3, 0, 1));
+        hub.begin_reload().wait().await;
+        hub.end_reload(Identity::new("a", 2), &tunnel).wait().await;
+        assert!(page.next_frame().await.is_none());
+        let capture = hub.capture("a").unwrap();
+        track(&tunnel).close();
+        assert_eq!(
+            hub.clear_connections("a", 1).unwrap_err().status,
+            StatusCode::CONFLICT
+        );
+        let fresh = hub.stats("a", 2).unwrap().next_frame().await.unwrap();
+        assert_eq!((fresh.opened, fresh.recent, fresh.live), (1, 1, 1));
+        baseline.close();
+        drop(capture);
+        hub.stop().wait().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn overflow_restores_final_state_and_does_not_bound_all_live_connections() {
     let tunnel = tunnel();
     let hub = Hub::new();

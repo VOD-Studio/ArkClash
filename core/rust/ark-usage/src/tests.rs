@@ -351,6 +351,92 @@ async fn legacy_clamp_partial_days_and_empty_ranges_respect_hour_boundaries() {
 }
 
 #[test]
+fn mixed_legacy_days_match_hourly_truth_for_every_slice() {
+    let base = (HOUR / 24 - 1) * 24;
+    for offset in [0, 5, 16, 23] {
+        // 三个旧桶合计 8 份，恰好可以按字节无损分摊。新旧明细用同一出口、域名。
+        let mut hours = Vec::new();
+        let mut details = Vec::new();
+        let mut prefix = vec![0];
+        for i in 0..24 {
+            let old = match (i + offset) % 24 {
+                0 => 1,
+                7 => 2,
+                15 => 5,
+                _ => 0,
+            };
+            let n = if old == 0 { 10 + i } else { old };
+            let hour = base + i;
+            hours.push(json!({"hour": hour, "upload": n, "download": 2 * n}));
+            if old == 0 {
+                details.push(json!({
+                    "hour": hour,
+                    "outbounds": [{"name": "exit", "upload": n, "download": 2 * n}],
+                    "domains": [{"name": "api.test", "upload": n, "download": 2 * n}]
+                }));
+            }
+            prefix.push(prefix.last().unwrap() + n);
+        }
+        let doc = serde_json::from_value(json!({
+            "version": 1, "breakdownVersion": 2, "hours": hours, "hourBreakdowns": details,
+            "days": [{
+                "day": base / 24,
+                "outbounds": [{"name": "exit", "upload": 8, "download": 16}],
+                "domains": [{"name": "api.test", "upload": 8, "download": 16}]
+            }]
+        }))
+        .unwrap();
+        let (history, _) = History::restore(doc, HOUR);
+        let (reloaded, _) = History::restore(history.clone().document(), HOUR);
+        for start in 0..=24 {
+            for end in start..=24 {
+                let n = prefix[end] - prefix[start];
+                for data in [&history, &reloaded] {
+                    let window = BreakdownQuery::new(base + start as i64, base + end as i64);
+                    let report = data.query(window);
+                    for (items, name) in [(report.outbounds, "exit"), (report.domains, "api.test")]
+                    {
+                        let expected = (n > 0).then_some((name, n, 2 * n));
+                        let actual = items
+                            .first()
+                            .map(|x| (x.name.as_str(), x.upload, x.download));
+                        assert_eq!(actual, expected, "offset={offset}, [{start}, {end})");
+                        assert_eq!(items.len(), usize::from(n > 0));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sampling_schedules_and_duplicate_closes_charge_each_byte_once() {
+    let boot = Boot::new(false).await;
+    for mask in 0..32 {
+        let conn = boot.track("cdn.example.test", 0);
+        for bit in 0..5 {
+            conn.record_upload(1 << bit);
+            conn.record_download(3 << bit);
+            if mask & (1 << bit) != 0 {
+                boot.usage.snapshot().unwrap();
+            }
+        }
+        conn.close();
+        boot.usage.observer().on_close(&conn);
+        let report = boot.query(HOUR, HOUR + 1);
+        let total = (mask + 1) * 31;
+        for line in [&report.domains[0], &report.outbounds[0]] {
+            assert_eq!((line.upload, line.download), (total, total * 3), "{mask}");
+        }
+    }
+    boot.stop().await;
+    let saved = boot.stored();
+    let domain = &saved["hourBreakdowns"][0]["domains"][0];
+    assert_eq!(domain["upload"], 32 * 31);
+    assert_eq!(domain["download"], 32 * 93);
+}
+
+#[test]
 fn rejects_negative_or_oversized_windows_and_caps_positive_limits() {
     for (start, end, outbounds, domains) in [
         ("-1", "5", "", ""),

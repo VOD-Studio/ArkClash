@@ -38,6 +38,55 @@ fn recorded_go_diagnostics_cases() {
 }
 
 #[test]
+fn redaction_covers_structured_endpoints_without_destroying_domain_names() {
+    for (ip, endpoint) in [
+        ("192.0.2.17", "192.0.2.17:8080"),
+        ("2001:db8::17", "[2001:db8::17]:443"),
+        ("fe80::1", "[fe80::1%en0]:1234"),
+        ("::1", "[::1]:80"),
+    ] {
+        for (template, payload, domain) in [
+            (
+                "[%s] %s --> %s using DIRECT",
+                format!("[TCP] {endpoint} --> api.example.test:443 using DIRECT"),
+                true,
+            ),
+            (
+                "[%s] dial %s %s --> %s error: %s",
+                format!("[TCP] dial Route {endpoint} --> api.example.test:443 error: timeout"),
+                true,
+            ),
+            (
+                "[DNS] hijack udp:%s from %s",
+                format!("[DNS] hijack udp:{endpoint} from {endpoint}"),
+                false,
+            ),
+            (
+                "[DNS] cache hit %s --> %s, expire at %s",
+                format!("[DNS] cache hit api.example.test --> {ip}, expire at 00:00:00"),
+                true,
+            ),
+            (
+                "[ICMP] %s %s --> %s using DIRECT",
+                format!("[ICMP] ping {ip} --> {ip} using DIRECT"),
+                false,
+            ),
+        ] {
+            let raw = describe_log_text(template, &payload, "", false);
+            assert!(raw.source.contains(ip) || raw.target.contains(ip) || raw.detail.contains(ip));
+            let masked = describe_log(template, &payload);
+            assert_eq!(raw.event, masked.event);
+            let fields = serde_json::to_string(&masked).unwrap();
+            assert!(!fields.contains(ip), "{payload}: {fields}");
+            assert!(fields.contains('…'), "{payload}: {fields}");
+            if domain {
+                assert!(fields.contains("api.example.test"), "{payload}: {fields}");
+            }
+        }
+    }
+}
+
+#[test]
 fn structured_mahoro_templates_and_credentials_are_not_free_text() {
     let dial = describe_log(
         "[{}] dial {} (match {}/{}) {} --> {} error: {error}",
