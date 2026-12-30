@@ -12,7 +12,7 @@ use ark_geo::{Manager, Outcome};
 use http::StatusCode;
 use mahoro_common::constant::LogLevel;
 use mahoro_core::{
-    cache::CacheStore,
+    cache::{CacheError, CacheStore},
     logging::emit_log,
     script::MitmAssetPolicy,
     stats::ConnectionManager,
@@ -42,8 +42,26 @@ const STARTUP_ASSET_BUDGET: Duration = Duration::from_secs(20);
 
 fn open_cache(path: &std::path::Path) -> Result<(CacheStore, Duration), &'static str> {
     let start = Instant::now();
-    let cache = CacheStore::open_without_selections(path).map_err(|_| "cache_open_failed")?;
-    Ok((cache, start.elapsed()))
+    match CacheStore::open_without_selections(path) {
+        Ok(cache) => Ok((cache, start.elapsed())),
+        Err(CacheError::Corrupt(_))
+            if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) =>
+        {
+            // open_without_selections 不自动替换坏库；确认是常规文件损坏时隔离备份后重建，
+            // 避免异常断电造成 mahoro.redb 损坏后每次启动永久卡在 cache_open_failed。
+            let backup = path.with_added_extension("corrupt");
+            std::fs::rename(path, &backup).map_err(|_| "cache_open_failed")?;
+            emit_log(
+                LogLevel::Warning,
+                "[ArkClash] recreated corrupted cache database",
+                "[ArkClash] recreated corrupted cache database",
+            );
+            let cache =
+                CacheStore::open_without_selections(path).map_err(|_| "cache_open_failed")?;
+            Ok((cache, start.elapsed()))
+        }
+        Err(_) => Err("cache_open_failed"),
+    }
 }
 
 fn measure(fields: &mut EventFields, name: &'static str, duration: Duration) {
@@ -548,4 +566,43 @@ pub(crate) async fn record(
         },
     )
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_cache_quarantines_corrupt_file_but_preserves_locked_and_non_file_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mahoro.redb");
+        let backup = path.with_added_extension("corrupt");
+
+        // 坏文件会被隔离到 .corrupt 并自动重建，二次损坏同样可自愈。
+        std::fs::write(&path, b"not a valid redb file at all").unwrap();
+        let (store, _) = open_cache(&path).expect("corrupt cache should recover");
+        assert_eq!(
+            std::fs::read(&backup).unwrap(),
+            b"not a valid redb file at all"
+        );
+        drop(store);
+
+        std::fs::write(&path, b"second corrupted database payload").unwrap();
+        let (store, _) = open_cache(&path).expect("second corrupt cache should also recover");
+        assert_eq!(
+            std::fs::read(&backup).unwrap(),
+            b"second corrupted database payload"
+        );
+
+        // 正在被占用的库不能被误判为损坏，也不得动原文件。
+        assert_eq!(open_cache(&path).unwrap_err(), "cache_open_failed");
+        assert!(path.is_file());
+        drop(store);
+
+        // 非常规文件（目录）不得被重命名或删除。
+        let dir_path = dir.path().join("dir.redb");
+        std::fs::create_dir(&dir_path).unwrap();
+        assert_eq!(open_cache(&dir_path).unwrap_err(), "cache_open_failed");
+        assert!(dir_path.is_dir());
+    }
 }
