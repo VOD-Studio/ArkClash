@@ -26,6 +26,10 @@ fn go_filter_profile_and_exit_cases_match() {
         assert_eq!(result, v["ok"], "{line}");
     }
     assert_eq!(invalid_part("(?i)(?<![a-z])hk(?![a-z])`^東京`("), 3);
+    for flags in ["(?I)^hk-", "(?iM-S:TEST)$", "(?+IX-m: ^ hk - )(?-I:node)$"] {
+        assert_eq!(invalid_part(flags), 0, "{flags}");
+        assert_eq!(invalid_part(&format!("^ok`{flags}`(?Z)bad")), 3);
+    }
     assert!(!valid_expression(&"界".repeat(1366)));
 }
 

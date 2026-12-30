@@ -112,6 +112,45 @@ fn http_upgrade_preserves_ws_path_header_and_fast_open() {
 }
 
 #[test]
+fn upgrade_wire_format_never_inherits_websocket_early_data_limits() {
+    for network in ["ws", "httpupgrade"] {
+        for fast in [false, true] {
+            let path = "/edge?a=one&a=two#part";
+            let mut node = json!({
+                "type":"vmess", "name":"test", "server":"192.0.2.1", "port":443,
+                "uuid":"33333333-3333-4333-8333-333333333333", "network":network,
+                "ws-opts":{"v2ray-http-upgrade":true,"v2ray-http-upgrade-fast-open":fast,
+                           "path":path,"max-early-data":2048,"early-data-header-name":"X-ED"}
+            });
+            for kind in ["vless", "vmess"] {
+                node["type"] = kind.into();
+                let links = encode(std::slice::from_ref(&node));
+                let (_, query) = links[0].split_once('?').unwrap();
+                let fields: Vec<_> = query.split('#').next().unwrap().split('&').collect();
+                assert!(fields.contains(&"type=httpupgrade"));
+                assert_eq!(fields.contains(&"ed=0"), fast);
+                assert!(!fields.contains(&"ed=2048") && !fields.contains(&"eh=X-ED"));
+                assert_eq!(one(&links[0])["ws-opts"]["path"], path);
+            }
+            node["alterId"] = 4.into();
+            let links = encode(&[node]);
+            let bytes = STANDARD
+                .decode(links[0].strip_prefix("vmess://").unwrap())
+                .unwrap();
+            let wire: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(wire["net"], "httpupgrade");
+            let expected = if fast {
+                "/edge?a=one&a=two&ed=0#part"
+            } else {
+                path
+            };
+            assert_eq!(wire["path"], expected);
+            assert_eq!(one(&links[0])["ws-opts"]["path"], path);
+        }
+    }
+}
+
+#[test]
 fn xray_security_packet_encoding_and_transports() {
     let mut vless = json!({"type":"vless", "server":"2001:db8::20", "port":443, "uuid":"id", "flow":"XTLS-RPRX-VISION", "encryption":"none", "tls":true, "servername":"cdn.test", "packet-addr":true, "client-fingerprint":"firefox", "fingerprint":"hash", "alpn":["h2", "http/1.1"], "reality-opts":{"public-key":"key", "short-id":"ab", "support-x25519mlkem768":false}});
     let decoded = round_trip(vless.clone());
@@ -315,6 +354,40 @@ fn mieru_pairs_ports_with_transports_in_order() {
         ] {
             assert_eq!(decoded[key], node[key]);
         }
+    }
+}
+
+#[test]
+fn rejected_links_never_print_private_fields() {
+    // 在独立进程捕获两条输出流，不修改并行测试共享的日志器或文件描述符。
+    const CHILD: &str = "ARK_PROXYLINK_CAPTURE";
+    const MARKER: &str = "private-link-fixture";
+    if std::env::var_os(CHILD).is_some() {
+        for scheme in ["vless", "vmess"] {
+            let input = format!(
+                "{scheme}://{MARKER}@example.test:443?type=ws&ed=bad#{MARKER}\n\
+                 trojan://keep@192.0.2.1:443#valid"
+            );
+            let node = one(&input);
+            assert_eq!(node["name"], "valid");
+            assert!(!node.to_string().contains(MARKER));
+        }
+        println!("checked malformed links");
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "rejected_links_never_print_private_fields",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("checked malformed links"));
+    for bytes in [output.stdout, output.stderr] {
+        assert!(!String::from_utf8_lossy(&bytes).contains(MARKER));
     }
 }
 

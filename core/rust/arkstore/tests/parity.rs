@@ -280,6 +280,30 @@ fn stale_profile_links_are_filtered_before_export_and_each_side_of_merge() {
 }
 
 #[test]
+fn empty_import_cannot_revive_bindings_with_matching_local_ids() {
+    let work = TempDir::new().unwrap();
+    let local = fixture("p", &["p", "q"]);
+    let prev = take_snapshot(local.path(), work.path(), "prev");
+    let empty = fixture("", &[]);
+    let old = take_snapshot(empty.path(), work.path(), "old");
+    for profile in ["p", "q", "missing"] {
+        let scripts = json!({
+            "version": 1, "scripts": [],
+            "bindings": [{"profile": profile, "mode": "script", "scriptId": "removed"}]
+        });
+        place(&old, "scripts.json", &scripts.to_string());
+        for replace in [false, true] {
+            let next = TempDir::new().unwrap();
+            let result = plan(&prev, &old, next.path(), false, replace).unwrap();
+            assert!(!result.changes, "profile={profile}, replace={replace}");
+            assert_eq!(result.current, "p");
+            assert_eq!(result.removed, 0);
+            assert_eq!(result.profiles, 2);
+        }
+    }
+}
+
+#[test]
 fn orphan_only_backup_does_not_delete_local_profiles_or_bypass_validation() {
     let work = TempDir::new().unwrap();
     let local = fixture("p", &["p"]);

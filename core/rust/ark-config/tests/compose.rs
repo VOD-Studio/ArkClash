@@ -97,6 +97,42 @@ fn inherited_ports_and_provider_cache_paths_are_isolated() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn provider_paths_cannot_cross_symlinks_or_alias_other_feeds() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), home.path().join("linked")).unwrap();
+    let opts = base(home.path(), "p");
+    let mut paths = std::collections::HashSet::new();
+    for url in ["https://feed.test/a", "https://feed.test/b"] {
+        let mut doc = json!({});
+        for key in ["proxy-providers", "rule-providers"] {
+            doc[key] = json!({
+                "same": {"type":"http","url":url,"path":"linked/file.yaml"},
+                "also": {"type":"http","url":url,"path":"sub/../../escape.yaml"},
+                "safe": {"type":"http","url":url,"path":"sub/../cache.yaml"}
+            });
+        }
+        apply_overrides(doc.as_object_mut().unwrap(), &opts).unwrap();
+        let once = doc.clone();
+        apply_overrides(doc.as_object_mut().unwrap(), &opts).unwrap();
+        for key in ["proxy-providers", "rule-providers"] {
+            assert_eq!(doc[key], once[key]);
+            assert_eq!(doc[key]["safe"]["path"], "sub/../cache.yaml");
+            for name in ["same", "also"] {
+                let path = Path::new(doc[key][name]["path"].as_str().unwrap());
+                assert!(path.starts_with("providers"));
+                assert!(
+                    path.components()
+                        .all(|c| matches!(c, std::path::Component::Normal(_)))
+                );
+                assert!(paths.insert(path.to_owned()));
+            }
+        }
+    }
+}
+
 fn put(home: &Path, name: &str, data: Value) {
     fs::write(home.join(name), data.to_string()).unwrap();
 }
@@ -255,6 +291,80 @@ async fn legacy_script_edits_missing_sections_without_publishing_synthetic_defau
         fs::read_to_string(&live.options.config_path).unwrap(),
         source
     );
+}
+
+#[tokio::test]
+async fn empty_profile_sections_clear_lists_but_keep_typed_sibling_settings() {
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir(home.path().join("profiles")).unwrap();
+    let opts = base(home.path(), "p");
+    let cancel = CancellationToken::new();
+    for empty in ["", "~", "null"] {
+        let yaml = format!(
+            "proxies: {empty}
+proxy-groups: {empty}
+listeners: {empty}
+dns:
+  enable: On
+  use-hosts: Off
+  fake-ip-filter: {empty}
+sniffer:
+  skip-domain: {empty}
+  force-domain: [inspect.test]
+rules: ['MATCH,REJECT']
+"
+        );
+        fs::write(&opts.config_path, yaml).unwrap();
+        let live = compose::build(opts.clone(), &cancel).await.unwrap();
+        let raw = &live.config.raw;
+        assert!(raw.proxies.is_empty() && raw.proxy_groups.is_empty());
+        assert!(raw.dns.enable && !raw.dns.use_hosts && raw.dns.fake_ip_filter.is_empty());
+        assert!(raw.sniffer.skip_domain.is_empty());
+        assert_eq!(raw.sniffer.force_domain, ["inspect.test"]);
+        assert_eq!(live.config.rules[0].adapter(), "REJECT");
+    }
+}
+
+#[tokio::test]
+async fn script_result_controls_hot_settings_without_erasing_explicit_defaults() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir(root.join("profiles")).unwrap();
+    put(root, "profiles/list.json", json!({"profiles":[{"id":"p"}]}));
+    let opts = base(root, "p");
+    fs::write(
+        &opts.config_path,
+        "ipv6: yes\ndns: {use-hosts: true}\nsniffer: {enable: false}\ncustom: {enabled: NO}\n",
+    )
+    .unwrap();
+    scripts_file(
+        root,
+        r#"function main(c) {
+            c.ipv6 = 'Off';
+            c['tcp-concurrent'] = 'Y';
+            c.profile['store-fake-ip'] = 'ON';
+            c.dns.enable = 'yes';
+            c.dns['fallback-filter'].domain = ['+.test'];
+            c.rules = ['MATCH,REJECT'];
+            return c;
+        }"#,
+    );
+    let cancel = CancellationToken::new();
+    let live = compose::load(opts, &cancel).await.unwrap();
+    let restored = GeneralSettings::initial();
+    assert!(!live.baseline.effective_ipv6(&restored));
+    assert!(live.baseline.effective_tcp_concurrent(&restored));
+    assert!(live.baseline.store_fake_ip);
+    let raw = &live.config.raw;
+    assert!(!raw.ipv6 && raw.tcp_concurrent && raw.profile.store_fake_ip);
+    assert!(raw.dns.enable && !raw.dns.uses_fake_ip());
+    let preview = compose::preview(&live.options, "p", &cancel).await.unwrap();
+    let yaml = preview.response(&live.options, "boot", 1).yaml;
+    let doc: Value = mahoro_common::yaml::from_str(&yaml).unwrap();
+    assert_eq!(doc["custom"]["enabled"], "NO");
+    assert_eq!(doc["sniffer"], json!({"enable":false}));
+    assert_eq!(doc["dns"]["use-hosts"], true);
+    assert_eq!(doc["dns"]["fallback-filter"], json!({"domain":["+.test"]}));
 }
 
 #[tokio::test]
