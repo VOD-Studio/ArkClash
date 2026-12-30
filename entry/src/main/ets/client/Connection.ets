@@ -6,8 +6,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { OutboundMode, RuntimeStatus, setAllowLan, setMode } from './Controller';
 import { ControllerSocket } from '../shared/ControllerSocket';
 import {
-  CoreHostState, clearRuntimeIntent, connectVpn, disconnectVpn, hostInterrupted, readCoreHostStatus, startCore,
-  stopCore, updateRuntimeOptions
+  CoreHostSnapshot, CoreHostState, CoreStartError, clearRuntimeIntent, connectVpn, disconnectVpn, hostInterrupted,
+  readCoreHostStatus, startCore, stopCore, updateRuntimeOptions
 } from './CoreClient';
 import { backgroundKeep } from './BackgroundKeep';
 import { trustedWifiState } from './TrustedWifi';
@@ -30,6 +30,9 @@ const RECOVERY_WINDOW_MS = 30 * 60 * 1000;
 // 系统登记进程退出需要一点时间，宿主状态未确认前不改写 runtime。
 const HOST_EXIT_CHECKS = 10;
 const HOST_EXIT_CHECK_MS = 300;
+// 启动失败时扩展正在落盘停止回执并退出，短窗确认宿主已停，避免首页卡在「代理状态未确认」。
+const STARTUP_FAILURE_SETTLE_CHECKS = 8;
+const STARTUP_FAILURE_SETTLE_MS = 150;
 
 function sleep(ms: number): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -450,6 +453,17 @@ export class Connection {
     await flushProxySelections(this.filesDir);
   }
 
+  private async readHostAfterFailure(context: common.UIAbilityContext, error: Object,
+    isCurrent: () => boolean): Promise<CoreHostSnapshot> {
+    let host = await readCoreHostStatus(context);
+    const waitExit = !(error instanceof CoreStartError) || error.extensionStarted;
+    for (let i = 0; i < STARTUP_FAILURE_SETTLE_CHECKS && host.state === 'unknown' && waitExit && isCurrent(); ++i) {
+      await sleep(STARTUP_FAILURE_SETTLE_MS);
+      host = await readCoreHostStatus(context);
+    }
+    return host;
+  }
+
   private async prepareCore(context: common.UIAbilityContext, generation: number, automatic: boolean): Promise<void> {
     try {
       await this.flushSettings();
@@ -471,7 +485,8 @@ export class Connection {
       }
     } catch (error) {
       if (generation === this.coreGeneration) {
-        const host = await readCoreHostStatus(context);
+        const host = await this.readHostAfterFailure(context, error as Object,
+          (): boolean => generation === this.coreGeneration);
         if (generation === this.coreGeneration) {
           if (host.state === 'stopped') {
             this.applyStopped();
@@ -593,7 +608,8 @@ export class Connection {
       }
       logEvent('warning', 'connect_failed', { ms: Date.now() - begin, msg: (error as Error).message });
       this.setWantConnected(false);
-      const host = await readCoreHostStatus(context).catch((): undefined => undefined);
+      const host = await this.readHostAfterFailure(context, error as Object,
+        (): boolean => generation === this.generation).catch((): undefined => undefined);
       if (generation !== this.generation) {
         return;
       }

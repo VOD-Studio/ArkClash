@@ -2195,3 +2195,41 @@ test('系统启动回调挂起超时后释放等待，并仅清理同 secret 的
   assert.equal(state.stopped, 1);
 });
 
+test('启动因配置错误失败且扩展正在落盘停止回执时，界面短窗确认已停而不锁死在未知状态', async () => {
+  const { fixture, runtime, client, connection, context: localContext } = runtimeConsumers();
+  fixture.processes = [{ pid: 41 }, { pid: 87 }];
+  let polls = 0;
+  const origStatus = client.readCoreHostStatus;
+  let coreStartFailed = false;
+  const patchedConnection = loadConsumer('../../entry/src/main/ets/client/Connection.ets', {
+    ...connectionBindings,
+    '../shared/ControllerSocket': { ControllerSocket: class { start() {} stop() {} } },
+    './CoreClient': {
+      ...client,
+      async startCore() {
+        coreStartFailed = true;
+        throw new client.CoreStartError('invalid_yaml', true);
+      },
+      async readCoreHostStatus(ctx) {
+        if (coreStartFailed && ++polls >= 3) {
+          fixture.processes = [{ pid: 41 }];
+        }
+        return origStatus(ctx);
+      }
+    }
+  }).Connection;
+  await runtime.writeRuntime('/fixture', { secret: 'bad-yaml', stack: 'gvisor', mode: 'rule' });
+  await runtime.beginRuntimeInstance('/fixture', 'bad-yaml', 'instance.bad');
+  const conn = new patchedConnection();
+  conn.restore(localContext);
+  conn.foreground = true;
+  await assert.rejects(conn.ensureReady(localContext, true), /invalid_yaml/);
+  assert.equal(polls, 3);
+  assert.equal(conn.hostState, 'stopped');
+  assert.equal(conn.error, 'invalid_yaml');
+  assert.equal(conn.offlineWritable, true);
+  assert.equal(runControls.homeShouldStopRuntime(conn.intent, conn.forward,
+    conn.listenersOpen, conn.tunAttached, conn.vpnCreated, conn.hostState), false);
+});
+
+

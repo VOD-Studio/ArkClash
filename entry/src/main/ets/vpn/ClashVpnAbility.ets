@@ -189,6 +189,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       if (error.message !== 'bootstrap_attempt_changed') {
         writeCoreError(this.context.filesDir, error.message);
       }
+      clearCoreStartupStage(this.context.filesDir).catch((): void => {});
       this.invalidateHost();
       this.cleanup().then(async (): Promise<void> => {
         await vpnExtension.stopVpnExtensionAbility({
