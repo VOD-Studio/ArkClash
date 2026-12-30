@@ -158,6 +158,7 @@ function eventPhaseValue(value: string): ResourceStr | undefined {
     case 'vpn_state_failed': return $r('app.string.event_value_phase_vpn_state_failed');
     case 'vpn_create_failed': return $r('app.string.event_value_phase_vpn_create_failed');
     case 'vpn_attach_failed': return $r('app.string.event_value_phase_vpn_attach_failed');
+    case 'vpn_destroy_failed': return $r('app.string.event_value_phase_vpn_destroy_failed');
     default: return undefined;
   }
 }

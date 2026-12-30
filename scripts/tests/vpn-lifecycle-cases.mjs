@@ -1442,6 +1442,9 @@ test('create报2203002且destroy返回2200003内部错误时保留待清理态�
   const reply = await f.request('connect', 'residual-destroy-internal-error').result;
   assert.equal(reply.status, 500);
   assert.equal(reply.body.message, 'vpn_create_failed;vpn_destroy_failed');
+  const destroyFailed = f.events().find(event => event.ev === 'vpn_tun_failed' && event.kv.phase === 'vpn_destroy_failed');
+  assert.ok(destroyFailed);
+  assert.equal(destroyFailed.kv.code, 2200003);
   assert.equal(f.snapshot().forward, 'failed');
   assert.equal(f.runtime().vpnIntent, 'started');
   assert.equal((await f.request('disconnect', 'retry-stop-cleanup').result).status, 200);

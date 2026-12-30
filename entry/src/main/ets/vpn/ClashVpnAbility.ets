@@ -677,6 +677,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       throw new VpnCommandError(409, 'canceled');
     }
     let phase = 'vpn_state_failed';
+    let phaseBegin = Date.now();
     try {
       const preparing: Promise<void> = core.updateVpnState('started', 'preparing', false);
       await preparing;
@@ -687,6 +688,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       const v4 = resolveTunAddress(network.inet4Address, false);
       const config = this.vpnConfig(network);
       phase = 'vpn_create_failed';
+      phaseBegin = Date.now();
       if (recovering) {
         // 释放旧资源期间用户可能已切换 VPN，查询失败也不主动接管。
         if (await readTunnelState(v4.address, v4.prefixLength) !== 'absent') {
@@ -698,15 +700,18 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       this.vpnCreated = true;
       await this.checkOperation(operation);
       phase = 'vpn_state_failed';
+      phaseBegin = Date.now();
       const registered: Promise<void> = core.updateVpnState('started', 'preparing', true);
       await registered;
       await this.checkOperation(operation);
       phase = 'vpn_attach_failed';
+      phaseBegin = Date.now();
       const attaching: Promise<void> = core.attachTun(tunFd, JSON.stringify(network), status.bootId, status.profile,
         status.configRevision);
       await attaching;
       await this.checkOperation(operation);
       phase = 'vpn_state_failed';
+      phaseBegin = Date.now();
       const forwarding: Promise<void> = core.updateVpnState('started', 'running', true);
       await forwarding;
       await this.checkOperation(operation);
@@ -729,7 +734,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       const platformError = error instanceof PlatformVpnError ? error : undefined;
       const message = (error as Error).message;
       const code = platformError !== undefined ? platformError.code : (error as BusinessError).code;
-      logEvent('warning', 'vpn_tun_failed', { run: this.run, msg: message,
+      logEvent('warning', 'vpn_tun_failed', { run: this.run, ms: Date.now() - phaseBegin, msg: message,
         kv: { 'phase': phase, 'code': typeof code === 'number' ? code : -1 } });
       const nativeConflict = phase === 'vpn_attach_failed' &&
         (message === 'conflict' || message === 'stale_attach_identity');
@@ -942,12 +947,17 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     }
     const connection = this.connection;
     if (connection !== undefined && (this.vpnCreated || this.platformNeedsCleanup)) {
+      const destroyBegin = Date.now();
       try {
         await connection.destroy();
         this.vpnCreated = false;
         this.platformNeedsCleanup = false;
       } catch (error) {
-        hilog.warn(DOMAIN, TAG, 'cleanup destroy failed: %{public}d', (error as BusinessError).code ?? -1);
+        const code = (error as BusinessError).code;
+        hilog.warn(DOMAIN, TAG, 'cleanup destroy failed: %{public}d', code ?? -1);
+        logEvent('warning', 'vpn_tun_failed', { run: this.run, ms: Date.now() - destroyBegin,
+          msg: (error as Error).message,
+          kv: { 'phase': 'vpn_destroy_failed', 'code': typeof code === 'number' ? code : -1 } });
         result.errors.push('vpn_destroy_failed');
       }
       await this.observeCleanup(operation, result);

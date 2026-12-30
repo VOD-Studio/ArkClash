@@ -6889,6 +6889,10 @@
       "value": "接入 TUN"
     },
     {
+      "name": "event_value_phase_vpn_destroy_failed",
+      "value": "销毁系统 VPN"
+    },
+    {
       "name": "event_profile_fetch",
       "value": "订阅网络请求"
     },

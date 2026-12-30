@@ -6909,6 +6909,10 @@
       "value": "Attach TUN"
     },
     {
+      "name": "event_value_phase_vpn_destroy_failed",
+      "value": "Destroy system VPN"
+    },
+    {
       "name": "event_profile_fetch",
       "value": "Subscription request"
     },
