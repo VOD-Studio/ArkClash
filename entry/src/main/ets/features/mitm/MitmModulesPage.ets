@@ -12,6 +12,9 @@ import {
   cloneMitmSettings, emptyMitmSettings, importMitmSandboxAsset, MitmManagedModule, MitmPolicyMapping, MitmSettings,
   readImportedDocumentText, readMitmSettings, saveMitmSettings
 } from '../../client/MitmSettings';
+import {
+  applyMitmModuleEdit, mitmModuleNameIssue, suggestMitmFileName, suggestMitmModuleName, unwrapMitmModuleUrl
+} from '../../client/MitmModuleInput';
 import { ObjectActionSheet, SheetActionItem, SheetObjectHeader } from '../../components/ActionSheet';
 import { AppearanceState, appAppearance } from '../../components/AppearanceState';
 import { DestinationTitle } from '../../components/DestinationTitle';
@@ -106,7 +109,7 @@ struct MitmModuleCard {
       Column({ space: 10 }) {
         Row({ space: 12 }) {
           Stack() {
-            Text(mitmModuleFormatShort(this.item.format))
+            Text(mitmModuleFormatShort(this.item.format, this.item.source))
               .fontFamily('monospace')
               .fontSize(12)
               .fontWeight(700)
@@ -322,6 +325,7 @@ struct MitmModuleEditorSheet {
   @Param existing: MitmManagedModule | undefined = undefined;
   @Param initialLocalPath: string = '';
   @Param initialName: string = '';
+  @Param @Require takenNames: Set<string>;
   @Param saving: boolean = false;
   @Param issue: ResourceStr = '';
   @Param reduceMotion: boolean = true;
@@ -335,6 +339,7 @@ struct MitmModuleEditorSheet {
   @Local private urlText: string = '';
   @Local private localPathText: string = '';
   @Local private argsText: string = '';
+  private lastAutoName: string = '';
   private readonly scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -356,7 +361,7 @@ struct MitmModuleEditorSheet {
     } else if (this.initialLocalPath !== '') {
       this.sourceKind = 'local';
       this.localPathText = this.initialLocalPath;
-      this.nameText = this.initialName;
+      this.nameText = suggestMitmFileName(this.initialName, this.takenNames);
     }
   }
 
@@ -376,9 +381,14 @@ struct MitmModuleEditorSheet {
     return out;
   }
 
+  @Computed
+  private get nameIssue(): string {
+    return mitmModuleNameIssue(this.nameText.trim(), this.existing?.name ?? '', this.takenNames);
+  }
+
   private submit(): void {
     const cleanName = this.nameText.trim();
-    if (cleanName === '') {
+    if (this.nameIssue !== '') {
       return;
     }
     const mod: MitmManagedModule = {
@@ -387,7 +397,11 @@ struct MitmModuleEditorSheet {
       arguments: this.parseArguments()
     };
     if (this.sourceKind === 'url') {
-      mod.url = this.urlText.trim();
+      const cleanUrl = unwrapMitmModuleUrl(this.urlText);
+      if (cleanUrl === '') {
+        return;
+      }
+      mod.url = cleanUrl;
     } else {
       mod.path = this.localPathText.trim();
     }
@@ -395,12 +409,23 @@ struct MitmModuleEditorSheet {
   }
 
   private canSubmit(): boolean {
-    if (this.nameText.trim() === '') { return false; }
+    if (this.nameIssue !== '') { return false; }
     if (this.sourceKind === 'url') {
-      const u = this.urlText.trim();
-      return u.startsWith('http://') || u.startsWith('https://');
+      return unwrapMitmModuleUrl(this.urlText) !== '';
     }
     return this.localPathText.trim() !== '';
+  }
+
+  private handleUrlChange(raw: string): void {
+    this.urlText = raw;
+    if (this.existing !== undefined) {
+      return;
+    }
+    // 仅在名称为空或仍为上次自动推导值时补全名称，不覆盖用户手工输入。
+    if (this.nameText.trim() === '' || this.nameText === this.lastAutoName) {
+      this.lastAutoName = suggestMitmModuleName(raw, this.takenNames);
+      this.nameText = this.lastAutoName;
+    }
   }
 
   build() {
@@ -432,6 +457,12 @@ struct MitmModuleEditorSheet {
               .height(44)
               .padding({ left: 12, right: 12 })
               .onChange((v: string): void => { this.nameText = v; })
+            if (this.nameText.trim() !== '' && this.nameIssue !== '') {
+              Text(mitmErrorText(this.nameIssue))
+                .fontFamily(this.appStyle.fontFamily)
+                .fontSize(13)
+                .fontColor($r('app.color.status_error'))
+            }
 
             if (this.sourceKind === 'url') {
               Text($r('app.string.mitm_module_url_label'))
@@ -449,7 +480,7 @@ struct MitmModuleEditorSheet {
                 .borderRadius(12)
                 .height(44)
                 .padding({ left: 12, right: 12 })
-                .onChange((v: string): void => { this.urlText = v; })
+                .onChange((v: string): void => { this.handleUrlChange(v); })
             } else {
               Text($r('app.string.mitm_module_path_label'))
                 .fontFamily(this.appStyle.fontFamily)
@@ -535,6 +566,7 @@ export struct MitmModulesPage {
   @Local private settings: MitmSettings = emptyMitmSettings();
   @Local private runtimeModules: MitmModuleSummary[] = [];
   @Local private visibleItems: MitmModuleViewItem[] = [];
+  @Local private takenNames: Set<string> = new Set<string>();
   @Local private hasRemoteModules: boolean = false;
   @Local private totalCount: number = 0;
   @Local private loading: boolean = true;
@@ -558,6 +590,7 @@ export struct MitmModulesPage {
   private readonly itemPool: Map<string, MitmModuleViewItem> = new Map<string, MitmModuleViewItem>();
   private shown: boolean = false;
   private generation: number = 0;
+  private editorRevision: string = '';
 
   aboutToAppear(): void {
     this.pageLoad.begin();
@@ -659,6 +692,7 @@ export struct MitmModulesPage {
         if (entry.isRemote) { anyRemote = true; }
       }
     }
+    this.takenNames = seen;
     this.totalCount = orderedNames.length;
     this.hasRemoteModules = anyRemote;
     const changed = next.length !== this.visibleItems.length ||
@@ -760,6 +794,15 @@ export struct MitmModulesPage {
     }
   }
 
+  private openEditor(existing?: MitmManagedModule, path: string = '', fileName: string = ''): void {
+    this.editorRevision = this.settings.revision;
+    this.editingModule = existing;
+    this.importedLocalPath = path;
+    this.importedLocalName = fileName;
+    this.editorIssue = '';
+    this.editorShown = true;
+  }
+
   private async importLocalFile(): Promise<void> {
     try {
       const uri = await pickDocumentFile(this.context());
@@ -767,11 +810,7 @@ export struct MitmModulesPage {
       const rawName = documentFileName(uri);
       const text = await readImportedDocumentText(uri);
       const relPath = await importMitmSandboxAsset(this.context().filesDir, 'modules', rawName, text);
-      this.editingModule = undefined;
-      this.importedLocalPath = relPath;
-      this.importedLocalName = rawName.replace(/\.(sgmodule|plugin|stoverride|yaml|yml|txt)$/i, '');
-      this.editorIssue = '';
-      this.editorShown = true;
+      this.openEditor(undefined, relPath, rawName);
     } catch (error) {
       this.toast(mitmErrorText((error as Error).message));
     }
@@ -783,20 +822,8 @@ export struct MitmModulesPage {
     this.editorIssue = '';
     try {
       const draft = cloneMitmSettings(this.settings);
-      draft.enabled = true;
-      const idx = draft.modules.findIndex((m: MitmManagedModule): boolean =>
-        m.name === (oldName !== '' ? oldName : mod.name));
-      if (idx >= 0) {
-        if (oldName !== '' && oldName !== mod.name) {
-          for (const mapping of draft.policyMappings) {
-            if (mapping.module === oldName) { mapping.module = mod.name; }
-          }
-        }
-        draft.modules[idx] = mod;
-      } else {
-        draft.modules.push(mod);
-      }
-      const saved = await saveMitmSettings(this.context(), this.settings.revision, draft);
+      applyMitmModuleEdit(draft, mod, oldName, this.takenNames);
+      const saved = await saveMitmSettings(this.context(), this.editorRevision, draft);
       this.settings = saved;
       this.syncItems();
       this.editorShown = false;
@@ -909,13 +936,7 @@ export struct MitmModulesPage {
         content: $r('app.string.mitm_module_import_url'),
         startIcon: menuIcon($r('sys.symbol.link'))
       })
-        .onClick((): void => {
-          this.editingModule = undefined;
-          this.importedLocalPath = '';
-          this.importedLocalName = '';
-          this.editorIssue = '';
-          this.editorShown = true;
-        })
+        .onClick((): void => this.openEditor())
       MenuItem({
         content: $r('app.string.mitm_module_import_file'),
         startIcon: menuIcon($r('sys.symbol.folder'))
@@ -988,6 +1009,7 @@ export struct MitmModulesPage {
       existing: this.editingModule,
       initialLocalPath: this.importedLocalPath,
       initialName: this.importedLocalName,
+      takenNames: this.takenNames,
       saving: this.saving,
       issue: this.editorIssue,
       reduceMotion: this.reduceMotion,
@@ -1016,7 +1038,7 @@ export struct MitmModulesPage {
     if (this.actionTarget !== undefined) {
       ObjectActionSheet({
         header: {
-          badgeText: mitmModuleFormatShort(this.actionTarget.format),
+          badgeText: mitmModuleFormatShort(this.actionTarget.format, this.actionTarget.source),
           badgeTint: 'brand',
           title: this.actionTarget.name,
           subtitle: this.actionTarget.source
@@ -1033,9 +1055,7 @@ export struct MitmModulesPage {
           } else if (key === 'refresh') {
             this.refreshOne(target);
           } else if (key === 'edit' && target.managedDef !== undefined) {
-            this.editingModule = target.managedDef;
-            this.editorIssue = '';
-            this.editorShown = true;
+            this.openEditor(target.managedDef);
           } else if (key === 'delete') {
             this.deleteManagedModule(target.name);
           }
@@ -1060,25 +1080,27 @@ export struct MitmModulesPage {
   @Builder
   EmptyActions() {
     if (this.query.trim() === '' && !this.pageLoad.holding) {
-      EmptyAction({
-        icon: $r('sys.symbol.link'),
-        label: $r('app.string.mitm_module_import_url'),
-        primary: true,
-        motion: !this.reduceMotion,
-        onPress: (): void => {
-          this.editingModule = undefined;
-          this.importedLocalPath = '';
-          this.editorIssue = '';
-          this.editorShown = true;
-        }
-      })
-      EmptyAction({
-        icon: $r('sys.symbol.folder'),
-        label: $r('app.string.mitm_module_import_file'),
-        primary: false,
-        motion: !this.reduceMotion,
-        onPress: (): void => { this.importLocalFile(); }
-      })
+      Flex({
+        wrap: FlexWrap.Wrap,
+        justifyContent: FlexAlign.Center,
+        space: { main: { value: 12, unit: 1 }, cross: { value: 8, unit: 1 } }
+      }) {
+        EmptyAction({
+          icon: $r('sys.symbol.link'),
+          label: $r('app.string.mitm_module_import_url'),
+          primary: true,
+          motion: !this.reduceMotion,
+          onPress: (): void => this.openEditor()
+        })
+        EmptyAction({
+          icon: $r('sys.symbol.folder'),
+          label: $r('app.string.mitm_module_import_file'),
+          primary: false,
+          motion: !this.reduceMotion,
+          onPress: (): void => { this.importLocalFile(); }
+        })
+      }
+      .width('100%')
     }
   }
 
@@ -1139,13 +1161,7 @@ export struct MitmModulesPage {
                   onCopy: (text: string): void => { this.copyText(text); },
                   onRefresh: (): void => { this.refreshOne(item); },
                   onPolicies: (): void => { this.openPolicies(item); },
-                  onEdit: (): void => {
-                    this.editingModule = item.managedDef;
-                    this.importedLocalPath = '';
-                    this.importedLocalName = '';
-                    this.editorIssue = '';
-                    this.editorShown = true;
-                  },
+                  onEdit: (): void => this.openEditor(item.managedDef),
                   onDelete: (): void => { this.deleteManagedModule(item.name); }
                 })
               }, (item: MitmModuleViewItem): string => item.name)

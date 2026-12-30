@@ -1,6 +1,7 @@
 // 只隔离平台传输、preferences、运行凭据文件和时钟；回归执行真实产品模块。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
@@ -1665,6 +1666,31 @@ test('分组晚到时不覆盖手填目标、改名的策略或已有映射', ()
       saved, { ...saved, source: 'PROXY', target: 'Manual' }
     ]);
   } finally { h.cleanup(); }
+});
+
+test('长文件名写入模块沙箱后仍能按后缀识别 Shadowrocket', async () => {
+  const h = createToolsHarness({
+    '@kit.ArkTS': { util: { TextEncoder } }, '@kit.CryptoArchitectureKit': {}, '@kit.PerformanceAnalysisKit': {},
+    '@kit.CoreFileKit': { fileIo: {
+      OpenMode: fs.constants,
+      mkdir: dir => fs.promises.mkdir(dir, { recursive: true }),
+      open: async file => ({ fd: await fs.promises.open(file, 'w') }),
+      write: (fd, data) => fd.writeFile(data),
+      close: file => file.fd.close(),
+      rename: fs.promises.rename
+    } }
+  });
+  const home = fs.mkdtempSync(path.join(tmpdir(), 'arkclash-module-'));
+  try {
+    const { importMitmSandboxAsset } = h.load('client/MitmSettings.ets');
+    const { mitmModuleFormatShort } = h.load('features/mitm/MitmLabels.ets');
+    const source = await importMitmSandboxAsset(home, 'modules', `${'a'.repeat(130)}.srmodule`, '[MITM]');
+    assert.equal(fs.readFileSync(path.join(home, source), 'utf8'), '[MITM]');
+    assert.equal(mitmModuleFormatShort('sgmodule', source), 'SR');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    await h.cleanup();
+  }
 });
 
 test('模块策略只更新当前配置和模块，忽略未填的建议并拦截重复或非法目标', () => {

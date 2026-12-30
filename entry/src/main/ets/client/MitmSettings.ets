@@ -359,7 +359,8 @@ export function saveMitmSettings(context: common.UIAbilityContext, expectedRevis
 function sanitizeAssetFileName(rawName: string, fallbackExt: string): string {
   const cleaned = rawName.trim().replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
   const base = cleaned === '' ? `asset_${Date.now()}${fallbackExt}` : cleaned;
-  return base.slice(0, 80);
+  // 内核按文件后缀识别模块格式，长文件名也要保留后缀。
+  return base.slice(-80);
 }
 
 async function ensureDir(path: string): Promise<void> {

@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     Engine, Resources, View,
     engine::record,
-    mitm::{MitmSpec, PreparedMitm, prepare_mitm},
+    mitm::{MitmSpec, PreparedMitm, apply_error_code, prepare_mitm},
     proxies::{Proxies, SelectionRequest, SelectionResult},
 };
 
@@ -227,7 +227,7 @@ impl Engine {
                     None,
                 )
                 .await
-                .map_err(mitm_apply_error)?;
+                .map_err(|e| error(apply_error_code(&e).unwrap_or(APPLY)))?;
                 next = candidate_view;
                 prepared_mitm = Some(prepared);
             }
@@ -423,21 +423,6 @@ impl Engine {
         .await
         .map_err(|_| error("selection_persist_failed"))?
     }
-}
-
-fn mitm_apply_error(reason: String) -> ApiError {
-    let code = if reason == "mitm_invalid_path" {
-        "mitm_invalid_path"
-    } else if reason == "mitm_ca_load_failed" {
-        "mitm_ca_load_failed"
-    } else if reason == "mitm_canceled" {
-        "mitm_canceled"
-    } else if reason.starts_with("mitm_module_load_failed") {
-        "mitm_module_load_failed"
-    } else {
-        APPLY
-    };
-    error(code)
 }
 
 fn prepare_reload(old: &View, candidate: Candidate) -> Result<(View, MitmSpec), ApiError> {

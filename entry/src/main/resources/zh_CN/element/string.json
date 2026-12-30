@@ -9946,7 +9946,7 @@
     },
     {
       "name": "mitm_module_url_label",
-      "value": "模块订阅链接（.sgmodule / .plugin / Stash）"
+      "value": "模块地址或安装链接"
     },
     {
       "name": "mitm_module_path_label",
@@ -10006,7 +10006,7 @@
     },
     {
       "name": "mitm_modules_empty_hint",
-      "value": "支持导入 Surge (.sgmodule)、Loon (.plugin) 与 Stash Override 模块。"
+      "value": "支持导入 Shadowrocket、Surge、Loon 和 Stash 模块。"
     },
     {
       "name": "mitm_badge_managed",
@@ -10269,8 +10269,32 @@
       "value": "根证书加载或生成失败"
     },
     {
+      "name": "mitm_err_module_name_duplicate",
+      "value": "已有同名模块，请换一个名称"
+    },
+    {
+      "name": "mitm_err_module_name_invalid",
+      "value": "名称不能换行，按 UTF-8 编码最多 120 字节"
+    },
+    {
+      "name": "mitm_err_module_not_found",
+      "value": "找不到模块或脚本（HTTP 404），请核对链接或向作者获取新地址"
+    },
+    {
+      "name": "mitm_err_module_http",
+      "value": "服务器返回 HTTP 错误，请确认当前链接有权访问模块或脚本"
+    },
+    {
+      "name": "mitm_err_module_network",
+      "value": "无法下载模块或脚本，请检查网络和代理设置"
+    },
+    {
+      "name": "mitm_err_module_compile",
+      "value": "模块编译失败，请检查格式、语法和 UTF-8 编码"
+    },
+    {
       "name": "mitm_err_module_load",
-      "value": "模块拉取或编译失败，请检查链接或语法"
+      "value": "无法加载模块或脚本"
     },
     {
       "name": "mitm_err_asset_large",

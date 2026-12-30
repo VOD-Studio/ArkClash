@@ -34,6 +34,78 @@ use tokio_util::sync::CancellationToken;
 
 use crate::Engine;
 
+const MODULE_LOAD: &str = "mitm_module_load_failed";
+const MODULE_NOT_FOUND: &str = "mitm_module_not_found";
+const MODULE_HTTP: &str = "mitm_module_http_failed";
+const MODULE_NETWORK: &str = "mitm_module_network_failed";
+const MODULE_COMPILE: &str = "mitm_module_compile_failed";
+
+// Mahoro 用 Rust 的 {:?} 包裹名称和 URL，只解析引号后的原因，不能把名称或查询参数里的 404 当成状态码。
+fn after_quoted_label(value: &str) -> Option<&str> {
+    let mut chars = value.strip_prefix('"')?.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next()?;
+            }
+            '"' => return chars.as_str().strip_prefix(": "),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn asset_error_code(reason: &str) -> &'static str {
+    let Some(detail) = reason
+        .strip_prefix("module ")
+        .or_else(|| reason.strip_prefix("script "))
+        .and_then(after_quoted_label)
+    else {
+        return MODULE_LOAD;
+    };
+    if let Some(cause) = detail.strip_prefix("fetch ").and_then(after_quoted_label) {
+        if cause.starts_with("asset exceeds ") {
+            return MODULE_LOAD;
+        }
+        return match cause
+            .split_once(' ')
+            .and_then(|(code, _)| StatusCode::from_bytes(code.as_bytes()).ok())
+        {
+            Some(StatusCode::NOT_FOUND) => MODULE_NOT_FOUND,
+            Some(_) => MODULE_HTTP,
+            None => MODULE_NETWORK,
+        };
+    }
+    if detail == "module content is empty"
+        || detail.starts_with("remote payload is not valid UTF-8:")
+        || detail.starts_with("invalid Stash YAML override:")
+        || detail == "Stash override root must be a YAML mapping"
+        || detail.starts_with("scripts[")
+    {
+        return MODULE_COMPILE;
+    }
+    MODULE_LOAD
+}
+
+/// 控制器只返回稳定错误码，不把上游错误里的模块链接、脚本内容或本地路径传给界面。
+pub(crate) fn apply_error_code(reason: &str) -> Option<&'static str> {
+    if let Some(detail) = reason.strip_prefix("mitm_module_load_failed: ") {
+        return Some(asset_error_code(detail));
+    }
+    [
+        ark_config::mitm::INVALID_PATH,
+        "mitm_ca_load_failed",
+        "mitm_canceled",
+        MODULE_LOAD,
+        MODULE_NOT_FOUND,
+        MODULE_HTTP,
+        MODULE_NETWORK,
+        MODULE_COMPILE,
+    ]
+    .into_iter()
+    .find(|&code| code == reason)
+}
+
 /// 从已校验配置提取的 MITM 静态输入，在真正提交到新 Tunnel 之前不触发磁盘写入或网络请求。
 pub(crate) struct MitmSpec {
     pub(crate) mitm: Option<ValidatedMitm>,
@@ -296,7 +368,7 @@ pub(crate) async fn prepare_mitm(
                 fetch_tunnel,
                 target_tunnel.cache(),
                 policy,
-            ) => result.map_err(|e| format!("mitm_module_load_failed: {e}"))?,
+            ) => result.map_err(|e| format!("{MODULE_LOAD}: {e}"))?,
         };
         // 远程模块也可能内嵌本地 script-path，必须二次校验防止逃出脚本隔离目录。
         for item in &bundle.scripts {
@@ -326,7 +398,7 @@ pub(crate) async fn prepare_mitm(
             },
             Some(home),
         )
-        .map_err(|e| e.to_string())?,
+        .map_err(|_| MODULE_COMPILE.to_owned())?,
         _ => match &spec.rules {
             Some(existing) => Some(Arc::clone(existing)),
             None => compile_mitm_rules(
@@ -420,7 +492,7 @@ pub(crate) async fn prepare_mitm(
         let matcher = match &resolved_bundle {
             Some(bundle) if !spec.modules.is_empty() => Arc::new(
                 HostPortMatcher::new(&bundle.mitm_hostnames, &raw.mitm.ports)
-                    .map_err(|e| format!("mitm: {e}"))?,
+                    .map_err(|_| MODULE_COMPILE.to_owned())?,
             ),
             _ => match &spec.mitm {
                 Some(validated) => Arc::clone(&validated.matcher),
@@ -449,7 +521,7 @@ pub(crate) async fn prepare_mitm(
             Some(bundle) if bundle.has_module_http_engine_hosts => {
                 let matcher =
                     HostPortMatcher::new(&bundle.http_engine_hostnames, &raw.http_engine.ports)
-                        .map_err(|e| format!("http-engine: {e}"))?;
+                        .map_err(|_| MODULE_COMPILE.to_owned())?;
                 (Arc::new(matcher), default_max_body)
             }
             _ => match &spec.http_engine {
@@ -540,7 +612,7 @@ impl Engine {
             None,
         )
         .await
-        .map_err(|e| (502, e))?;
+        .map_err(|e| (502, apply_error_code(&e).unwrap_or(MODULE_LOAD).to_owned()))?;
 
         state.mitm.install(&view.tunnel, prepared, true);
         let mut next = (*view).clone();

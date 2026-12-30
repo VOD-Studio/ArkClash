@@ -77,6 +77,8 @@ export function mitmRuleKindShort(kind: string): string {
   if (lower.includes('308')) { return '308'; }
   if (lower.includes('request-header')) { return 'REQ-H'; }
   if (lower.includes('response-header')) { return 'RES-H'; }
+  if (lower.includes('request-body-jq')) { return 'REQ-JQ'; }
+  if (lower.includes('response-body-jq')) { return 'RES-JQ'; }
   if (lower.includes('request-body')) { return 'REQ-B'; }
   if (lower.includes('response-body')) { return 'RES-B'; }
   if (lower.includes('header')) { return 'HDR'; }
@@ -103,8 +105,17 @@ export function mitmScriptKindBadge(kind: string, palette: AppearancePalette): M
   }
 }
 
-export function mitmModuleFormatShort(format: string | null): string {
+export function mitmModuleFormatShort(format: string | null, source: string): string {
   const lower = (format ?? '').toLowerCase();
+  if (lower.includes('shadowrocket') || lower === 'srmodule' || lower === 'module') { return 'SR'; }
+  // Mahoro 将 Shadowrocket 编译为 sgmodule，停用时不返回格式。
+  if (lower === 'sgmodule' || lower === '') {
+    const path = source.split(/[?#]/, 1)[0];
+    const scheme = path.indexOf('://');
+    if ((scheme < 0 || path.indexOf('/', scheme + 3) >= 0) && /\.(srmodule|module)$/i.test(path)) {
+      return 'SR';
+    }
+  }
   if (lower.includes('surge') || lower.includes('sgmodule')) { return 'SG'; }
   if (lower.includes('loon') || lower.includes('plugin')) { return 'LN'; }
   if (lower.includes('stash') || lower.includes('stoverride')) { return 'ST'; }
@@ -263,9 +274,18 @@ export function mitmErrorText(code: string): ResourceStr {
     case 'mitm_ca_load_failed':
     case 'mitm_ca_generate_failed':
     case 'mitm_ca_write_failed': return $r('app.string.mitm_err_ca_failed');
+    case 'mitm_module_name_duplicate': return $r('app.string.mitm_err_module_name_duplicate');
+    case 'mitm_module_name_invalid': return $r('app.string.mitm_err_module_name_invalid');
+    case 'mitm_module_not_found': return $r('app.string.mitm_err_module_not_found');
+    case 'mitm_module_http_failed': return $r('app.string.mitm_err_module_http');
+    case 'mitm_module_network_failed': return $r('app.string.mitm_err_module_network');
+    case 'mitm_module_compile_failed': return $r('app.string.mitm_err_module_compile');
     case 'mitm_module_load_failed': return $r('app.string.mitm_err_module_load');
     case 'mitm_asset_too_large': return $r('app.string.mitm_err_asset_large');
+    case 'mitm_canceled':
     case 'mitm_settings_unavailable': return $r('app.string.mitm_err_unavailable');
+    case 'mitm_settings_io':
+    case 'mitm_settings_apply_failed': return $r('app.string.mitm_err_generic');
     default: return code !== '' ? code : $r('app.string.mitm_err_generic');
   }
 }

@@ -57,6 +57,7 @@ fn commit_error(err: ApiError) -> &'static str {
         PANEL_BUSY => PANEL_BUSY,
         SCRIPT_CONFLICT => SCRIPT_CONFLICT,
         CONFLICT => CONFLICT,
+        mitm::INVALID_PATH => mitm::INVALID_PATH,
         _ if err.status == StatusCode::CONFLICT => CONFLICT,
         _ => APPLY,
     }
@@ -79,8 +80,6 @@ fn mitm_error(code: &'static str) -> ApiError {
         INVALID | mitm::INVALID => mitm::INVALID,
         mitm::INVALID_PATH => mitm::INVALID_PATH,
         IO => "mitm_settings_io",
-        "mitm_ca_load_failed" => "mitm_ca_load_failed",
-        "mitm_module_load_failed" => "mitm_module_load_failed",
         _ => "mitm_settings_apply_failed",
     })
 }
@@ -278,7 +277,10 @@ impl Engine {
             .map_err(mitm_error)?;
         self.commit_change(&base, change, move || staged.persist())
             .await
-            .map_err(|err| mitm_error(commit_error(err)))
+            .map_err(|err| match crate::mitm::apply_error_code(&err.message) {
+                Some(code) => error(code),
+                None => mitm_error(commit_error(err)),
+            })
     }
 
     pub async fn update_general_settings(
