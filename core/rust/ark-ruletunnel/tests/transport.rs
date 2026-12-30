@@ -444,11 +444,15 @@ async fn h2_accepts_response_header_lists_above_16k() {
         let tls = acceptor.accept(peer).await.unwrap();
         let mut connection = h2::server::handshake(tls).await.unwrap();
         let (_request, mut response) = connection.accept().await.unwrap().unwrap();
-        // 构造约 36 KiB 响应头（超过 h2 默认 16 KiB，模拟 Gemini CSP + reporting-endpoints）。
+        // 先构造约 36 KiB 的不同字段，再叠加重复 CSP，总计超过 64 KiB。
         let mut reply = Response::builder().status(200);
         let pad = "a".repeat(9 * 1024);
         for index in 0..4 {
             reply = reply.header(format!("x-large-{index}"), pad.as_str());
+        }
+        // 同名头在 HPACK 中可复用索引；解压后的字段仍须逐条交付。
+        for _ in 0..5 {
+            reply = reply.header("content-security-policy", pad.as_str());
         }
         let mut body = response
             .send_response(reply.body(()).unwrap(), false)
@@ -462,6 +466,13 @@ async fn h2_accepts_response_header_lists_above_16k() {
         let response = transport.request(get(&url), &cancel).await.unwrap();
         assert_eq!(response.version(), Version::HTTP_2);
         assert_eq!(response.status(), 200);
+        let policies = response.headers().get_all("content-security-policy");
+        assert_eq!(policies.iter().count(), 5);
+        assert!(
+            policies
+                .iter()
+                .all(|value| value.as_bytes().len() == 9 * 1024)
+        );
         assert_eq!(
             response.into_body().collect().await.unwrap().to_bytes(),
             ",2,1,200,\"JPN\""

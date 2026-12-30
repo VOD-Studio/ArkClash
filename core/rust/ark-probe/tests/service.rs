@@ -656,6 +656,44 @@ async fn canceling_an_ip_rule_releases_its_dns_socket_and_supplemental_dns_has_a
 }
 
 #[tokio::test]
+async fn unleased_destination_and_truncated_response_report_distinct_phases() {
+    let source = listener().await;
+    let (runtime, tunnel) = configured(&format!(
+        "dns: {{enable: true, enhanced-mode: fake-ip, fake-ip-range: 198.18.0.1/16}}\n{LOCAL}"
+    ));
+    let handler = Handler::default();
+    let cancel = CancellationToken::new();
+    let missing = request("https://198.18.0.9/?private-marker", json!({})).await;
+    let error = handler
+        .probe(Some(&runtime), missing, &cancel)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(error.message, "probe_dial_failed");
+    for reply in [
+        "invalid status private-marker\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 80\r\n\r\nprivate-marker",
+    ] {
+        let probe = request(&url(&source, "/private-marker"), json!({})).await;
+        let origin = async {
+            let (mut stream, _, _) = accept(&source).await;
+            stream.write_all(reply.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+        };
+        let ((), result) = timeout(LIMIT, async {
+            tokio::join!(origin, handler.probe(Some(&runtime), probe, &cancel))
+        })
+        .await
+        .unwrap();
+        let error = result.err().unwrap();
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.message, "probe_http_failed");
+        assert!(tunnel.stats().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn proxy_close_after_client_hello_is_not_a_tls_alert_or_an_http_status() {
     let proxy = listener().await;
     let (runtime, tunnel) = proxied(&proxy, false);

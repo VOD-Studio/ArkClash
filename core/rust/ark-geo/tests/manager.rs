@@ -63,20 +63,20 @@ fn settings(server: &TcpListener) -> Settings {
     }
 }
 
+async fn request(server: &TcpListener) -> (TcpStream, String) {
+    let (mut peer, _) = server.accept().await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        assert!(head.len() < 8192);
+        head.push(peer.read_u8().await.unwrap());
+    }
+    let head = String::from_utf8(head).unwrap().to_lowercase();
+    assert!(!head.contains("authorization:") && !head.contains("referer:"));
+    (peer, head)
+}
+
 async fn accept(server: &TcpListener) -> (TcpStream, String) {
-    timeout(LIMIT, async {
-        let (mut peer, _) = server.accept().await.unwrap();
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            assert!(head.len() < 8192);
-            head.push(peer.read_u8().await.unwrap());
-        }
-        let head = String::from_utf8(head).unwrap().to_lowercase();
-        assert!(!head.contains("authorization:") && !head.contains("referer:"));
-        (peer, head)
-    })
-    .await
-    .unwrap()
+    timeout(LIMIT, request(server)).await.unwrap()
 }
 
 async fn ok(mut peer: TcpStream, data: &[u8]) {

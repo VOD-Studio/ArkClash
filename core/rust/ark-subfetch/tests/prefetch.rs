@@ -350,9 +350,13 @@ rules: ['RULE-SET,fast,REJECT', 'RULE-SET,slow,Group', 'MATCH,DIRECT']
         let next = parse_and_validate_at(&fs::read(path).unwrap(), home).unwrap();
         let tunnel =
             Tunnel::reload_validated_config_at(&next, None, &app.tunnel, &app.raw, home).unwrap();
-        timeout(Duration::from_secs(2), tunnel.initialize_providers())
-            .await
-            .unwrap();
+        // 远程服务在本地就绪前不回包。若首先等到了请求，初始化不应仍依赖其响应。
+        let ready = tokio::select! {
+            biased;
+            () = tunnel.initialize_providers() => true,
+            _ = receive(&listener) => false,
+        };
+        assert!(ready, "initialization blocked on a remote provider");
         let (head, mut nodes) = receive(&listener).await;
         assert!(head.starts_with("get /nodes "));
         reply(

@@ -66,6 +66,63 @@ async fn interrupted_response_only_accepts_an_exact_tail_or_a_fresh_200() {
 }
 
 #[tokio::test]
+async fn plausible_dat_prefix_does_not_prove_range_completeness() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("GeoSite.dat");
+    let original = site("saved.test");
+    fs::write(&path, &original).unwrap();
+    let server = listener().await;
+    let m = manager(dir.path(), settings(&server)).await;
+    // 第一条记录本身就是可用的 DAT；第二条整个丢失时，靠 protobuf 解码查不出截断。
+    let first = site("first.test");
+    let mut second = site("second.test");
+    second[4..6].copy_from_slice(b"US");
+    let payload = [first.as_slice(), second.as_slice()].concat();
+    let end = payload.len() - 1;
+    let split = 5;
+    for (start, last, total, sent, valid) in [
+        (split, end, end + 1, first.len(), false),
+        (split, end - 1, end + 1, payload.len(), false),
+        (split - 1, end, end + 1, payload.len(), false),
+        (split, first.len() - 1, first.len(), first.len(), false),
+        (split, end, end + 1, payload.len(), true),
+    ] {
+        m.enqueue(BOOT, &[SITE]).unwrap();
+        let (mut peer, _) = accept(&server).await;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nETag: \"feed\"\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+            payload.len()
+        );
+        peer.write_all(head.as_bytes()).await.unwrap();
+        peer.write_all(&payload[..split]).await.unwrap();
+        drop(peer);
+        let (mut peer, request) = accept(&server).await;
+        assert!(request.contains("\r\nrange: bytes=5-\r\n"));
+        // 正常 EOF 且不带 Content-Length，不能借助 HTTP 库的短读错误兜底。
+        let mut response = format!(
+            "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes {start}-{last}/{total}\r\n\r\n"
+        )
+        .into_bytes();
+        response.extend_from_slice(&payload[split..sent]);
+        peer.write_all(&response).await.unwrap();
+        drop(peer);
+        let result = done(&m).await;
+        let item = result.item(SITE);
+        if valid {
+            assert_eq!(item.outcome, Outcome::Updated);
+            assert_eq!(fs::read(&path).unwrap(), payload);
+        } else {
+            assert_eq!(item.error, "geo_invalid_data");
+            assert_eq!(fs::read(&path).unwrap(), original);
+            let meta = read_metadata(dir.path(), SITE).unwrap();
+            assert!(!meta.managed && meta.etag.is_empty() && meta.last_updated_at == 0);
+        }
+    }
+    m.close();
+    m.wait().await;
+}
+
+#[tokio::test]
 async fn stalled_body_releases_the_rule_connection_before_resuming() {
     let dir = tempfile::tempdir().unwrap();
     let server = listener().await;
@@ -145,6 +202,26 @@ async fn unchanged_bytes_validate_and_only_a_matching_local_hash_permits_304() {
         .await
         .unwrap();
     assert_eq!(done(&m).await.item(SITE).outcome, Outcome::Unchanged);
+    m.enqueue(BOOT, &[SITE]).unwrap();
+    let (mut peer, request) = accept(&server).await;
+    assert!(request.contains("if-none-match:"));
+    // 同一时刻、同样大小的另一份库也不能借旧请求的 304 取得新 ETag。
+    let replacement = path.with_extension("next");
+    fs::write(&replacement, site("new.test")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    fs::rename(&replacement, &path).unwrap();
+    peer.write_all(b"HTTP/1.1 304 Not Modified\r\nETag: \"stale\"\r\n\r\n")
+        .await
+        .unwrap();
+    assert_eq!(done(&m).await.item(SITE).error, "geo_io");
+    assert_eq!(read_metadata(dir.path(), SITE).unwrap().etag, "\"fixture\"");
+    assert_eq!(fs::read(&path).unwrap(), site("new.test"));
+    fs::write(&path, &original).unwrap();
     m.enqueue(BOOT, &[SITE]).unwrap();
     let (mut peer, request) = accept(&server).await;
     assert!(request.contains("if-none-match:"));
@@ -260,7 +337,16 @@ async fn redirected_body_uses_idle_timeout_and_latest_events_survive_backpressur
     for (idx, chunk) in payload.chunks(8).enumerate() {
         advance(Duration::from_secs(12)).await;
         peer.write_all(chunk).await.unwrap();
-        until(&m, |s| s.item(SITE).received_bytes > (idx * 8) as u64).await;
+        let progress = until(&m, |s| {
+            let item = s.item(SITE);
+            item.received_bytes > (idx * 8) as u64 || item.phase == Phase::Idle
+        });
+        let received = tokio::select! {
+            snapshot = progress => snapshot.item(SITE).received_bytes,
+            _ = server.accept() => 0,
+            _ = target.accept() => 0,
+        };
+        assert!(received > (idx * 8) as u64, "active transfer restarted");
     }
     let terminal = done(&m).await;
     assert_eq!(terminal.item(SITE).outcome, Outcome::Updated);

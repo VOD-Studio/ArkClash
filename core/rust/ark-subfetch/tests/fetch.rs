@@ -83,6 +83,15 @@ async fn local_candidates_require_a_matching_route_and_standby() {
         fetch(old, &view, &transport, &cancel).await.error,
         Some(Error::Canceled)
     );
+    let mut previous_boot = request();
+    previous_boot.route = Some(ark_subfetch::Route {
+        boot_id: "old".into(),
+        ..app.route.clone()
+    });
+    assert_eq!(
+        fetch(previous_boot, &view, &transport, &cancel).await.error,
+        Some(Error::Canceled)
+    );
     let mut bad = request();
     bad.route = Some(app.route.clone());
     bad.source_path = app.home.path().join("profiles/unrelated");
@@ -365,6 +374,44 @@ async fn retired_forwarding_generation_cannot_publish_an_in_flight_subscription(
 }
 
 #[tokio::test]
+async fn retired_http_failure_cannot_leak_headers_or_remove_a_newer_candidate() {
+    let app = Setup::new(DIRECT);
+    let transport = app.transport();
+    let current = AtomicBool::new(true);
+    let check = || current.load(Ordering::Acquire);
+    let mut view = app.view("running");
+    view.still_current = &check;
+    let cancel = CancellationToken::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let path = app.home.path().join("profile-work/sub");
+    let request = Request {
+        path: path.clone(),
+        url: format!("http://{}/old", listener.local_addr().unwrap()),
+        age_secret_key: Some(String::new()),
+        route: Some(app.route.clone()),
+        ..Request::default()
+    };
+    let server = async {
+        let (_, mut peer) = receive(&listener).await;
+        current.store(false, Ordering::Release);
+        fs::write(&path, "newer").unwrap();
+        peer.write_all(b"HTTP/1.1 403 Forbidden\r\nSubscription-Userinfo: total=1\r\n\r\n")
+            .await
+            .unwrap();
+    };
+    let ((), result) = timeout(DEADLINE, async {
+        tokio::join!(server, fetch(request, &view, &transport, &cancel))
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({"status":0,"error":"canceled"})
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"newer");
+}
+
+#[tokio::test]
 async fn deadline_closes_the_actual_rule_selected_proxy_handshake() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let app = Setup::new(&format!(
@@ -396,6 +443,104 @@ async fn deadline_closes_the_actual_rule_selected_proxy_handshake() {
     .unwrap();
     assert_eq!(result.error, Some(Error::Timeout));
     assert!(!path.exists());
+    assert!(app.tunnel.stats().is_empty());
+}
+
+#[tokio::test]
+async fn subscription_tls_alert_and_eof_share_a_private_failure_envelope() {
+    let app = Setup::new(DIRECT);
+    let transport = app.transport();
+    let view = app.view("running");
+    let cancel = CancellationToken::new();
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let path = app.home.path().join("profiles/current");
+    fs::write(&path, "saved").unwrap();
+    for alert in [false, true] {
+        let request = Request {
+            url: format!(
+                "https://{}/?key=private-marker",
+                server.local_addr().unwrap()
+            ),
+            path: path.clone(),
+            age_secret_key: Some(String::new()),
+            ..Request::default()
+        };
+        let origin = async {
+            let (mut peer, _) = server.accept().await.unwrap();
+            assert_eq!(peer.read_u8().await.unwrap(), 22);
+            let _version = peer.read_u16().await.unwrap();
+            let len = usize::from(peer.read_u16().await.unwrap());
+            let mut hello = vec![0; len];
+            peer.read_exact(&mut hello).await.unwrap();
+            assert_eq!(hello[0], 1);
+            if alert {
+                peer.write_all(b"\x15\x03\x03\x00\x02\x02\x28")
+                    .await
+                    .unwrap();
+            }
+            peer.shutdown().await.unwrap();
+        };
+        let ((), result) = timeout(DEADLINE, async {
+            tokio::join!(origin, fetch(request, &view, &transport, &cancel))
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            json!({"status":0,"error":"tls"})
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"saved");
+        assert!(app.tunnel.stats().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn subscription_deadline_spans_redirects_and_partial_body() {
+    let app = Setup::new(DIRECT);
+    let transport = app.transport();
+    let view = app.view("running");
+    let cancel = CancellationToken::new();
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let path = app.home.path().join("profiles/sub");
+    fs::write(&path, "saved").unwrap();
+    let request = Request {
+        url: format!("http://{}/start", server.local_addr().unwrap()),
+        path: path.clone(),
+        age_secret_key: Some(String::new()),
+        timeout_ms: 3000,
+        ..Request::default()
+    };
+    let origin = async {
+        let (_, mut first) = receive(&server).await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::resume();
+        first
+            .write_all(b"HTTP/1.1 302 Found\r\nLocation: /feed\r\n\r\n")
+            .await
+            .unwrap();
+        let (head, mut peer) = receive(&server).await;
+        assert!(head.starts_with("get /feed "));
+        peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nproxies: []\n")
+            .await
+            .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::resume();
+        let mut buf = [0];
+        timeout(Duration::from_millis(500), peer.read(&mut buf)).await
+    };
+    let (end, result) = timeout(Duration::from_secs(8), async {
+        tokio::join!(origin, fetch(request, &view, &transport, &cancel))
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.error, Some(Error::Timeout));
+    match end.unwrap() {
+        Ok(bytes) => assert_eq!(bytes, 0),
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset),
+    }
+    assert_eq!(fs::read(&path).unwrap(), b"saved");
     assert!(app.tunnel.stats().is_empty());
 }
 
@@ -432,16 +577,17 @@ async fn subscription_tls_uses_the_shared_deadline_and_current_roots() {
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(12)).await;
         tokio::time::resume();
-        let mut stream = tls.accept(socket).await.unwrap();
+        let mut stream = tls.accept(socket).await?;
         read_head(&mut stream).await;
         reply(&mut stream, "", b"proxies: []\n").await;
-        stream.flush().await.unwrap();
+        stream.flush().await
     };
-    let ((), result) = timeout(Duration::from_secs(25), async {
+    let (sent, result) = timeout(Duration::from_secs(25), async {
         tokio::join!(serve, fetch(req, &view, &transport, &cancel))
     })
     .await
     .unwrap();
     assert_eq!(result.status, 200);
+    sent.unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"proxies: []\n");
 }

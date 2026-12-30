@@ -50,10 +50,21 @@ async fn independent_resources_update_concurrently_and_commit_once_each() {
     .await
     .unwrap();
     let first = m.enqueue(BOOT, &ResourceId::ALL).unwrap();
+    // 首个响应发出前记录实际到达的请求，区分整批停滞、串行化以及重复下载。
     let mut peers = Vec::new();
-    for _ in ResourceId::ALL {
-        peers.push(accept(&server).await);
+    let deadline = tokio::time::Instant::now() + LIMIT;
+    while peers.len() < ResourceId::ALL.len() {
+        let Ok(peer) = tokio::time::timeout_at(deadline, request(&server)).await else {
+            break;
+        };
+        peers.push(peer);
     }
+    let mut paths: Vec<_> = peers
+        .iter()
+        .map(|(_, head)| head.split_whitespace().nth(1).unwrap())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["/asn", "/geoip", "/geosite", "/mmdb"]);
     let second = m
         .enqueue(BOOT, &[SITE, ResourceId::Mmdb, ResourceId::GeoIp, SITE])
         .unwrap();
@@ -185,11 +196,15 @@ async fn invalid_candidates_and_metadata_failure_do_not_change_live_data() {
     regex[9] = 1;
     let mut unknown = site("new.test");
     unknown[9] = 99;
+    // 两个分支都指向空节点；元数据和数据区完整，但没有可查询的记录。
+    let mut empty_tree = database("Meta-geoip0", string("cn"));
+    empty_tree[5] = 1;
     for (id, data) in [
         (ResourceId::GeoIp, invalid_prefix),
         (SITE, regex),
         (SITE, unknown),
         (ResourceId::Mmdb, b"invalid".to_vec()),
+        (ResourceId::Mmdb, empty_tree),
         (ResourceId::Asn, COUNTRY.to_vec()),
     ] {
         m.enqueue(BOOT, &[id]).unwrap();

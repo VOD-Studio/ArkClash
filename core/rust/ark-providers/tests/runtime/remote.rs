@@ -65,9 +65,17 @@ async fn automatic_updates_publish_nodes_rules_and_usage_independently() {
         let (path, socket) = request(&listener).await;
         assert_eq!(path, "/nodes");
         reply(socket, "200 OK", ONE, "").await;
-        assert_eq!(frame(&mut stream).await["items"][0]["count"], 1);
         let (path, socket) = request(&listener).await;
         assert_eq!(path, "/domains");
+        // 后续请求证明节点已装入。扣住规则响应，等就绪任务排空，不能靠另一种更新捎带发布节点。
+        tokio::time::pause();
+        let nodes = timeout(Duration::from_secs(1), frame(&mut stream)).await;
+        tokio::time::resume();
+        assert_eq!(
+            nodes.ok().and_then(|v| v["items"][0]["count"].as_u64()),
+            Some(1),
+            "node publication before rule response"
+        );
         reply(socket, "200 OK", "one.test\n", "total=99").await;
         let rules = frame(&mut stream).await;
         assert_eq!(rules["items"][1]["count"], 1);
@@ -102,6 +110,148 @@ async fn automatic_updates_publish_nodes_rules_and_usage_independently() {
         hub.close().await;
         assert!(stream.next().await.is_none());
         other.shutdown_providers().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn damaged_cache_recovers_through_udp_dns_while_forwarding_is_paused() {
+    timeout(LIMIT, async {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let dns = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let yaml = format!(
+            "find-process-mode: 'off'
+ipv6: false
+dns: {{enable: true, ipv6: false, use-system-hosts: false, nameserver: ['udp://{}']}}
+proxy-providers:
+  feed: {{type: http, url: 'http://provider.test:{}/nodes', path: nodes}}
+rule-providers:
+  later: {{type: http, url: 'http://{}/rules', path: rules, behavior: domain, format: text}}
+rules: ['MATCH,DIRECT']",
+            dns.local_addr().unwrap(),
+            listener.local_addr().unwrap().port(),
+            listener.local_addr().unwrap()
+        );
+        fs::write(home.join("nodes"), "proxies: [{{").unwrap();
+        let tunnel = build(home, &yaml);
+        let pause = tunnel.suspend_forwarding();
+        pause.wait().await;
+        tunnel.initialize_providers().await;
+        let hub = Hub::new();
+        hub.reset(identity(home, 1), tunnel.clone()).await;
+        let mut stream = Box::pin(hub.events().unwrap());
+        assert_eq!(frame(&mut stream).await["items"][0]["count"], 0);
+        // UDP 的第一字节就是 DNS 报文，不能加 TCP 的双字节长度前缀。
+        let mut wire = [0; 1024];
+        // 跳过损坏的代理缓存会让规则请求先抵达，不能把它误认为恢复成功。
+        let query = tokio::select! {
+            result = dns.recv_from(&mut wire) => Some(result.unwrap()),
+            _ = listener.accept() => None,
+        };
+        assert!(query.is_some(), "corrupt cache bypassed the proxy refresh");
+        let (len, client) = query.unwrap();
+        let question = b"\x08provider\x04test\0\0\x01\0\x01";
+        let end = 12 + question.len();
+        assert!(len >= end);
+        assert_eq!(&wire[4..6], &[0, 1]);
+        assert_eq!(&wire[12..end], question);
+        wire[2..12].copy_from_slice(&[0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+        wire[end..end + 16]
+            .copy_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+        dns.send_to(&wire[..end + 16], client).await.unwrap();
+        let (path, conn) = request(&listener).await;
+        assert_eq!(path, "/nodes");
+        reply(conn, "200 OK", TWO, "").await;
+        let recovered = frame(&mut stream).await;
+        assert_eq!(recovered["items"][0]["count"], 2);
+        assert_eq!(fs::read_to_string(home.join("nodes")).unwrap(), TWO);
+        let nodes = tunnel.proxy_providers()["feed"].snapshot();
+        assert_eq!(nodes.proxies[0].name(), "two");
+        hub.close().await;
+        tunnel.shutdown_providers().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn unavailable_feed_keeps_filtered_fallback_nodes_and_rules_after_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let tunnel = build(
+        home,
+        r#"proxies:
+proxy-providers:
+  feed:
+    type: http
+    url: nodes.yaml
+    filter: '(?I)^hk-'
+    exclude-filter: '(?iM-S:TEST)$'
+    payload:
+      - {name: HK-on, type: socks5, server: 127.0.0.1, port: 1080, UDP: 1}
+      - {name: hk-off, type: socks5, server: 127.0.0.1, port: 1080, UDP: true, udp: 0}
+      - {name: HK-test, type: direct}
+      - {name: US-off, type: direct}
+rule-providers:
+  feed: {type: http, url: '', behavior: domain, payload: [fallback.test]}
+rules: ['MATCH,DIRECT']"#,
+    );
+    tunnel.initialize_providers().await;
+    let hub = Hub::new();
+    hub.reset(identity(home, 1), tunnel.clone()).await;
+    let cancel = CancellationToken::new();
+    for kind in [Kind::Proxy, Kind::Rule] {
+        assert_eq!(
+            hub.update(update(kind, "feed"), &cancel).await.unwrap_err(),
+            Error::UpdateFailed
+        );
+        let nodes = tunnel.proxy_providers()["feed"].snapshot();
+        assert_eq!(nodes.proxies.len(), 2);
+        assert_eq!(nodes.proxies[0].name(), "HK-on");
+        assert!(nodes.proxies[0].support_udp());
+        assert_eq!(nodes.proxies[1].name(), "hk-off");
+        assert!(!nodes.proxies[1].support_udp());
+        assert!(tunnel.rule_providers()["feed"].apply_domain("fallback.test"));
+        let snapshot = hub.snapshot().unwrap();
+        assert_eq!(snapshot.items[0].count, 2);
+        assert_eq!(snapshot.items[1].count, 1);
+    }
+    hub.close().await;
+    tunnel.shutdown_providers().await;
+}
+
+#[tokio::test]
+async fn same_content_refresh_repairs_missing_disk_bytes_without_replacing_live_nodes() {
+    timeout(LIMIT, async {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tunnel = build(home, &config(&listener));
+        let pause = tunnel.suspend_forwarding();
+        pause.wait().await;
+        let source = &tunnel.proxy_providers()["shared"];
+        let refresh = async |body: &'static str| {
+            let update = source.update_with_changed(&tunnel);
+            tokio::pin!(update);
+            let (_, conn) = tokio::select! {
+                result = &mut update => return result,
+                request = request(&listener) => request,
+            };
+            reply(conn, "200 OK", body, "").await;
+            update.await
+        };
+        assert_eq!(refresh(ONE).await, Ok(true));
+        let id = source.snapshot().proxies[0].id();
+        fs::remove_file(home.join("nodes")).unwrap();
+        assert!(!refresh(ONE).await.unwrap());
+        assert_eq!(source.snapshot().proxies[0].id(), id);
+        assert_eq!(fs::read_to_string(home.join("nodes")).unwrap(), ONE);
+        assert!(refresh(TWO).await.unwrap());
+        assert_eq!(source.snapshot().proxies[0].name(), "two");
+        assert_eq!(fs::read_to_string(home.join("nodes")).unwrap(), TWO);
     })
     .await
     .unwrap();
@@ -193,6 +343,48 @@ async fn concurrent_manual_actions_reject_busy_cancel_and_retire_stale_writes() 
                 .unwrap_err(),
             Error::StaleConfig
         );
+        hub.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_late_success_cannot_install_after_the_controller_request_is_dropped() {
+    timeout(LIMIT, async {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hub = Arc::new(Hub::new());
+        hub.reset(identity(home, 1), build(home, &config(&listener)))
+            .await;
+        let mut events = Box::pin(hub.events().unwrap());
+        let owner = hub.clone();
+        let task = tokio::spawn(async move {
+            owner
+                .update(update(Kind::Proxy, "shared"), &CancellationToken::new())
+                .await
+        });
+        let (_, mut connection) = request(&listener).await;
+        assert_eq!(frame(&mut events).await["items"][0]["phase"], "updating");
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        // 撤销后对端仍可返回完整的 200，此时连接也可能已被本端关闭。
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{ONE}",
+            ONE.len()
+        );
+        if let Err(e) = connection.write_all(response.as_bytes()).await {
+            assert!(matches!(
+                e.kind(),
+                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+            ));
+        }
+        drop(connection);
+        let idle = frame(&mut events).await;
+        assert_eq!(idle["items"][0]["outcome"], "none");
+        assert_eq!(idle["items"][0]["count"], 0);
+        assert!(!home.join("nodes").exists());
         hub.close().await;
     })
     .await
