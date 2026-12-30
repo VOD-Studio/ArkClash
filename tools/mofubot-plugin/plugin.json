@@ -1,0 +1,196 @@
+{
+  "$schema": "https://mofubot.com/schemas/plugin.json",
+  "id": "arkclash-kb",
+  "name": "ArkClash Knowledge Base",
+  "version": "1.0.0",
+  "protocol": 1,
+  "min_mofubot": "0.2.30",
+  "description": "Structured ArkClash (HarmonyOS NEXT native proxy client) knowledge base with hybrid search, error-code diagnostics, automatic context injection, local/GitHub hot sync, and custom admin FAQ management across all channels.",
+  "locales": {
+    "zh": {
+      "name": "ArkClash 知识库",
+      "description": "为 MofuBot 提供完整的 ArkClash（HarmonyOS NEXT 原生代理客户端）知识检索、报错诊断、对话上下文自动补充、本地/GitHub 热更新同步以及自定义问答管理，全渠道通用。"
+    }
+  },
+  "author": "VOD-Studio",
+  "homepage": "https://github.com/VOD-Studio/ArkClash",
+  "icon": "doc",
+  "channels": ["*"],
+  "network": ["api.github.com", "raw.githubusercontent.com"],
+  "requires": ["storage/1", "ui.tree/1"],
+  "command": ["./plugin"],
+  "platforms": {
+    "linux/amd64": ["./plugin-linux-amd64"],
+    "linux/arm64": ["./plugin-linux-arm64"],
+    "darwin/arm64": ["./plugin-darwin-arm64"]
+  },
+  "permissions": [
+    {
+      "id": "storage",
+      "reason": "Store custom ArkClash FAQ entries added by admins in the console or chat.",
+      "locales": {
+        "zh": "保存管理员在后台或群内补充的 ArkClash 自定义问答条目。"
+      }
+    },
+    {
+      "id": "models",
+      "optional": true,
+      "reason": "Summarize matched knowledge snippets into concise answers for /arkkb and /arkerr commands. Without it, commands return excerpts directly at zero model cost.",
+      "locales": {
+        "zh": "在执行 /arkkb 和 /arkerr 命令时用模型将命中知识整理成简洁回答；不授予时直接返回精选段落，零模型开销。"
+      }
+    },
+    {
+      "id": "schedule",
+      "optional": true,
+      "reason": "Periodically sync knowledge base files from the configured local directory or GitHub repository.",
+      "locales": {
+        "zh": "按配置的周期自动从本地目录或 GitHub 仓库拉取最新知识库文档。"
+      }
+    }
+  ],
+  "config": [
+    {
+      "key": "sync_mode",
+      "label": "Knowledge source mode",
+      "type": "select",
+      "default": "embedded",
+      "options": ["embedded", "local_dir", "github"],
+      "help": "Choose whether to use the built-in snapshot, read from a mounted local directory, or sync from a GitHub repository.",
+      "locales": {
+        "zh": {
+          "label": "知识来源模式",
+          "help": "embedded 使用编译内嵌快照（纯离线）；local_dir 读取服务器本地目录；github 从 GitHub 仓库拉取并本地缓存兜底。"
+        }
+      }
+    },
+    {
+      "key": "local_kb_dir",
+      "label": "Local knowledge directory",
+      "type": "text",
+      "help": "Absolute path containing Markdown knowledge files when sync_mode is local_dir (mount into container if using Docker).",
+      "locales": {
+        "zh": {
+          "label": "本地知识库目录",
+          "help": "当模式为 local_dir 时生效，填写包含 Markdown 文档的服务器目录路径（Docker 部署需先挂载进容器）。"
+        }
+      }
+    },
+    {
+      "key": "github_repo",
+      "label": "GitHub repository",
+      "type": "text",
+      "default": "VOD-Studio/ArkClash",
+      "help": "Owner/repo used when sync_mode is github.",
+      "locales": {
+        "zh": {
+          "label": "GitHub 仓库",
+          "help": "当模式为 github 时生效，格式为 owner/repo。"
+        }
+      }
+    },
+    {
+      "key": "github_ref",
+      "label": "GitHub branch or tag",
+      "type": "text",
+      "default": "main",
+      "help": "Branch, tag, or commit ref to read knowledge documents from.",
+      "locales": {
+        "zh": {
+          "label": "GitHub 分支或标签",
+          "help": "要同步的分支名、tag 或提交引用，默认 main。"
+        }
+      }
+    },
+    {
+      "key": "github_path",
+      "label": "Knowledge directory in repo",
+      "type": "text",
+      "default": "docs/kb",
+      "help": "Directory path inside the repository containing Markdown knowledge files.",
+      "locales": {
+        "zh": {
+          "label": "仓库内知识库路径",
+          "help": "仓库中存放知识库 Markdown 文件的相对路径，默认 docs/kb。"
+        }
+      }
+    },
+    {
+      "key": "github_token",
+      "label": "GitHub token (optional)",
+      "type": "secret",
+      "help": "Optional read-only token for private repositories or higher GitHub API rate limits.",
+      "locales": {
+        "zh": {
+          "label": "GitHub 令牌（可选）",
+          "help": "同步私有仓库或提高 GitHub API 限额时填写，只需 Contents 只读权限。"
+        }
+      }
+    },
+    {
+      "key": "sync_interval_minutes",
+      "label": "Auto-sync interval (minutes)",
+      "type": "number",
+      "default": 360,
+      "help": "Minutes between automatic syncs when schedule permission is granted (0 disables auto-sync, minimum 10).",
+      "locales": {
+        "zh": {
+          "label": "自动同步间隔（分钟）",
+          "help": "授予 schedule 权限且使用外部源时的定时同步周期；填 0 关闭自动同步，最小 10 分钟。"
+        }
+      }
+    },
+    {
+      "key": "auto_context",
+      "label": "Auto-inject context on ArkClash questions",
+      "type": "boolean",
+      "default": true,
+      "help": "Automatically attach relevant ArkClash knowledge snippets before the model replies when a message mentions ArkClash concepts or error codes.",
+      "locales": {
+        "zh": {
+          "label": "自动补充 ArkClash 对话上下文",
+          "help": "检测到消息包含 ArkClash 关键词、报错码或特定配置问题时，在回答前自动注入最相关知识摘要。"
+        }
+      }
+    },
+    {
+      "key": "context_max_hits",
+      "label": "Max context snippets",
+      "type": "number",
+      "default": 3,
+      "help": "Maximum number of matched sections injected per turn (1-6).",
+      "locales": {
+        "zh": {
+          "label": "单轮注入最多片段数",
+          "help": "每轮对话通过 context 钩子自动补充的最大章节数（1-6）。"
+        }
+      }
+    },
+    {
+      "key": "use_models_for_command",
+      "label": "Summarize /arkkb and /arkerr with model",
+      "type": "boolean",
+      "default": true,
+      "help": "When models permission is granted, summarize matched sections for /arkkb and /arkerr; disable to return raw excerpts with zero token cost.",
+      "locales": {
+        "zh": {
+          "label": "用模型总结 /arkkb 与 /arkerr 结果",
+          "help": "授予 models 权限后由模型归纳命中内容；关闭后直接返回知识摘录，零模型开销。"
+        }
+      }
+    }
+  ],
+  "ui": [
+    {
+      "id": "arkclash-kb",
+      "at": "app",
+      "audience": "admin",
+      "view": "tree",
+      "title": "ArkClash KB",
+      "locales": {
+        "zh": "ArkClash 知识库"
+      },
+      "icon": "doc"
+    }
+  ]
+}
