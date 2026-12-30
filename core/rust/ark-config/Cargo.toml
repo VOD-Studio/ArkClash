@@ -16,7 +16,6 @@ ark-proxylink.workspace = true
 ark-ruleset.workspace = true
 ark-ruletunnel.workspace = true
 ark-script.workspace = true
-fancy-regex = "0.21"
 granit-parser = { version = "3", default-features = false }
 hex = "0.4"
 http = "1"

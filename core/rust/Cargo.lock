@@ -316,7 +316,6 @@ dependencies = [
  "ark-ruleset",
  "ark-ruletunnel",
  "ark-script",
- "fancy-regex",
  "granit-parser",
  "hex",
  "http",

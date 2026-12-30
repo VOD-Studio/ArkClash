@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use fancy_regex::Regex;
+use mahoro_outbound::provider::provider_regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -71,7 +71,7 @@ fn pattern(part: &str) -> Cow<'_, str> {
 pub fn invalid_part(expression: &str) -> usize {
     expression
         .split('`')
-        .position(|s| Regex::new(&pattern(s)).is_err())
+        .position(|s| provider_regex(&pattern(s)).is_err())
         .map_or(0, |i| i + 1)
 }
 
