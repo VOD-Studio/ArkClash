@@ -55,7 +55,7 @@ vpn-exits: ## 查看设备留存的 ArkClash VPN 进程退出记录（可指定 
 lint: ## 代码检查（CHECKS=all|rust|shell|arch|arkts|actions|commits|vuln，可多个）
 	scripts/lint.sh $(CHECKS)
 
-test: ## 宿主回归（默认全部，TESTS=contracts|core|rust|local 或选模块；TESTS=rust 可指定 RUST_PACKAGE）
+test: ## 宿主回归（TESTS=contracts|core|rust|local|render|render-history 或选模块；TESTS=rust 可指定 RUST_PACKAGE）
 	scripts/test.sh $(TESTS)
 
 bench: ## 真机启动、VPN 接入与新连接基准（BENCH_ARGS=--help 查看用法）

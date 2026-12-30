@@ -18,6 +18,12 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 
 新增 Makefile 目标时，属于某个领域就把入口放进该领域目录；确实跨领域才放顶层，并同时更新 `lint.sh` 里的名单。
 
+## 浏览器回归
+
+`make test TESTS=render` 用独立 Chromium 检查首页在明暗主题和动画过程中的文字对比度，以及代码编辑器的键盘焦点、只读行为和中英文朗读名。先准备官网依赖并运行 `make site-build`，编辑器依赖由 `make hap` 安装。需要 Node.js 22 或更新版本；Chromium 不在 `/usr/bin/chromium` 时传 `CHROMIUM=可执行文件路径`。测试不使用日常浏览器配置，不访问外网。
+
+`make test TESTS=render-history` 在同一浏览器中回放历史前后版本，需要本地有相关提交及其父提交。父版本须触发对应断言，修复版须通过。这两项不属于默认宿主套件。
+
 ## Mahoro 嵌入验证
 
 先按[首次准备](agents/fork-setup.md)初始化 `third_party/mahoro` 并安装 Rust 目标和 `protoc`。内核测试和构建任务检出锁定的子模块提交。升级子模块时，须同步其工作区根清单的 `[patch]` 到 `core/rust/Cargo.toml`，再刷新 `core/rust/Cargo.lock`。常规构建、测试与 Clippy 均用 `--locked`。

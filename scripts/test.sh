@@ -15,6 +15,11 @@ if [[ $# -eq 1 && $1 == ci ]]; then
   exec node --test "$ROOT/scripts/tests/ci.test.mjs"
 fi
 
+if [[ $# -eq 1 && ( $1 == render || $1 == render-history ) ]]; then
+  cd "$ROOT"
+  exec node scripts/tests/render.mjs "$1"
+fi
+
 if [[ $# -eq 1 && $1 == local ]]; then
   case "$(uname -s)" in
     Darwin|MINGW*|MSYS*|CYGWIN*) ;;
