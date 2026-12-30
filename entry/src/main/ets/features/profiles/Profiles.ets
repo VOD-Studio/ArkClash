@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { taskpool } from '@kit.ArkTS';
 import { getRuntimeStatus, prefetchProfile, reloadProfile, RuntimeStatus } from '../../client/Controller';
 import { connection } from '../../client/Connection';
+import { ProfileAddedRules, readAddedRules, saveAddedRules } from '../../client/AddedRules';
 import { decodeProxyLinks, validateProxyDefinitions } from '../../client/LocalProxyCore';
 import { addViaVpn, notifyListChanged, ProfileEvent, ProfileEvents, updateViaVpn } from '../../client/ProfileCommands';
 import { DirectDownloader, hostOf, validSubscriptionUrl } from '../../shared/profiles/Download';
@@ -9,6 +10,7 @@ import { EventValue, logEvent } from '../../shared/EventLog';
 import { errorString, ProfileError } from '../../shared/profiles/Errors';
 import { ProxyDefinition } from '../../shared/profiles/LocalProxySchema';
 import { LOCAL_PROXY_COUNT } from '../../shared/profiles/LocalProxies';
+import { pruneScriptBindings } from '../../shared/profiles/Scripts';
 import { buildShareProfile, isProxyShareLink, ShareProfileSource } from '../../shared/profiles/ShareProfile';
 import {
   candidatePath, checkProfileCommit, ensureProfilesDir, findProfile, newId,
@@ -459,6 +461,9 @@ export class ProfileStore {
         }
         await removeSavedProfile(this.filesDir, id, (): boolean => this.businessWritable(generation));
       });
+      // 删除已经提交。规则由在线内核或离线写锁保存，不能持有配置锁等待；并发冲突时由备份按清单过滤。
+      await this.pruneRemovedProfileRules(id).catch((): void => { logEvent('warning', 'profile_rules_cleanup_failed'); });
+      await pruneScriptBindings(this.filesDir).catch((): void => { logEvent('warning', 'profile_bindings_cleanup_failed'); });
       await this.refresh();
       this.notifyChanged();
       return undefined;
@@ -468,6 +473,13 @@ export class ProfileStore {
       await this.refresh().catch((): void => {});
       return failure;
     } finally { if (ownsPending) { this.pending = ''; } }
+  }
+
+  private async pruneRemovedProfileRules(id: string): Promise<void> {
+    const settings = await readAddedRules(this.filesDir);
+    if (this.context !== undefined && settings.profiles?.some((item: ProfileAddedRules): boolean => item.profile === id)) {
+      await saveAddedRules(this.context, settings, settings.rules);
+    }
   }
 
   async reorder(ids: string[]): Promise<string | undefined> {

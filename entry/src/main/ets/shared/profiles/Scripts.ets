@@ -103,14 +103,22 @@ export function scriptIdentity(store: ConfigScriptsSnapshot, profile: string): s
   return selected === undefined ? undefined : `script:${selected.id}:${selected.revision}`;
 }
 
-async function changeScripts(filesDir: string, change: (store: ConfigScriptsSnapshot) => Promise<void>, eligible?: () => boolean):
+export async function pruneScriptBindings(filesDir: string): Promise<void> {
+  await changeScripts(filesDir);
+}
+
+async function changeScripts(filesDir: string, change?: (store: ConfigScriptsSnapshot) => Promise<void>, eligible?: () => boolean):
   Promise<ConfigScriptsSnapshot> {
   return withProfileStorage<ConfigScriptsSnapshot>(filesDir, async (): Promise<ConfigScriptsSnapshot> => {
     const store = await readConfigScripts(filesDir);
-    await change(store);
-    const list = await readListAsync(filesDir);
-    store.bindings = store.bindings.filter((binding: ConfigScriptBinding): boolean =>
-      findProfile(list, binding.profile) !== undefined);
+    await change?.(store);
+    const before = store.bindings.length;
+    if (before > 0) {
+      const list = await readListAsync(filesDir);
+      store.bindings = store.bindings.filter((binding: ConfigScriptBinding): boolean =>
+        findProfile(list, binding.profile) !== undefined);
+    }
+    if (change === undefined && before === store.bindings.length) { return store; }
     const serialized = await taskpool.execute(encodeScripts, store, SCRIPT_STORE_LIMIT, SCRIPT_LIMIT) as string;
     await writeProfileText(scriptsPath(filesDir), serialized, eligible);
     return store;

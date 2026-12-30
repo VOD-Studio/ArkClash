@@ -212,6 +212,111 @@ fn archive_restore_matrix() {
 }
 
 #[test]
+fn stale_profile_links_are_filtered_before_export_and_each_side_of_merge() {
+    let work = TempDir::new().unwrap();
+    let src = fixture("a", &["a"]);
+    let local = fixture("b", &["b"]);
+    for (home, keep, stale) in [(&src, "a", "b"), (&local, "b", "a")] {
+        let rules = json!({
+            "revision":"r", "rules":[{"id":"global","kind":"DOMAIN","payload":"example.test"}],
+            "profiles":[
+                {"profile":keep,"rules":[],"matchTarget":"DIRECT","disabled":["global"]},
+                {"profile":stale,"rules":[],"matchTarget":"REJECT","disabled":[]}
+            ]
+        });
+        place(home.path(), "added-rules.json", &rules.to_string());
+        let scripts = json!({
+            "version":1,"scripts":[{"id":"shared","name":"Shared","source":"const main = c => c"}],
+            "bindings":[{"profile":keep,"mode":"script","scriptId":"shared"},
+                        {"profile":stale,"mode":"standard","scriptId":""}]
+        });
+        place(home.path(), "profiles/scripts.json", &scripts.to_string());
+    }
+
+    let old = take_snapshot(src.path(), work.path(), "old");
+    let prev = take_snapshot(local.path(), work.path(), "prev");
+    let zip = work.path().join("clean.zip");
+    pack(&old, &zip, "fixture").unwrap();
+    let clean = work.path().join("clean");
+    unpack(&zip, &clean).unwrap();
+    let read = |dir: &Path, file: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap()
+    };
+    let original = read(&old, "added-rules.json");
+    assert_eq!(original["profiles"].as_array().unwrap().len(), 2);
+    assert_eq!(read(src.path(), "added-rules.json"), original);
+    let scripts = read(&old, "scripts.json");
+    assert_eq!(scripts["bindings"].as_array().unwrap().len(), 2);
+    assert_eq!(read(&clean, "scripts.json")["scripts"], scripts["scripts"]);
+    assert_eq!(
+        read(&clean, "scripts.json")["bindings"],
+        json!([scripts["bindings"][0]])
+    );
+    let rules = read(&clean, "added-rules.json");
+    assert_eq!(rules["profiles"], json!([original["profiles"][0]]));
+    assert_eq!(rules["rules"], original["rules"]);
+
+    for (source, replace) in [(&old, false), (&clean, false), (&old, true)] {
+        let next = TempDir::new().unwrap();
+        let restored = plan(&prev, source, next.path(), true, replace).unwrap();
+        let expected = if replace { vec!["a"] } else { vec!["a", "b"] };
+        assert_eq!(restored.profiles, expected.len());
+        let rules = read(next.path(), "added-rules.json");
+        let scripts = read(next.path(), "scripts.json");
+        for (items, key, value) in [
+            (&rules["profiles"], "matchTarget", "DIRECT"),
+            (&scripts["bindings"], "scriptId", "shared"),
+        ] {
+            let links = items.as_array().unwrap();
+            let ids: Vec<_> = links
+                .iter()
+                .map(|link| link["profile"].as_str().unwrap())
+                .collect();
+            assert_eq!(ids, expected);
+            assert!(links.iter().all(|link| link[key] == value));
+        }
+    }
+    prepare_commit(local.path(), &prev, &work.path().join("fresh")).unwrap();
+}
+
+#[test]
+fn orphan_only_backup_does_not_delete_local_profiles_or_bypass_validation() {
+    let work = TempDir::new().unwrap();
+    let local = fixture("p", &["p"]);
+    let prev = take_snapshot(local.path(), work.path(), "prev");
+    let empty = fixture("", &[]);
+    let old = take_snapshot(empty.path(), work.path(), "old");
+    let next = work.path().join("next");
+    place(
+        &old,
+        "added-rules.json",
+        r#"{"rules":[],"profiles":[{"profile":"gone","rules":[],"matchTarget":"DIRECT"}]}"#,
+    );
+    let result = plan(&prev, &old, &next, false, true).unwrap();
+    assert!(!result.changes);
+    assert_eq!(result.current, "p");
+    assert_eq!(result.removed, 0);
+
+    let src = fixture("a", &["a"]);
+    let input = take_snapshot(src.path(), work.path(), "input");
+    for invalid in [
+        json!([{"profile":"../bad","rules":[]}]),
+        json!([{"profile":"gone","rules":[]},{"profile":"gone","rules":[]}]),
+        json!([{"profile":"gone","rules":[]},{"profile":"a","rules":[{"id":"r","kind":"RULE-SET","payload":"missing"}]}]),
+    ] {
+        place(
+            &input,
+            "added-rules.json",
+            &json!({"rules":[], "profiles":invalid}).to_string(),
+        );
+        assert!(matches!(
+            plan(&prev, &input, &next, true, false),
+            Err(StoreError::Invalid)
+        ));
+    }
+}
+
+#[test]
 fn empty_archive_and_conflict_detection() {
     let work = TempDir::new().unwrap();
     let local = fixture("local", &["local"]);

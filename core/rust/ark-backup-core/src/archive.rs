@@ -13,8 +13,8 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{StoreError, StoreResult};
 use crate::store::{
-    MAX_FILE, REQUIRED_FILES, SETTING_FILES, create_dir_all_0700, json_assign, read_object,
-    valid_id,
+    MAX_FILE, PROFILE_LINKS, REQUIRED_FILES, SETTING_FILES, create_dir_all_0700,
+    export_profile_links, json_assign, profile_ids, read_object, valid_id,
 };
 
 pub const MAX_ARCHIVE: u64 = 256 << 20;
@@ -171,6 +171,11 @@ impl Drop for RemoveOnDrop<'_> {
 
 pub fn pack(root: &Path, target: &Path, revision: &str) -> StoreResult<()> {
     let names = scan_files(root)?;
+    let profiles = if names.iter().any(|name| name == "list.json") {
+        profile_ids(&read_object(root, "list.json")?)?
+    } else {
+        BTreeSet::new()
+    };
     let out = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -208,7 +213,7 @@ pub fn pack(root: &Path, target: &Path, revision: &str) -> StoreResult<()> {
                 map_zip_write_err(e)
             }
         })?;
-        let (size, digest) = pack_file(root, name, &mut archive)?;
+        let (size, digest) = pack_file(root, name, &profiles, &mut archive)?;
         total = total.saturating_add(size);
         if total >= MAX_TOTAL {
             return Err(StoreError::Limit);
@@ -273,7 +278,16 @@ fn map_zip_write_err(err: zip::result::ZipError) -> StoreError {
     }
 }
 
-fn pack_file<W: Write>(root: &Path, name: &str, dst: &mut W) -> StoreResult<(u64, String)> {
+fn pack_file<W: Write>(
+    root: &Path,
+    name: &str,
+    profiles: &BTreeSet<String>,
+    dst: &mut W,
+) -> StoreResult<(u64, String)> {
+    if let Some((_, field)) = PROFILE_LINKS.iter().find(|(file, _)| *file == name) {
+        let data = export_profile_links(root, name, field, profiles)?;
+        return copy_digest(dst, &mut Cursor::new(data), MAX_FILE);
+    }
     if name != "dashboard.json" && !name.ends_with(".state.json") {
         let mut input = File::open(root.join(name)).map_err(|e| StoreError::os("open", e))?;
         return copy_digest(dst, &mut input, MAX_FILE);

@@ -644,7 +644,8 @@ async function actualProfileConsumer(filesDir,
     }).outputText;
     const scopedRequire = (name) => {
       if (name === 'BuildProfile') { return kits.BuildProfile; }
-      if (name === '@kit.AbilityKit' || name === '@kit.BasicServicesKit') { return {}; }
+      if (name === '@kit.AbilityKit' || name === '@kit.BasicServicesKit' || name === '@kit.CryptoArchitectureKit' ||
+        name === '@kit.PerformanceAnalysisKit') { return {}; }
       if (name === '@kit.ArkData') { return { preferences: {
         async getPreferences() { return { async get(_key, fallback) { return fallback; } }; }
       } }; }
@@ -663,7 +664,9 @@ async function actualProfileConsumer(filesDir,
       const target = path.resolve(path.dirname(absolute), `${name}.ets`);
       if (target === path.join(etsDir, 'client/Connection.ets')) { return { connection: connectionInput }; }
       if (target === path.join(etsDir, 'shared/Runtime.ets')) {
-        return { CONTROLLER_ADDRESS: '127.0.0.1:19090', readRuntime: async () => ({ secret: 'profile.fixture.token' }) };
+        return { CONTROLLER_ADDRESS: '127.0.0.1:19090', readRuntime: async () => ({ secret: 'profile.fixture.token' }),
+          readRuntimeInstance: async () => ({ secret: 'profile.fixture.token', instance: 'profile.fixture' }),
+          runtimeMayBeActive: async () => connectionInput.coreReady || !!connectionInput.recheckFailure };
       }
       return loadActual(target);
     };
@@ -1043,6 +1046,61 @@ test('detached source edits establish the pending runtime profile and reload thr
       } finally { await fixture.close(); }
     });
   });
+
+test('删除配置后只清除它的 MATCH 目标和脚本绑定，保留全局规则、其他配置和脚本本体', async () => {
+  await sandbox(async dir => {
+    const fixture = await actualProfileConsumer(dir);
+    try {
+      const profiles = store.profilesDir(dir);
+      await fsp.writeFile(path.join(profiles, '.backup-store'), 'stored');
+      const rulesFile = path.join(profiles, 'added-rules.json');
+      const globals = [{ id: 'g', kind: 'DOMAIN', payload: 'example.test', target: 'DIRECT', noResolve: false, source: false }];
+      const links = ['p1', 'p2'].map(profile =>
+        ({ profile, revision: 'r1', rules: [], matchTarget: 'DIRECT', disabled: ['g'] }));
+      await fsp.writeFile(rulesFile, JSON.stringify({ revision: 'initial', rules: globals, profiles: links }));
+      const created = await scripts.saveConfigScript(dir, undefined, 'Shared', scripts.SCRIPT_TEMPLATE);
+      const script = created.scripts[0];
+      for (const profile of ['p1', 'p2']) {
+        await scripts.saveScriptBinding(dir, scripts.scriptBinding(created, profile), { profile, mode: 'script', scriptId: script.id });
+      }
+      assert.equal(await fixture.view.remove('p2'), undefined);
+      const saved = JSON.parse(await fsp.readFile(rulesFile, 'utf8'));
+      assert.deepEqual(saved.rules, globals);
+      assert.deepEqual(saved.profiles, [links[0]]);
+      assert.notEqual(saved.revision, 'initial');
+      const after = await scripts.readConfigScripts(dir);
+      assert.equal(scripts.scriptIdentity(after, 'p2'), '');
+      assert.equal(scripts.scriptIdentity(after, 'p1'), `script:${script.id}:${script.revision}`);
+      assert.equal(after.scripts[0].source, script.source);
+    } finally { await fixture.close(); }
+  });
+});
+
+test('在线删除配置通过控制器清理附加规则，修订冲突不覆盖新规则也不撤销已提交的删除', async () => {
+  await sandbox(async dir => {
+    const fixture = await actualProfileConsumer(dir);
+    try {
+      const file = path.join(dir, 'added-rules.json');
+      const link = { profile: 'p2', revision: 'r', rules: [], disabled: [], matchTarget: 'DIRECT' };
+      await fsp.writeFile(file, JSON.stringify({ revision: 'old', rules: [], profiles: [link] }));
+      const status = warmProfileRuntime('p1', 1);
+      await fixture.connect(status);
+      const removing = fixture.view.remove('p2');
+      for (let i = 0; i < 3; i++) { (await fixture.take('/arkclash/status')).respond(status); }
+      const saving = await fixture.take('/arkclash/rules/settings');
+      const body = JSON.parse(saving.options.extraData);
+      assert.equal(body.expectedRevision, 'old');
+      assert.equal(body.bootId, status.bootId);
+      assert.deepEqual(body.settings.profiles, []);
+      const latest = { revision: 'new', rules: [], profiles: [{ ...link, profile: 'p1' }] };
+      await fsp.writeFile(file, JSON.stringify(latest));
+      saving.fail(new Error('profile_settings_conflict'));
+      assert.equal(await removing, undefined);
+      assert.deepEqual(JSON.parse(await fsp.readFile(file, 'utf8')), latest);
+      assert.equal(fixture.view.find('p2'), undefined);
+    } finally { await fixture.close(); }
+  });
+});
 
 test('deleting the last profile detaches actual VPN resources and clears the runtime before files while retaining the warm core',
   { timeout: 20000 }, async () => {

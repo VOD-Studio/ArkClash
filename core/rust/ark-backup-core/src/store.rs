@@ -269,6 +269,10 @@ const COLLECTIONS: [Collection; 10] = [
 ];
 
 pub fn read_object(root: &Path, file: &str) -> StoreResult<JsonObject> {
+    serde_json::from_slice(&read_json_bytes(root, file)?).map_err(|_| StoreError::Invalid)
+}
+
+fn read_json_bytes(root: &Path, file: &str) -> StoreResult<Vec<u8>> {
     let input = File::open(root.join(file)).map_err(|e| StoreError::os("open", e))?;
     let limit: u64 = match file {
         "scripts.json" | "icon-sets.json" => 16 << 20,
@@ -287,7 +291,7 @@ pub fn read_object(root: &Path, file: &str) -> StoreResult<JsonObject> {
     if data.len() as u64 > limit {
         return Err(StoreError::Limit);
     }
-    serde_json::from_slice::<JsonObject>(&data).map_err(|_| StoreError::Invalid)
+    Ok(data)
 }
 
 pub fn json_str(value: &JsonObject, field: &str) -> String {
@@ -344,6 +348,47 @@ pub fn write_object(root: &Path, file: &str, value: &JsonObject) -> StoreResult<
 
 type BusinessRecords = BTreeMap<String, JsonObject>;
 
+pub(crate) const PROFILE_LINKS: [(&str, &str); 2] = [
+    ("added-rules.json", "profiles"),
+    ("scripts.json", "bindings"),
+];
+
+pub(crate) fn profile_ids(list: &JsonObject) -> StoreResult<BTreeSet<String>> {
+    Ok(id_set(&entities(list, "profiles", "id")?, "id"))
+}
+
+// 旧版删除配置后可能留下配置级草稿。两侧各自按原清单过滤，不能让另一侧的同名 ID 接管孤立记录。
+fn prune_profile_links(
+    doc: &mut JsonObject,
+    field: &str,
+    profiles: &BTreeSet<String>,
+) -> StoreResult<bool> {
+    let mut links = entities(doc, field, "profile")?;
+    let count = links.len();
+    links.retain(|link| profiles.contains(&json_str(link, "profile")));
+    if links.len() == count {
+        return Ok(false);
+    }
+    json_assign(doc, field, &links)?;
+    Ok(true)
+}
+
+pub(crate) fn export_profile_links(
+    root: &Path,
+    file: &str,
+    field: &str,
+    profiles: &BTreeSet<String>,
+) -> StoreResult<Vec<u8>> {
+    // 快照可能与原库共用硬链接，只修改归档字节；没有失效引用时直接保留原文。
+    let mut data = read_json_bytes(root, file)?;
+    let mut doc = serde_json::from_slice(&data).map_err(|_| StoreError::Invalid)?;
+    if prune_profile_links(&mut doc, field, profiles)? {
+        data.clear();
+        serde_json::to_writer(&mut data, &doc).map_err(|_| StoreError::Invalid)?;
+    }
+    Ok(data)
+}
+
 fn read_business(root: &Path) -> StoreResult<BusinessRecords> {
     let mut out = BusinessRecords::new();
     for &name in &REQUIRED_FILES {
@@ -354,6 +399,14 @@ fn read_business(root: &Path) -> StoreResult<BusinessRecords> {
             return Err(StoreError::Version);
         }
         out.insert(name.to_string(), value);
+    }
+    let profiles = profile_ids(&out["list.json"])?;
+    for (file, field) in PROFILE_LINKS {
+        prune_profile_links(
+            out.get_mut(file).ok_or(StoreError::Invalid)?,
+            field,
+            &profiles,
+        )?;
     }
     Ok(out)
 }
