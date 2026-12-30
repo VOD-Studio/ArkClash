@@ -395,6 +395,17 @@ try {
   assert.equal(runControls.homeRunFailureMessage('unexpected error', false, fallback, true),
     'app.string.dash_vpn_interrupted');
   assert.equal(runControls.homeRunFailureMessage('conflict', true, fallback, true), 'app.string.dash_cleanup_required');
+  assert.equal(runControls.homeRunFailureMessage('invalid_yaml', false, fallback), 'app.string.err_invalid_yaml');
+  assert.equal(runControls.homeRunFailureMessage('invalid_yaml:12:4', false, fallback),
+    'app.string.err_invalid_yaml_position');
+  assert.equal(runControls.homeRunFailureMessage('invalid_yaml:secret-leak', false, fallback),
+    'app.string.err_invalid_yaml');
+  assert.equal(runControls.homeRunFailureMessage('script_config', false, fallback), 'app.string.script_err_config');
+  assert.equal(runControls.homeRunFailureMessage('script_syntax:3:9', false, fallback), 'app.string.script_err_syntax');
+  assert.equal(runControls.homeRunFailureMessage('mitm_module_load_failed: module "demo": fetch "https://example.test": 500',
+    false, fallback), 'app.string.mitm_err_module_load');
+  assert.equal(runControls.homeRunFailureMessage('selected profile is missing', false, fallback),
+    'app.string.err_not_found');
   assert.equal(runControls.homeRunFailureMessage('unexpected error', false, fallback), fallback);
   const layout = load(path.join(homeSource, 'DashboardLayout.ets'));
   const services = load(path.join(homeSource, 'Services.ets'));
