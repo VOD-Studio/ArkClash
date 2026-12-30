@@ -2,7 +2,9 @@
   color-scheme: light;
   --surface: #FBFBFD;
   --ink: #1F2328;
-  --gutter-ink: rgba(31, 35, 40, 0.42);
+  --gutter-ink: rgba(31, 35, 40, 0.68);
+  --active-gutter-ink: #0055CC;
+  --focus-ring: #0055CC;
   --divider: rgba(0, 0, 0, 0.12);
   --accent: #007AFF;
   --selection-tonal: rgba(0, 122, 255, 0.12);
@@ -16,7 +18,9 @@
   color-scheme: dark;
   --surface: #1F2127;
   --ink: #E6EDF3;
-  --gutter-ink: rgba(230, 237, 243, 0.44);
+  --gutter-ink: rgba(230, 237, 243, 0.65);
+  --active-gutter-ink: #6CB4FF;
+  --focus-ring: #6CB4FF;
   --divider: rgba(255, 255, 255, 0.12);
   --match-bg: rgba(255, 184, 0, 0.34);
   --match-active-bg: rgba(245, 158, 11, 0.92);
@@ -35,8 +39,23 @@ html, body, #editor {
   background: var(--surface);
   font-size: var(--font);
 }
-.cm-editor.cm-focused {
+.cm-editor.cm-focused:not(:focus-visible):not(:has(:focus-visible)) {
   outline: none;
+}
+.cm-editor:focus-visible,
+.cm-editor.cm-focused:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.cm-editor:focus-visible::after,
+.cm-editor.cm-focused:has(:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 300;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 .cm-editor .cm-scroller {
   font-family: monospace;
@@ -59,7 +78,7 @@ html, body, #editor {
 }
 .cm-editor .cm-activeLineGutter {
   background-color: var(--selection-tonal);
-  color: var(--accent);
+  color: var(--active-gutter-ink);
   font-weight: 600;
 }
 .cm-editor .cm-content {

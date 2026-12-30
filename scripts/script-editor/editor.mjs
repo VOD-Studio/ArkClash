@@ -98,7 +98,7 @@ function theme(dark) {
     { tag: [tags.meta, tags.operator], color: dark ? '#D8A6FF' : '#8250DF' },
     { tag: [tags.string, tags.regexp], color: dark ? '#98D98E' : '#1B6B3A' },
     { tag: tags.number, color: dark ? '#FFCA80' : '#B35300' },
-    { tag: tags.punctuation, color: dark ? '#8B949E' : '#6E7781' },
+    { tag: tags.punctuation, color: dark ? '#8B949E' : '#57606A' },
     { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: dark ? '#79C0FF' : '#0550AE' },
     { tag: [tags.propertyName, tags.definition(tags.variableName)], color: dark ? '#FFA198' : '#A3371B' },
   ]))];
@@ -126,6 +126,7 @@ let original;
 let reported;
 let readOnlyMode = false;
 let currentLanguage = 'yaml';
+let currentChinese = false;
 let paintToken = 0;
 let pendingOpenSettings = null;
 let pendingOpenChunks = [];
@@ -140,6 +141,7 @@ let scrollListenerFn = null;
 const wrapping = new Compartment();
 const appearance = new Compartment();
 const gutterCompartment = new Compartment();
+const contentAttributesCompartment = new Compartment();
 
 function buildDecorations(matches, activeIndex) {
   if (!matches.length) return Decoration.none;
@@ -273,6 +275,9 @@ function report(update) {
 function applyAppearanceVars(settings) {
   const root = document.documentElement;
   root.classList.toggle('dark', Boolean(settings.dark));
+  if (settings.chinese !== undefined) currentChinese = Boolean(settings.chinese);
+  root.lang = currentChinese ? 'zh-CN' : 'en';
+  document.title = ariaLabel(settings);
   if (settings.surface) root.style.setProperty('--surface', settings.surface);
   if (settings.accent) root.style.setProperty('--accent', settings.accent);
   if (settings.divider) root.style.setProperty('--divider', settings.divider);
@@ -285,6 +290,15 @@ function gutterExtensions(showLineNumbers) {
   return showLineNumbers === false ? [] : [lineNumbers(), highlightActiveLineGutter()];
 }
 
+function contentAttributes(settings) {
+  return EditorView.contentAttributes.of({
+    'aria-label': ariaLabel(settings),
+    autocapitalize: 'off',
+    autocorrect: 'off',
+    spellcheck: 'false',
+  });
+}
+
 function setAppearance(settings) {
   applyAppearanceVars(settings);
   if (!editor) return;
@@ -293,6 +307,7 @@ function setAppearance(settings) {
       appearance.reconfigure(theme(Boolean(settings.dark))),
       wrapping.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       gutterCompartment.reconfigure(gutterExtensions(settings.lineNumbers)),
+      contentAttributesCompartment.reconfigure(contentAttributes(settings)),
     ],
   });
 }
@@ -314,13 +329,15 @@ function languageExtensions(language, readOnly) {
 }
 
 function ariaLabel(settings) {
-  const lang = settings.language;
-  if (settings.chinese) {
-    if (lang === 'yaml') return settings.readOnly ? 'YAML 预览' : 'YAML 编辑器';
+  const lang = settings.language ?? currentLanguage;
+  const readOnly = settings.readOnly ?? readOnlyMode;
+  const chinese = settings.chinese ?? currentChinese;
+  if (chinese) {
+    if (lang === 'yaml') return readOnly ? 'YAML 预览' : 'YAML 编辑器';
     if (lang === 'rules') return '规则集编辑器';
     return 'JavaScript 编辑器';
   }
-  if (lang === 'yaml') return settings.readOnly ? 'YAML preview' : 'YAML editor';
+  if (lang === 'yaml') return readOnly ? 'YAML preview' : 'YAML editor';
   if (lang === 'rules') return 'Rule set editor';
   return 'JavaScript editor';
 }
@@ -360,12 +377,13 @@ function attachScrollListener(view) {
 function openDocument(source, settings) {
   detachScrollListener();
   if (metaTimer !== -1) { clearTimeout(metaTimer); metaTimer = -1; }
-  applyAppearanceVars(settings);
   editor?.destroy();
   reported = '';
   searchState = { query: '', matches: [], current: -1, truncated: false };
   readOnlyMode = Boolean(settings.readOnly);
   currentLanguage = settings.language === 'yaml' || settings.language === 'rules' ? settings.language : 'javascript';
+  currentChinese = Boolean(settings.chinese);
+  applyAppearanceVars(settings);
 
   const extensions = [
     gutterCompartment.of(gutterExtensions(settings.lineNumbers)),
@@ -375,12 +393,7 @@ function openDocument(source, settings) {
     bracketMatching(),
     searchMarkField,
     ...languageExtensions(currentLanguage, readOnlyMode),
-    EditorView.contentAttributes.of({
-      'aria-label': ariaLabel(settings),
-      autocapitalize: 'off',
-      autocorrect: 'off',
-      spellcheck: 'false',
-    }),
+    contentAttributesCompartment.of(contentAttributes(settings)),
     wrapping.of(settings.wrap ? EditorView.lineWrapping : []),
     appearance.of(theme(Boolean(settings.dark))),
   ];

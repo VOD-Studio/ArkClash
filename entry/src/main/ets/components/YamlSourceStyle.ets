@@ -33,7 +33,7 @@ export const SOURCE_LIGHT_PALETTE: YamlSyntaxPalette = {
   number: '#B35300',
   bool: '#8250DF',
   meta: '#8250DF',
-  punct: '#6E7781',
+  punct: '#57606A',
   ruleType: '#0969DA',
   ruleDirect: '#1A7F37',
   ruleReject: '#CF222E',
