@@ -516,7 +516,12 @@ test('delay按正值、未测、超时、失败分层，同层保留核心顺序
   putDelay(state, group, 'Alpha US', -2, completed);
   putDelay(state, group, 'beta HK', -1, completed);
   putDelay(state, group, 'Gamma JP', 600, completed);
-  assert.deepEqual(logic.proxyMembers(state, group, '', style, completed).map(node => node.name),
+  const groups = view.buildProxyViews({
+    snapshot: state, style, view: { expanded: ['Main'], currentGroup: 'Main' }, query: '', columns: 2,
+    latest: completed, completedForGroup: () => completed, phases: new Map(), pending: new Map(),
+    testingGroups: new Set(), previous: [], picker: false
+  });
+  assert.deepEqual(groups.find(item => item.name === 'Main').rowItems.flatMap(row => row.nodes.map(node => node.name)),
     ['Gamma JP', 'REJECT', 'beta HK', 'Alpha US']);
 });
 
@@ -2222,6 +2227,37 @@ test('应用内切页不中断进行中的组/单节点测速，离屏不刷隐�
   assert.equal(nodeById('Gamma JP').phase, 'idle');
 });
 
+test('按延迟排序逐批展示结果，重排保留卡片和原序，隐藏等到整组完成', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  browser.configure(input);
+  await browser.refresh();
+  browser.changeStyle({ ...browser.style, sortType: 'delay', hideTimeoutProxies: true });
+  await drainConsumers();
+  const main = browser.groups.find(group => group.name === 'Main');
+  if (!main.expanded) browser.toggleGroup('Main');
+  const gamma = main.allNodes.get('Gamma JP');
+  const visible = () => main.rowItems.flatMap(row => row.nodes.map(node => node.id));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  browser.test('Main');
+  await drainConsumers();
+  const byId = new Map(harness.native.requests.map(req => [new URL(req.url).searchParams.get('id'), req]));
+  byId.get('Gamma JP').reply(200, '{"delay":72}');
+  await drainConsumers();
+  t.mock.timers.tick(300);
+  assert.equal(main.testing, true);
+  assert.equal(main.rowItems[0].nodes[0], gamma);
+  assert.deepEqual(visible(), ['Gamma JP', 'Alpha US', 'beta HK', 'REJECT']);
+  byId.get('beta HK').reply(504);
+  await drainConsumers();
+  t.mock.timers.tick(300);
+  assert.deepEqual(visible(), ['Gamma JP', 'Alpha US', 'REJECT', 'beta HK']);
+  byId.get('Alpha US').reply(200, '{"delay":72}');
+  await drainConsumers();
+  assert.deepEqual(visible(), ['Alpha US', 'Gamma JP', 'REJECT']);
+  assert.equal(main.testing, false);
+});
+
 test('离屏期间整组测速完成在按延迟排序/隐藏超时下切回首帧重建，且不弹过时完成提示', async t => {
   const { harness, browser, input } = await warmBrowserHarness();
   t.after(() => browser.suspend());
@@ -2277,7 +2313,7 @@ test('退后台或关闭节点抽屉取消剩余测速，同时保留 300ms 缓�
   }
 });
 
-test('测速进行中 seed 吸收其他组的共享延迟，不覆盖进行中节点或破坏冻结排序快照', async () => {
+test('测速进行中 seed 吸收其他组的共享延迟，不覆盖进行中节点或破坏冻结隐藏快照', async () => {
   const harness = await consumerHarness();
   const current = snapshot();
   current.online = true;
@@ -2312,7 +2348,7 @@ test('测速进行中 seed 吸收其他组的共享延迟，不覆盖进行中�
   assert.equal(session.completed.get(betaKey), 88);
   assert.equal(session.latest.get(alphaKey), -1, 'seed 不得用旧内核历史覆写已测得的超时结果');
   assert.equal(session.phases.get(gammaKey), 'running', '进行中节点的 phase 不得被 seed 清除');
-  assert.equal(session.completedFor('Main').has(alphaKey), false, '冻结组排序快照在批次完成前不得提前写入');
+  assert.equal(session.completedFor('Main').has(alphaKey), false, '冻结组隐藏快照在批次完成前不得提前写入');
   session.cancel();
 });
 

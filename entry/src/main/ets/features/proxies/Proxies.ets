@@ -98,7 +98,7 @@ export class ProxyBrowser {
     if (rebuild) {
       this.rebuild();
     } else {
-      applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
+      this.syncDelays();
     }
   }, (notice: string): void => {
     if (this.input?.visible === true) {
@@ -130,6 +130,11 @@ export class ProxyBrowser {
 
   private defaultTestUrl(): string {
     return this.input?.defaultTestUrl ?? PROXY_TEST_URL;
+  }
+
+  private syncDelays(): void {
+    applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups,
+      this.style, this.input?.picker ?? false);
   }
 
   private syncSpeedState(): void {
@@ -246,7 +251,7 @@ export class ProxyBrowser {
         this.rebuild();
       } else if (returningTab || this.delaySyncPending) {
         this.delaySyncPending = false;
-        applyProxyDelayViews(this.groups, this.tests.latest, this.tests.phases, this.tests.testingGroups);
+        this.syncDelays();
       }
     }
     if (returningTab) {
