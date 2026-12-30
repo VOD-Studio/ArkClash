@@ -57,6 +57,22 @@ test('直链和安装链接只规范化协议，保留路径、查询参数和�
   }
 });
 
+test('安装链接按来源选择模块参数，只解码一层并隔离外层片段和无关参数', () => {
+  const target = 'https://files.test/a%2Fb/%E4%B8%AD.SRMODULE?x=a%26b&sig=Ab+C%3D#inner';
+  const encoded = encodeURIComponent(target);
+  const other = encodeURIComponent('https://files.test/other.module');
+  for (const [action, key] of [['shadowrocket://install', 'module'], ['loon://import', 'plugin']]) {
+    for (const query of [`url=${other}&${key}=${encoded}`, `${key}=${encoded}&url=${other}`,
+      `flag&url=${encoded}`, `flag&URL=${encoded}&x=`]) {
+      const link = `${action}?${query}#outer&url=${other}`;
+      assert.equal(unwrapMitmModuleUrl(link), target);
+      assert.equal(suggestMitmModuleName(link, new Set(['中'])), '中 (2)');
+    }
+    assert.equal(unwrapMitmModuleUrl(`${action}?other=x#${key}=${encoded}`), '');
+    assert.equal(unwrapMitmModuleUrl(`${action}?${key}=${encodeURIComponent(encoded)}`), '');
+  }
+});
+
 test('拒绝非 HTTP(S) 协议、缺失参数或带空白控制字符的模块链接', () => {
   for (const invalid of [
     '',
@@ -112,6 +128,27 @@ test('本地和远程名称在 120 字节内按完整码点截断，重名序号
   }
 });
 
+test('重名序号跨十时仍容纳完整 UTF-8 码点，直接导入与安装链接采用同一可保存名称', () => {
+  for (const unit of ['a', 'é', '汉', '𠮷']) {
+    const file = `${unit.repeat(120)}.srmodule`;
+    const url = `https://example.test/${encodeURIComponent(file)}`;
+    const taken = new Set();
+    for (let n = 1; n <= 11; n++) {
+      const name = suggestMitmFileName(file, taken);
+      assert.equal(suggestMitmModuleName(`shadowrocket://install?module=${encodeURIComponent(url)}`, taken), name);
+      assert.equal(mitmModuleNameIssue(name, '', taken), '');
+      assert.equal(name.isWellFormed(), true);
+      assert.equal(taken.has(name), false);
+      const suffix = n === 1 ? '' : ` (${n})`;
+      assert.ok(name.endsWith(suffix));
+      const stem = name.slice(0, name.length - suffix.length);
+      assert.ok(file.startsWith(stem));
+      assert.ok(Buffer.byteLength(name) <= 120 && Buffer.byteLength(name + unit) > 120);
+      taken.add(name);
+    }
+  }
+});
+
 test('重复新增、改成其他模块名或使用配置自带模块名均不覆盖；编辑只迁移原模块策略', () => {
   const first = { name: 'A', url: 'https://example.test/old', enabled: false, interval: 900, format: 'sgmodule' };
   const second = { name: 'B', path: 'mitm/modules/b.module', enabled: true };
@@ -134,6 +171,92 @@ test('重复新增、改成其他模块名或使用配置自带模块名均不�
   edit('B (2)', '');
   assert.deepEqual(draft.modules.map(m => m.name), ['C', 'B', 'B (2)']);
   assert.deepEqual(draft.modules[1], second);
+});
+
+test('已展开模块随运行快照原地更新告警与开关，离线回落到托管项且隐藏项仍占名', () => {
+  const page = readFileSync(new URL('../../entry/src/main/ets/features/mitm/MitmModulesPage.ets', import.meta.url), 'utf8');
+  const item = page.match(/^class MitmModuleViewItem \{[\s\S]*?^}/m)[0].replace(/@Trace\s+/g, '');
+  const methods = ['sameWarnings', 'obtainItem', 'syncItems'].map(name =>
+    page.match(new RegExp(`^  private ${name}\\([\\s\\S]*?^  \\}`, 'm'))[0]).join('\n');
+  const code = ts.transpileModule(`${item}
+    class ModuleList {
+      itemPool = new Map();
+      visibleItems = [];
+      query = '';
+      ${methods}
+    }
+    module.exports = ModuleList;`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const mod = {};
+  new Function('module', code)(mod);
+  const list = new mod.exports();
+  list.settings = { modules: [{ name: 'Store', path: 'mitm/modules/demo.module', enabled: false }] };
+  const remote = { name: 'Store', source: 'https://example.test/store.module', enabled: true,
+    rules: 1, warnings: [{ reason: 'unknown_rule_policy', directive: 'PROXY', line: 0 }] };
+  list.runtimeModules = [remote, { ...remote, name: 'Other', source: 'https://example.test/other.module' }];
+  list.syncItems();
+  const card = list.visibleItems.find(item => item.name === 'Store');
+  assert.equal(card.enabled, true);
+  assert.equal(card.warnings[0].directive, 'PROXY');
+  list.query = 'Other';
+  list.syncItems();
+  assert.deepEqual(list.visibleItems.map(item => item.name), ['Other']);
+  assert.equal(mitmModuleNameIssue('Store', '', list.takenNames), 'mitm_module_name_duplicate');
+  list.query = '';
+  list.runtimeModules = [{ ...remote, enabled: false, rules: 2,
+    warnings: [{ reason: 'unknown_rule_policy', directive: 'OtherPolicy', line: 0 }] }];
+  list.syncItems();
+  assert.equal(card.warnings[0].directive, 'OtherPolicy');
+  assert.equal(card.enabled, false);
+  assert.equal(card.rules, 2);
+  list.runtimeModules = [];
+  list.syncItems();
+  assert.deepEqual(list.visibleItems.map(item => item.name), ['Store']);
+  assert.equal(card.isRemote, false);
+  assert.equal(card.source, 'mitm/modules/demo.module');
+  assert.deepEqual(card.warnings, []);
+  assert.equal(card.rules, 0);
+  assert.equal(list.hasRemoteModules, false);
+});
+
+test('同标签批量启停同步托管重写和 Map Local，不能把其他标签或仅运行时规则存入草稿', async () => {
+  const page = readFileSync(new URL('../../entry/src/main/ets/features/mitm/MitmRewritesPage.ets', import.meta.url), 'utf8');
+  const toggle = page.match(/^  private async toggleTagGroup\([\s\S]*?^  \}/m)[0];
+  const code = ts.transpileModule(`class Rules { ${toggle} }\nmodule.exports = Rules;`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const mod = {};
+  const runtime = [
+    { id: 'img', tag: 'block', isManaged: true, enabled: true },
+    { id: 'file', tag: 'block', isManaged: true, enabled: false },
+    { id: 'builtin', tag: 'block', isManaged: false, enabled: false },
+    { id: 'allow', tag: 'allow', isManaged: true, enabled: true }
+  ];
+  let saved = { revision: 1, rewrites: [{ id: 'img', enabled: true }, { id: 'allow', enabled: true }],
+    mapLocals: [{ id: 'file', enabled: false }] };
+  const patch = async (_dir, tag, enabled) => {
+    for (const rule of runtime) if (rule.tag === tag) rule.enabled = enabled;
+  };
+  const save = async (_context, revision, draft) => {
+    assert.equal(revision, saved.revision);
+    saved = { ...draft, revision: revision + 1 };
+    return saved;
+  };
+  new Function('module', 'cloneMitmSettings', 'patchMitmRewriteByTag', 'saveMitmSettings', code)(
+    mod, structuredClone, patch, save);
+  const rules = new mod.exports();
+  Object.assign(rules, {
+    conn: { coreReady: true }, context: () => ({ filesDir: '/sandbox' }),
+    rows: { values: () => runtime.map(rule => ({ rule, tag: rule.tag })) },
+    settings: structuredClone(saved), async refresh() { this.settings = structuredClone(saved); }
+  });
+  for (const enabled of [true, false]) {
+    await rules.toggleTagGroup('block');
+    assert.deepEqual(runtime.map(r => r.enabled), [enabled, enabled, enabled, true]);
+    assert.deepEqual(saved.rewrites, [{ id: 'img', enabled }, { id: 'allow', enabled: true }]);
+    assert.deepEqual(saved.mapLocals, [{ id: 'file', enabled }]);
+  }
 });
 
 test('MitmLabels 正确映射 jq 重写徽标、Shadowrocket 格式徽标与全部 MITM 错误码', () => {

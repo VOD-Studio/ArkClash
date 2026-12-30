@@ -50,6 +50,54 @@ test('批量输入网址、混合分隔符或错误网段时定位原始行且�
   }
 });
 
+test('批量编辑往返保持根域、通配与排除顺序；满额时原子拒绝新增而不截断旧列表', () => {
+  for (const count of [253, 254, 255, 256]) {
+    const previous = Array.from({ length: count }, (_, index) => `host${index}.test`);
+    previous[0] = '-*.example.test';
+    const text = [...previous, 'HOST1.TEST.', '-*.EXAMPLE.TEST.'].join('\r\n');
+    for (const includeSubdomains of [false, true]) {
+      const result = parseMitmDomains(text, 'https://Example.Test.:65535/?q=*,other.test#x', includeSubdomains);
+      if (count + (includeSubdomains ? 2 : 1) > 256) {
+        assert.deepEqual(result, { hostname: [], issue: 'limit', invalidLine: 0 });
+        continue;
+      }
+      const expected = [...previous, 'example.test'];
+      if (includeSubdomains) expected.push('*.example.test');
+      assert.deepEqual(result, { hostname: expected, issue: '', invalidLine: 0 });
+      assert.deepEqual(parseMitmDomains(result.hostname.join('\n'), '', false), result);
+    }
+  }
+});
+
+test('域名编辑保存中拒绝关闭和二次添加，恢复编辑后保留更改并确认放弃', () => {
+  const sheet = readFileSync(new URL('../../entry/src/main/ets/features/mitm/MitmDomainsSheet.ets', import.meta.url), 'utf8');
+  const methods = ['requestClose', 'applyInput'].map(name =>
+    sheet.match(new RegExp(`^  private ${name}\\([\\s\\S]*?^  \\}`, 'm'))[0]).join('\n');
+  const draft = sheet.match(/^export class MitmDomainDraft \{[\s\S]*?^}/m)[0].replace(/@Trace\s+/g, '');
+  const code = ts.transpileModule(`${draft}
+    export class DomainSheet {
+      draft = new MitmDomainDraft({ revision: 'r1', hostname: ['keep.test'] });
+      ${methods}
+    }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const views = {};
+  new Function('exports', 'cloneMitmSettings', 'parseMitmDomains', code)(views, structuredClone, parseMitmDomains);
+  const editor = new views.DomainSheet();
+  let closed = false;
+  editor.onClose = () => { closed = true; };
+  editor.saving = true;
+  editor.requestClose();
+  assert.equal(closed, false);
+  editor.draft.input = 'https://new.test/path';
+  editor.applyInput(false);
+  assert.equal(editor.draft.text, 'keep.test');
+  assert.equal(editor.draft.input, 'https://new.test/path');
+  editor.saving = false;
+  editor.applyInput(false);
+  assert.equal(editor.draft.text, 'keep.test\nnew.test');
+  editor.requestClose();
+  assert.equal(closed, false);
+  assert.equal(editor.draft.confirmDiscard, true);
+});
 test('只剩一个位置时不能把包含子域名的请求拆成仅保存根域名', () => {
   const text = Array.from({ length: 255 }, (_, index) => `host${index}.test`).join('\n');
   assert.equal(parseMitmDomains(text, 'new.test', true).issue, 'limit');
