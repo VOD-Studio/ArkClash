@@ -114,28 +114,6 @@ impl ScriptApplyRequest {
     }
 }
 
-pub(crate) fn script_input(mut doc: Map<String, Value>) -> Result<Vec<u8>, Error> {
-    // 历史 JSON 的 rule 不是脚本字段；即使原配置没有提供者，脚本也可以直接添项。
-    doc.remove("rule");
-    for key in [
-        "proxies",
-        "proxy-groups",
-        "rules",
-        "proxy-providers",
-        "rule-providers",
-    ] {
-        let slot = doc.entry(key).or_insert(Value::Null);
-        if slot.is_null() {
-            *slot = if key.ends_with("providers") {
-                Value::Object(Map::new())
-            } else {
-                Value::Array(Vec::new())
-            };
-        }
-    }
-    serde_json::to_vec(&doc).map_err(|_| Error::Code("script_config"))
-}
-
 #[derive(Serialize)]
 pub struct ScriptOutbound {
     pub name: String,

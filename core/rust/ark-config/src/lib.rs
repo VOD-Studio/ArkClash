@@ -14,6 +14,7 @@ pub mod options;
 pub mod panel;
 pub mod rules;
 pub mod rulesets;
+mod script_input;
 pub mod scripts;
 
 #[derive(Deserialize, Serialize)]

@@ -429,7 +429,7 @@ async fn rule_drafts_script_identity_and_preview_follow_the_applied_generation()
     );
     save(
         "good",
-        "function main(c) { c['proxy-groups']=[{name:'Route',type:'select',proxies:['DIRECT']}]; c.rules=['MATCH,Route']; return c; }",
+        "function main(c) { c['proxy-groups']=[{name:'Route',type:'select',proxies:['DIRECT']}]; c.rules=['mAtCh,Route,no-resolve']; return c; }",
     );
     let outbounds = engine.script_outbounds("p").await.unwrap();
     assert_eq!(outbounds.groups[0].name, "Route");

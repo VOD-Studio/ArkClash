@@ -210,6 +210,111 @@ async fn preview_enforces_platform_ownership_without_publishing_or_exposing_ipc(
 }
 
 #[tokio::test]
+async fn legacy_script_edits_missing_sections_without_publishing_synthetic_defaults() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir(root.join("profiles")).unwrap();
+    put(root, "profiles/list.json", json!({"profiles":[{"id":"p"}]}));
+    let opts = base(root, "p");
+    let source = "rule: ignored\nproxies:\nproxy-groups:\nhosts: {keep.test: '192.0.2.1'}\n";
+    fs::write(&opts.config_path, source).unwrap();
+    scripts_file(
+        root,
+        r#"function main(c) {
+        if (c.rule !== undefined || c.secret || c['external-controller'] ||
+            c.dns.enable !== false || c.dns['enhanced-mode'] !== 'redir-host' ||
+            !c.dns['use-hosts'] || c.dns.fallback || !c.ipv6 || c.mode !== 'rule' ||
+            !c.profile['store-selected'] || !c.tun['auto-route'] || !c.sniffer['parse-pure-ip'])
+            throw Error();
+        c.dns.enable = true;
+        c.dns['fallback-filter'].domain = ['+.example.test'];
+        c.dns.nameserver.unshift('192.0.2.53');
+        c.hosts['added.test'] = '192.0.2.2';
+        c['proxy-groups'].push({name:'Legacy', type:'select', proxies:['DIRECT']});
+        c.rules.push('MATCH,Legacy');
+        return c;
+    }"#,
+    );
+    let cancel = CancellationToken::new();
+    let live = compose::load(opts, &cancel).await.unwrap();
+    let raw = &live.config.raw;
+    assert!(raw.dns.enable && !raw.dns.uses_fake_ip());
+    assert_eq!(raw.dns.nameserver[0], "192.0.2.53");
+    assert_eq!(raw.dns.fallback_filter.domain, ["+.example.test"]);
+    assert!(raw.hosts.contains_key("keep.test") && raw.hosts.contains_key("added.test"));
+    assert_eq!(live.config.rules[0].adapter(), "Legacy");
+    let out = scripts::outbounds(root, "p", &cancel).await.unwrap();
+    assert_eq!(out.groups[0].name, "Legacy");
+    let preview = compose::preview(&live.options, "p", &cancel).await.unwrap();
+    let yaml = preview.response(&live.options, "boot", 1).yaml;
+    let rendered: Value = mahoro_common::yaml::from_str(&yaml).unwrap();
+    assert_eq!(rendered["dns"]["nameserver"][0], "192.0.2.53");
+    assert_eq!(rendered["rules"], json!(["MATCH,Legacy"]));
+    assert!(rendered.get("sniffer").is_none() && rendered.get("tuic-server").is_none());
+    assert_eq!(
+        fs::read_to_string(&live.options.config_path).unwrap(),
+        source
+    );
+}
+
+#[tokio::test]
+async fn script_preserves_explicit_overrides_and_user_maps_between_runs() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path();
+    fs::create_dir(root.join("profiles")).unwrap();
+    let opts = base(root, "p");
+    fs::write(
+        &opts.config_path,
+        r#"
+ipv6: NO
+dns:
+  enable: Yes
+  use-hosts: off
+  ipv6-timeout: 0
+  fake-ip-filter:
+  fallback-filter: {geoip: false, domain: []}
+  nameserver-policy: {z.test: '192.0.2.2', a.test: '192.0.2.3'}
+sniffer: {skip-domain: [keep.test]}
+custom: {enable: NO}
+proxies: [{name: NO, type: direct}]
+rules: ['MATCH,NO']
+"#,
+    )
+    .unwrap();
+    scripts_file(
+        root,
+        r#"function main(c) {
+        const d = c.dns, f = d['fallback-filter'];
+        if (c.ipv6 !== false || d.enable !== true || d['use-hosts'] !== false ||
+            d['ipv6-timeout'] !== 0 || d['fake-ip-filter'].length || f.geoip !== false ||
+            f['geoip-code'] !== 'CN' || f.domain.length || c.custom.enable !== 'NO' ||
+            c.proxies[0].name !== 'NO' || Object.keys(d['nameserver-policy']).join() !== 'z.test,a.test')
+            throw Error();
+        c.sniffer['skip-domain'].push('new.test');
+        c.profile['store-fake-ip'] = true;
+        d['fallback-filter']['geoip-code'] = 'JP';
+        return c;
+    }"#,
+    );
+    let cancel = CancellationToken::new();
+    let live = compose::load(opts, &cancel).await.unwrap();
+    let next = compose::ProfileDraft::reopen(live.options.clone(), &cancel)
+        .await
+        .unwrap()
+        .build(&cancel)
+        .await
+        .unwrap();
+    for candidate in [live, next] {
+        let raw = candidate.config.raw;
+        assert!(!raw.ipv6 && !raw.dns.use_hosts && !raw.dns.uses_fake_ip());
+        assert!(raw.dns.fake_ip_filter.is_empty() && !raw.dns.fallback_filter.geoip);
+        assert_eq!(raw.dns.fallback_filter.geoip_code, "JP");
+        assert_eq!(raw.sniffer.skip_domain, ["keep.test", "new.test"]);
+        assert!(candidate.baseline.store_fake_ip);
+    }
+}
+
+#[tokio::test]
 async fn preview_rejects_bad_paths_secrets_yaml_scripts_and_custom_tun() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path();

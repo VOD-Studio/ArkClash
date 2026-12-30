@@ -106,6 +106,81 @@ fn resolver_baseline_repairs_empty_profile_but_preserves_ipv6_only_fake_pool() {
 }
 
 #[test]
+fn legacy_dns_switches_preserve_mapping_and_obey_explicit_overrides() {
+    let initial = DnsSettings::initial();
+    for flag in ["y", "Y", "yes", "Yes", "YES", "on", "On", "ON"] {
+        let profile = json!({"enable":flag, "enhanced-mode":"redir-host"});
+        let enabled = compose(profile.clone(), &initial, true, false).unwrap();
+        assert_eq!(enabled["enable"], true);
+        assert_eq!(enabled["enhanced-mode"], "redir-host");
+        let forced = settings(json!({"enhanced-mode":"fake-ip"}));
+        let merged = compose(profile, &forced, true, false).unwrap();
+        assert_eq!(merged["enhanced-mode"], "fake-ip");
+    }
+    for flag in ["n", "N", "no", "No", "NO", "off", "Off", "OFF"] {
+        let profile = json!({"enable":flag, "enhanced-mode":"redir-host"});
+        let disabled = compose(profile, &initial, true, false).unwrap();
+        assert_eq!(disabled["enable"], true);
+        assert_eq!(disabled["enhanced-mode"], "fake-ip");
+    }
+    for flag in [json!("yEs"), json!("true"), json!(1), json!([])] {
+        assert_eq!(
+            compose(json!({"enable":flag}), &initial, true, false),
+            Err(INVALID)
+        );
+    }
+    let inherited = json!({"respect-rules":"ON", "proxy-server-nameserver":["192.0.2.1"]});
+    let remove = settings(json!({"proxy-server-nameserver":[]}));
+    assert_eq!(
+        compose(inherited, &remove, true, false),
+        Err(PROXY_SERVERS_REQUIRED)
+    );
+}
+
+#[tokio::test]
+async fn plain_profile_keeps_legacy_flags_in_preview_and_live_baseline() {
+    use ark_config::{GeneralSettings, compose, options::StartOptions};
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let profiles = home.path().join("profiles");
+    std::fs::create_dir(&profiles).unwrap();
+    std::fs::write(profiles.join("list.json"), r#"{"profiles":[{"id":"p"}]}"#).unwrap();
+    let opts = StartOptions {
+        profile: "p".into(),
+        home_dir: home.path().into(),
+        config_path: profiles.join("p.yaml"),
+        ..Default::default()
+    };
+    std::fs::write(
+        &opts.config_path,
+        "\
+ipv6: &disabled NO
+tcp-concurrent: On
+profile: {store-fake-ip: y}
+dns: {enable: yes, enhanced-mode: redir-host}
+proxies: [{name: *disabled, type: direct}]
+rules: ['MATCH,NO']
+",
+    )
+    .unwrap();
+    let cancel = CancellationToken::new();
+    let live = compose::load(opts, &cancel).await.unwrap();
+    let raw = &live.config.raw;
+    assert!(raw.dns.enable && !raw.dns.uses_fake_ip());
+    assert!(!raw.ipv6 && raw.tcp_concurrent && raw.profile.store_fake_ip);
+    assert_eq!(live.config.rules[0].adapter(), "NO");
+    let restored = GeneralSettings::initial();
+    assert!(!live.baseline.effective_ipv6(&restored));
+    assert!(live.baseline.effective_tcp_concurrent(&restored) && live.baseline.store_fake_ip);
+    let preview = compose::preview(&live.options, "p", &cancel).await.unwrap();
+    let yaml = preview.response(&live.options, "boot", 1).yaml;
+    let rendered: Value = mahoro_common::yaml::from_str(&yaml).unwrap();
+    assert_eq!(rendered["dns"]["enhanced-mode"], "redir-host");
+    assert_eq!(rendered["proxies"][0]["name"], "NO");
+}
+
+#[test]
 fn system_server_is_appended_once_after_overrides_only_on_selected_profiles() {
     let profile = json!({"nameserver":["192.0.2.1"]});
     for manual in ["system", "dhcp://system", "system://#DIRECT", "system://"] {

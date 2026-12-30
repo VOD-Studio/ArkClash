@@ -164,9 +164,12 @@ fn last_match(document: &Map<String, Value>) -> Option<&str> {
         .iter()
         .rev()
         .find_map(|line| {
-            let (kind, target) = line.as_str()?.split_once(',')?;
-            let target = target.trim();
-            (kind.trim() == "MATCH" && !target.is_empty()).then_some(target)
+            let line = line.as_str()?;
+            let (kind, _) = line.split_once(',')?;
+            if !kind.trim_matches(' ').eq_ignore_ascii_case("MATCH") {
+                return None;
+            }
+            line.get(ark_ruleset::rule_target_range(line)?)
         })
 }
 

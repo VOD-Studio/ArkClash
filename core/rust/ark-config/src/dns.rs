@@ -5,7 +5,7 @@ use mahoro_core::config::RawDns;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::panel::listen_address;
+use crate::{document::normalize_bool, panel::listen_address};
 
 pub const FILE_NAME: &str = "dns-overrides.json";
 pub const INVALID: &str = "dns_override_invalid";
@@ -374,10 +374,19 @@ pub fn apply(
         settings.validate()?;
     }
     let dns = section(doc, "dns")?;
+    for key in ["enable", "respect-rules"] {
+        if let Some(value) = dns.get_mut(key) {
+            normalize_bool(value);
+        }
+    }
     dns.insert("listen-routing-mark".into(), 0.into());
-    if dns.get("enable").and_then(Value::as_bool) != Some(true) {
-        dns.insert("enable".into(), true.into());
-        dns.insert("enhanced-mode".into(), "fake-ip".into());
+    match dns.get("enable") {
+        Some(Value::Bool(true)) => (),
+        None | Some(Value::Null | Value::Bool(false)) => {
+            dns.insert("enable".into(), true.into());
+            dns.insert("enhanced-mode".into(), "fake-ip".into());
+        }
+        _ => return Err(INVALID),
     }
     let e = &settings.entries;
     if active {
