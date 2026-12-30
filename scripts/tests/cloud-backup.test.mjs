@@ -303,6 +303,170 @@ test('忽略 on(progress) 粘性历史 COMPLETED：不吞 start() 报错，且�
   assert.equal(deferred.state.status, 'synced');
 });
 
+test('端云先回放再上报活跃与完成，start 最终拒绝仍以真实错误为准且不推进同步时间', async () => {
+  for (const [active, code, expected] of [[0, 22400002, 'network'], [2, 22400003, 'battery']]) {
+    const { state, env, context, timers } = loadCloudBackup({
+      saved: { cloudSyncUserEnabled: true, cloudLastSyncedAt: 123 },
+      stickyOnRegister: { state: 5, error: 5 },
+      syncAction: async emit => {
+        emit({ state: active, error: 0 });
+        emit({ state: 4, error: 0 });
+        throw Object.assign(new Error('start rejected'), { code });
+      }
+    });
+    assert.equal(await state.syncNow(context), 'failed');
+    assert.equal(state.lastError, expected);
+    assert.equal(state.status, 'pending');
+    assert.equal(env.saved.cloudLastSyncedAt, 123);
+    assert.equal(env.progressListeners.size, 0);
+    assert.equal(timers.some(t => !t.cleared), false);
+  }
+});
+
+test('目录仍有云端副本时本地修改以文件同步位为准，清空归档后撤销同步状态', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  const { state, context, env } = loadCloudBackup({
+    saved: { cloudSyncUserEnabled: true, cloudLastSyncedAt: 1700000000001 },
+    files: { [target]: { size: 500, location: 3, mtime: 1700000000 } }
+  });
+  for (const [fileState, expected] of [[0, 'synced'], [3, 'pending'], [1, 'pending'], [2, 'pending'],
+    [5, 'pending'], [4, 'synced']]) {
+    env.fileSyncState = () => fileState;
+    await state.refresh(context);
+    assert.equal(state.status, expected, `fileState=${fileState}`);
+    assert.equal(state.archiveUpdatedAt, 1700000000000);
+  }
+  env.files.get(target).size = 0;
+  await state.refresh(context);
+  assert.equal(state.status, 'disabled');
+  assert.equal(state.archiveExists, false);
+  assert.equal(state.archiveUpdatedAt, 0);
+  assert.equal(env.syncStarts, 0);
+});
+
+test('首次拉取无活动、中止或超时不能证明空目录，重试发现旧备份后仍须确认', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  for (const mode of ['inactive', 'timeout', 'stopped', 'interrupted']) {
+    for (const action of ['syncNow', 'checkCloud', 'prepareRestoreFile']) {
+      const { state, context, env, timers } = loadCloudBackup({
+        syncAction: async (emit, files, n) => {
+          if (n === 1) {
+            if (mode === 'timeout' || mode === 'stopped') emit({ state: 2, error: 0 });
+            if (mode === 'interrupted') emit({ state: 4, error: 0 });
+            if (mode === 'stopped' || mode === 'interrupted') emit({ state: 5, error: 0 });
+            return;
+          }
+          emit({ state: 2, error: 0 });
+          files.set(target, { size: 555, mtime: 1700000100, location: 2 });
+          emit({ state: 4, error: 0 });
+        }
+      });
+      const pending = action === 'prepareRestoreFile'
+        ? assert.rejects(state.prepareRestoreFile(context), /backup_cloud_sync_io/)
+        : state[action](context);
+      await new Promise(resolve => setImmediate(resolve));
+      if (mode !== 'stopped') {
+        const active = timers.filter(timer => !timer.cleared).sort((a, b) => a.ms - b.ms);
+        assert.ok(active.length, mode);
+        active[0].fn();
+      }
+      const outcome = await pending;
+      if (action === 'syncNow') assert.equal(outcome, 'failed');
+      if (action === 'checkCloud') assert.equal(outcome, false);
+      assert.equal(state.lastError, 'io', `${action}/${mode}`);
+      assert.equal(state.localEnabled, false);
+      assert.deepEqual(env.exported, []);
+      assert.equal(env.progressListeners.size, 0);
+      assert.equal(await state.syncNow(context), 'cloud_exists');
+      assert.equal(env.syncStarts, 2);
+      assert.deepEqual(env.exported, []);
+      assert.equal(state.archiveSize, 555);
+    }
+  }
+});
+
+test('空目录需本轮完成事件，已启用的上传超时仍为待同步', async () => {
+  for (const enabled of [false, true]) {
+    const { state, context, timers, env } = loadCloudBackup({
+      saved: { cloudSyncUserEnabled: enabled },
+      stickyOnRegister: { state: 2, error: 0 },
+      syncAction: async (emit, _files, n) => {
+        if (!enabled && n === 1) emit({ state: 4, error: 0 });
+        else emit({ state: 0, error: 0 });
+      }
+    });
+    const result = state.syncNow(context);
+    const settle = async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      const first = timers.filter(timer => !timer.cleared).sort((a, b) => a.ms - b.ms)[0];
+      assert.ok(first);
+      first.fn();
+    };
+    if (!enabled) await settle();
+    await settle();
+    assert.equal(await result, 'pending');
+    assert.equal(env.exported.length, 1);
+    assert.equal(env.syncStarts, enabled ? 1 : 2);
+    assert.equal(state.lastSyncedAt, 0);
+    assert.equal(env.progressListeners.size, 0);
+  }
+});
+
+test('共享只读核验后并发首次写入只准一次导出', async () => {
+  let resume;
+  const { env, state, context } = loadCloudBackup({
+    syncAction: async (emit, _files, n) => {
+      emit({ state: n === 1 ? 2 : 0, error: 0 });
+      if (n === 1) await new Promise(resolve => { resume = resolve; });
+      emit({ state: 4, error: 0 });
+    }
+  });
+  const reading = state.checkCloud(context, true);
+  await new Promise(resolve => setImmediate(resolve));
+  const writers = [state.syncNow(context), state.syncNow(context)];
+  resume();
+  assert.equal(await reading, false);
+  assert.deepEqual((await Promise.all(writers)).sort(), ['failed', 'synced']);
+  assert.equal(env.exported.length, 1);
+  assert.equal(env.syncStarts, 2);
+});
+
+test('并发只读探测与首次写入共享拉取，迟到的旧归档阻止覆盖，失败预检可重试', async () => {
+  const target = '/data/storage/el2/cloud/arkclash-backup.zip';
+  let finish;
+  const { state, context, env } = loadCloudBackup({
+    syncAction: async (emit, files, attempt) => {
+      if (attempt === 1) {
+        emit({ state: 3, error: 1 });
+        return;
+      }
+      emit({ state: 2, error: 0 });
+      await new Promise(resolve => { finish = resolve; });
+      files.set(target, { size: 555, mtime: 1700000100000, location: 2 });
+      emit({ state: 4, error: 0 });
+    }
+  });
+  assert.equal(await state.syncNow(context), 'failed');
+  assert.equal(state.lastError, 'network');
+  assert.deepEqual(env.exported, []);
+  const first = state.checkCloud(context, true);
+  const second = state.checkCloud(context, true);
+  await new Promise(resolve => setImmediate(resolve));
+  const pending = state.syncNow(context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.syncStarts, 2);
+  assert.equal(state.checking, true);
+  assert.deepEqual(env.exported, []);
+  finish();
+  assert.deepEqual(await Promise.all([first, second, pending]), [true, true, 'cloud_exists']);
+  assert.equal(state.archiveUpdatedAt, 1700000100000);
+  assert.equal(state.archiveSize, 555);
+  assert.equal(state.checking, false);
+  assert.equal(state.lastError, '');
+  assert.deepEqual(env.exported, []);
+  assert.equal(env.saved.cloudSyncUserEnabled, undefined);
+});
+
 test('重装空态 checkCloud 与 probeForRestore 拉取云端元数据、触发恢复引导、支持暂不恢复和恢复后标记已同步', async () => {
   const target = '/data/storage/el2/cloud/arkclash-backup.zip';
   const { state, env, context } = loadCloudBackup({
@@ -445,7 +609,7 @@ test('openCloudSettings 优先通过 hicloud DeepLink 打开华为云空间，�
   }
 });
 
-test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归档，无旧归档时清理半截文件', async () => {
+test('exportBackupToFile 在 rename 失败后遇到短写、取消或落盘失败均恢复旧归档或清除残片', async () => {
   const file = new URL('../../entry/src/main/ets/client/BackupService.ets', import.meta.url);
   const source = readFileSync(file, 'utf8')
     .replace(/^\s*import\s+lazy\s+/gm, 'import ');
@@ -454,12 +618,14 @@ test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归�
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;
 
-  const runCase = async (initialContent) => {
+  const target = '/cloud/arkclash-backup.zip';
+  const runCase = async (initialContent, fault) => {
     const store = new Map();
-    if (initialContent !== null) store.set('/cloud/arkclash-backup.zip', Buffer.from(initialContent));
+    if (initialContent !== null) store.set(target, Buffer.from(initialContent));
     let nextFd = 1;
     const fds = new Map();
-    let targetWriteAttempts = 0;
+    let canceled = false;
+    let injected = false;
     const OpenMode = { READ_ONLY: 1, WRITE_ONLY: 2, CREATE: 4, TRUNC: 8 };
     const fsMock = {
       OpenMode,
@@ -493,25 +659,29 @@ test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归�
         const buf = store.get(entry.path);
         const rem = buf.length - entry.pos;
         if (rem <= 0) return 0;
-        const n = Math.min(rem, ab.byteLength);
+        const n = Math.min(rem, ab.byteLength, 5);
         buf.copy(Buffer.from(ab), 0, entry.pos, entry.pos + n);
         entry.pos += n;
         return n;
       },
       async write(fd, ab, opts) {
         const entry = fds.get(fd);
-        if (entry.path === '/cloud/arkclash-backup.zip') {
-          targetWriteAttempts++;
-          if (targetWriteAttempts === 1) {
-            store.set(entry.path, Buffer.from('PARTIAL'));
-            throw Object.assign(new Error('ENOSPC'), { code: 13900028 });
-          }
+        let length = opts.length;
+        if (entry.path === target && !injected && store.get(target).length > 0 && fault !== 'fsync') {
+          injected = true;
+          if (fault === 'write') throw Object.assign(new Error('ENOSPC'), { code: 13900028 });
+          if (fault === 'short') length--;
+          if (fault === 'cancel') canceled = true;
         }
-        const chunk = Buffer.from(ab, 0, opts.length);
-        store.set(entry.path, Buffer.concat([store.get(entry.path), Buffer.from(chunk)]));
-        return opts.length;
+        store.set(entry.path, Buffer.concat([store.get(entry.path), Buffer.from(ab, 0, length)]));
+        return length;
       },
-      async fsync() {},
+      async fsync(fd) {
+        if (fault === 'fsync' && fds.get(fd).path === target && !injected) {
+          injected = true;
+          throw new Error('EIO');
+        }
+      },
       async close(f) { fds.delete(f.fd); }
     };
     const mod = { exports: {} };
@@ -562,19 +732,16 @@ test('exportBackupToFile 在 rename 失败且覆写中途出错时恢复旧归�
       },
       module: mod, exports: mod.exports
     });
-    const control = { phase() {}, canceled: () => false };
-    await assert.rejects(
-      mod.exports.exportBackupToFile({ filesDir: '/sandbox' }, 'all', '/cloud/arkclash-backup.zip', control),
-      /ENOSPC/
-    );
-    return store;
+    const control = { phase() {}, canceled: () => canceled };
+    const errors = { write: /ENOSPC/, short: /backup_io/, cancel: /backup_canceled/, fsync: /EIO/ };
+    await assert.rejects(mod.exports.exportBackupToFile({ filesDir: '/sandbox' }, 'all', target, control), errors[fault]);
+    assert.equal(fds.size, 0);
+    assert.deepEqual([...store.keys()], initialContent === null ? [] : [target], fault);
+    if (initialContent !== null) assert.deepEqual(store.get(target), initialContent, fault);
   };
 
-  const withOld = await runCase('PREVIOUS-VALID-ZIP');
-  assert.equal(withOld.get('/cloud/arkclash-backup.zip')?.toString(), 'PREVIOUS-VALID-ZIP');
-  assert.equal(withOld.has('/cloud/arkclash-backup.zip.tmp'), false);
-
-  const withoutOld = await runCase(null);
-  assert.equal(withoutOld.has('/cloud/arkclash-backup.zip'), false);
-  assert.equal(withoutOld.has('/cloud/arkclash-backup.zip.tmp'), false);
+  for (const fault of ['write', 'short', 'cancel', 'fsync']) {
+    await runCase(Buffer.from('PREVIOUS-VALID-ZIP\0\xff'), fault);
+    await runCase(null, fault);
+  }
 });

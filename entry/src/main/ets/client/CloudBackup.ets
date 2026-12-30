@@ -226,15 +226,7 @@ export class CloudBackupState {
       this.checking = true;
       this.lastPullAt = Date.now();
       try {
-        const result = await this.runFileSync(PULL_NO_ACTIVITY_SETTLE_MS);
-        await this.inspectArchive(targetPath);
-        if (result.errorKey !== '') {
-          this.cloudMetadataChecked = false;
-          this.lastError = result.errorKey;
-        } else {
-          this.cloudMetadataChecked = true;
-          this.lastError = '';
-        }
+        this.lastError = await this.pullMetadata(targetPath);
         this.applyStatus(this.localEnabled);
         this.syncRestoreOffer();
         hilog.info(DOMAIN, TAG, 'checkCloud exists=%{public}d size=%{public}d err=%{public}s',
@@ -375,11 +367,11 @@ export class CloudBackupState {
    */
   async syncNow(context: common.UIAbilityContext, scope: BackupScope = 'all',
     control: BackupControl = IDLE_CONTROL, allowOverwrite: boolean = false): Promise<CloudSyncOutcome> {
-    if (this.busy) {
-      return 'failed';
-    }
     if (this.pullInFlight !== undefined) {
       await this.pullInFlight.catch((): boolean => false);
+    }
+    if (this.busy) {
+      return 'failed';
     }
     const dir = resolveCloudDir(context);
     if (!this.supported() || dir === '') {
@@ -397,15 +389,11 @@ export class CloudBackupState {
       if (!wasEnabled && !allowOverwrite) {
         await this.inspectArchive(targetPath);
         if (!this.archiveExists && !this.cloudMetadataChecked) {
-          const preflight = await this.runFileSync(PULL_NO_ACTIVITY_SETTLE_MS);
-          await this.inspectArchive(targetPath);
-          if (preflight.errorKey !== '') {
-            this.cloudMetadataChecked = false;
-            this.lastError = preflight.errorKey;
+          this.lastError = await this.pullMetadata(targetPath);
+          if (this.lastError !== '') {
             this.applyStatus(wasEnabled);
             return 'failed';
           }
-          this.cloudMetadataChecked = true;
         }
         if (this.archiveExists) {
           this.applyStatus(wasEnabled);
@@ -481,15 +469,11 @@ export class CloudBackupState {
     await this.inspectArchive(path);
     if (!this.archiveExists) {
       // 刚在新设备或重装后启用同步时，尝试拉取一次元数据目录，并透传真实同步错误而非吞成空备份。
-      const result = await this.runFileSync(PULL_NO_ACTIVITY_SETTLE_MS);
-      await this.inspectArchive(path);
+      this.lastError = await this.pullMetadata(path);
       if (!this.archiveExists) {
-        if (result.errorKey !== '') {
-          this.cloudMetadataChecked = false;
-          this.lastError = result.errorKey;
-          throw new Error(`${CLOUD_SYNC_ERROR_PREFIX}${result.errorKey}`);
+        if (this.lastError !== '') {
+          throw new Error(`${CLOUD_SYNC_ERROR_PREFIX}${this.lastError}`);
         }
-        this.cloudMetadataChecked = true;
         throw new Error('backup_cloud_empty');
       }
     }
@@ -583,7 +567,18 @@ export class CloudBackupState {
     }
   }
 
-  private async runFileSync(idleSettleMs: number = NO_ACTIVITY_SETTLE_MS): Promise<CloudSyncRunResult> {
+  private async pullMetadata(path: string): Promise<CloudSyncErrorKey> {
+    const result = await this.runFileSync(true);
+    await this.inspectArchive(path);
+    // 上传可以等待系统调度，但拉取超时、无活动或中止都不能证明云端目录为空。
+    this.cloudMetadataChecked = result.completed && result.errorKey === '';
+    if (!result.completed && result.errorKey === '' && !this.archiveExists) {
+      return 'io';
+    }
+    return result.errorKey;
+  }
+
+  private async runFileSync(pull: boolean = false): Promise<CloudSyncRunResult> {
     if (!canIUse('SystemCapability.FileManagement.DistributedFileService.CloudSync.Core')) {
       return { completed: false, errorKey: 'io' };
     }
@@ -594,6 +589,7 @@ export class CloudBackupState {
       let startInvoked = false;
       let startResolved = false;
       let sawActive = false;
+      let idleCompleted = false;
       let pendingResult: CloudSyncRunResult | undefined = undefined;
       let timerId: number = -1;
       let settleTimerId: number = -1;
@@ -625,8 +621,9 @@ export class CloudBackupState {
           return;
         }
         settleTimerId = setTimeout((): void => {
-          finish({ completed: false, errorKey: '' });
-        }, idleSettleMs);
+          // 空目录可能只有本轮 COMPLETED，无传输进度；不能据此断言本地文件已经上传。
+          finish({ completed: pull && idleCompleted, errorKey: '' });
+        }, pull ? PULL_NO_ACTIVITY_SETTLE_MS : NO_ACTIVITY_SETTLE_MS);
       };
       const deliver = (result: CloudSyncRunResult): void => {
         if (startResolved) {
@@ -641,15 +638,14 @@ export class CloudBackupState {
         }
         hilog.info(DOMAIN, TAG, 'FileSync progress state=%{public}d err=%{public}d started=%{public}d',
           progress.state, progress.error, startInvoked ? 1 : 0);
+        // SA 5204 在注册 progress 时可能回放历史进度，不能作为本轮传输或完成的证据。
+        if (!startInvoked) {
+          return;
+        }
         if (progress.state === cloudSync.SyncState.UPLOADING ||
           progress.state === cloudSync.SyncState.DOWNLOADING) {
           sawActive = true;
           clearSettleTimer();
-          return;
-        }
-        // SA 5204 在 on('progress') 注册时会立即回放历史 COMPLETED/STOPPED 粘性态；
-        // 忽略 start() 调用前的终态回调，避免提前解绑并吞掉 start() 异常。
-        if (!startInvoked) {
           return;
         }
         if (progress.state === cloudSync.SyncState.UPLOAD_FAILED ||
@@ -665,6 +661,7 @@ export class CloudBackupState {
           } else if (sawActive) {
             deliver({ completed: true, errorKey: '' });
           } else {
+            idleCompleted = true;
             armIdleSettle();
           }
           return;
@@ -674,6 +671,7 @@ export class CloudBackupState {
           if (errorKey !== '' || sawActive) {
             deliver({ completed: false, errorKey: errorKey });
           } else {
+            idleCompleted = false;
             armIdleSettle();
           }
         }
