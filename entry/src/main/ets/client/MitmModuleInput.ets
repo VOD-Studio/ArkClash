@@ -1,13 +1,19 @@
+import { MitmManagedModule, MitmSettings } from './MitmSettings';
+
 // 与 ark-config 的 valid_token(&module.name, 120) 上限保持一致（按 UTF-8 字节计）。
 const MODULE_NAME_MAX_BYTES = 120;
 
 const MODULE_EXT_PATTERN = /\.(sgmodule|srmodule|module|plugin|lpx|stoverride|yaml|yml|txt)$/i;
 
-function isHttpModuleUrl(url: string): boolean {
-  if (url === '' || /[\s\x00-\x1f\x7f]/.test(url)) {
-    return false;
+function normalizeHttpUrl(url: string): string {
+  if (!/^https?:\/\/[^\s/?#]+/i.test(url) || /[\s\x00-\x1f\x7f]/.test(url)) {
+    return '';
   }
-  return /^https?:\/\/[^\s/?#]+/i.test(url);
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    return url;
+  }
+  const colon = url.indexOf(':');
+  return url.slice(0, colon).toLowerCase() + url.slice(colon);
 }
 
 function queryParam(query: string, key: string): string {
@@ -33,21 +39,18 @@ function safeDecodeComponent(text: string): string {
   }
 }
 
-function trimToUtf8Bytes(text: string, maxBytes: number): string {
+function utf8PrefixEnd(text: string, maxBytes: number): number {
   let bytes = 0;
   let end = 0;
-  for (let i = 0; i < text.length; ) {
-    const code = text.codePointAt(i) ?? 0;
-    const step = code > 0xffff ? 2 : 1;
-    const width = code <= 0x7f ? 1 : (code <= 0x7ff ? 2 : (code <= 0xffff ? 3 : 4));
-    if (bytes + width > maxBytes) {
+  while (end < text.length) {
+    const code = text.codePointAt(end) ?? 0;
+    bytes += code <= 0x7f ? 1 : (code <= 0x7ff ? 2 : (code <= 0xffff ? 3 : 4));
+    if (bytes > maxBytes) {
       break;
     }
-    bytes += width;
-    i += step;
-    end = i;
+    end += code > 0xffff ? 2 : 1;
   }
-  return text.slice(0, end).trim();
+  return end;
 }
 
 /**
@@ -56,68 +59,78 @@ function trimToUtf8Bytes(text: string, maxBytes: number): string {
  */
 export function unwrapMitmModuleUrl(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed === '') {
-    return '';
+  const direct = normalizeHttpUrl(trimmed);
+  if (direct !== '') {
+    return direct;
   }
-  if (isHttpModuleUrl(trimmed)) {
-    return trimmed;
-  }
-
-  const lower = trimmed.toLowerCase();
   const qIndex = trimmed.indexOf('?');
   if (qIndex < 0) {
     return '';
   }
+  const action = trimmed.slice(0, qIndex).toLowerCase();
   const query = trimmed.slice(qIndex + 1).split('#')[0];
   let encoded = '';
-  if (lower.startsWith('shadowrocket://install?')) {
+  if (action === 'shadowrocket://install') {
     encoded = queryParam(query, 'module') || queryParam(query, 'url');
-  } else if (lower.startsWith('surge:///install-module?') || lower.startsWith('surge://install-module?')) {
-    encoded = queryParam(query, 'url');
-  } else if (lower.startsWith('loon://import?')) {
+  } else if (action === 'loon://import') {
     encoded = queryParam(query, 'plugin') || queryParam(query, 'url');
-  } else if (lower.startsWith('stash://install-override?')) {
+  } else if (action === 'surge:///install-module' || action === 'surge://install-module' ||
+    action === 'stash://install-override') {
     encoded = queryParam(query, 'url');
-  } else {
-    return '';
   }
-
-  if (encoded === '') {
-    return '';
-  }
-  const decoded = safeDecodeComponent(encoded).trim();
-  return isHttpModuleUrl(decoded) ? decoded : '';
+  return normalizeHttpUrl(safeDecodeComponent(encoded).trim());
 }
 
-/** 去除常见模块扩展名（含 Shadowrocket `.srmodule` / `.module` 与 Loon `.lpx`）。 */
-export function stripMitmModuleExtension(fileName: string): string {
-  return fileName.trim().replace(MODULE_EXT_PATTERN, '').trim();
+/** 本地文件与远程链接共用同一字节预算，重名时为序号留出空间。 */
+export function suggestMitmFileName(fileName: string, taken: Set<string>): string {
+  const base = fileName.replace(/[\x00-\x1f\x7f]/g, '').trim().replace(MODULE_EXT_PATTERN, '').trim();
+  let name = base.slice(0, utf8PrefixEnd(base, MODULE_NAME_MAX_BYTES)).trimEnd();
+  for (let n = 2; name !== '' && taken.has(name); n++) {
+    const suffix = ` (${n})`;
+    name = base.slice(0, utf8PrefixEnd(base, MODULE_NAME_MAX_BYTES - suffix.length)).trimEnd() + suffix;
+  }
+  return name;
 }
 
-/** 从模块链接末段文件名推导默认模块名，并限制在配置允许的 UTF-8 字节上限内。 */
-export function suggestMitmModuleName(rawUrl: string): string {
+export function suggestMitmModuleName(rawUrl: string, taken: Set<string>): string {
   const url = unwrapMitmModuleUrl(rawUrl);
-  if (url === '') {
+  const path = url.split(/[?#]/, 1)[0].replace(/\/+$/, '');
+  const slash = path.lastIndexOf('/');
+  if (slash < path.indexOf('://') + 3) {
     return '';
   }
-  const withoutHash = url.split('#')[0];
-  const withoutQuery = withoutHash.split('?')[0];
-  const schemeEnd = withoutQuery.indexOf('://');
-  if (schemeEnd < 0) {
-    return '';
+  return suggestMitmFileName(safeDecodeComponent(path.slice(slash + 1)), taken);
+}
+
+export function mitmModuleNameIssue(name: string, oldName: string, taken: Set<string>): string {
+  if (name === '' || /[\x00\r\n]/.test(name) || utf8PrefixEnd(name, MODULE_NAME_MAX_BYTES) !== name.length) {
+    return 'mitm_module_name_invalid';
   }
-  const slash = withoutQuery.indexOf('/', schemeEnd + 3);
-  if (slash < 0) {
-    return '';
+  return name !== oldName && taken.has(name) ? 'mitm_module_name_duplicate' : '';
+}
+
+/** 只允许按原名修改已有项；新增项不得接管同名模块的策略映射。 */
+export function applyMitmModuleEdit(draft: MitmSettings, mod: MitmManagedModule, oldName: string,
+  taken: Set<string>): void {
+  const issue = mitmModuleNameIssue(mod.name, oldName, taken);
+  if (issue !== '') {
+    throw new Error(issue);
   }
-  const segments = withoutQuery.slice(slash + 1).split('/').filter((part: string): boolean => part !== '');
-  if (segments.length === 0) {
-    return '';
+  if (oldName === '') {
+    draft.modules.push(mod);
+  } else {
+    const idx = draft.modules.findIndex((item: MitmManagedModule): boolean => item.name === oldName);
+    if (idx < 0) {
+      throw new Error('mitm_settings_conflict');
+    }
+    mod.interval = draft.modules[idx].interval;
+    mod.format = draft.modules[idx].format;
+    draft.modules[idx] = mod;
+    if (oldName !== mod.name) {
+      for (const mapping of draft.policyMappings) {
+        if (mapping.module === oldName) { mapping.module = mod.name; }
+      }
+    }
   }
-  const decoded = safeDecodeComponent(segments[segments.length - 1]).replace(/[\x00-\x1f\x7f]/g, '').trim();
-  const base = stripMitmModuleExtension(decoded);
-  if (base === '') {
-    return '';
-  }
-  return trimToUtf8Bytes(base, MODULE_NAME_MAX_BYTES);
+  draft.enabled = true;
 }

@@ -10289,8 +10289,32 @@
       "value": "Failed to load or generate Root CA"
     },
     {
+      "name": "mitm_err_module_name_duplicate",
+      "value": "A module with this name already exists. Choose another name."
+    },
+    {
+      "name": "mitm_err_module_name_invalid",
+      "value": "Use a single-line name of up to 120 UTF-8 bytes."
+    },
+    {
+      "name": "mitm_err_module_not_found",
+      "value": "Module or script not found (HTTP 404). Check the link or ask the author for an updated one."
+    },
+    {
+      "name": "mitm_err_module_http",
+      "value": "The server returned an HTTP error. Check access to the module or script."
+    },
+    {
+      "name": "mitm_err_module_network",
+      "value": "Could not download the module or script. Check your network and proxy settings."
+    },
+    {
+      "name": "mitm_err_module_compile",
+      "value": "Could not compile the module. Check its format, syntax and UTF-8 encoding."
+    },
+    {
       "name": "mitm_err_module_load",
-      "value": "Failed to fetch or compile module"
+      "value": "Could not load the module or script."
     },
     {
       "name": "mitm_err_asset_large",
