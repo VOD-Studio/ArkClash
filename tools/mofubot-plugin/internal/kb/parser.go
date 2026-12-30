@@ -30,11 +30,13 @@ func ParseMarkdown(fileName, raw, source string) Document {
 	return doc
 }
 
+const faqDocPrefix = "faq:"
+
 // DocumentFromCustomFAQ 将管理员补充的自定义 FAQ 转为统一检索文档。
 func DocumentFromCustomFAQ(faq CustomFAQ) Document {
 	cat := firstNonEmpty(strings.TrimSpace(faq.Category), "custom-faq")
 	sec := Section{
-		DocID:    "faq:" + faq.ID,
+		DocID:    faqDocPrefix + faq.ID,
 		DocTitle: faq.Title,
 		FileName: "custom-faq/" + faq.ID,
 		Category: cat,
@@ -45,7 +47,7 @@ func DocumentFromCustomFAQ(faq CustomFAQ) Document {
 		IsCustom: true,
 	}
 	return Document{
-		ID:       "faq:" + faq.ID,
+		ID:       sec.DocID,
 		FileName: sec.FileName,
 		Title:    faq.Title,
 		Category: cat,

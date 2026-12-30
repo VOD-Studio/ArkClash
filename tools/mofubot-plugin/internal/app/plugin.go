@@ -26,6 +26,8 @@ type PluginApp struct {
 	syncer *kb.Syncer
 	plugin *plugin.Plugin
 
+	// 串行化读取 FAQ 到发布索引的过程，外部文档下载和读者不等待这把锁。
+	indexMu            sync.Mutex
 	mu                 sync.RWMutex
 	host               *plugin.Host
 	store              *kb.FAQStore
@@ -167,22 +169,23 @@ func (a *PluginApp) reloadKnowledge(ctx context.Context) (kb.SyncStatus, error) 
 	a.mu.RLock()
 	cfg := a.cfg
 	store := a.store
-	hasStorage := a.hasStorage
 	a.mu.RUnlock()
-
-	var customFAQs []kb.CustomFAQ
-	if hasStorage && store != nil {
-		loaded, err := store.List(ctx)
-		if err != nil {
-			log.Printf("arkclash-kb: 同步期间读取自定义 FAQ 失败: %v", err)
-		} else {
-			customFAQs = loaded
-		}
-	}
 
 	docs, activeSource, detail, syncErr := a.syncer.Load(ctx, cfg.sync)
 	if len(docs) == 0 {
 		return a.snapshotStatus(), fmt.Errorf("刷新知识库失败: %w", syncErr)
+	}
+
+	a.indexMu.Lock()
+	defer a.indexMu.Unlock()
+	customFAQs, err := store.List(ctx)
+	if err != nil {
+		err = fmt.Errorf("已保留原索引：%w", err)
+		a.mu.Lock()
+		a.status.LastSyncError = err.Error()
+		status := a.status
+		a.mu.Unlock()
+		return status, err
 	}
 	idx := kb.NewIndex(docs, customFAQs)
 	status := kb.SyncStatus{
@@ -209,9 +212,12 @@ func (a *PluginApp) reloadKnowledge(ctx context.Context) (kb.SyncStatus, error) 
 }
 
 func (a *PluginApp) rebuildCustomFAQs(ctx context.Context) (kb.SyncStatus, error) {
+	a.indexMu.Lock()
+	defer a.indexMu.Unlock()
 	a.mu.RLock()
 	store := a.store
 	hasStorage := a.hasStorage
+	docs := a.baseDocs
 	a.mu.RUnlock()
 
 	if !hasStorage || store == nil {
@@ -222,8 +228,8 @@ func (a *PluginApp) rebuildCustomFAQs(ctx context.Context) (kb.SyncStatus, error
 		return a.snapshotStatus(), err
 	}
 
+	idx := kb.NewIndex(docs, customFAQs)
 	a.mu.Lock()
-	idx := kb.NewIndex(a.baseDocs, customFAQs)
 	a.customFAQs = customFAQs
 	a.index = idx
 	a.status.CustomCount = len(customFAQs)
@@ -256,9 +262,9 @@ func (a *PluginApp) healthCheck(_ context.Context) []plugin.Health {
 				st.DocCount, st.CustomCount, st.SectionCount, st.SourceDetail),
 		},
 	}
-	if st.Mode != kb.SourceEmbedded {
+	if st.Mode != kb.SourceEmbedded || st.LastSyncError != "" {
 		items = append(items, plugin.Health{
-			Name: "外部知识源同步",
+			Name: "知识库同步",
 			OK:   st.LastSyncError == "",
 			Note: st.LastSyncError,
 		})

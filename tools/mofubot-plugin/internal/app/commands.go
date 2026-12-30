@@ -166,7 +166,7 @@ func (a *PluginApp) cmdSync(ctx context.Context, _ string, s plugin.Scope) (plug
 	st, err := a.reloadKnowledge(ctx)
 	if err != nil {
 		return plugin.Result{
-			Text: fmt.Sprintf("同步外部源遇到异常（已自动回退至 %s）：%v\n当前生效：%d 篇文档、%d 条自定义问答、%d 个章节。",
+			Text: fmt.Sprintf("知识库同步告警（当前来源：%s）：%v\n当前生效：%d 篇文档、%d 条自定义问答、%d 个章节。",
 				st.SourceDetail, err, st.DocCount, st.CustomCount, st.SectionCount),
 		}, nil
 	}

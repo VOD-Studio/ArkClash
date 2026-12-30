@@ -131,7 +131,7 @@ func (a *PluginApp) renderOverviewPage(idx *kb.Index, st kb.SyncStatus, cfg runt
 	}
 	if st.LastSyncError != "" {
 		infoChildren = append(infoChildren, ui.Text{
-			Text:  "最近同步告警（已自动兜底）：" + st.LastSyncError,
+			Text:  "最近同步告警：" + st.LastSyncError,
 			Tone:  ui.Danger,
 			Style: "note",
 		})
@@ -372,7 +372,7 @@ func (a *PluginApp) actAdminUI(ctx context.Context, r plugin.UIRequest) (ui.Repl
 			return ui.Reply{
 				Reload: true,
 				Toast: &ui.Toast{
-					Text: fmt.Sprintf("外部源同步失败，已回退至 %s：%v", st.SourceDetail, err),
+					Text: fmt.Sprintf("知识库同步告警（当前来源：%s）：%v", st.SourceDetail, err),
 					Tone: ui.Danger,
 				},
 			}, nil
