@@ -166,7 +166,7 @@ export class ProxyTestSession {
       this.testingGroups.add(heldGroups[0]);
     }
     try {
-      testProxyDelays(filesDir, this.owner, Array.from<ProxyDelayTarget>(targets.values()),
+      testProxyDelays(filesDir, this.owner, targets,
         (update: ProxyDelayUpdate): void => {
           if (generation === this.generation) {
             this.buffered.set(update.key, update);

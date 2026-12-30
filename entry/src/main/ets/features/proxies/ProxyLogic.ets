@@ -168,20 +168,7 @@ export function proxyGroupNames(snapshot: ProxySnapshot): string[] {
   });
 }
 
-function delayLayer(delay: number): number {
-  if (delay > 0) {
-    return 0;
-  }
-  if (delay === -1) {
-    return 2;
-  }
-  if (delay === -2) {
-    return 3;
-  }
-  return 1;
-}
-
-export function proxyMemberDelay(snapshot: ProxySnapshot, group: ProxyNodeSnapshot, name: string,
+function proxyMemberDelay(snapshot: ProxySnapshot, group: ProxyNodeSnapshot, name: string,
   delays: Map<string, number>, defaultTestUrl: string = PROXY_TEST_URL): number {
   const leaf = resolveProxyLeaf(snapshot, name, group.url, group.name, defaultTestUrl);
   return leaf.resolved ? delays.get(proxyDelayKey(snapshot, leaf)) ?? 0 : 0;
@@ -219,22 +206,8 @@ export function proxyMembers(snapshot: ProxySnapshot, group: ProxyNodeSnapshot, 
   if (style.sortType === 'name') {
     visible.sort((left: ProxyNodeSnapshot, right: ProxyNodeSnapshot): number =>
       left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
-  } else if (style.sortType === 'delay') {
-    const order: Map<string, number> = new Map<string, number>();
-    group.members.forEach((name: string, index: number): void => { order.set(name, index); });
-    visible.sort((left: ProxyNodeSnapshot, right: ProxyNodeSnapshot): number => {
-      const leftDelay = proxyMemberDelay(snapshot, group, left.id, completed, defaultTestUrl);
-      const rightDelay = proxyMemberDelay(snapshot, group, right.id, completed, defaultTestUrl);
-      const layer = delayLayer(leftDelay) - delayLayer(rightDelay);
-      if (layer !== 0) {
-        return layer;
-      }
-      if (leftDelay > 0 && rightDelay > 0 && leftDelay !== rightDelay) {
-        return leftDelay - rightDelay;
-      }
-      return (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0);
-    });
   }
+  // 延迟排序使用卡片已解析的叶子结果。这里仅按完成批次决定可见性，保留同延迟时的原序。
   return visible;
 }
 

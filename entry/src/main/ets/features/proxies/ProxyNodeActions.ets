@@ -119,7 +119,7 @@ export struct ProxyNodeActions {
       .padding({ left: 4, right: 4 })
       Column() {
         this.ActionRow('bolt', $r('app.string.proxy_test_node'),
-          this.active && this.node.phase === 'idle' && (this.node.testable || !this.node.online), false,
+          this.active && this.node.phase !== 'running' && (this.node.testable || !this.node.online), false,
           (): void => this.onTest())
         if (this.allowSpeedTests) {
           this.ActionRow('arrowDown', $r('app.string.proxy_speed_test_node'),

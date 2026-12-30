@@ -88,6 +88,7 @@ export class ProxyNodeView {
   @Trace speedPhase: ProxySpeedPhase = 'idle';
   delayKey: string = '';
   speedId: string = '';
+  sourceIndex: number = 0;
 
   constructor(key: string, id: string, name: string) {
     this.key = key;
@@ -210,7 +211,8 @@ export class ProxyGroupView {
   @Trace lift: number = 0;
   @Trace reveal: ProxyGroupReveal = new ProxyGroupReveal();
   readonly rows: KeyedListSource<ProxyNodeRow> = new KeyedListSource<ProxyNodeRow>();
-  nodes: ProxyNodeView[] = [];
+  // 首页抽屉直接对 nodes 做虚拟滚动，代理页则订阅 rowItems。
+  @Trace nodes: ProxyNodeView[] = [];
   allNodes: Map<string, ProxyNodeView> = new Map<string, ProxyNodeView>();
 
   constructor(profile: string, name: string) {
@@ -306,6 +308,7 @@ export function syncProxyGroupRows(group: ProxyGroupView, columns: number, style
   }
   const tight = style.layout === 'compact';
   const previousRows = group.rows.values();
+  let movedRows: Map<string, ProxyNodeRow> | undefined = undefined;
   const rows: ProxyNodeRow[] = [];
   if (group.expanded) {
     for (const section of sections) {
@@ -319,7 +322,16 @@ export function syncProxyGroupRows(group: ProxyGroupView, columns: number, style
         for (const card of cards) {
           rowKey += `.${card.id.length}:${card.id}`;
         }
-        const previousRow = previousRows[rows.length];
+        let previousRow: ProxyNodeRow | undefined = previousRows[rows.length];
+        if (style.sortType === 'delay' && previousRows.length > 0 && previousRow?.key !== rowKey) {
+          if (movedRows === undefined) {
+            movedRows = new Map<string, ProxyNodeRow>();
+            for (const previous of previousRows) {
+              movedRows.set(previous.key, previous);
+            }
+          }
+          previousRow = movedRows.get(rowKey);
+        }
         if (previousRow !== undefined && previousRow.key === rowKey && previousRow.nodes.length === cards.length &&
           previousRow.nodes.every((card: ProxyNodeView, position: number): boolean => card === cards[position])) {
           rows.push(previousRow);
@@ -345,6 +357,29 @@ export function syncProxyGroupRows(group: ProxyGroupView, columns: number, style
     group.rowItems = rows;
   }
   group.rows.replace(rows);
+}
+
+function delayLayer(card: ProxyNodeView): number {
+  // 复测中的卡片显示进行态，不能让上轮的低延迟占住已出结果的位置。
+  if (card.phase !== 'idle' || card.delay === 0) {
+    return 1;
+  }
+  if (card.delay > 0) {
+    return 0;
+  }
+  return card.delay === -1 ? 2 : 3;
+}
+
+function compareDelay(left: ProxyNodeView, right: ProxyNodeView): number {
+  const layer = delayLayer(left);
+  const order = layer - delayLayer(right);
+  if (order !== 0) {
+    return order;
+  }
+  if (layer === 0 && left.delay !== right.delay) {
+    return left.delay - right.delay;
+  }
+  return left.sourceIndex - right.sourceIndex;
 }
 
 export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
@@ -374,13 +409,14 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
     group.iconStyle = input.style.iconStyle;
     group.cardType = input.style.cardType;
     const pending = input.pending.get(name);
-    group.nodes = members.map((node: ProxyNodeSnapshot): ProxyNodeView => {
+    const cards = members.map((node: ProxyNodeSnapshot, index: number): ProxyNodeView => {
       let card = group.allNodes.get(node.id);
       if (card === undefined) {
         card = new ProxyNodeView(JSON.stringify([input.snapshot.profile, name, node.id]), node.id, node.name);
         group.allNodes.set(node.id, card);
       }
       const leaf = resolveProxyLeaf(input.snapshot, node.id, source.url, source.name, defaultTestUrl);
+      card.sourceIndex = index;
       card.type = node.type;
       card.online = input.snapshot.online;
       card.addressable = node.selectable;
@@ -411,6 +447,7 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
       }
       return card;
     });
+    group.nodes = input.style.sortType === 'delay' ? cards.sort(compareDelay) : cards;
     const present = new Set<string>(source.members);
     group.allNodes.forEach((_card: ProxyNodeView, nodeName: string): void => {
       if (!present.has(nodeName)) {
@@ -424,14 +461,28 @@ export function buildProxyViews(input: ProxyViewBuild): ProxyGroupView[] {
 }
 
 export function applyProxyDelayViews(groups: ProxyGroupView[], latest: Map<string, number>,
-  phases: Map<string, ProxyDelayPhase>, testingGroups: Set<string>): void {
+  phases: Map<string, ProxyDelayPhase>, testingGroups: Set<string>, style: ProxyStyle, picker: boolean): void {
   for (const group of groups) {
     group.testing = testingGroups.has(group.name);
     group.delay = latest.get(group.delayKey) ?? 0;
     group.phase = phases.get(group.delayKey) ?? 'idle';
-    for (const card of group.nodes) {
-      card.delay = latest.get(card.delayKey) ?? 0;
-      card.phase = phases.get(card.delayKey) ?? 'idle';
+    let changed = false;
+    const cards = group.nodes;
+    for (const card of cards) {
+      const delay = latest.get(card.delayKey) ?? 0;
+      const phase = phases.get(card.delayKey) ?? 'idle';
+      if (card.delay !== delay || card.phase !== phase) {
+        card.delay = delay;
+        card.phase = phase;
+        changed = true;
+      }
+    }
+    if (changed && style.sortType === 'delay' && cards.some((card: ProxyNodeView, index: number): boolean =>
+      index > 0 && compareDelay(cards[index - 1], card) > 0)) {
+      cards.sort(compareDelay);
+      if (group.rowItems.length > 0) {
+        syncProxyGroupRows(group, group.rowItems[0].columns, style, picker);
+      }
     }
   }
 }
