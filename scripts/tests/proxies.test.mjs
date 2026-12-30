@@ -99,6 +99,7 @@ async function consumerHarness() {
     export const commands = [];
     export const requests = [];
     export const sockets = [];
+    export const eventSockets = [];
     export const CONTROLLER_ADDRESS = '127.0.0.1:19090';
     export function newId(prefix) { return prefix + fixtureId + '.' + (++nextId); }
     export async function readRuntime() { return { secret: 'fixture-only' }; }
@@ -154,7 +155,7 @@ async function consumerHarness() {
           async connect(url, options) {
             entry.url = url;
             entry.options = options;
-            sockets.push(entry);
+            (new URL(url).pathname === '/arkclash/events' ? eventSockets : sockets).push(entry);
             return true;
           },
           async close() {
@@ -288,21 +289,7 @@ function putDelay(state, group, name, delay, map) {
 }
 
 test('独立定位和测速操作保留重复失败通知', async () => {
-  const harness = await consumerHarness();
-  const socketUrl = await sourceModule('../../entry/src/main/ets/shared/ControllerSocket.ets');
-  const eventsUrl = await sourceModule('../../entry/src/main/ets/client/ProfileCommands.ets',
-    `import { ControllerSocket } from ${JSON.stringify(socketUrl)};\n`);
-  const browserUrl = await sourceModule('../../entry/src/main/ets/features/proxies/Proxies.ets',
-    `import { ProfileEvents } from ${JSON.stringify(eventsUrl)};\n` +
-    `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
-    `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
-    `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
-    `import { ProxySpeedSession } from ${JSON.stringify(harness.speedSessionUrl)};\n` +
-    `import { ProxyTestSession } from ${JSON.stringify(harness.probesUrl)};\n` +
-    `import { proxyColumnCount } from ${JSON.stringify(logicUrl)};\n` +
-    `import { applyProxyPickedViews, proxyPickKey, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n`);
-  const { ProxyBrowser } = await import(browserUrl);
-  const browser = new ProxyBrowser();
+  const { browser } = await warmBrowserHarness();
   browser.groups = view.buildProxyViews({
     snapshot: snapshot(), style: browser.style, view: { expanded: ['Main'], currentGroup: 'Main' },
     query: 'no-matching-node', columns: 2, latest: new Map(), completedForGroup: () => new Map(),
@@ -468,6 +455,16 @@ test('五种组类型与手动选择权限，自动首选不冒充actual now', (
   }
   for (const type of ['LoadBalance', 'Relay']) {
     assert.equal(logic.proxySelectionIntent(type, 'A', 'B').changed, false);
+  }
+});
+
+test('英文分组标题沿用内核的 Selector 类型名，不与手动选择动作混淆', async () => {
+  const base = JSON.parse(await readFile(new URL('../../entry/src/main/resources/base/element/string.json', import.meta.url)));
+  const labels = await import(await sourceModule('../../entry/src/main/ets/features/proxies/ProxyLabels.ets',
+    `const strings = ${JSON.stringify(Object.fromEntries(base.string.filter(item => item.name.startsWith('proxy_type_'))
+      .map(item => ['app.string.' + item.name, item.value])))}; const $r = key => strings[key];\n`));
+  for (const type of ['select', 'Selector']) {
+    assert.equal(labels.proxyTypeLabel(client.canonicalProxyType(type)), 'Selector');
   }
 });
 
@@ -925,10 +922,23 @@ test('在线节点页按生效配置排序，旧内核快照沿用原配置摘�
     members: {}, actual: {}
   };
   const summary = { groups: [{ name: 'Alpha' }, { name: 'Zed' }] };
+  const controller = await controllerConsumer(harness.fixtureUrl);
   const live = await readConsumerGraph(harness, { ...graph, groups: ['GLOBAL', 'Zed', 'Script', 'Alpha'] }, summary);
   assert.deepEqual(logic.proxyGroupNames(live), ['Zed', 'Script', 'Alpha']);
   const legacy = await readConsumerGraph(harness, graph, summary);
   assert.deepEqual(logic.proxyGroupNames(legacy), ['Alpha', 'Zed', 'Script']);
+  // 自定义 GLOBAL 只是子集；脚本可能移除组，空列表也不能触发旧版回退。
+  for (const order of [[], ['Script'], ['Zed', 'Alpha'], ['Alpha', 'Script', 'Zed']]) {
+    const active = { ...graph, groups: order, members: { GLOBAL: [graph.proxies.Zed] } };
+    const live = await readConsumerGraph(harness, active, summary);
+    assert.deepEqual(logic.proxyGroupNames(live), order);
+    const rows = controller.getGroupRows('/fixture');
+    await drainConsumers();
+    harness.native.requests.shift().reply(200, '{"mode":"rule"}');
+    await drainConsumers();
+    harness.native.requests.shift().reply(200, JSON.stringify(active));
+    assert.deepEqual((await rows ?? []).map(row => row.name), order);
+  }
 });
 
 function buildConsumerViews(current, session) {
@@ -1181,6 +1191,46 @@ test('实际Controller代理组行从按测试地址分开记录的历史里取�
   assert.deepEqual(await pending, [{ name: 'Auto', node: 'Node', nodeId: 'node', testUrl: '', delay: 120 }]);
 });
 
+test('首页与代理页沿嵌套组采用同一出口实例和测速地址，共享失败不污染其他身份', async () => {
+  const harness = await consumerHarness();
+  const controller = await controllerConsumer(harness.fixtureUrl);
+  const graph = retiredActualWireGraph();
+  const url = graph.nodes.auto.testUrl;
+  const outer = 'https://outer.example/204';
+  graph.groups = ['Outer', 'Auto'];
+  graph.nodes.outer.testUrl = outer;
+  graph.actual.Auto = 'new.shared';
+  graph.nodes['new.shared'].extra = {
+    [outer]: { history: [{ delay: 12 }] },
+    [url]: { history: [{ delay: 100 }, { delay: 59 }] }
+  };
+  const current = await readConsumerGraph(harness, graph);
+  const pending = controller.getMainGroup('/fixture', 'https://default.example/204');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, '{"mode":"rule"}');
+  await drainConsumers();
+  harness.native.requests.shift().reply(200, JSON.stringify(graph));
+  const home = await pending;
+  assert.deepEqual([home.group, home.nodeId, home.testUrl, home.delay], ['Outer', 'new.shared', url, 59]);
+
+  const session = new harness.ProxyTestSession(() => {}, () => {});
+  const displayed = () => {
+    session.seed(current);
+    return buildConsumerViews(current, session).map(group => [group.name, group.delay, group.nodes[0].delay]);
+  };
+  const { bootId, configRevision } = current;
+  harness.client.recordSharedProxyDelay(bootId, configRevision, home.testUrl, home.nodeId, -1);
+  for (const key of [
+    ['other', configRevision, url, home.nodeId], [bootId, configRevision + 1, url, home.nodeId],
+    [bootId, configRevision, outer, home.nodeId], [bootId, configRevision, url, 'old.shared']
+  ]) {
+    harness.client.recordSharedProxyDelay(...key, 99);
+    assert.deepEqual(displayed(), [['Outer', -1, -1], ['Auto', -1, -1]], JSON.stringify(key));
+  }
+  harness.client.recordSharedProxyDelay(bootId, configRevision, home.testUrl, home.nodeId, 35);
+  assert.deepEqual(displayed(), [['Outer', 35, 35], ['Auto', 35, 35]]);
+});
+
 function retiredActualWireGraph() {
   const ref = (id, name, provider = '') => ({ id, name, provider, selectable: true });
   const url = 'https://example.org/204';
@@ -1277,11 +1327,16 @@ test('实际Controller摘要沿URLTest退休actual取旧实例，明确retired�
 
 async function warmBrowserHarness() {
   const harness = await consumerHarness();
+  const socketUrl = await sourceModule('../../entry/src/main/ets/shared/ControllerSocket.ets',
+    `import { webSocket, CONTROLLER_ADDRESS, readRuntime } from ${JSON.stringify(harness.fixtureUrl)};\n`);
+  const eventsUrl = await sourceModule('../../entry/src/main/ets/client/ProfileCommands.ets',
+    `import { ControllerSocket } from ${JSON.stringify(socketUrl)};\n`);
   const loginUrl = await sourceModule('../../entry/src/main/ets/client/LocalProxyCore.ets',
     `import { call, http } from ${JSON.stringify(harness.fixtureUrl)};\n` +
     `const url = { URL: { parseURL: input => new URL(input) } };\n`);
   const browserUrl = await sourceModule('../../entry/src/main/ets/features/proxies/Proxies.ets',
     `import { requestTailscaleLogin } from ${JSON.stringify(loginUrl)};\n` +
+    `import { ProfileEvents } from ${JSON.stringify(eventsUrl)};\n` +
     `import { KeyedListSource } from ${JSON.stringify(listUrl)};\n` +
     `import { ProxyAppearance } from ${JSON.stringify(harness.appearanceUrl)};\n` +
     `import { ProxySelectionSession } from ${JSON.stringify(harness.selectionUrl)};\n` +
@@ -1291,7 +1346,7 @@ async function warmBrowserHarness() {
     `import { applyProxyDelayViews, applyProxyPickedViews, buildProxyViews, proxyPickKey, syncProxyGroupRows } from ${JSON.stringify(viewUrl)};\n` +
     `const PROXY_TEST_URL = ${JSON.stringify(client.PROXY_TEST_URL)};\n` +
     `let current; let readError = null; export function setSnapshot(next) { current = next; } export function setReadError(err) { readError = err; }\n` +
-    `export let attempts = 0; export let reads = 0; export let eventListener = null;\n` +
+    `export let attempts = 0; export let reads = 0;\n` +
     `export const connection = { coreReady: true, coreStarting: false, connected: false, busy: false,
       offlineWritable: false, bootId: 'warm', configRevision: 7, mode: 'rule',
       async ensureReady(_context, automatic) {
@@ -1300,7 +1355,6 @@ async function warmBrowserHarness() {
         this.coreReady = true;
       } };\n` +
     `function assertExplicit(automatic) { if (automatic !== false) throw new Error('not_explicit'); }\n` +
-    `class ProfileEvents { constructor(onEvent) { this.onEvent = onEvent; } start() { eventListener = this.onEvent; } stop() { if (eventListener === this.onEvent) eventListener = null; } }\n` +
     `async function readOnlineProxies() { reads++; if (readError) throw readError; return current; }\n` +
     `async function readOfflineProxies() { return { ...current, online: false }; }\n`);
   const module = await import(browserUrl);
@@ -1316,15 +1370,15 @@ async function warmBrowserHarness() {
     visible: true, online: true, offlineWritable: false, bootId: 'warm', configRevision: 7, mode: 'rule',
     picker: false, initialGroup: 'Main'
   };
-  return { harness, module, current, browser, input };
+  return { harness, module, current, browser, input, eventSockets: harness.native.eventSockets };
 }
 
 test('分组按顺序平分两栏，宽度跨过 250 的倍数只重排行，切换、搜索不丢展开状态或重新订阅', async t => {
-  const { module, browser, input } = await warmBrowserHarness();
+  const { module, browser, input, eventSockets } = await warmBrowserHarness();
   t.after(() => browser.suspend());
   browser.configure(input);
   await browser.refresh();
-  const { reads, eventListener } = module;
+  const { reads } = module;
   const main = browser.groups.find(group => group.name === 'Main');
   const balance = browser.groups.find(group => group.name === 'Balance');
   if (!main.expanded) browser.toggleGroup(main.name);
@@ -1360,7 +1414,8 @@ test('分组按顺序平分两栏，宽度跨过 250 的倍数只重排行，切
   assert.equal(browser.secondary.totalCount(), 0);
   assert.equal(main.rowItems[0].columns, 4);
   assert.equal(module.reads, reads);
-  assert.equal(module.eventListener, eventListener);
+  assert.equal(eventSockets.length, 1);
+  assert.equal(eventSockets[0].closed, false);
 });
 
 test('宽松布局变宽后节点行仍按地区分段，地区末尾留空且标题只占一行', () => {
@@ -1636,15 +1691,15 @@ test('全局测速地址作为无自定义 url 代理组的默认测速地址，
   tests.cancel();
 });
 
-test('代理集合 providers 事件仅对当前配置自动刷新节点列表', async () => {
-  const { module, current, browser, input } = await warmBrowserHarness();
+test('代理集合 providers 事件仅对当前配置自动刷新节点列表', async t => {
+  const { module, current, browser, input, eventSockets } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
   browser.configure(input);
   await drainConsumers();
   const initialReads = module.reads;
-  assert.equal(typeof module.eventListener, 'function');
-
-  // 非当前配置的 providers 事件不触发刷新。
-  module.eventListener({ type: 'providers', profile: 'other' });
+  const [socket] = eventSockets;
+  socket.sendFrame('not-json');
+  socket.sendFrame({ type: 'providers', profile: 'other' });
   await drainConsumers();
   assert.equal(module.reads, initialReads);
 
@@ -1666,16 +1721,30 @@ test('代理集合 providers 事件仅对当前配置自动刷新节点列表', 
   updated.bootId = 'warm';
   updated.configRevision = 7;
   updated.revision = (current.revision ?? 1) + 1;
-  module.setSnapshot(updated);
-  module.eventListener({ type: 'providers', profile: 'one' });
+  const stale = Promise.withResolvers();
+  module.setSnapshot(stale.promise);
+  socket.sendFrame({ type: 'providers', profile: 'one' });
   await drainConsumers();
   assert.equal(module.reads, initialReads + 1);
-  assert.ok(browser.groups.find(group => group.name === 'Main').nodes.some(node => node.id === 'Delta SG'));
-  browser.suspend();
+  module.setSnapshot(updated);
+  socket.sendFrame({ type: 'providers', profile: 'one' });
+  await drainConsumers();
+  const visible = () => browser.groups.flatMap(group => group.nodes.map(node => node.id));
+  assert.ok(visible().includes('Delta SG'));
+  stale.resolve(current);
+  await drainConsumers();
+  assert.ok(visible().includes('Delta SG'), '迟到的旧集合不得覆盖新增节点');
+  browser.configure({ ...input, visible: false });
+  socket.sendFrame({ type: 'providers', profile: 'one' });
+  await drainConsumers();
+  assert.equal(socket.closed, true);
+  assert.equal(module.reads, initialReads + 2);
 });
 
-test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async () => {
+test('切回已缓存代理页签延后后台刷新，未变样式不触发重建通知', async t => {
   const { harness, module, current, browser, input } = await warmBrowserHarness();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => browser.suspend());
   browser.configure(input);
   await drainConsumers();
   const initialReads = module.reads;
@@ -1689,12 +1758,14 @@ test('切回已缓存代理页签延后后台刷新，未变样式不触发重�
 
   // 未等延迟到期就离开页签时取消待执行的刷新。
   browser.configure({ ...input, visible: false });
-  await new Promise(resolve => setTimeout(resolve, 320));
+  t.mock.timers.tick(320);
+  await drainConsumers();
   assert.equal(module.reads, initialReads);
 
   // 再次切回并等待延迟到期后自动补刷，且样式未变时保留原对象引用。
   browser.configure({ ...input, visible: true });
-  await new Promise(resolve => setTimeout(resolve, 320));
+  t.mock.timers.tick(320);
+  await drainConsumers();
   assert.equal(module.reads, initialReads + 1);
   assert.equal(browser.appearance.style, loadedStyle);
 
@@ -1711,7 +1782,6 @@ test('切回已缓存代理页签延后后台刷新，未变样式不触发重�
   await drainConsumers();
   assert.equal(browser.groups.find(group => group.name === 'Main').nodes.find(node => node.id === 'beta HK').delay, 188);
   assert.equal(harness.client.getSharedProxyDelay('warm', 7, client.PROXY_TEST_URL, 'beta HK'), 188);
-  browser.suspend();
 });
 
 test('台湾地区旗在展示文本中替换为中国国旗，保留地区码、长度与相邻旗帜边界', async () => {
@@ -1829,6 +1899,47 @@ test('代理组链路拆解与搜索高亮下标在前缀、中间、末尾去�
   assert.equal(preParts.name.slice(preHit.start, preHit.start + preHit.length), '节点A');
 });
 
+test('多跳链路只摘出口倍率，跨标签的每种搜索区间都保留原命中文字', async () => {
+  const { splitChainTag, mapNodeHitRange } = await import(regionUrl);
+  const prefix = '入口[5x] → 中转[3x] → ';
+  const leaf = '𠮷野A东京';
+  for (const [tag, rate] of [['【倍率0】', 0], ['〔0.125倍流量〕', 0.125], ['[rate:50]', 50], ['(×2)', 2]]) {
+    for (const index of [0, 3, leaf.length]) {
+      const before = prefix + leaf.slice(0, index);
+      const raw = before + tag + leaf.slice(index);
+      const parts = splitChainTag(raw);
+      assert.deepEqual([parts.name, parts.tag, parts.multiplier], [prefix + leaf, `${rate}x`, rate], raw);
+      // 以原字符是否存留为准，枚举跨过标签两端的命中，避免按 code point 而不是 UTF-16 偏移移位。
+      const offsets = [0];
+      for (const char of raw.slice(prefix.length)) offsets.push(offsets.at(-1) + char.length);
+      for (const start of offsets) {
+        for (const end of offsets) {
+          if (end <= start) continue;
+          const hit = mapNodeHitRange(parts, prefix.length + start, end - start);
+          const expected = Array.from({ length: end - start }, (_, i) => start + i)
+            .filter(i => i < index || i >= index + tag.length).map(i => raw[prefix.length + i]).join('');
+          const shown = parts.name.slice(hit.start, hit.start + hit.length);
+          assert.equal(shown, expected, `${raw} [${start},${end})`);
+          if (!expected) assert.deepEqual(hit, { start: -1, length: 0 });
+        }
+      }
+    }
+  }
+});
+
+test('完整地区名优先于相同前缀的城市或国家，旗帜仍高于关键词', async () => {
+  const { nodeRegionCode } = await import(regionUrl);
+  for (const [name, code] of [
+    ['罗马尼亚', 'RO'], ['羅馬尼亞', 'RO'], ['Romania', 'RO'], ['罗马', 'IT'], ['羅馬', 'IT'],
+    ['印度尼西亚', 'ID'], ['印度尼西亞', 'ID'], ['印度', 'IN'], ['North Korea', 'KP'], ['Korea', 'KR']
+  ]) {
+    for (const label of [name, `${name} 01`, `线路 [${name}] 2x`]) {
+      assert.equal(nodeRegionCode(label), code, label);
+      assert.equal(nodeRegionCode(`\u{1F1EF}\u{1F1F5} ${label}`), 'JP', label);
+    }
+  }
+});
+
 test('无国旗节点按多语言地区词与标准地区码识别，不误判中转词与协议缩写', async () => {
   const region = await import(regionUrl);
   assert.equal(region.nodeRegionCode('🇯🇵 港转日本'), 'JP');
@@ -1855,20 +1966,22 @@ test('无国旗节点按多语言地区词与标准地区码识别，不误判�
   assert.equal(region.nodeRegionCode('国外默认'), '');
 });
 
-test('离屏选中配置后延迟预热代理组且不订阅事件，切入首帧即有数据且未完成前不置 settled', async () => {
-  const { module, browser, input } = await warmBrowserHarness();
+test('离屏选中配置后延迟预热代理组且不订阅事件，切入首帧即有数据且未完成前不置 settled', async t => {
+  const { module, current, browser, input, eventSockets } = await warmBrowserHarness();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => browser.suspend());
   browser.configure({ ...input, visible: false });
   assert.equal(browser.settled, false);
   assert.equal(browser.loading, false);
   assert.equal(browser.groups.length, 0);
-  assert.equal(module.eventListener, null);
+  assert.equal(eventSockets.length, 0);
 
-  await new Promise(resolve => setTimeout(resolve, 180));
+  t.mock.timers.tick(180);
   await drainConsumers();
   assert.equal(browser.settled, true);
   assert.ok(browser.groups.length > 0);
   assert.equal(module.reads, 1);
-  assert.equal(module.eventListener, null, '离屏预热期间不得订阅事件流');
+  assert.equal(eventSockets.length, 0, '离屏预热期间不得订阅事件流');
 
   // 切入可见页签复用已预热快照，转场首帧不重复发同步请求。
   browser.configure({ ...input, visible: true });
@@ -1880,22 +1993,22 @@ test('离屏选中配置后延迟预热代理组且不订阅事件，切入首�
   // 仅配置代次变化（如工具页开关 DNS 覆写）延后到切回可见再刷新，避免后台重建隐藏 Repeat 列表导致掉帧。
   browser.configure({ ...input, visible: false });
   browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
-  await new Promise(resolve => setTimeout(resolve, 180));
+  t.mock.timers.tick(180);
   await drainConsumers();
   assert.equal(module.reads, 1, '离屏期间仅配置代次变化不应在后台重拉并重建隐藏列表');
-  assert.equal(module.eventListener, null, '离屏期间不得订阅事件流');
+  assert.equal(eventSockets.length, 0, '离屏期间不得订阅事件流');
 
   browser.configure({ ...input, visible: true, configRevision: input.configRevision + 1 });
   await drainConsumers();
   assert.equal(module.reads, 2, '切回代理页签后再刷新离屏期间延后的配置代次变更');
 
   browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1 });
-  module.setSnapshot({ ...module.current, configRevision: input.configRevision + 1, mode: 'global' });
+  module.setSnapshot({ ...current, configRevision: input.configRevision + 1, mode: 'global' });
   browser.configure({ ...input, visible: false, configRevision: input.configRevision + 1, mode: 'global' });
-  await new Promise(resolve => setTimeout(resolve, 180));
+  t.mock.timers.tick(180);
   await drainConsumers();
   assert.equal(module.reads, 3, '离屏期间出站模式变化仍按需预热快照');
-  browser.suspend();
+  assert.ok(eventSockets.every(socket => socket.closed));
 });
 
 test('核心切换 running 瞬态为空时保留已有代理组且拦截写入，真正清空配置后才复位', async () => {
@@ -1944,37 +2057,149 @@ test('在线热切换遇 proxy_profile_changed 且已有摘要时先展示只读
   browser.suspend();
 });
 
-test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸顶反切按实时偏移延后复位', async () => {
+async function groupListClass(applySync = fn => fn(), rowExtent = proxyMetrics.proxyRowExtent) {
   const source = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxyGroupList.ets', import.meta.url), 'utf8');
   const start = source.indexOf('export struct ProxyGroupList');
   const buildAt = source.indexOf('\n  build()', start);
   const body = source.slice(start, buildAt)
     .replace('export struct ProxyGroupList', 'class ProxyGroupList')
     .replace(/@(?:Local|Param|Require|Event|Monitor\([^)]*\))\s*/g, '');
-  const stripped = stripTypeScriptTypes(`${body}\n}`);
-  let applySyncCalls = 0;
-  const UIUtils = {
-    applySync(fn) {
-      applySyncCalls++;
-      return fn();
-    }
-  };
+  const frame = source.slice(source.indexOf('const PROXY_LOCATE_CURVE'), source.indexOf('@AnimatableExtend'));
+  const stripped = stripTypeScriptTypes(`${frame}\n${body}\n}`);
   const curves = {
     cubicBezierCurve: () => ({ kind: 'bezier' }),
     responsiveSpringMotion: (response, damping) => ({ kind: 'responsiveSpring', response, damping })
   };
   const PROXY_FOLD_CURVE = curves.responsiveSpringMotion(0.25, 1.0);
-  const PROXY_LOCATE_CURVE = curves.cubicBezierCurve(0.215, 0.61, 0.355, 1);
-  const PROXY_FOLD_FRAME_RATE = { min: 60, max: 120, expected: 120 };
-  const ProxyGroupList = new Function(
-    'UIUtils', 'curves', 'PROXY_FOLD_CURVE', 'PROXY_LOCATE_CURVE', 'PROXY_FOLD_FRAME_RATE',
+  return new Function(
+    'UIUtils', 'curves', 'PROXY_FOLD_CURVE', 'FrameCallback',
     'PROXY_GROUP_GAP', 'PROXY_GROUP_RADIUS', 'proxyHeaderHeight', 'proxyRowExtent', 'proxyTextScale',
     'appAppearance', 'ProxyHeaderEnv', 'ProxyListEnv', 'PAGE_GUTTER',
     `${stripped}; return ProxyGroupList;`
   )(
-    UIUtils, curves, PROXY_FOLD_CURVE, PROXY_LOCATE_CURVE, PROXY_FOLD_FRAME_RATE,
-    8, 24, () => 64, () => 94, () => 1, {}, class {}, class {}, 16
+    { applySync }, curves, PROXY_FOLD_CURVE, class {},
+    proxyMetrics.PROXY_GROUP_GAP, proxyMetrics.PROXY_GROUP_RADIUS, proxyMetrics.proxyHeaderHeight, rowExtent,
+    () => 1, {}, class {}, view.ProxyListEnv, 16
   );
+}
+
+test('定位按地区行而非节点序号滚到吸顶标题下，换列和直连提示均不偏移', async t => {
+  const { current, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  current.nodes['US 2'] = { ...current.nodes['Alpha US'], id: 'US 2', name: 'US 2' };
+  current.nodes.Main.members.push('US 2');
+  current.nodes.Main.now = current.nodes.Main.nowId = current.selected.Main = 'Gamma JP';
+  browser.configure(input);
+  await browser.refresh();
+  browser.changeStyle({ ...browser.style, layout: 'loose' });
+  const group = browser.groups.find(item => item.name === 'Main');
+  const ProxyGroupList = await groupListClass();
+  const list = new ProxyGroupList();
+  Object.assign(list, { browser, lane: browser.primary, listBound: true, active: true, contentInset: 100 });
+  // 先出现 US 两个节点，再是 HK；变宽后两个 US 同行，但 HK 不补前一地区的空位。
+  for (const [width, above] of [[500, 102 + 68 + 100], [501, 102 + 100], [360, 102 + 68 + 100]]) {
+    browser.resize(width, false, () => {});
+    for (const direct of [false, true]) {
+      list.showDirectMode = direct;
+      const calls = [];
+      list.scroller = {
+        currentOffset: () => ({ yOffset: 50 }),
+        getItemRect: index => index === Number(direct) ? { y: 140, height: 640 } : undefined,
+        scrollTo: options => calls.push([options.yOffset, options.animation])
+      };
+      list.locate(group);
+      assert.deepEqual(calls, [[90 + above, false]], `width=${width}, direct=${direct}`);
+      assert.equal(group.rowItems.find(row => row.heading === 'JP').nodes[0].located, true);
+    }
+  }
+  browser.setQuery('HK');
+  assert.equal(browser.locate('Main'), undefined);
+  assert.equal(browser.notice, 'filtered');
+  browser.setQuery('');
+  assert.equal(browser.groups.find(item => item.name === 'Main').expanded, true);
+});
+
+test('长距离双向定位只在本栏滑入，改布局、拖动或解绑后过期帧不能抢滚', async t => {
+  const { current, browser, input } = await warmBrowserHarness();
+  t.after(() => browser.suspend());
+  current.groups = ['Auto', 'Main'];
+  browser.configure(input);
+  await browser.refresh();
+  browser.resize(400, true, () => {});
+  const group = browser.secondary.getData(0);
+  const ProxyGroupList = await groupListClass();
+  for (const [start, interrupt] of [[0, ''], [4500, ''], [0, 'layout'], [4500, 'drag'], [0, 'unbind']]) {
+    const list = new ProxyGroupList();
+    let offset = start;
+    const calls = [];
+    const frames = [];
+    Object.assign(list, { browser, lane: browser.secondary, listBound: true, active: true, contentInset: 100,
+      motionEnabled: true, viewportHeight: 420 });
+    list.getUIContext = () => ({ postFrameCallback: frame => frames.push(frame) });
+    list.scroller = {
+      currentOffset: () => ({ yOffset: offset }),
+      getItemRect: index => index === 0 ? { y: 2100 - offset, height: 600 } : undefined,
+      scrollTo(options) { offset = options.yOffset; calls.push(options); }
+    };
+    list.locate(browser.primary.getData(0));
+    assert.deepEqual(calls, []);
+    list.locate(group);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].animation, false);
+    assert.ok(start < 2000 ? offset > start && offset < 2000 : offset < start && offset > 2000);
+    assert.ok(Math.abs(offset - 2000) <= list.viewportHeight);
+    if (interrupt === 'layout') list.settleReveal();
+    if (interrupt === 'drag') list.listDragging = true;
+    if (interrupt === 'unbind') list.aboutToDisappear();
+    const before = calls.length;
+    frames.shift().onFrame(0);
+    if (interrupt) {
+      assert.equal(calls.length, before, interrupt);
+    } else {
+      assert.equal(offset, 2000);
+      assert.ok(calls.at(-1).animation);
+    }
+  }
+});
+
+test('不同密度与字号的折叠窗口恰好覆盖视口，行边界和组尾均可还原锚点', () => {
+  const group = new view.ProxyGroupView('one', 'Main');
+  group.expanded = true;
+  group.nodes = ['US 1', 'US 2', 'HK 1', 'JP 1', 'JP 2'].map(id => new view.ProxyNodeView(id, id, id));
+  for (const layout of ['loose', 'standard', 'compact']) {
+    const style = { ...logic.defaultProxyStyle(), layout };
+    view.syncProxyGroupRows(group, logic.proxyColumnCount(360, layout), style, false);
+    const rows = group.rowItems;
+    for (const density of ['loose', 'standard', 'compact']) {
+      group.cardType = density;
+      for (const scale of [1, 1.25]) {
+        const extents = rows.map(row => proxyMetrics.proxyRowExtent(row, density, scale));
+        const edges = [0];
+        for (const height of extents) edges.push(edges.at(-1) + height);
+        for (const edge of edges) {
+          for (const distance of [edge - 0.5, edge, edge + 0.5]) {
+            if (distance < 0 || distance >= edges.at(-1)) continue;
+            const anchor = new proxyMetrics.ProxyScrollAnchor(group, distance, scale);
+            assert.equal(anchor.offsetIn(group, scale), distance);
+            for (const viewport of [1, 85, 300]) {
+              const visible = rows.filter((_, i) => edges[i] < distance + viewport && edges[i + 1] > distance);
+              const reveal = group.reveal;
+              reveal.seek(extents, distance);
+              reveal.begin(rows, extents, viewport, true, false);
+              assert.deepEqual(reveal.rows, visible, `${layout}/${density}/${scale}/${distance}/${viewport}`);
+              assert.equal(reveal.skipped + reveal.crop, distance);
+              assert.equal(distance + reveal.fullExtent, edges[rows.indexOf(visible.at(-1)) + 1]);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸顶反切按实时偏移延后复位', async () => {
+  let applySyncCalls = 0;
+  const ProxyGroupList = await groupListClass(fn => { applySyncCalls++; return fn(); }, () => 94);
 
   const state = snapshot();
   state.nodes.Main.members = Array.from({ length: 40 }, (_, i) => {
@@ -2172,6 +2397,16 @@ test('代理分组折叠动画中途反切单次提交、拖动不瞬切且吸�
   list.syncFloating();
   assert.equal(group.lift, 0);
   assert.equal(group.floating, 0);
+
+  // 标题接近组尾时先收掉阴影，反向滚回时恢复；原生布局暂不可查时不残留吸顶态。
+  for (const [y, floating, lift] of [[92, 0.5, 0.5], [44, 1, 1], [8, 1, 0.5], [0, 1, 0], [44, 1, 1]]) {
+    list.scroller.getItemRect = () => ({ x: 0, y, width: 422, height: 164 });
+    list.syncFloating();
+    assert.deepEqual([group.floating, group.lift], [floating, lift], `y=${y}`);
+  }
+  list.scroller.getItemRect = () => { throw new Error('layout_pending'); };
+  list.syncFloating();
+  assert.deepEqual([group.floating, group.lift], [0, 0]);
 });
 
 test('应用内切页不中断进行中的组/单节点测速，离屏不刷隐藏列表，切回首帧立刻呈现结果与进行态', async t => {
@@ -2225,6 +2460,75 @@ test('应用内切页不中断进行中的组/单节点测速，离屏不刷隐�
   browser.configure({ ...input, visible: true, foreground: true });
   assert.equal(nodeById('Gamma JP').delay, 92);
   assert.equal(nodeById('Gamma JP').phase, 'idle');
+});
+
+test('复测的所有返回顺序都让已测节点优先，跨页后同延迟恢复原序且失败只在收尾隐藏', async t => {
+  const { harness, browser, input } = await warmBrowserHarness();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => browser.suspend());
+  browser.configure(input);
+  await browser.refresh();
+  const main = browser.groups.find(group => group.name === 'Main');
+  if (!main.expanded) browser.toggleGroup('Main');
+  const ids = ['Alpha US', 'beta HK', 'Gamma JP'];
+  const visible = () => main.rowItems.flatMap(row => row.nodes.map(node => node.id));
+  for (const first of ids) {
+    for (const second of ids) {
+      if (second === first) continue;
+      const last = ids.find(id => id !== first && id !== second);
+      browser.changeStyle({ ...browser.style, sortType: 'delay', hideTimeoutProxies: false });
+      browser.test('Main');
+      await drainConsumers();
+      const byId = new Map(harness.native.requests.splice(0).map(req => [new URL(req.url).searchParams.get('id'), req]));
+      browser.configure({ ...input, visible: false, foreground: true });
+      byId.get(first).reply(200, '{"delay":200}');
+      await drainConsumers();
+      browser.configure(input);
+      assert.equal(visible()[0], first, `${first} 先于尚在复测的旧结果`);
+      assert.equal(main.testing, true);
+      byId.get(second).reply(200, '{"delay":200}');
+      await drainConsumers();
+      t.mock.timers.tick(300);
+      await drainConsumers();
+      assert.deepEqual(visible().slice(0, 2), ids.filter(id => id !== last));
+      browser.changeStyle({ ...browser.style, hideTimeoutProxies: true });
+      byId.get(last).reply(504);
+      await drainConsumers();
+      assert.equal(main.testing, false);
+      assert.deepEqual(visible(), [...ids.filter(id => id !== last), 'REJECT', ...(last === ids[0] ? [last] : [])]);
+    }
+  }
+});
+
+test('增量测速逐项追平不同旧延迟时，所有并列项按配置原序展示，列表和抽屉相同', () => {
+  const ids = ['Alpha US', 'beta HK', 'Gamma JP'];
+  const style = { ...logic.defaultProxyStyle(), sortType: 'delay' };
+  for (const picker of [false, true]) {
+    for (const first of ids) {
+      for (const second of ids.filter(id => id !== first)) {
+        const order = [first, second, ids.find(id => id !== first && id !== second)];
+        const groups = view.buildProxyViews({
+          snapshot: snapshot(), style, view: { expanded: ['Main'], currentGroup: 'Main' }, query: '', columns: 2,
+          latest: new Map(), completedForGroup: () => new Map(), phases: new Map(), pending: new Map(),
+          testingGroups: new Set(), previous: [], picker
+        });
+        const main = groups.find(group => group.name === 'Main');
+        const latest = new Map();
+        const apply = () => view.applyProxyDelayViews(groups, latest, new Map(), new Set(['Main']), style, picker);
+        const visible = () => (picker ? main.nodes : main.rowItems.flatMap(row => row.nodes))
+          .map(card => card.id).filter(id => ids.includes(id));
+        for (const [i, id] of order.entries()) latest.set(main.allNodes.get(id).delayKey, 50 + i);
+        apply();
+        assert.deepEqual(visible(), order);
+        for (const [i, id] of order.entries()) {
+          latest.set(main.allNodes.get(id).delayKey, 42);
+          apply();
+          const arrived = order.slice(0, i + 1);
+          assert.deepEqual(visible(), [...ids.filter(name => arrived.includes(name)), ...order.slice(i + 1)]);
+        }
+      }
+    }
+  }
 });
 
 test('按延迟排序逐批展示结果，重排保留卡片和原序，隐藏等到整组完成', async t => {
@@ -2352,14 +2656,11 @@ test('测速进行中 seed 吸收其他组的共享延迟，不覆盖进行中�
   session.cancel();
 });
 
-test('代理页切出应用内页签或子页时收起搜索、清空关键词并清除焦点，退后台保留搜索态', async () => {
-  const indexSource = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+async function proxyPageHarness(t) {
+  const { module } = await warmBrowserHarness();
+  const notice = await import(await sourceModule('../../entry/src/main/ets/features/proxies/ProxyNotice.ets',
+    'const $r = key => key;\n'));
   const pageSource = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxiesPage.ets', import.meta.url), 'utf8');
-  const toolbarSource = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxyToolbar.ets', import.meta.url), 'utf8');
-  assert.match(indexSource, /if \(index !== Tab\.Proxies && this\.proxySearching\) \{ \+\+this\.shell\.closeProxySearchSignal; \}/);
-  assert.match(indexSource, /if \(!visible && this\.proxySearching\) \{\s*\+\+this\.shell\.closeProxySearchSignal;/);
-  assert.match(indexSource, /visible: this\.shell\.foreground && this\.shell\.mainVisible && \(this\.shell\.proxiesActive \|\| this\.shell\.enteringProxies\)/);
-  assert.match(toolbarSource, /motionEnabled: this\.active && this\.motionEnabled/);
 
   const start = pageSource.indexOf('export struct ProxiesPage');
   const buildAt = pageSource.indexOf('\n  @Builder', start);
@@ -2376,28 +2677,81 @@ test('代理页切出应用内页签或子页时收起搜索、清空关键词�
     `${stripped}; return ProxiesPage;`
   )(
     {}, () => ({ wide: false, large: false }),
-    class { query = ''; setQuery(q) { this.query = q; } configure() {} suspend() {} },
-    { mode: 'rule', bootId: 'b', coreReady: true, configRevision: 1 },
+    module.ProxyBrowser, module.connection,
     { loaded: true, saved: {} },
     class {},
     class {},
     class {},
     { isAnimationReduceEnabledSync: () => false, onAnimationReduceStateChange() {}, offAnimationReduceStateChange() {} },
-    () => '', () => '', () => {}, () => 1, 8, 12, 20, 16, {}, class {}
+    () => client.PROXY_TEST_URL, notice.proxyNoticeLabel, notice.showProxyToast, () => 1, 8, 12, 20, 16, {}, class {}
   );
 
   const page = new ProxiesPage();
-  let clearFocusCount = 0;
-  const searchingEvents = [];
+  t.after(() => page.aboutToDisappear());
+  const focusChanges = [];
+  const toasts = [];
   page.getUIContext = () => ({
     getHostContext: () => ({ filesDir: '/fixture' }),
-    getFocusController: () => ({ clearFocus: () => { clearFocusCount++; } })
+    getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }),
+    getFocusController: () => ({ clearFocus: () => focusChanges.push(page.searchShown) })
   });
-  page.onSearchingChanged = shown => searchingEvents.push(shown);
   page.profileId = 'one';
-  page.savedProfile = 'one';
   page.visible = true;
   page.foreground = true;
+  page.profileReady = true;
+  page.configureBrowser();
+  await drainConsumers();
+  return { page, focusChanges, toasts };
+}
+
+test('滚动器只恢复已绑定的分组，搜索位移和离屏通知不污染左右栏', async t => {
+  const { page, toasts } = await proxyPageHarness(t);
+  const { browser } = page;
+  browser.resize(360, true, () => {});
+  const left = [];
+  const right = [];
+  const scroller = target => ({
+    scrollTo: ({ yOffset }) => target.push(yOffset),
+    currentOffset: () => ({ yOffset: target.at(-1) })
+  });
+  page.scroller = scroller(left);
+  page.rightScroller = scroller(right);
+  browser.primary.offsets.set('one', 90);
+  browser.secondary.offsets.set('one', 40);
+  page.restoreListScroll();
+  page.listReady('empty');
+  assert.deepEqual(left, []);
+  page.listReady('groups');
+  page.rightReady();
+  page.listRelease('empty');
+  page.showSearch(true);
+  assert.deepEqual([left, right], [[90], [40]]);
+  browser.setQuery('HK');
+  page.resetSearchScroll();
+  page.didScroll(30, 0);
+  page.didScroll(10, 0, true);
+  browser.locate('Main');
+  page.showNotice();
+  assert.equal(toasts.length, 1);
+  page.closeSearchOnBack();
+  page.resetSearchScroll();
+  assert.deepEqual([left, right], [[90, 0, 90], [40, 0, 40]]);
+  page.listRelease('groups');
+  page.didScroll(35, 0);
+  page.restoreListScroll();
+  assert.deepEqual(left, [90, 0, 90]);
+  page.visible = false;
+  page.showNotice();
+  assert.equal(toasts.length, 1);
+  page.visible = true;
+  page.listReady('groups');
+  assert.deepEqual(left, [90, 0, 90, 90]);
+});
+
+test('代理页切出应用内页签或子页时收起搜索、清空关键词并清除焦点，退后台保留搜索态', async t => {
+  const { page, focusChanges } = await proxyPageHarness(t);
+  const searchingEvents = [];
+  page.onSearchingChanged = shown => searchingEvents.push(shown);
 
   // 1. 打开搜索并输入文字 -> 切走应用内页签（visible=false, foreground=true）-> 关闭搜索、清词、清焦点。
   page.showSearch(true);
@@ -2406,7 +2760,7 @@ test('代理页切出应用内页签或子页时收起搜索、清空关键词�
   page.configureBrowser();
   assert.equal(page.searchShown, false);
   assert.equal(page.browser.query, '');
-  assert.equal(clearFocusCount, 1);
+  assert.deepEqual(focusChanges, [false]);
   assert.deepEqual(searchingEvents, [true, false]);
 
   // 2. 仅打开搜索未输入文字 -> closeSearchSignal 递增 -> 同样关闭搜索并清焦点。
@@ -2414,7 +2768,7 @@ test('代理页切出应用内页签或子页时收起搜索、清空关键词�
   page.showSearch(true);
   page.closeSearchOnBack();
   assert.equal(page.searchShown, false);
-  assert.equal(clearFocusCount, 2);
+  assert.deepEqual(focusChanges, [false, false]);
 
   // 3. 退到后台（visible=false, foreground=false）-> 保留搜索框与关键词。
   page.showSearch(true);
@@ -2424,6 +2778,93 @@ test('代理页切出应用内页签或子页时收起搜索、清空关键词�
   page.configureBrowser();
   assert.equal(page.searchShown, true);
   assert.equal(page.browser.query, 'US');
+});
+
+test('代理搜索优先消费系统返回，切页与进入子页各触发一次收起，滑入不提前切换活动页', async () => {
+  const source = await readFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+  const between = (from, to) => {
+    const start = source.indexOf(from);
+    return source.slice(start, source.indexOf(to, start));
+  };
+  // 工具栏内嵌导航也有同名回调，只取外层 Navigation 的处理函数。
+  const callback = key => {
+    const start = source.lastIndexOf(`.${key}(`) + key.length + 2;
+    return source.slice(start).split(/\n\s*}\)/, 1)[0] + '\n}';
+  };
+  const code = stripTypeScriptTypes(`
+    ${between('class MainTabShell', 'interface MainTabItemArgs').replaceAll('@Trace ', '')}
+    class Host {
+      shell = new MainTabShell();
+      appStyle = { motion: 'slide' };
+      preloadedTabs = new Set();
+      onScrollDirection() {}
+      rowTransition = { active: true };
+      animationStart = ${callback('onAnimationStart')};
+      navChanged = ${callback('onNavBarStateChange')};
+      ${between('onBackPress(): boolean', 'private onScrollDirection(')}
+      ${between('private switchTab(', "@Monitor('shell.homeEditing')")}
+    }`);
+  const Tab = { Home: 0, Proxies: 1, Profiles: 2, Tools: 3 };
+  const host = new Function('Tab', `${code}; return new Host();`)(Tab);
+  const { shell } = host;
+  shell.reduceMotion = false;
+  host.animationStart(Tab.Home, Tab.Proxies);
+  assert.equal(shell.enteringProxies, true);
+  assert.equal(shell.activeTab, Tab.Home);
+  host.switchTab(Tab.Proxies);
+  host.proxySearching = true;
+  host.proxySelecting = true;
+  assert.equal(host.onBackPress(), true);
+  assert.deepEqual([shell.closeProxySearchSignal, shell.closeProxySelectSignal], [1, 0]);
+  host.navChanged(false);
+  assert.equal(shell.closeProxySearchSignal, 2);
+  host.switchTab(Tab.Tools);
+  assert.equal(shell.closeProxySearchSignal, 3);
+  assert.equal(host.onBackPress(), false);
+});
+
+test('节点按压从触点覆盖四角，拖动撤销、连续重按和复用不会留下旧波纹', async () => {
+  const ripple = await readFile(new URL('../../entry/src/main/ets/components/PressRipple.ets', import.meta.url), 'utf8');
+  const card = await readFile(new URL('../../entry/src/main/ets/features/proxies/ProxyNodeCard.ets', import.meta.url), 'utf8');
+  const script = stripTypeScriptTypes((
+    ripple.slice(ripple.indexOf('const RIPPLE_EXPAND_MS'), ripple.indexOf('@ComponentV2')) +
+    card.slice(card.indexOf('export struct ProxyNodeCard'), card.indexOf('private chosen()')) + '}'
+  ).replaceAll('export ', '').replace('struct ProxyNodeCard', 'class ProxyNodeCard')
+    .replace(/@(?:ObservedV2|Trace|Local|Param|Require|Event|Monitor\([^)]*\))\s*/g, ''));
+  const TouchType = { Down: 1, Move: 2, Cancel: 3, Up: 4 };
+  const instance = new Function('TouchType', 'UIUtils', 'curves', 'Curve', 'INTERACTIVE_FRAME_RATE', 'appAppearance',
+    `${script}; return new ProxyNodeCard();`)(TouchType, { applySync: fn => fn() }, { cubicBezierCurve: () => 0 }, {}, {}, {});
+  const ui = { animateTo: (_, fn) => fn(), animateToImmediately: (_, fn) => fn() };
+  const press = instance.press;
+  const touch = (type, x, y, motion = true) =>
+    press.touch({ type, changedTouches: [{ x, y }], touches: [] }, ui, motion);
+  instance.node = { name: 'first' };
+  instance.aboutToAppear();
+  press.resize(120, 60);
+  for (const [x, y] of [[0, 0], [40, 50], [120, 60]]) {
+    touch(TouchType.Down, x, y);
+    assert.deepEqual([press.originX, press.originY, press.inkOpacity], [x, y, 1]);
+    for (const a of [0, 120]) for (const b of [0, 60]) {
+      assert.ok(press.diameter * press.inkScale >= 2 * Math.hypot(x - a, y - b));
+    }
+    touch(TouchType.Move, x + 8, y);
+    assert.equal(press.inkOpacity, 1);
+    touch(TouchType.Move, x + 8, y + 1);
+    assert.equal(press.inkOpacity, 0);
+  }
+  touch(TouchType.Down, 12, 25);
+  touch(TouchType.Up, 12, 25);
+  assert.equal(press.inkOpacity, 0);
+  touch(TouchType.Down, 90, 9, false);
+  assert.equal(press.flat && press.visible, true);
+  instance.aboutToRecycle();
+  instance.node = { name: 'second' };
+  instance.aboutToReuse();
+  assert.equal(press.visible, false);
+  touch(TouchType.Down, 12, 25);
+  assert.equal(press.flat, false);
+  instance.aboutToDisappear();
+  assert.equal(press.visible, false);
 });
 
 test('多选测速支持跨组勾选、全选清空、过滤不可测节点并批量测延迟', async t => {
@@ -2477,7 +2918,6 @@ test('多选测速支持跨组勾选、全选清空、过滤不可测节点并�
   harness.native.requests[0].reply(200, JSON.stringify({ delay: 42 }));
   harness.native.requests[1].reply(200, JSON.stringify({ delay: 88 }));
   await drainConsumers();
-  await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(main.allNodes.get('Alpha US').delay, 42);
   assert.equal(auto.allNodes.get('beta HK').delay, 88);
   assert.equal(browser.notice, 'tested');
