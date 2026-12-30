@@ -2,6 +2,7 @@
 """从 ArkClash 根目录运行。用只读文件挂载重放，不改 Git 工作区、子模块和原来的 Rust 编译缓存。"""
 from pathlib import Path
 import argparse, concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile, time
+from process_group import capture
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path.cwd()
@@ -114,7 +115,7 @@ def run(c, target=None, cargo=None):
             for path,p in mounted.items():
                 cmd += ['--ro-bind', str(p), str(ROOT/path)]
             try:
-                proc = subprocess.run(cmd+['--']+make,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env,timeout=900 if target or c.get('lint') else 90)
+                proc = capture(cmd + ['--'] + make, env=env, timeout=900 if target or c.get('lint') else 90)
                 log = proc.stdout.decode(errors='replace')
                 rc = proc.returncode
                 status,detail = classify(c,rc,log)

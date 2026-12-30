@@ -1,6 +1,7 @@
 """用 SDK 构建历史 UI；禁止把其他编译错误当成捕获。需先准备本版 x86_64 的原生库和编辑器。"""
 from pathlib import Path
 import os, re, shutil, subprocess, tempfile
+from process_group import capture
 
 root = Path.cwd()
 out = root/'dist/history-runs'
@@ -22,7 +23,8 @@ def package(rev):
         for folder in ('entry','.hvigor','dist'):
             (work/folder).mkdir(exist_ok=True)
             cmd += ['--bind', str(work/folder),str(root/folder)]
-        r = subprocess.run(cmd+['--','make','hap','ABI=x86_64','SKIP_PREP=1'],env=dict(os.environ,MAKEFLAGS=''),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=220)
+        r = capture(cmd + ['--', 'make', 'hap', 'ABI=x86_64', 'SKIP_PREP=1'],
+                    env=dict(os.environ, MAKEFLAGS=''), text=True, timeout=220)
         (out/(rev+'.log')).write_text(r.stdout)
         return r.returncode,re.sub(r'\x1b\[[0-9;]+m','',r.stdout)
 

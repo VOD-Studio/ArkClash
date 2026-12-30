@@ -7,6 +7,7 @@ read -r -a cases <<< "${CASES:-}"
 case "${HISTORY_SET:-archive}" in
   archive)
     node --test "$here"/{home,menus,tools,retired,groups,cards,pages,diagnostic-views,tabs,pending-actions}.mjs
+    python3 "$here/process_group_test.py"
     python3 "$here/harness.py"
     ;;
   replay) python3 "$here/replay.py" "${cases[@]}" ;;

@@ -1,6 +1,7 @@
 """这里检验的是历史测试工具自身，不拿夹具异常充当产品反例。"""
 from pathlib import Path
 import os, re, subprocess, tempfile
+from process_group import capture
 
 root = Path.cwd()
 checks = [
@@ -25,7 +26,9 @@ def archive_inputs(directory, revision, file):
 
 def exercise(directory, revision, file, query):
     archive_inputs(directory, revision, file)
-    result = subprocess.run(['node','--test','--test-reporter=spec','--test-name-pattern='+query,'scripts/tests/'+file+'.mjs'],cwd=directory,env=dict(os.environ, NO_COLOR='1'),stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,timeout=30)
+    result = capture(['node', '--test', '--test-reporter=spec', '--test-name-pattern=' + query,
+                      'scripts/tests/' + file + '.mjs'], cwd=directory, env=dict(os.environ, NO_COLOR='1'),
+                     text=True, timeout=30)
     return result.returncode, result.stdout
 
 failed = False
@@ -46,8 +49,8 @@ for revision in ('eeb7373a^', 'eeb7373a'):
     with tempfile.TemporaryDirectory() as temp:
         archive_inputs(Path(temp), revision, 'dashboard.test')
         preload = Path(__file__).resolve().with_name('delayed-unlink.mjs')
-        p = subprocess.run(['node', '--import', str(preload), 'scripts/tests/dashboard.test.mjs'],
-                           cwd=temp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        p = capture(['node', '--import', str(preload), 'scripts/tests/dashboard.test.mjs'],
+                    cwd=temp, text=True, timeout=30)
         assert 'delayed-cache-removal' in p.stdout, p.stdout[:420]
         if revision.endswith('^'):
             assert p.returncode != 0 and 'AssertionError [ERR_ASSERTION]: 预期文件下载已开始' in p.stdout, p.stdout[:500]
