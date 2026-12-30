@@ -359,6 +359,53 @@ for (const id of ids) {
   }
 }
 
+// 传输错误并非一律终止：主判据、降级和补充地区请求的错误有不同语义。
+const { RoutedProbeError } = load('ProbeProtocol');
+for (const reason of ['proxyEof', 'proxyClosed', 'cooldown', 'dial', 'tlsClosed', 'tls', 'http']) {
+  const error = new RoutedProbeError(reason, 503);
+  const broken = { ...failure('failed'), error };
+  for (const [id, prefix] of [
+    ['disney-plus', []], ['disney-plus', disneySteps().slice(0, 1)], ['disney-plus', disneySteps().slice(0, 2)],
+    ['netflix', [emptyCdn(), response('', 200)]], ['bilibili', [response('{"code":-10403}')]]
+  ]) {
+    const session = sessionFor([...prefix, broken]);
+    const item = await checkService(id, FALLBACK, session);
+    assert.equal(item.error, error, `多步检测保留决定性错误 ${id} 第${prefix.length + 1}步 ${reason}`);
+    assert.deepEqual([item.availability, item.delay, item.httpCode], ['failed', 0, 0]);
+    cases++;
+  }
+  for (const [id, steps] of [
+    ['chatgpt', chatSteps(undefined, broken, broken)],
+    ['netflix', [emptyCdn(), response('', 200), response('', 404), broken]]
+  ]) {
+    const item = await checkService(id, FALLBACK, sessionFor(steps));
+    assert.equal(item.error, undefined, `补充地区查询不得覆盖主判据 ${id}`);
+    assert.deepEqual([item.availability, item.delay, item.region], ['available', 37, '']);
+    cases++;
+  }
+  if (['proxyEof', 'proxyClosed', 'cooldown'].includes(reason)) {
+    for (const id of ['chatgpt', 'netflix']) {
+      const session = sessionFor([broken, response('loc=HK'), response('unsupported_country')]);
+      const item = await checkService(id, FALLBACK, session);
+      assert.equal(session.requests.length, 1, `主路径中断后不得继续地区或标题探测 ${id}`);
+      assert.equal(item.error, error);
+      cases++;
+    }
+  }
+}
+
+for (const [first, second, expected] of [
+  [403, 200, 'unsupported-region'], [301, 403, 'unsupported-region'], [404, 404, 'originals-only'],
+  [404, 200, 'available'], [200, 404, 'available'], [429, 404, 'restricted']
+]) {
+  const steps = [emptyCdn(), response('', first, { delay: 13 }), response('', second, { delay: 91 })];
+  if (expected === 'available') steps.push(response('', 302, { location: 'https://www.netflix.com/nl-en/title/1' }));
+  const item = await checkService('netflix', FALLBACK, sessionFor(steps));
+  assert.deepEqual([item.availability, item.region, item.httpCode, item.delay],
+    [expected, expected === 'available' ? 'NL' : '', first, 13], `标题组合独立于首个请求的延迟 ${first}/${second}`);
+  cases++;
+}
+
 // 致命异常须保留对象身份向上传播，包括每个多步协议的中间及最后请求。
 const fatalPaths = ids.map((id) => [id, []]);
 fatalPaths.push(['chatgpt', [chatSteps()[0]]], ['chatgpt', chatSteps().slice(0, 2)],

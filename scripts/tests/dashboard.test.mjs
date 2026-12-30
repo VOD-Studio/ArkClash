@@ -1,4 +1,4 @@
-// 仅在宿主执行真实数据层源码；系统接口替身用于故障注入，不进入 HAP。
+// 在宿主执行真实数据层和组件控制逻辑；系统接口替身用于故障注入，不进入 HAP。
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import vm from 'node:vm';
+import { loadComponent } from './arkui-controls.mjs';
 
 const require = createRequire(import.meta.url);
 const compiler = process.argv[2] ?? process.env.ARKCLASH_TYPESCRIPT ??
@@ -98,6 +99,31 @@ const http = {
     requests.push(request); return request;
   }
 };
+const streams = [];
+const webSocket = {
+  createWebSocket() {
+    const stream = new EventEmitter();
+    stream.off = name => stream.removeAllListeners(name);
+    stream.connect = async (_url, { pingInterval = 30, pongTimeout = 30 }) => {
+      // 只推送数据、不应答 ping 的回环端点；模拟系统客户端默认 30s + 30s 断链。
+      if (pingInterval || pongTimeout) {
+        stream.deadline = scheduleTimer(() => stream.emit('close'), (pingInterval + pongTimeout) * 1000, false);
+      }
+      stream.emit('open');
+      return true;
+    };
+    stream.close = async () => { timers.delete(stream.deadline); };
+    streams.push(stream);
+    return stream;
+  }
+};
+const networks = [];
+const networkKit = {
+  NetBearType: { BEARER_WIFI: 1, BEARER_CELLULAR: 2, BEARER_VPN: 3, BEARER_ETHERNET: 4 },
+  getAllNets: () => new Promise((resolve, reject) => networks.push({ resolve, reject })),
+  getNetCapabilities: async net => net,
+  getConnectionProperties: async net => net
+};
 const probeToken = 'probe-unit-fixture';
 const runtimeFixture = { CONTROLLER_ADDRESS: '127.0.0.1:19090', readRuntime: async () => ({ secret: probeToken }) };
 const modules = new Map();
@@ -151,7 +177,8 @@ function load(file) {
         get: async () => updatePreference, put: async (_key, value) => { updatePreference = value; }, flush: async () => {}
       } : { getAll: async () => structuredClone(legacyPreferences) }
     } }; }
-    if (name === '@kit.NetworkKit') { return { http }; }
+    if (name === '@kit.NetworkKit') { return { http, webSocket, connection: networkKit }; }
+    if (name === '@kit.ConnectivityKit') { return { wifiManager: { getLinkedInfo: async () => ({ ssid: 'Test' }) } }; }
     if (name === '@kit.LocalizationKit') { return { i18n: { System: {
       getSystemLocaleInstance: () => new Intl.Locale('zh-CN'),
       getDisplayCountry: (code, locale) => new Intl.DisplayNames(locale, { type: 'region' }).of(code)
@@ -175,6 +202,26 @@ function load(file) {
   new vm.Script(`(function(require,module,exports){${compiled}\n})`, { filename: absolute })
     .runInContext(context)(scopedRequire, record, record.exports);
   return record.exports;
+}
+// 和 profiles 宿主套件一样，只执行组件的状态、测量与事件处理；不模拟 ArkUI 渲染或装饰器调度。
+function controls(name, inputs = {}) {
+  const file = path.join(homeSource, name + '.ets');
+  const source = readFileSync(file, 'utf8')
+    .replace(/^import [^;]+;/gm, '')
+    .replace(/^  (?:@Builder\n|build\(\) \{)[\s\S]*?^  \}/gm, '')
+    .replace(/^@ComponentV2\n(?:export )?struct /gm, 'export class ')
+    .replace(/@Monitor\([^)]*\)|@(Local|Param|Require|Event|BuilderParam|Computed|ObservedV2|Trace)\b/g, '');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2021, module: ts.ModuleKind.CommonJS },
+    fileName: file + '.ts', reportDiagnostics: true
+  });
+  assert.deepEqual(compiled.diagnostics.map(d => d.messageText), [], name);
+  const bindings = { ...arkUiFixture, FrameCallback: class {}, ListScroller: class {}, appAppearance: {}, ...inputs };
+  const exports = {};
+  vm.compileFunction(compiled.outputText, ['exports', ...Object.keys(bindings)], {
+    filename: file, parsingContext: context
+  })(exports, ...Object.values(bindings));
+  return exports;
 }
 const plain = (subject) => JSON.parse(JSON.stringify(subject));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -247,7 +294,21 @@ function assertCoreRequest(request, target, method, timeout = 5000) {
 async function makeContext(name) { const filesDir = path.join(sandbox, name); await fs.mkdir(filesDir); return { filesDir }; }
 
 try {
-  const { isNewerRelease, AppUpdateState } = load(path.join(ets, 'client/AppUpdate.ets'));
+  const { isNewerRelease, formatDisplayVersion, AppUpdateState } = load(path.join(ets, 'client/AppUpdate.ets'));
+  const ordered = ['0.9.9', '1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta',
+    '1.0.0-beta.9', '1.0.0-beta.10', '1.0.0-beta.9007199254740992', '1.0.0-beta.9007199254740993',
+    '1.0.0-rc.1', '1.0.0', '1.0.1-alpha'];
+  for (const [i, installed] of ordered.entries()) {
+    for (const [j, target] of ordered.entries()) {
+      assert.equal(isNewerRelease(installed, `v${target}`), i < j, `预发布全序 ${installed} → ${target}`);
+    }
+  }
+  for (let n = 1; n <= 98; n++) {
+    const bundle = `0.9.9.${n}`;
+    assert.equal(formatDisplayVersion(bundle), `0.9.9-beta.${n}`, '四段包名还原预发布序号');
+    assert.equal(isNewerRelease(bundle, 'v0.9.9-beta.10'), n < 10);
+    assert.equal(isNewerRelease(bundle, 'v0.9.9'), true);
+  }
   assert.equal(isNewerRelease('0.9.9', 'v0.10.0'), true);
   assert.equal(isNewerRelease('0.10.0', 'v0.9.9'), false);
   assert.equal(isNewerRelease('0.5.1', 'v0.5.1'), false);
@@ -340,6 +401,28 @@ try {
   assert.deepEqual(plain(updates.release.assets.map((item) => item.name)), [
     'ArkClash-0.7.3-ohos-arm64-unsigned.hap'
   ]);
+  // stable → prerelease → stable：只比较通道名无法识别第一轮 stable 的迟到响应。
+  for (const staleStatus of [200, 503]) {
+    const old = updates.check(updateContext); await flush();
+    const oldRequest = requests.at(-1);
+    await updates.setChannel(updateContext, 'prerelease');
+    assert.equal(updates.release, undefined, '更新通道切换不能沿用旧版下载入口');
+    const beta = updates.check(updateContext); await flush();
+    respond(requests.at(-1), [
+      { tag_name: 'v0.7.9', assets: [] }, { tag_name: 'v0.9.0', draft: true, assets: [] },
+      { tag_name: 'v0.8.0-beta.10', assets: [] }, { tag_name: 'v0.8.0-beta.9', assets: [] }
+    ]);
+    await beta;
+    assert.equal(updates.release?.available, 'v0.8.0-beta.10', '预发布按版本选最高非草稿');
+    await updates.setChannel(updateContext, 'stable');
+    const latest = updates.check(updateContext); await flush();
+    respond(oldRequest, { tag_name: 'v0.7.1', assets: [] }, staleStatus);
+    await old;
+    assert.deepEqual([updates.checking, updates.checkFailed, updates.release], [true, false, undefined],
+      '切回同名通道后旧检查不能结束或污染新检查');
+    respond(requests.at(-1), { tag_name: 'v0.7.4', assets: [] }); await latest;
+    assert.equal(updates.release.available, 'v0.7.4');
+  }
   requests.length = 0;
   timers.clear();
   const runControls = load(path.join(homeSource, 'HomeRunControls.ets'));
@@ -565,7 +648,7 @@ try {
   // 旧 drop 的 onFinish 晚到时不得误触发第二次提交或清除新状态。
   pickUp('vpn', ['groups', 'vpn', 'traffic'], 90, 360);
   dropAnim.param.onFinish();
-  assert.equal(drag.activeId, 'vpn');
+  assert.equal(drag.activeId, 'vpn', '前一次回落不能结束新拖动');
   // 退出编辑态：零时长终止全部摆动并失效尚未触发的起摆 onFinish。
   drag.reset();
   const pendingEnter = dragEvents[0].param.onFinish;
@@ -619,33 +702,134 @@ try {
   assert.equal(wideDrag.preview, undefined);
   wideDrag.detach();
 
-  // 静态契约：HomePage 的 @Monitor 回调与 aboutToDisappear 不得同步调用 flushUIUpdates 或 drag.jiggle。
-  const homePageSource = await fs.readFile(path.join(homeSource, 'HomePage.ets'), 'utf8');
-  const extractBody = (src, startIndex) => {
-    const open = src.indexOf('{', startIndex);
-    assert.ok(open !== -1);
-    let depth = 0;
-    for (let i = open; i < src.length; i++) {
-      if (src[i] === '{') { depth++; }
-      else if (src[i] === '}') {
-        depth--;
-        if (depth === 0) { return src.slice(open, i + 1); }
-      }
-    }
-    throw new Error('unterminated block');
+  const frames = [];
+  const notices = [];
+  const ui = { ...dragUi, getHostContext: () => freshContext,
+    getPromptAction: () => ({ showToast: ({ message }) => notices.push(message) }),
+    postFrameCallback: callback => frames.push(callback) };
+  const ConnectionState = { Disconnected: 0, Connecting: 1, Connected: 2, Disconnecting: 3 };
+  const link = controls('DashboardLink', { ConnectionState });
+  const dashboardLink = new link.DashboardLink();
+  dashboardLink.follow(ui, 'on');
+  frames.shift().onFrame();
+  frames.shift().onFrame();
+  assert.equal(dashboardLink.connected, true);
+  dashboardLink.sync('off');
+  frames.shift().onFrame();
+  assert.deepEqual([dashboardLink.connected, dashboardLink.power], [false, 'off'], '离屏同步后迟到帧不能点亮背景');
+  dashboardLink.follow(ui, 'on');
+  await advance(120);
+  assert.deepEqual([dashboardLink.connected, dashboardLink.power], [true, 'on'], '收不到帧时卡片也应跟上连接状态');
+  while (frames.length) frames.shift().onFrame();
+
+  const scroll = load(path.join(homeSource, 'DashboardParallax.ets'));
+  const heroPin = { pinned: false };
+  const connection = { connected: true, coreReady: true, mode: 'rule', state: ConnectionState.Connected,
+    hostState: 'running', forward: 'running', intent: 'started', probeStamp: () => stamped(7) };
+  const bindings = { connection, dashboardLink, dashboardSettings: fresh, ConnectionState };
+  const effects = {
+    opacity: opacity => ({ opacity, combine(effect) { return { animation: options => ({ opacity, effect, options }) }; } }),
+    translate: offset => offset, scale: factor => factor
   };
-  for (const match of homePageSource.matchAll(/@Monitor\([^)]*\)\s+[A-Za-z0-9_]+\s*\([^)]*\)[^{]*\{/g)) {
-    const body = extractBody(homePageSource, match.index);
-    assert.equal(/UIUtils\.flushUIUpdates\s*\(/.test(body), false, `@Monitor 禁止同步 flushUIUpdates: ${match[0]}`);
-    assert.equal(/\.jiggle\s*\(/.test(body), false, `@Monitor 禁止直接调用 drag.jiggle: ${match[0]}`);
+  const { HomePage, DashboardCardGrid } = controls('HomePage', {
+    ...layout, ...scroll, ...bindings, ...link, dashboardLink, DashboardDrag, heroPin,
+    windowInsets: () => ({ large: false, wide: false }), Scroller: class {}, TransitionEffect: effects,
+    TAB_HEADER_HEIGHT: 60, PAGE_GUTTER: 16, INTERACTIVE_FRAME_RATE: {},
+    curves: { ...arkUiFixture.curves, responsiveSpringMotion: (...args) => args },
+    animationsEnabled: () => true, accessibility: { offAnimationReduceStateChange() {} }
+  });
+  HomePage.prototype.getUIContext = () => ui;
+  const page = new HomePage();
+  page.appeared = true;
+  page.visible = true;
+  page.editing = true;
+  page.reduceMotion = false;
+  page.drag.attach(ui, cards => page.reorder(cards));
+  const beforeMonitor = uiFlushes;
+  page.updateDisplayedCards();
+  page.editingChanged();
+  page.motionChanged();
+  assert.equal(uiFlushes, beforeMonitor, '卡片监听期间禁止同步刷新界面');
+  await advance(0);
+  assert.notEqual(page.drag.motion('groups').tilt, 0, '退出监听栈后才启动卡片摆动');
+  page.reduceMotion = true;
+  page.motionChanged();
+  await advance(0);
+  assert.equal(page.drag.motion('groups').tilt, 0, '减弱动态必须使编辑卡片回正');
+
+  let yOffset = 0;
+  page.pageBound = true;
+  page.scroller = { currentOffset: () => ({ yOffset }), scrollTo: options => { yOffset = options.yOffset; } };
+  page.heroHeight = 240;
+  for (const reduced of [true, false]) {
+    page.reduceMotion = reduced;
+    page.editing = false;
+    for (const [start, inside, change, end] of [[87, 0, 0, 87], [87, 0, 34, 274], [240, 0, 0, 240], [370, 130, 21, 391]]) {
+      yOffset = start;
+      page.editCards();
+      assert.equal(yOffset, inside, '编辑收起首屏后原卡片不跳位');
+      yOffset += change;
+      page.editCards();
+      assert.equal(yOffset, end, '退出编辑应保留编辑时滚动或恢复原首屏偏移');
+    }
   }
-  const disappearMatch = homePageSource.match(/aboutToDisappear\s*\(\s*\)[^{]*\{/);
-  assert.ok(disappearMatch);
-  assert.equal(/\.jiggle\s*\(/.test(extractBody(homePageSource, disappearMatch.index)), false,
-    'aboutToDisappear 应通过 detach 无刷新清理，不调用 drag.jiggle');
+  page.trackScroll(-80);
+  assert.equal(page.heroScroll.offset, -80, '下拉回弹的负向位移须传到天色');
+  assert.equal(scroll.parallaxProgress(page.heroScroll.offset), 0);
+  page.trackScroll(120);
+  assert.ok(scroll.parallaxShift(page.heroScroll.offset) > 0 && scroll.parallaxShift(page.heroScroll.offset) < 120);
+  page.trackScroll(1000);
+  assert.equal(scroll.parallaxProgress(page.heroScroll.offset), 1);
+
+  // 子节点沿用上轮未显式覆盖的测量约束，模拟 ArkUI 换列后旧的等高值仍存在。
+  const grid = new DashboardCardGrid();
+  grid.wide = true;
+  grid.cards = ['services', 'exit'];
+  grid.measured = value => page.gridMeasured(value);
+  const children = [80, 147].map(natural => ({
+    measure(constraint) {
+      this.limits = { ...this.limits, ...constraint };
+      this.height = Math.min(this.limits.maxHeight ?? Infinity, Math.max(this.limits.minHeight ?? 0, natural));
+      return { height: this.height };
+    },
+    layout(position) { this.position = position; }
+  }));
+  for (const width of [600, 340, 600, 340]) {
+    const size = grid.onMeasureSize({}, children, { maxWidth: width, maxHeight: 900 });
+    grid.onPlaceChildren({}, children, {});
+    page.resetSlotHeights();
+    while (frames.length) frames.shift().onIdle();
+    if (width === 600) {
+      assert.equal(size.height, 147);
+      assert.equal(page.cardHeight('services'), 147, '首帧重置不得吞掉同行等高回调');
+    } else {
+      assert.equal(children[0].height, 80, '换列后须恢复内容自然高度');
+      assert.equal(children[1].position.y, 92);
+      assert.equal(page.cardHeight('services'), 'auto');
+    }
+  }
+  page.reduceMotion = true;
+  page.editing = true;
+  page.closeEditing();
+  const beforeUnmount = uiFlushes;
+  page.aboutToDisappear();
+  await advance(0);
+  assert.equal(uiFlushes, beforeUnmount, '卸载必须丢弃待执行的退出编辑与摆动');
 
   await fresh.commit({ cards: [] }, fresh.revision);
   assert.deepEqual(plain(fresh.cards), []);
+  const emptyPage = new HomePage();
+  emptyPage.displayedCards = fresh.cards;
+  emptyPage.pageHeight = 720;
+  emptyPage.heroHeight = 250;
+  assert.equal(emptyPage.hasCardSheet(), false, '所有卡片关闭后不展示空面板');
+  emptyPage.editing = true;
+  assert.equal(emptyPage.hasCardSheet(), true);
+  emptyPage.editing = false;
+  emptyPage.displayedCards = ['exit'];
+  assert.equal(emptyPage.sheetMinHeight(), 410, '短面板应延伸至窗口底边');
+  emptyPage.pageHeight = 200;
+  assert.equal(emptyPage.sheetMinHeight(), 0);
 
   const legacyIds = ['google', 'youtube', 'github', 'telegram', 'x', 'instagram', 'netflix', 'spotify', 'wikipedia',
     'reddit', 'discord', 'tiktok', 'chatgpt', 'claude', 'gemini', 'perplexity', 'deepseek', 'poe', 'huggingface',
@@ -696,7 +880,7 @@ try {
   assert.equal(reopened.hasDraft, true);
   assert.equal(reopened.hideIp, true);
   reopened.discardDraft();
-  assert.equal(reopened.hasDraft, false);
+  assert.equal(reopened.hasDraft, false, '放弃未保存更改后解除编辑阻塞');
   assert.equal(reopened.failure, '');
   failRename = false;
   await reopened.retryDraft();
@@ -708,6 +892,32 @@ try {
   assert.equal(legacyPreferences.serviceLayout, '{broken');
   corrupt.discardDraft();
   assert.equal(corrupt.failure, 'read');
+  const retryPage = new HomePage();
+  retryPage.settings = corrupt;
+  retryPage.context = corruptContext;
+  assert.equal(retryPage.hasCardSheet(), true);
+  assert.equal(retryPage.canEditCards(), true, '首次读取失败应保留重试入口');
+  legacyPreferences = {};
+  await retryPage.loadSettings();
+  assert.equal(corrupt.ready, true, '修复损坏配置后允许原位重载');
+
+  const { ControllerSocket } = load(path.join(ets, 'shared/ControllerSocket.ets'));
+  const delivered = [];
+  const push = new ControllerSocket('/traffic', text => delivered.push(text));
+  push.start('/unused'); await flush();
+  const original = streams.at(-1);
+  const late = original.listeners('message')[0];
+  for (let second = 1; second <= 125; second++) {
+    await advance(1000);
+    original.emit('message', undefined, String(second));
+  }
+  assert.equal(delivered.at(-1), '125', '不回 pong 的推送端点不能每分钟被断开');
+  original.emit('close'); await advance(2000);
+  const reconnected = streams.at(-1);
+  reconnected.emit('message', undefined, 'fresh');
+  late(undefined, 'obsolete');
+  assert.equal(delivered.at(-1), 'fresh', '真实断线要重连且拒绝旧会话消息');
+  push.stop();
 
   const { Traffic, appendTrafficSample, HISTORY_SIZE } = load(path.join(ets, 'client/Traffic.ets'));
   const traffic = new Traffic(); traffic.start('/unused', 'shell'); traffic.start('/unused', 'card');
@@ -804,6 +1014,33 @@ try {
   assert.equal(resumedTraffic.samples[0].available, true);
   resumedTraffic.stop('card');
 
+  for (const [gap, paused, expected] of [
+    [499, false, [2]], [500, false, [1, 2]], [3499, false, [1, 2]], [3500, false, [1, null, null, null, 2]],
+    [3500, true, [1, 2]], [59999, true, [1, 2]], [60000, true, [2]]
+  ]) {
+    const series = new Traffic();
+    series.start('/unused');
+    sockets.at(-1).emit({ up: 1, down: 0 });
+    if (paused) series.stop();
+    clock.now += gap;
+    if (paused) series.start('/unused');
+    sockets.at(-1).emit({ up: 2, down: 0 });
+    assert.deepEqual(Array.from(series.samples, item => item.available ? item.up : null), expected,
+      `流量分桶边界 gap=${gap} paused=${paused}`);
+    series.stop();
+  }
+  for (const density of [1, 1.5, 3]) {
+    const width = 290 * density, height = 46 * density;
+    const samples = [true, true, false, true, true].map((available, index) =>
+      ({ timestamp: index * 1000, available, up: 0, down: index < 2 ? 0 : 100000 }));
+    const chartSegments = chart.dashboardTrafficGraph(samples, false, width, height);
+    const segments = chartSegments.line.trim().split('M').slice(1).map(segment => segment.match(/[\d.]+/g).map(Number));
+    assert.equal(segments.length, 2);
+    assert.equal(segments[1].at(-2), width, '曲线末点应到达实际像素宽度');
+    assert.ok(segments[0][1] < height && segments[0][1] === segments[0].at(-1), '纯零速率段不能贴边或被邻段峰值拉高');
+    assert.ok(segments[1][1] < segments[0][1]);
+    assert.equal((chartSegments.area.match(/Z/g) ?? []).length, 2, '缺测处必须分别封闭面积');
+  }
   const duplicate = appendTrafficSample([{ timestamp: 1000, up: 2, down: 3, available: true }],
     { timestamp: 1900, up: 8, down: 9, available: true });
   assert.equal(duplicate.length, 1); assert.equal(duplicate[0].up, 8);
@@ -939,6 +1176,62 @@ try {
   assert.equal(requests.at(-1), traceBeforeChange, '多步检测切换路由后不能继续或发布混合出口结果');
 
   const { DashboardServiceState } = load(path.join(homeSource, 'DashboardServiceState.ets'));
+  const sharedServices = new DashboardServiceState();
+  const serviceInputs = { ...bindings, dashboardServiceState: sharedServices, probeFailureLabel,
+    ...services, ...load(path.join(ets, 'components/KeyedListSource.ets')) };
+  const rows = controls('DashboardServiceRow', serviceInputs);
+  const { DashboardServices } = controls('DashboardServices', { ...serviceInputs, ...rows });
+  DashboardServices.prototype.getUIContext = () => ui;
+  const card = new DashboardServices();
+  card.visible = true;
+  card.syncManageRows();
+  const bound = ['google', 'github', 'youtube', 'chatgpt', 'claude'].map(slotId =>
+    Object.assign(new rows.DashboardServiceRow(), { slotId }));
+  const preview = () => bound.filter(row => row.shownOnDashboard()).map(row => row.slotId);
+  assert.deepEqual(preview(), ['google', 'github', 'youtube', 'chatgpt'], '预览名额应为四项');
+  await card.setVisible('github', false);
+  assert.equal(bound[1].slot().visible, false, '同键管理行必须读取新开关');
+  assert.deepEqual(preview(), ['google', 'youtube', 'chatgpt', 'claude'], '隐藏一项后由下一可见服务补位');
+  await card.move(4, 0);
+  assert.equal(card.manageRows.getData(0).key, 'claude', '系统已移动的行应静默同步');
+  failRename = true;
+  await card.move(0, 4);
+  failRename = false;
+  assert.equal(card.manageRows.getData(0).key, 'claude', '排序未保存时管理行回到已提交顺序');
+  await card.setVisible('github', true);
+  assert.equal(bound[1].slot().visible, false, '草稿未处理前禁止覆盖');
+  fresh.discardDraft();
+  await card.setVisible('github', true);
+  assert.equal(bound[1].slot().visible, true);
+  const managed = new DashboardSettings(); await managed.load(freshContext);
+  assert.deepEqual(plain(managed.services.slice(0, 5).map(slot => slot.id)),
+    ['claude', 'google', 'github', 'youtube', 'chatgpt'], '显隐更新后必须保留用户顺序');
+  const startPreview = requests.length;
+  card.sync(); await flush();
+  assert.equal(requests.length - startPreview, 4);
+  const [previewClaude, previewGoogle, previewGithub, previewYoutube] = requests.slice(startPreview);
+  respondProbe(previewClaude, 'loc=JP');
+  respondProbe(previewGithub, {}, 200);
+  respondProbe(previewYoutube, 'YouTube Premium');
+  await flush();
+  assert.equal(card.initialChecking(bound[0].slot()), true);
+  respondProbe(previewGoogle, {}, 204); await flush();
+  assert.equal(card.latencyOf(bound[0].slot()), 37);
+  const again = sharedServices.runSingle('google'); await flush();
+  assert.equal(card.latencyOf(bound[0].slot()), 37, '刷新期间预览应保留旧读数');
+  assert.equal(bound[0].canRun(), false);
+  assert.equal(bound[1].canRun(), true, '单项重测不能锁住兄弟行');
+  respondProbe(requests.at(-1), {}, 503); await again;
+  assert.equal(bound[0].statusLabel(), 'app.string.dash_service_unreachable', '目标 HTTP 错误应替换旧延迟');
+  assert.equal(card.latencyOf(bound[0].slot()), 0);
+  const all = sharedServices.run(['google', 'github']); await flush();
+  const [batchGoogle, batchGithub] = requests.slice(-2);
+  respondProbe(batchGithub, {}, 403); await flush();
+  assert.equal(bound[1].statusLabel(), 'app.string.dash_service_restricted', '全量检测按完成顺序逐行提交');
+  assert.equal(bound[0].checking(), true);
+  respondProbe(batchGoogle, {}, 204); await all;
+  card.aboutToDisappear();
+
   const state = new DashboardServiceState(); state.observe('/unused', 'route-a', true, true, []);
   const oldRun = state.run(['google']); await flush(); const oldRequest = requests.at(-1);
   state.observe('/unused', 'route-b', true, true, []); assert.equal(oldRequest.destroyed, true);
@@ -948,7 +1241,7 @@ try {
   // 离页不中断已有的一次性检测，切页期间返回的响应正常落盘；仅在路由变更或断开时中止。
   const backgroundRun = state.run(['google']); await flush(); const backgroundRequest = requests.at(-1);
   state.observe('/unused', 'route-b', true, false, []);
-  assert.equal(backgroundRequest.destroyed, false);
+  assert.equal(backgroundRequest.destroyed, false, '切页不取消已发出的一次性检测');
   respondProbe(backgroundRequest, {}, 500); await backgroundRun;
   assert.equal(state.results.google.httpCode, 500);
   state.observe('/unused', 'route-b', true, true, []);
@@ -958,7 +1251,7 @@ try {
   const siblingBeforeChange = state.runSingle('github');
   await flush(); const staleSibling = requests.at(-1);
   respond(requests.at(-2), {}, 409); await flush();
-  assert.equal(staleSibling.destroyed, true);
+  assert.equal(staleSibling.destroyed, true, '一个出口已失效必须撤回同代未完成探测');
   respondProbe(staleSibling); await Promise.all([singleBeforeChange, siblingBeforeChange]);
   assert.equal(state.failure, 'routeChanged'); assert.deepEqual(plain(state.results), {});
 
@@ -1026,7 +1319,7 @@ try {
   respondProbe(rejectedBatch[1]); await flush();
   assert.equal(automatic.failure, 'routeChanged');
   assert.deepEqual(plain(automatic.results), {});
-  assert.equal(rejectedBatch[1].destroyed, true);
+  assert.equal(rejectedBatch[1].destroyed, true, '一个出口已失效必须撤回同代未完成探测');
   assert.equal(requests.at(-1), rejectedBatch[1]);
   automatic.observe('/unused', 'auto-d', true, false, ['google']);
 
@@ -1266,7 +1559,106 @@ try {
   assert.deepEqual(plain(singleClick.busyIds), []);
 
   const exits = load(path.join(ets, 'client/ExitIp.ets'));
-  const { regionDisplayName } = load(path.join(ets, 'components/NodeRegion.ets'));
+  const controller = load(path.join(ets, 'client/Controller.ets'));
+  const region = load(path.join(ets, 'components/NodeRegion.ets'));
+  const { generalTestUrl } = load(path.join(ets, 'shared/GeneralSettingsModel.ets'));
+  const groupInputs = { ...bindings, ...controller, ...runControls, ...region, ...scroll, generalTestUrl,
+    traffic, exitIpProbe: new exits.ExitIpProbe(), proxyDelayState: {}, generalSettingsState: { saved: {} },
+    getSharedProxyDelay: () => undefined };
+  const groupRows = controls('DashboardGroupRow');
+  const { DashboardGroups } = controls('DashboardGroups', { ...groupInputs, ...groupRows });
+  const { ConnectionBar } = controls('ConnectionBar', groupInputs);
+  const { DashboardHero } = controls('DashboardHero', groupInputs);
+  for (const [delay, expected] of [[0, 'sys.color.font_tertiary'], [149, 'app.color.success_foreground'],
+    [150, 'app.color.warning'], [299, 'app.color.warning'], [300, 'app.color.status_error'], [-2, 'app.color.status_error']]) {
+    assert.equal(groupRows.dashboardDelayInk(delay), expected, `代理组延迟分档 ${delay}`);
+  }
+  const { DashboardLan } = controls('DashboardLan', { ...groupInputs, ...load(path.join(ets, 'client/LanAddress.ets')) });
+  for (const Component of [DashboardGroups, ConnectionBar, DashboardHero, DashboardLan]) {
+    Component.prototype.getUIContext = () => ui;
+  }
+  const graph = (name, delay) => ({
+    groups: ['auto'], proxies: { auto: { id: 'group' } }, actual: { auto: 'leaf' },
+    nodes: { group: { name: 'auto', type: 'Selector' },
+      leaf: { name, type: 'Direct', history: [{ delay }], extra: { [generalTestUrl({})]: { history: [{ delay }] } } } }
+  });
+  async function requestGroup(view, profile) {
+    view.profileId = profile;
+    if (view instanceof DashboardGroups) view.sync();
+    else view.refresh();
+    await flush(); respond(requests.at(-1), { mode: 'rule' }); await flush();
+    return requests.at(-1);
+  }
+  const groups = Object.assign(new DashboardGroups(), { visible: true, summaryGroups: ['auto'] });
+  const firstGraph = await requestGroup(groups, 'first');
+  const boundGroup = groups.visibleItems[0];
+  respond(firstGraph, graph('A', 23)); await flush();
+  assert.equal(boundGroup.node, 'A');
+  const obsoleteGraph = await requestGroup(groups, 'first');
+  const nextGraph = await requestGroup(groups, 'second');
+  assert.equal(boundGroup.node, '', '切配置时同名行不得暴露旧节点');
+  respond(nextGraph, graph('B', 71)); await flush();
+  respond(obsoleteGraph, graph('late', 999)); await flush();
+  assert.deepEqual([boundGroup.node, boundGroup.delay], ['B', 71], '复用中的代理组行只接收最新配置的响应');
+  connection.coreReady = false;
+  groups.sync();
+  assert.equal(groups.visibleItems[0].node, 'B', '断开后保留最后一次节点读数');
+  connection.coreReady = true;
+  const bar = Object.assign(new ConnectionBar(), { expanded: true });
+  respond(await requestGroup(bar, 'second'), graph('B', 71)); await flush();
+  const refreshing = await requestGroup(bar, 'second');
+  assert.equal(bar.primaryText(), 'B', '在线刷新不清空同配置节点名');
+  connection.connected = false;
+  connection.forward = 'stopped';
+  connection.state = ConnectionState.Disconnected;
+  assert.equal(bar.primaryText(), 'app.string.status_disconnected', '核心仍活跃不等于已连接');
+  const replacement = await requestGroup(bar, 'third');
+  respond(replacement, graph('C', 50)); await flush();
+  respond(refreshing, graph('late', 72)); await flush();
+  connection.busy = true;
+  assert.equal(bar.secondaryText(), 'C', '旧配置的迟到回包不能改写切换中的节点');
+  connection.busy = false;
+
+  const hero = Object.assign(new DashboardHero(), { visible: true, appeared: true, profileReady: true });
+  connection.coreStarting = true;
+  assert.equal(hero.statusText(), 'app.string.dash_core_starting', '内核启动中不能宣称连接已完成');
+  assert.equal(hero.badgeLoading(), true);
+  connection.coreStarting = false;
+  connection.error = 'vpn_authorization_denied';
+  connection.backgroundConnectFailureId = 0;
+  hero.onBackgroundConnectFailure();
+  connection.backgroundConnectFailureId = 1;
+  hero.visible = false;
+  hero.onBackgroundConnectFailure();
+  hero.visible = true;
+  hero.appeared = false;
+  hero.onBackgroundConnectFailure();
+  assert.deepEqual(notices, [], '仅可见首页提示后台连接失败，零代次和离屏事件均静默');
+  hero.appeared = true;
+  connection.backgroundConnectFailureId = 2;
+  hero.onBackgroundConnectFailure();
+  assert.deepEqual(notices, ['app.string.dash_vpn_authorization_denied'], '仅可见首页提示后台连接失败');
+
+  const lan = Object.assign(new DashboardLan(), { visible: true });
+  const net = (address, ...bearerTypes) => ({ bearerTypes, linkAddresses: [{ address: { family: 1, address } }] });
+  const { BEARER_CELLULAR, BEARER_WIFI, BEARER_VPN } = networkKit.NetBearType;
+  lan.syncNetwork();
+  lan.syncNetwork();
+  networks.at(-1).resolve([net('198.18.0.1', BEARER_WIFI, BEARER_VPN),
+    net('10.1.0.1', BEARER_CELLULAR), net('192.168.1.2', BEARER_WIFI)]);
+  await flush();
+  networks.at(-2).resolve([net('192.168.1.3', BEARER_WIFI)]); await flush();
+  assert.equal(lan.address(), '192.168.1.2', '迟到的网络快照不能覆盖新内网地址');
+  lan.syncNetwork();
+  assert.equal(lan.address(), '192.168.1.2', '后台读数刷新不应回到骨架');
+  networks.at(-1).reject(new Error('offline')); await flush();
+  assert.equal(lan.address(), '192.168.1.2', '暂时读不到网络时保留最后地址');
+  lan.syncProxy(); await flush();
+  respond(requests.at(-1), { 'mixed-port': 7890 }); await flush();
+  respond(requests.at(-1), { 'allow-lan': true }); await flush();
+  lan.syncProxy(); await flush(); respond(requests.at(-1), {}, 503); await flush();
+  assert.equal(lan.proxyDetail(), '192.168.1.2:7890', '在线代理状态刷新失败不能误报端口关闭');
+  const { regionDisplayName } = region;
   const { parseExitSource, canonicalExitAddress, EXIT_SOURCES } = load(path.join(ets, 'client/ExitSources.ets'));
   const { ExitLookup } = load(path.join(ets, 'client/ExitLookup.ets'));
   const traceUrl = 'https://www.cloudflare.com/cdn-cgi/trace';
@@ -1373,10 +1765,19 @@ try {
   }
   const { parseExitIpQuality, exitIpQualityUrl } = load(path.join(ets, 'client/ExitIpQuality.ets'));
   assert.equal(exitIpQualityUrl('ident.me', '198.51.100.2'), 'https://4.ident.me/json');
-  assert.equal(exitIpQualityUrl('ident.me', '2001:db8::1'), 'https://6.ident.me/json');
+  assert.equal(exitIpQualityUrl('ident.me', '2001:db8::1'), 'https://6.ident.me/json', '质量探测必须匹配出口地址族');
   assert.equal(exitIpQualityUrl('ipquery.io', '198.51.100.2'), 'https://api.ipquery.io/198.51.100.2');
   const ipQuality = (body, ip = '198.51.100.2') => parseExitIpQuality(JSON.stringify(body), ip, 'test');
-  assert.equal(ipQuality({ ip: '198.51.100.3', type: 'isp' }), undefined);
+  assert.equal(ipQuality({ ip: '198.51.100.3', type: 'isp' }), undefined, '拒绝拼接不同地址的质量');
+  for (const type of ['CELLULAR', 'Cellular', 'mObIlE']) {
+    for (const body of [{ type }, { company: { type } }, { asn: { type } }]) {
+      assert.equal(ipQuality({ ip: '198.51.100.2', ...body })?.type, 'mobile', '运营商类型应忽略大小写与字段层级');
+    }
+  }
+  for (const [flag, expected] of [['is_tor', 'risky'], ['is_abuser', 'risky'], ['is_proxy', 'good'], ['is_vpn', 'good']]) {
+    assert.equal(ipQuality({ ip: '198.51.100.2', type: 'isp', risk: { [flag]: true } }).level, expected,
+      `质量源风险标志独立判读 ${flag}`);
+  }
   assert.equal(ipQuality({ ip: '198.51.100.2', is_proxy: false }), undefined);
   assert.equal(parseExitIpQuality('{', '198.51.100.2', 'test'), undefined);
   assert.equal(ipQuality({ ip: '198.51.100.2', type: 'isp', is_vpn: true }).level, 'good');
@@ -1409,6 +1810,12 @@ try {
   leaving.cancel(); respondProbe(leavingQuality, {}, 500); await flush();
 
   const recovery = new exits.ExitIpProbe();
+  const { DashboardExit } = controls('DashboardExit', { ...bindings, ...region, exitFailureLabel, exitQualityFailureLabel,
+    Scroller: class {}, exitIpProbe: recovery });
+  const exitCard = Object.assign(new DashboardExit(), { visible: true });
+  exitCard.aboutToAppear();
+  exitCard.openDetails();
+  assert.equal(exitCard.loadingExit(), true);
   const observeRecovery = (active) => recovery.observe('/unused', 'recovery', true, active);
   observeRecovery(true); await flush();
   respond(requests.at(-1), { message: 'probe_tls_closed' }, 503); await flush();
@@ -1421,6 +1828,9 @@ try {
   const lastLookup = requests.at(-1);
   respondProbe(lastLookup, { ip: 'invalid' }); await flush();
   assert.equal(recovery.current, undefined); assert.equal(recovery.failed, true);
+  fresh.hideIp = true;
+  assert.equal(exitCard.address(), 'app.string.dash_exit_sources_failed', '隐藏地址不应挡住出口查询错误');
+  assert.equal(exitCard.origin(), 'app.string.dash_exit_retry_hint');
   assert.deepEqual(plain(recovery.lookupFailures), [
     { source: 'www.cloudflare.com', reason: 'tlsClosed', httpCode: 0 },
     { source: 'api.ip.sb', reason: 'timeout', httpCode: 0 },
@@ -1443,7 +1853,7 @@ try {
   const qualityCapacity = requests.at(-1);
   respond(qualityCapacity, { message: 'probe_capacity' }, 429); await flush();
   assert.equal(requests.at(-1), qualityCapacity, '控制面繁忙时不用其他质量源挤占名额');
-  assert.equal(recovery.qualityFailed, true); assert.equal(recovery.failed, false);
+  assert.equal(recovery.qualityFailed, true, '质量查询失败不能冒充地址未知'); assert.equal(recovery.failed, false);
   observeRecovery(false); observeRecovery(true); await flush();
   assert.equal(recovery.current.ip, '203.0.113.8'); assert.equal(requests.at(-1), qualityCapacity);
   const throttled = recovery.refresh(); await flush();
@@ -1466,6 +1876,10 @@ try {
   respondTrace(requests.at(-1), '203.0.113.9'); await flush();
   respondProbe(requests.at(-1), { ip: '203.0.113.9', type: 'isp' }); await manuallyRecovered;
   assert.equal(recovery.current.ip, '203.0.113.9'); assert.equal(recovery.quality.type, 'residential');
+  assert.equal(exitCard.address(), '*****');
+  fresh.hideIp = false;
+  assert.equal(exitCard.address(), '203.0.113.9');
+  exitCard.aboutToDisappear();
   assert.equal(recovery.failed, false); assert.equal(recovery.qualityFailed, false);
   assert.deepEqual(plain(recovery.lookupFailures), []);
   observeRecovery(false);
@@ -1490,8 +1904,13 @@ try {
   assert.equal(exit.qualityBusy, false); assert.equal(exit.busy, false);
   // 已连接态下路由 revision 连续递增（如后台自动组测速完成）：保留已显示的 IP 与质量并标为 stale，不回退骨架屏。
   exit.observe('/unused', 'route-c', true, true); await flush();
-  assert.equal(exit.result.ip, '198.51.100.2'); assert.equal(exit.quality.level, 'good');
+  assert.equal(exit.result?.ip, '198.51.100.2', '在线换路应保留最后出口供历史展示');
+  assert.equal(exit.quality.level, 'good');
   assert.equal(exit.stale, true); assert.equal(exit.busy, true);
+  connection.connected = true;
+  connection.state = ConnectionState.Connected;
+  hero.probe = exit;
+  assert.equal(hero.badgeLoading(), true, '换路期间不得展示历史出口的地区');
   respond(requests.at(-1), { message: 'route changed' }, 409); await flush();
   assert.equal(exit.failure, 'routeChanged'); assert.equal(exit.result.ip, '198.51.100.2');
   assert.equal(exit.current, undefined);
@@ -1535,7 +1954,8 @@ try {
   const ipinfo = await fallbackIpinfo('tw', 'AS3462 Data Communication Business Group');
   assert.equal(ipinfo.countryCode, 'TW');
   assert.equal(regionDisplayName(ipinfo.countryCode, ipinfo.country), identCountry);
-  assert.equal(ipinfo.org, 'Data Communication Business Group'); assert.equal(ipinfo.asn, 'AS3462');
+  assert.equal(ipinfo.org, 'Data Communication Business Group', '备用源机构名应去掉独立的 ASN 前缀');
+  assert.equal(ipinfo.asn, 'AS3462');
   const withoutPrefix = await fallbackIpinfo('Japan', 'AS123-NET');
   assert.equal(withoutPrefix.org, 'AS123-NET'); assert.equal(withoutPrefix.asn, '');
   assert.equal(withoutPrefix.countryCode, '');
@@ -1587,8 +2007,17 @@ try {
   assert.equal(exit.quality.type, 'residential');
   exit.observe('/unused', 'cooldown-b', false, true); await flush();
   respondTrace(requests.at(-1), '203.0.113.21'); await flush();
-  assert.equal(requests.at(-1).url, 'https://iplocate.io/api/lookup/203.0.113.21');
+  assert.equal(requests.at(-1).url, 'https://iplocate.io/api/lookup/203.0.113.21', '自动质量刷新应跳过被限频的源');
   respond(requests.at(-1), { ip: '203.0.113.21', company: { type: 'isp' } }); await flush();
+  const forceLimited = exit.refresh(); await flush();
+  respondTrace(requests.at(-1), '203.0.113.21'); await flush();
+  assert.equal(requests.at(-1).url, 'https://api.ipquery.io/203.0.113.21', '手动刷新可以重试限频源');
+  respond(requests.at(-1), { ip: '203.0.113.21', type: 'mobile' }); await forceLimited;
+  exit.observe('/unused', 'cooldown-c', false, true); await flush();
+  respondTrace(requests.at(-1), '203.0.113.22'); await flush();
+  assert.equal(requests.at(-1).url, 'https://api.ipquery.io/203.0.113.22', '手动恢复成功应解除此源冷却');
+  respond(requests.at(-1), { ip: '203.0.113.22', type: 'isp' }); await flush();
+  exit.cancel();
 
   const confirmingExit = new exits.ExitIpProbe();
   confirmingExit.observe('/unused', 'confirm', true, true);
@@ -2007,6 +2436,17 @@ try {
   assert.equal(coreMemory.corePssSwapBytes, 48 * 1024 * 1024);
   coreMemory.stop('dashboard-memory');
   assert.equal(coreMemory.received, true, '隐藏退订不清空核心内存缓存');
+  const lastMemory = coreMemory.sampledAt;
+  clock.now += 2000;
+  coreMemory.start('/unused', 'dashboard-memory');
+  for (const zero of [{ inuse: 0 }, { rss: 0, pssSwap: 0 }]) {
+    sockets.at(-1).emit(zero);
+    assert.deepEqual([coreMemory.sampledAt, coreMemory.coreBytes, coreMemory.corePssSwapBytes],
+      [lastMemory, 64 * 1024 * 1024, 48 * 1024 * 1024], '重订阅零帧不能冲掉已显示的内存读数');
+  }
+  sockets.at(-1).emit({ rss: 96 * 1024 * 1024, pssSwap: 0 });
+  assert.equal(coreMemory.coreBytes, 96 * 1024 * 1024, '有效 RSS 不依赖 PSS');
+  coreMemory.stop('dashboard-memory');
   coreMemory.reset();
   assert.equal(coreMemory.received, false); assert.equal(coreMemory.coreBytes, 0);
   assert.equal(coreMemory.corePssSwapBytes, 0);
@@ -2015,11 +2455,140 @@ try {
 
   const maskPaths = load(path.join(homeSource, 'DashboardMaskPaths.ets'));
   assert.equal(maskPaths.MASK_WAVE_WIDTH, maskPaths.MASK_VIEW_WIDTH * 2);
+  const { DashboardMask } = controls('DashboardMask', { ...maskPaths,
+    PathShape: class { constructor({ commands }) { this.commands = commands; } } });
+  const observer = new EventEmitter();
+  let density = 1;
+  const mask = new DashboardMask();
+  mask.getUIContext = () => ({ vp2px: vp => vp * density, getUIObserver: () => observer });
+  mask.aboutToAppear();
+  for (const [width, d] of [[304, 3], [245, 3], [245, 2.75], [328, 1.5]]) {
+    if (mask.maskWidth !== width) { mask.maskWidth = width; mask.updatePaths(); }
+    density = d;
+    observer.emit('densityUpdate');
+    const scale = width * d / 328;
+    const scaled = mask.waveShape.commands;
+    const points = [...scaled.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
+    const [right, bottom] = points.at(-1);
+    assert.ok(Math.abs(right - 2 * width * d) < 0.01 && Math.abs(bottom - 152 * scale) < 0.01,
+      `波浪轮廓须延伸到液身底角 ${width}vp × ${d}`);
+    assert.equal(mask.outlineShape.commands, mask.outlinePath, '裁剪与描边换算必须一致');
+    assert.ok(Math.abs(Number(/^M([\d.]+)/.exec(mask.nosePath)[1]) - 150.5 * scale) < 0.01, '缩窄后鼻子跟随眼罩');
+    const surface = points.slice(1, -1);
+    const half = (surface.length - 1) / 2;
+    for (let i = 0; i <= half; i++) {
+      const [x, y] = surface[i];
+      const [nextX, nextY] = surface[i + half];
+      assert.equal(nextY, y, '波浪平移半宽后上下轮廓应重合');
+      assert.ok(Math.abs(nextX - x - 328 * scale) < 0.01, '波浪两个周期横向接缝必须对齐');
+    }
+  }
+  mask.failedTrigger = 1;
+  mask.shake();
+  assert.equal(mask.rimAlert, true);
+  mask.ambientActive = true;
+  mask.power = 'busy'; mask.syncPowerAndWave();
+  assert.equal(mask.rimAlert, false, '新连接尝试应清除上次失败提示');
+  assert.ok(mask.waveDuration() > 0);
+  mask.power = 'on'; mask.syncPowerAndWave();
+  await advance(1500);
+  assert.equal(mask.waveDuration(), 0, '注满后应停止波浪动画');
+  mask.aboutToDisappear();
+  const { DashboardSky } = controls('DashboardSky', scroll);
+  const sky = new DashboardSky();
+  sky.scroll.offset = -50;
+  assert.ok(sky.stretch() > 1 && sky.rise() === 0, '下拉时天色应贴顶拉伸');
+  sky.scroll.offset = 100;
+  assert.ok(sky.rise() > 0 && sky.rise() < 100 && sky.stretch() === 1, '上滑时光晕应随眼罩做视差移动');
   assert.equal(maskPaths.MASK_WAVE_HEIGHT, 152, '波浪轮廓须覆盖整块液身高度，避免与液身拼接');
   assert.ok(maskPaths.MASK_WAVE.startsWith(`M0 ${maskPaths.MASK_WAVE_HEIGHT} L0 8.0 `));
   assert.ok(maskPaths.MASK_WAVE.includes(` L${maskPaths.MASK_VIEW_WIDTH} 8.0 `));
   assert.ok(maskPaths.MASK_WAVE.endsWith(` L${maskPaths.MASK_WAVE_WIDTH} 8.0 L${maskPaths.MASK_WAVE_WIDTH} ${maskPaths.MASK_WAVE_HEIGHT}Z`));
   assert.equal(maskPaths.scalePath('M0 152 L656 152Z', 2), 'M0.00 304.00 L1312.00 304.00Z');
+
+  {
+    const routes = loadComponent('../features/tools/ToolRoutes');
+    const tiles = loadComponent('../features/home/DashboardConnections', {}, {}, {});
+    const transition = loadComponent('RowExpandTransition', {}, {}, {
+      scope: ['DestinationMaskState', 'destinationMask', 'measureRowRect', 'isRectVisibleInHost',
+        'ROW_EXPAND_TIMEOUT_MS', 'RowExpandController']
+    });
+    const entries = loadComponent('../features/tools/ToolRowMeta', { './ToolRoutes': routes }, { $r: name => name }, {
+      scope: ['ToolsEntry', 'ToolGroup', 'toolRecordEntries', 'toolGroupEntries']
+    });
+    const NavigationOperation = { PUSH: 'push', POP: 'pop' };
+    const { Index } = loadComponent('../pages/Index', {
+      '../components/RowExpandTransition': transition, '../features/home/DashboardConnections': tiles,
+      '../client/GeneralSettings': {}, '../client/Mitm': {},
+      '../features/tools/ToolRoutes': routes, '../features/tools/ToolRowMeta': entries
+    }, { NavigationOperation }, {
+      scope: ['Tab', 'TRANSITION_HOST_ID', 'DIAGNOSTIC_CARD_ID'],
+      classes: { Index: ['currentTab', 'rowTransition', 'openDiagnostic', 'openHomeDiagnostic', 'customRouteTransition',
+        'resolveCurrentToolRect', 'setGhost'] }
+    });
+    const box = (x, y, width, height) => ({ windowOffset: { x, y }, size: { width, height } });
+    const rects = new Map([['main_transition_host', box(10, 50, 440, 800)], ['dashboard_diagnostics', box(22, 150, 410, 180)]]);
+    const targets = ['live', 'recent', 'dns'];
+    targets.forEach((target, i) => rects.set(tiles.connectionTileId(target), box(40 + i * 130, 210, 120, 100)));
+    const paths = [];
+    const root = Object.assign(new Index(), {
+      shell: { reduceMotion: false }, appStyle: { palette: {} }, insets: { wide: false },
+      stack: { size: () => paths.length, pushPath: route => paths.push(route) },
+      getUIContext: () => ({ px2vp: px => px, getComponentUtils: () => ({ getRectangleById: id => rects.get(id) }) })
+    });
+    const home = { index: -1 };
+    for (const [i, target] of targets.entries()) {
+      root.openHomeDiagnostic(target, true);
+      const detail = { ...paths.pop(), index: 0, navDestinationId: `detail-${i}` };
+      assert.equal(detail.name, ['connections', 'requests', 'dns'][i]);
+      const opening = root.customRouteTransition(home, detail, NavigationOperation.PUSH);
+      opening.transition({ finishTransition: () => opening.onTransitionEnd(true) });
+      const control = root.rowTransition;
+      assert.deepEqual([control.rect.x, control.rect.y, control.rect.width], [30 + i * 130, 160, 120],
+        `统计详情须从点击的磁贴展开：${target}`);
+      control.complete(control.token);
+      const closing = root.customRouteTransition(detail, home, NavigationOperation.POP);
+      closing.transition({ finishTransition: () => closing.onTransitionEnd(true) });
+      rects.set(tiles.connectionTileId(target), box(50 + i * 100, 280, 95, 100));
+      const end = control.refreshRect();
+      assert.deepEqual([end.x, end.y, end.width], [40 + i * 100, 230, 95], `收回时须追踪来源磁贴的新位置：${target}`);
+      control.complete(control.token);
+    }
+  }
+  {
+    const { NodeSheet } = loadComponent('../pages/NodeSheet', {}, {}, {
+      scope: ['ROWS_ABOVE_SELECTED'],
+      classes: { NodeSheet: ['initialChip', 'startIndex', 'group', 'groupFor', 'syncGroupSelection'] }
+    });
+    const sheet = new NodeSheet();
+    sheet.visible = true;
+    sheet.selection = { name: '' };
+    const group = name => {
+      const nodes = Array.from({ length: 12 }, (_, id) => ({ id, pinned: false, selected: false }));
+      return { name, nodes, allNodes: new Map(nodes.map(node => [node.id, node])) };
+    };
+    const first = group('first');
+    const chosen = group('second');
+    sheet.browser = { groups: [first, chosen] };
+    sheet.current = sheet.initialGroup = chosen.name;
+    assert.equal(sheet.initialChip(), 1, '节点抽屉须定位点击的组');
+    for (const field of ['selected', 'pinned']) {
+      for (const index of [0, 1, 2, 3, 7, 11]) {
+        chosen.nodes[index][field] = true;
+        assert.equal(sheet.startIndex(), Math.max(0, index - 2), '节点抽屉须为选中或固定节点保留前两行');
+        chosen.nodes[index][field] = false;
+      }
+    }
+    const old = chosen.nodes[3];
+    assert.equal(sheet.groupFor(old), chosen, '当前节点仍可操作');
+    assert.equal(sheet.groupFor(first.nodes[3]), undefined, '同名节点的旧组回调不能作用于新组');
+    sheet.browser.groups = [first];
+    sheet.syncGroupSelection();
+    assert.equal(sheet.selection.name, first.name, '目标组消失后抽屉应回到有效组');
+    assert.equal(sheet.groupFor(old), undefined, '组已移除不能再响应选择');
+    sheet.visible = false;
+    assert.equal(sheet.groupFor(first.nodes[3]), undefined, '关闭抽屉后拒绝延迟到达的点击');
+  }
   console.log('dashboard host: defaults, lossless migration, atomic failure, conflict recovery, traffic gaps, cancellation and route isolation passed');
 } finally {
   for (const handle of handles.values()) { await handle.close(); }

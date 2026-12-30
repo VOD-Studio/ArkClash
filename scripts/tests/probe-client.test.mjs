@@ -72,6 +72,50 @@ function headers(request, status = 200, extra = {}) {
 function end(request, status = 200) { request.emit('dataEnd'); request.resolve(status); }
 const base = { url: 'https://first.example/probe', method: 'GET', bodyMode: 'none' };
 
+for (const [code, reason] of [
+  [2300007, 'dial'], [2300028, 'timeout'], [2300035, 'tls'], [2300058, 'tls'],
+  [2300059, 'tls'], [2300060, 'tls'], [2300077, 'tls'], [2300099, 'transport']
+]) {
+  for (const afterHeaders of [false, true]) {
+    const run = new DirectProbeRequest().run({ ...base, bodyMode: 'json' }, 1000);
+    const request = requests.at(-1);
+    if (afterHeaders) {
+      headers(request);
+      request.emit('dataReceive', bytes('{"incomplete":'));
+    }
+    request.reject({ code });
+    await assert.rejects(run, error => error.reason === reason, `直连错误分类 ${code} afterHeaders=${afterHeaders}`);
+    assert.equal(request.destroyed, true);
+  }
+}
+
+for (const informational of [100, 103]) {
+  const run = new DirectProbeRequest().run({ ...base, bodyMode: 'json' }, 1000);
+  const request = requests.at(-1);
+  now += 2;
+  headers(request, informational);
+  now += 12;
+  request.emit('headersReceive', JSON.stringify({ 'Status-Line': 'HTTP/1.1 200 OK' }));
+  now += 333;
+  request.emit('dataReceive', bytes('{"ok":true}'));
+  end(request);
+  const result = await run;
+  assert.deepEqual([result.status, result.delay, result.body], [200, 14, '{"ok":true}'],
+    '延迟取最终响应头，不取临时响应或正文传输时间');
+}
+
+const budgeted = new DirectProbeRequest().run(base, 50);
+const hop = requests.at(-1);
+now += 35;
+headers(hop, 302, { Location: '/middle' }); hop.resolve(302); await flush();
+const middle = requests.at(-1);
+now += 15;
+headers(middle, 303, { Location: '/too-late' }); middle.resolve(303);
+const budgetFailure = assert.rejects(budgeted, error => error.reason === 'timeout');
+await flush();
+assert.equal(requests.at(-1), middle, '重定向链不得为每跳重新分配超时预算');
+await budgetFailure;
+
 const redirecting = new DirectProbeRequest().run({ ...base, method: 'POST', body: '{"data":true}',
   headers: { Authorization: 'target-only', 'Content-Type': 'application/json', 'User-Agent': 'browser-fixture' } }, 1000);
 const first = requests.at(-1); now += 20;
