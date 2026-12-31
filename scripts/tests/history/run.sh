@@ -13,6 +13,9 @@ case "${HISTORY_SET:-archive}" in
   replay) python3 "$here/replay.py" "${cases[@]}" ;;
   native|upstream) bwrap --unshare-net --bind / / --dev-bind /dev /dev -- python3 "$here/$HISTORY_SET.py" ;;
   compiler) python3 "$here/compile.py" ;;
+  attributes|auxv|dav|queue) python3 "$here/$HISTORY_SET.py" ;;
+  pins) python3 "$here/pins.py" "${cases[@]}" ;;
+  screens) python3 "$here/screens.py" "${HDC_TARGET:?指定独立测试机}" "${cases[@]}" ;;
   ci|go-build) node --test "$here/$HISTORY_SET.mjs" ;;
   go) python3 "$here/legacy.py" "${cases[@]}" ;;
   locks) bash "$here/locks.sh" ;;

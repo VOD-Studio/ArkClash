@@ -43,6 +43,12 @@ CI 和本机都只经 `Makefile` 进入 `scripts/`。脚本按领域组织：一
 - `HISTORY_SET=locks`：在历史 Go 包上比较诊断订阅与引擎锁的先后顺序。需要相应 Go 工具链和模块。
 - `HISTORY_SET=abi`：需要 OHOS NDK、Unicorn 2.1.4 和 `ARKCLASH_GO_CACHE`（默认 `.toolchain`）下原两种架构的 Go 1.26.5 工具链。比较历史入口参数和合成线程槽读写，不启动系统加载器。
 - `HISTORY_SET=upstream`：需要完整 Mahoro 子模块历史和对应 Cargo 离线依赖。在隔离网络里回放本地 TCP、UDP 目标追踪及拨号代次释放。
+- `HISTORY_SET=queue`：Linux、libseccomp 开发包、Go、patch、对应历史模块的本地下载缓存。在独立进程限制队列副本的元数据读取或网卡枚举，检查接管、原件寿命和本地 UDP 往返，不创建系统 VPN。
+- `HISTORY_SET=auxv`：Linux、libseccomp 开发包、Python 3.11+ 与已缓存的 Cargo 依赖。按两个包各自的 OHOS 直接依赖解析特性，比较真实 rustix 初始化和 Tokio 工作线程的错误分类。不是完整 OHOS 构建。
+- `HISTORY_SET=pins`：可单选 `CASES=gitlink`（从两个空库匿名访问公开 GitHub，必须明确拒绝旧对象、检出新对象）或 `CASES=go`（本机 Go 1.27.4、1.27.5 和历史模块，缓存不足时访问公开 Go 代理）。网络中断不算命中；版本下限是项目当时采用的修订，不代表上游缺陷复现。
+- `HISTORY_SET=dav`：用 Go 在两版归档上检查 WebDAV 协议字节。原问题是静态告警，两版都应兼容；另行变异请求目标检验断言，不运行 CodeQL。
+- `HISTORY_SET=attributes`：Linux、GNU tar、支持用户扩展属性的临时目录和 libarchive 开发包。用合成文件回放归档和还原，按实际保留的属性生成 AppleDouble。既不读取签名材料，也不调用签名程序。
+- `HISTORY_SET=screens`：与 `phone` 使用相同的两项独立设备保护，**会覆盖应用**。另建 API 26 x86_64 Pura 90（1320×2856、560 dpi，默认英文、浅色、竖屏）空白模拟器，预备 `make hap ABI=x86_64` 的构建输入、bubblewrap 和 ImageMagick 7。`HDC_TARGET` 和 `ARK_DISPOSABLE_PHONE` 必须都设为该机的 `127.0.0.1:端口`。例如 `make test TESTS=history HISTORY_SET=screens CASES="sheets run mask"`。省略 `CASES` 时也执行 `readings`（图例、统计和四种操作按钮）、`resources`、`diagnostics` 和 `gutter`（标题下缘标尺）。历史组件装入临时测试页，实际点按并测量布局和画面，不启动代理。
 
 网页和编辑器的真实浏览器回放使用上面的 `render-history`。计时、原生合成、VPN 转发与长时间待机仍需对应设备，不能由宿主回放推断。
 

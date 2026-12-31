@@ -125,7 +125,7 @@ Proxies-051	a2d2c8bf	宿主	取消直接清掉缓冲结果；测速中的整批�
 Proxies-052	a3abf20c	部分	旧整组和单节点测速争用普通请求池，排队占超时且点测被慢批次堵塞；排序只看完成快照使新结果被上轮延迟挤掉。	点测可优先复用排队任务，取消只影响本页；已完成的正延迟优先，同值按源序，隐藏等到批次完成。	proxies:整组满载时点测排队节点；proxies:取消一页的在途和排队任务；proxies:复测的所有返回顺序；真机核对实际回环并发与超时。	Historic-212 Historic-213 Historic-214	Proxies-050 Proxies-051 Proxies-052 Proxies-058				历史对照及同类变异
 Proxies-053	a3abf20c	上游	Mahoro 统一延迟测量把复用连接第二次请求超时当作可回退的错误，误报第一次请求成功且计入第二次等待。	首轮成功后若第二轮超时必须返回超时；只有无法复用等允许回退的情形才沿用首轮耗时。	ark-engine:unified_delay_distinguishes_a_stalled_second_head_from_a_closed_connection；回放 Mahoro 9499b0d1 的前后源文件，区分第二个 HEAD 停滞与连接已关闭。端到端控制器与出站仍需实测。	Specific-001					历史对照
 Home-001	8c216493	部分	统一染色和文字替身损失品牌识别；早期已存顺序也绕过分组	图标保留原配色；当年的强制 Google、AI 置顶已被自定义顺序取代，显隐后不得重排	dashboard:显隐更新后必须保留用户顺序；设备深浅色切换逐项核对图标		Home-054				仅同类变异
-Home-002	f6d7a40a	设备	用匿名函数转发 Builder，原生抽屉拿不到所属组件	详情构建、状态通知和关闭都归原卡片所有	真机连续打开内存、连接、服务和出口详情，边刷新边关闭重开，核对数据和返回栈						未取得直接反例
+Home-002	f6d7a40a	部分	用匿名函数转发 Builder，原生抽屉拿不到所属组件	详情构建、状态通知和关闭都归原卡片所有	API 26 模拟器依次点击五张历史卡片，观察打开状态与详情内可交互读数，返回重开再更新；不触发真实网络探测。	Screen-001					历史对照
 Home-003	496e4931	部分	卡片各自驱动动画，编辑、离屏及无障碍状态未共同约束动效	未编辑、已离屏或减弱动态时卡片复位，导航标题与菜单状态同时切换	dashboard:减弱动态必须使编辑卡片回正；设备快速切页、开关编辑检查原生菜单		Home-010				仅同类变异
 Home-004	efc03439	部分	卡片外层裁剪同时截掉自绘投影	圆角裁剪限制内容而保留外侧阴影	浅色背景滑动各卡至视口中央并对照四边阴影	CardStates-008					历史对照
 Home-005	e19cb959	部分	只展示出口摘要，补充分类未校对实际出口；状态说明长度还会改变卡高	地址与质量同源于同一 IP，信息缺失不杜撰；内容变化不推移下一卡	dashboard:拒绝拼接不同地址的质量；设备轮换长机构名、无数据和刷新状态比对卡高		Home-064				仅同类变异
@@ -145,7 +145,7 @@ Home-018	fba7fe4e	宿主	只手动发起检测，离页后旧批次仍能推进�
 Home-019	15cf0358	部分	把开关和管理模式拼入行键，改状态就重建布局并丢失行上下文	同行身份稳定，管理开关只更新对应项，不引起列表跳动	dashboard:同键管理行必须读取新开关；设备滚到长列表底部反复切换验证滚动锚点		Home-053				仅同类变异
 Home-020	e2a9a3af	宿主	键稳定后仍绑定捕获的旧 slot，设置替换时当前行不刷新	已绑定行按服务 ID 读取最新可见性，预览同步补位	dashboard:同键管理行必须读取新开关		Home-053				仅同类变异
 Home-021	a124d808	宿主	各轮分别计数且逻辑取消就放槽，未返回的底层请求被漏算	出口与服务同享路由并发上限，在途请求结束才放槽；排队时间占总预算	dashboard:取消尚未返回时不得抢占内核的执行名额；排队也计入总预算		Home-041				仅同类变异
-Home-022	d3349fad	已移除	旧启停按钮的内置禁用样式会叠加变淡；背景取样使用的快照没有随按钮内容变化更新。	忙态禁止重复操作但反馈持续刷新，亮度不由禁用样式改变	拨片及快照已退役；设备在眼罩启停中重复点击，核对只请求一次						未取得直接反例
+Home-022	d3349fad	已移除	旧启停按钮的内置禁用样式会叠加变淡；背景取样使用的快照没有随按钮内容变化更新。	忙态禁止重复操作但反馈持续刷新，亮度不由禁用样式改变	双版原组件测忙态、重复点击及背景回切；旧拨片已退役，本项不评估真实连接耗时。	Screen-002					历史对照
 Home-023	cf425a1a	已移除	启停反馈没有把可见和过渡状态组合成循环动画条件，旧拨片与背景在启停期间也没有请求旋转。	仅可见且正在启停时循环，稳定、不可见、减弱动态时不循环。	历史组件：比较启停、稳定、隐藏和减弱动态下的动画请求；当前眼罩不再使用旧拨片。	OldHome-007					历史对照
 Home-024	d202a183	宿主	把通用 HTTP 成功当作业务可用，忽略多步协议、重定向和地区判据	按服务合并主判据、拒绝和辅助请求，失败不伪造延迟，重定向共享期限	service-rules:标题组合独立于首个请求的延迟；补充地区查询不得覆盖主判据；probe-client:重定向链不得为每跳重新分配超时预算		Home-071				仅同类变异
 Home-025	cef29d21	部分	刷新先清旧 LAN 快照且缺少代次隔离，旧请求或短时失败能冲掉可用地址	新快照胜出，失败保留最后有效地址和端口；骨架仅首读显示	dashboard:迟到的网络快照不能覆盖新内网地址；在线代理状态刷新失败不能误报端口关闭；设备核对底部弹窗、骨架样式		Home-049 Home-050 Home-051 Home-052				仅同类变异
@@ -157,7 +157,7 @@ Home-030	ca4b43f8	宿主	首查未完成就离页，取消后仍记作刚发起�
 Home-031	1d7b420f	部分	矢量坐标直接按布局尺寸使用，物理像素下路径与容器比例错误	路径、裁剪与笔触在相同密度下共用设计比例	dashboard:波浪轮廓须延伸到液身底角；设备检查徽标边界与笔触		Home-027				仅同类变异
 Home-032	416f1847	部分	未取得质量时仍把占位值绘成有效标签	缺结果不展示质量结论，未知与错误分开	设备模拟只有 IP、无类型数据，检查不显示质量标签；切到有结果的出口后再检查恢复	OldHome-001					历史对照
 Home-033	8c477fa4	部分	光晕更新依赖旧快照，眼罩用旧视口映射首帧后的新宽度	颜色随状态更新；改变宽度或密度后鼻子、描边和裁剪仍重合	dashboard:缩窄后鼻子跟随眼罩；设备切换主题、分屏和连接状态核对光晕		Home-028				仅同类变异
-Home-034	bc0869b1	设备	白笔触与凹槽阴影共用模糊处理层	阴影不得作用到前景笔触	深浅主题分别放大已连接眼罩检查白线边缘						未取得直接反例
+Home-034	bc0869b1	部分	轮廓描边使用 blur，连同下层液体和白色笔触一起模糊。	阴影不得作用到前景笔触	模拟器用原始眼罩组件，浅深背景分别测连接、断开与再连接的白线边缘；不外推到不同硬件和屏幕。	Screen-003					历史对照
 Home-035	8cccd971	宿主	内存重订阅收到初始化全零帧即覆盖有效缓存	全零帧不推进采样时间，不抹除已有 RSS/PSS；部分有效仍接收	dashboard:重订阅零帧不能冲掉已显示的内存读数；有效 RSS 不依赖 PSS		Home-026				仅同类变异
 Home-036	37607d57	部分	在编辑中用 enabled(false) 屏蔽点击，系统连内容一起降透明度	编辑只阻止业务操作，行和磁贴亮度不变	设备在编辑前后比对代理组和连接统计，点击确认不触发详情	CardStates-002					历史对照
 Home-037	0593e16a	部分	代理标题与尾部控件争夺窄屏宽度，标题先被裁剪	有限宽度下标题仍完整且操作可达	窄分屏和大字号下打开局域网代理卡，核对标题与开关点击区	CardStates-003					历史对照
@@ -203,18 +203,18 @@ Home-076	69a4f269	宿主	出口查询依赖单源，备选字段中地区和 ASN
 Home-077	56f255ea	宿主	底层异常被压成泛化失败，二次请求又会覆盖关键错误	直连按 SDK 错误码分类，多步检测保留主错误，补充查询不篡改判据	probe-client:直连错误分类；service-rules:多步检测保留决定性错误；主路径中断后不得继续地区或标题探测	Historic-085	Home-070 Home-073				历史对照及同类变异
 Home-078	ab6b637d	宿主	地址失败和质量失败共用状态，错误被隐藏或无法原地恢复	两阶段独立报错，地址有效时保留；隐私遮罩不遮失败原因，可重新查询	dashboard:隐藏地址不应挡住出口查询错误；质量查询失败不能冒充地址未知		Home-068 Home-069				仅同类变异
 Home-079	f9d166ce	宿主	短暂 TLS 或链路中断与目标拒绝共用较长缓存	瞬断返回页后按短有效期复查，明确拒绝和限频不跟着重试	dashboard:仅补测瞬断，不重试目标拒绝和内核限频		Home-039				仅同类变异
-Home-080	ed809c59	设备	图例和统计通过 Builder 按值捕获初始读数，数据变化后可见数值不刷新	统计和图例应持续反映新样本，不依赖重开页面	父版不具备同一批新卡片，不能仅由组件参数断言反应式重绘。真机保持首页可见，产生并释放连接，核对数量、比例与图例同步更新。					OldHome-011	未取得直接反例
+Home-080	ed809c59	部分	图例和统计通过 Builder 按值捕获初始读数，数据变化后可见数值不刷新	统计和图例应持续反映新样本，不依赖重开页面	模拟器比较同屏两类读数变化与复原；父版没有这些新卡，按提交说明恢复多参数按值传递，不视为完整历史对照。		Screen-004			OldHome-011	仅同类变异
 Home-081	b3c17999	部分	把核心仍运行当作 VPN 已连接，配置间异步节点名串用，中断时长文案在小窗溢出	已断开时主文案显示断开；同配置保留节点名，跨配置拒绝旧回包，中断时文本仍可读	dashboard:核心仍活跃不等于已连接；旧配置的迟到回包不能改写切换中的节点；设备窄屏模拟断流检查文案		Home-045 Home-046				仅同类变异
 Home-082	a821cd19	部分	拖拽后原生列表已移动，重复发变更或保存中全行禁用导致闪烁	数据源跟随系统移动，失败恢复已提交顺序，不能覆盖草稿	dashboard:系统已移动的行应静默同步；排序未保存时管理行回到已提交顺序；设备复核亮度		Home-036 Home-074				仅同类变异
 Home-083	cc7aa88f	宿主	每轮自动质量查询重复请求刚被 429 的来源	冷却按源隔离，自动跳过；主动重试可绕过，成功解除限制	dashboard:自动质量刷新应跳过被限频的源；手动刷新可以重试限频源；手动恢复成功应解除此源冷却		Home-061 Home-062 Home-078				仅同类变异
 Home-084	3ba0e166	部分	连接变化同帧更新大量卡片，延迟帧又可能覆盖离屏后的新状态	帧回调只提交最新可见状态，丢帧时仍收敛	dashboard:离屏同步后迟到帧不能点亮背景；设备采集帧耗时确认主线程开销		Home-008				仅同类变异
 Home-085	0b477f76	宿主	以全局修订号替代实际出站身份，复用失配或无关变化反复重测	仅同一有效出站路径可复用；旧出口不能当作新路由的实测值	dashboard:复用不能伪造新检测时间；同名新实例必须重新实测；同节点切网不复用出口		Home-059 Home-079				仅同类变异
 Home-086	7cd68135	宿主	批量串等待慢服务，瞬断确认和取消仍占不相关项目的调度机会	可见服务独立确认和回填，换路隔离旧任务，探测期限覆盖排队	dashboard:首次断流不立即显示失败；瞬断确认不等其他慢服务结束；用尽预算不继续轮询		Home-057 Home-080				仅同类变异
-Tools-001	abcc6441	设备	工具页用固定高度、坐标及紧凑系统操作菜单，标题动作贴边，前一层未消失时又弹二级菜单	标题栏可用区域内整颗按钮可点；选项有独立触区且关闭后再开下一层	连接和 DNS 横竖屏分别点最右按钮上下左右边缘，打开二级、返回、点遮罩再重进				Phone-002		仅当前状态或可达性
+Tools-001	abcc6441	部分	原生标题中的操作行未填满标题栏，也没有右边距；系统操作表选项紧凑、行高不可控。	标题栏可用区域内整颗按钮可点；选项有独立触区且关闭后再开下一层	API 26 Pura 90 竖屏；父版实测贴边，修复版触摸四边并操作二级菜单、取消、返回和遮罩。未测横屏。	Screen-005			Phone-002		历史对照
 Tools-002	28b84d4c	部分	选中标记占了前导图标位；规则集编辑只传选中下标，显示值没有跟随当前草稿	下拉框回显当前行为与格式，切项后文字和选中状态一致	编辑非首项规则集，切换格式和行为再重开；旧网络栈选择器已退役，现有网络选项逐一切换核对	OldTools-001					历史对照
 Tools-003	538acecc	宿主	便携恢复切到 profiles 数据根后，下载 UA 仍直接读根目录旧文件	订阅下载取当前存储代次的 UA，不回读旧根	profiles:generalUserAgent 遵循备份恢复后的便携设置路径	Historic-295	Tools-001				历史对照及同类变异
 Tools-004	538acecc	部分	原 Go 更新判定遗漏 UA，在线恢复切换设置后没有一起调整外部面板监听	运行 UA 与面板端点反映已提交设置，撤覆写回到订阅基线，旧认证失效	ark-config:live_changes_restore_original_profile_and_leave_the_baseline_intact；ark-engine:backup_requires_the_restored_list_and_loads_the_new_store_including_empty_profile、panel_enforces_its_own_authority_and_retires_streams_on_key_rotation；分别测映射、恢复和面板，整链需在线恢复不同 UA/端口后核对请求头与新旧监听		Tools-002 Tools-003				仅同类变异
-Tools-005	54752b1b	设备	多参数 Builder 截取构建时的可用态，异步加载后操作项仍用旧值	加载、选择、保存和失败回滚都更新操作可用性	逐页进附加规则、代理过滤器、本地节点、自定义配置，模拟慢加载，切选择再保存失败，核对按钮先禁后启且可重试						未取得直接反例
+Tools-005	54752b1b	部分	四处多参数 Builder 捕获初始可用态；异步加载完成后，按钮仍处于禁用状态。	加载、选择、保存和失败回滚都更新操作可用性	模拟器装入四处历史操作组件，反复切换禁用、可用并逐一点击，不代替四个页面各自的加载/保存业务流程。	Screen-006					历史对照
 Tools-006	0efc5ae1	部分	半模态子滚动区无可用高度约束且与父层争手势，末项滑不到	面板可完整滚到末项并反向回顶，不误关抽屉	矮窗口打开 DNS 添加覆写、规则编辑/预设及规则集长抽屉，搜索清空后滑底选末项再回顶	DiagnosticViews-012					历史对照
 Tools-007	3fb77f6e	部分	筛选条居中并在外层裁边，空条件仍占位；编辑器与诊断共享不合适的实色底	无条件不留空栏；长筛选值可横向浏览和移除，底色不挡正文	连接和 DNS 清空、添加多个超长条件，左右滑至首尾、删除最后一个；滚动后对照脚本/YAML 编辑器底色	DiagnosticViews-002					历史对照
 Tools-008	b49da163	部分	整页禁用无法说明正在保存哪一项，异步切换缺少独立反馈与收尾	忙碌状态限于当前操作，短操作不闪烁，失败或离页取消提示，不能重入	tools:常规设置行忙碌提示相互独立；仅测提示生命周期，设备慢存时连续点开关、选择与移除，失败后核对开关回滚、可重试及覆写面板滚动		Tools-004				仅同类变异
@@ -248,7 +248,7 @@ Tools-035	ae5c2c15	部分	多层透明圆离散叠加产生可见光环	回顾�
 Tools-036	59668ebc	部分	页面提前生成行数组传给 Builder，ForEach 仅持有首帧列表	最后一次有效设置决定日志入口，旧读取或读取失败不得回退	tools:GeneralSettingsState.load 仅验证异步设置源；设备保留工具页，来回开关记录日志，首次返回即核对日志行		Tools-026				仅同类变异
 Tools-037	c8c916e4	已移除	旧选择器数组少了 Mips，索引与可保存栈不符，搜索也漏关键词	可选择的栈与实际转发能力一致，旧偏好不得冒充可选能力	Mahoro 网络页已固定 tcpip，旧 gvisor/mips 只供读档；迁移旧偏好后检查无失效选项	Retired-004					历史对照
 Tools-038	cfc7dc08	宿主	离页与清缓存只递增代次，遗留在途标志阻塞重拉；旧请求 finally 又可解锁新请求	重进或换内核可立即重拉，只有当前代次能提交和解锁，失败后仅补拉最后窗口	tools:TrafficUsage 明细请求在途期间、TrafficUsage 换内核立即重拉		Tools-027 Tools-028 Tools-029				仅同类变异
-Tools-039	7d3fb38e	设备	控件栏顶距未避开沉浸标题下缘的渐变模糊区	静止首屏与回顶时筛选文字清晰，不依赖某个固定高度	附加规则、日志、连接和 DNS 在不同字体下首屏、上滑再回顶；结合 b668943a 核对可读性						未取得直接反例
+Tools-039	7d3fb38e	部分	控件栏顶距未避开沉浸标题下缘的渐变模糊区	静止首屏与回顶时筛选文字清晰，不依赖某个固定高度	原生 HDS 标题下回放三处历史间距，比较黑白标尺首屏与回顶对比度；不等同所有文案、字体和设备显示验收。	Screen-007					历史对照
 Tools-040	c10566e7	宿主	内部传输也入出口账，离开管理器时过早丢失水位，迟到或重复关闭再次累计	仅外层可记账连接的增量计入排行；采样与多次收尾共用一个水位	ark-usage:active_deltas_duplicate_close_and_internal_trackers_do_not_inflate_rankings、manager_leave_preceding_close_keeps_the_prior_watermark_even_after_rescan		Go-010 Ledger-006 Tools-030 Tools-031				仅同类变异
 Tools-041	c10566e7	宿主	旧口径过量明细直接沿用，升级后排行仍可能超过小时总量	旧数据按小时上限折算，旧日桶扣除已有小时明细，升级后的值可持久重读	ark-usage:legacy_clamp_partial_days_and_empty_ranges_respect_hour_boundaries		Tools-032				仅同类变异
 Tools-042	c10566e7	部分	Repeat 按名称复用普通对象时子表达式仍持有旧字节数	同一出口或域名在排行不变时字节与占比仍随报告更新	tools:TrafficUsage 轻量推送仅测修订；设备固定同名出口增量传输，检查排行字节、占比、地区徽标和范围切换	OldTools-010					历史对照
@@ -278,7 +278,7 @@ Tools-065	cc4aa012	部分	导出继承屏幕开关，默认原文可无意把订
 Resources-001	81aa2e5b	部分	冷启动目录没有规则依赖的 Geo 库，首次连接只能临时访问不可达的下载源	离线首次安装要把内置库写入规则实际查找的目录；生产包和启动顺序还需设备验证	resources:首次离线安装与等长升级；断外网冷启含 GEOIP、GEOSITE 的配置，核对内核已能匹配且无启动下载		Resources-001				仅同类变异
 Resources-002	b2a27b04	宿主	用长度推断内容相同，发布等长新库会留下旧规则	内置内容变更以版本而非长度判断；未被在线更新接管的文件即使等长也要替换	resources:首次离线安装与等长升级		Resources-002				仅同类变异
 Resources-003	b2a27b04	宿主	复制多个库可能只成功一部分，若先承认版本则下次跳过剩余旧库	全部替换成功才发布版本，失败保留旧标记可重试；同版本缺失项仍须补装	resources:第二个资源解压中断；resources:相同bundle版本也恢复单项缺失		Resources-003				仅同类变异
-Resources-004	1f1f57bb	设备	首页沉浸范围扩散至整个导航栈，导致二级页按钮与系统状态栏竞争触摸区域	沉浸首页不改变二级页安全区，返回、刷新全高度可点击，底栏位置保持稳定	API26 手机进入资源页，分别点击返回和刷新钮上下沿，返回重进并比较首页浮动栏位置				Phone-002		仅当前状态或可达性
+Resources-004	1f1f57bb	部分	首页沉浸范围扩散至整个导航栈，导致二级页按钮与系统状态栏竞争触摸区域	沉浸首页不改变二级页安全区，返回、刷新全高度可点击，底栏位置保持稳定	原生导航根下分别测刷新、更多触区和首页浮动栏；离线仅实际点击更多的上下沿，返回后重进，不证明在线下载。	Screen-008			Phone-002		历史对照
 Resources-005	af8ec8dc	部分	短内容未指定滚动容器对齐方向，默认居中形成大片空白	短列表从标题下缘排起，滚动回顶还原同一位置	API26 仅保留四项 Geo，比较竖屏首行与标题间距，滚动再回顶	PageBounds-003					历史对照
 Resources-006	3b8a1e32	部分	自定义刷新容器未占满菜单高度且缺右边距，与系统返回钮基线错开	顶栏左右操作在同一中线，刷新钮有安全右边距和完整命中区	API26 资源页获取返回及刷新 bounds，比较中心与右留白，验证刷新中、离线和正常状态	PageBounds-004					历史对照
 Resources-007	c7c1a437	部分	半模态未随输入法缩小正文且短内容居中，底部按钮可能完全落到键盘后方	编辑四种地址时键盘应避让可滚动表单，取消、保存、恢复默认均可操作	资源页逐一编辑 MMDB、ASN、GEOIP、GEOSITE，在软键盘显示和滚动后点击对应操作	PageBounds-005					历史对照
@@ -397,8 +397,8 @@ Visual-075	022cf29c	宿主	内存清理符号没有应用图标集映射，切�
 Visual-076	5dc63df9	工具	把带参数的组件方法直接用作工具栏 BuilderParam 初始化器，触发编译诊断。	通过合法的闭包保留 Builder 参数与调用作用域。	HAP 的 ArkTS 编译；旧编译器诊断不等同用户可见错误。	Compiler-002					历史对照
 Visual-077	b7a2e3ad	部分	滚动时持续更新不可见内容，原生分段控件逐帧重排。	只在可见或有效值变化时更新；分段切换不触发全页逐帧布局。	设备：固定轨迹记录重排和慢帧。	OldMenus-010					历史对照
 Visual-078	17c7a3a9	部分	启动把主题恢复、图标校准、偏好检查和状态恢复串在首帧路径上。	首帧使用已恢复的外观，非必要的 IPC 和存储检查延后，避免重复读取。	设备：同机冷启动标记和交互时间；不能从宿主用例推出耗时。	MoreVisual-022					历史对照
-Engine-001	cea9db63	部分	旧 gVisor 在接管系统 TUN 前用 fstat 判断是否为 socket，鸿蒙允许读写队列却拒绝读取设备属性，误将可用 fd 判死。	系统 TUN 的接管只依赖副本的队列 I/O；不要求设备元数据权限，断开只关副本。	ark-engine:icmp_round_trip_and_detach_release_both_copies_not_the_original；宿主只验所有权和回包，ARM64 应用沙箱授权 VPN 后用外部浏览器命中代理并断开重连，确认无 fstat EACCES。						未取得直接反例
-Engine-002	7beaee52	部分	旧 mihomo 在 UDP 直连前用 netlink 枚举接口做回环判断，应用无此权限，正常目标也被拒绝；去掉探测本身不能保证不回环。	UDP 出站不以受限网卡枚举为前提，走已保护的物理网络，收发双向可达。	ark-api:mixed_proxy_and_udp_require_protected_outbound_sockets 只验本地 UDP 往返及保护拒绝；在真机 VPN 外部应用向自有 UDP 服务发送带序号数据，核对回复及 DIRECT 命中、无 netlink 拒绝。						未取得直接反例
+Engine-001	cea9db63	部分	旧 gVisor 在接管系统 TUN 前用 fstat 判断是否为 socket，鸿蒙允许读写队列却拒绝读取设备属性，误将可用 fd 判死。	系统 TUN 的接管只依赖副本的队列 I/O；不要求设备元数据权限，断开只关副本。	旧 gVisor 用 Linux 可读写 FIFO 副本检验接管、EBADF 和原件寿命；现有 ICMP 用例另验所有权。不是 ARM64 系统 TUN 接管。	Queue-001					历史对照
+Engine-002	7beaee52	部分	旧 mihomo 的 DIRECT 在有效 UDP 源地址上调用网卡枚举判断回环，应用无 netlink 权限使正常出站也被拒绝。	UDP 出站不以受限网卡枚举为前提，走已保护的物理网络，收发双向可达。	历史 DIRECT 在 Linux 子进程拒绝 netlink 后完成本地往返；另有保护拒绝用例。物理网络绑定、防回环与真机外部转发未在此验证。	Queue-002					历史对照
 Engine-003	57adf328	部分	进程保护和应用排除不覆盖所有拨号路径，未绑定的出站可再次进入 VPN 递归建连；旧 netId 在切网后也可能失效。	每个 socket 必须在 connect/send 前成功绑定当前有效物理网络；旧绑定失败且查网失败时拒绝发送，网络恢复后不得继续用旧句柄。	ark-platform:failed_cached_bind_cannot_fall_back_to_the_old_network_while_offline、concurrent_sockets_share_lookup_but_each_must_bind；ark-api:mixed_proxy_and_udp_require_protected_outbound_sockets；真机蜂窝与 Wi-Fi 双向切换时核对外部 TCP/UDP 回包、连接数和内存无递归增长。		Engine-001 Engine-002				仅同类变异
 Engine-004	1f349724	部分	旧 tsnet 的系统接口发现依赖受限接口，无法从默认网络得到可信地址；多设备各自持有回调还可能在退出时误注销别人的订阅。	首次绑定前取得物理地址快照，只共享系统注册，不共享设备快照；链路失败清旧值，最后一个订阅退出再释放，失败后能重试。	ark-platform:devices_share_registration_but_have_independent_coalesced_events_and_teardown、startup_failure_rolls_back_and_failed_unregistration_reuses_same_id；真机离线启动后联网、关闭一台设备再切网，核对另一台仍可用 MagicDNS 和同伴连接。		Engine-003 Engine-004				仅同类变异
 Engine-005	486d5331	上游	跨 tailnet 后旧 DNS Mapping 反查名称不再代表原主机，按名称重拨把规则匹配别名当成了目标地址。	Mapping 同时有名称和有效真实 IP 时按原 IP 拨号，名称仍可匹配规则；普通域名、Hosts 与 FakeIP 不套用此例外。	third_party/mahoro 的 mahoro-outbound:mapping_prefers_the_original_ip_over_a_stale_tailnet_name；另在两个同 IP 异名的测试 tailnet 间切换并核验目标。目标选择已下沉，不在 ArkClash 宿主包内。		Go-006				仅同类变异
@@ -414,18 +414,18 @@ Engine-014	762be679 95b7de1e	部分	把可选 mixed 端口的 EADDRINUSE 与必�
 Engine-015	faee28a0	部分	读监测曾将同一 TUN 文件描述的副本再注册到全局 epoll，鸿蒙的 ADD/DEL 可破坏主读端边沿唤醒。	监测不能取走数据或妨碍主读端，持续未消费才告警，取消和换代能唤醒等待；同一会话不重复上报。	ark-engine:independent_poll_watch_does_not_starve_concurrent_async_fd_reader、queued_input_survives_read_watch_and_only_a_new_session_rearms_it；宿主验证队列语义，鸿蒙特有丢唤醒须真机持续收包并反复切换会话。		Engine-012				仅同类变异
 Engine-016	32cbfe8b	已移除	旧 quic-go 的已取消流在 Close 时返回普通错误，转发清理误判为资源未释放，简单忽略整个组合错误又会掩盖真正失败。	已关闭、已取消的流退出不阻止断开；组合错误中任何真实释放失败必须保留。	旧 quic-go 的错误文本及 errors.Join 过滤器已移除；现行 ark-api:forwarding_drain_closes_untracked_tcp_but_allows_owned_rule_dials 仅能验证存活任务回收，不能重现该错误树。		Go-002 Go-003				仅同类变异
 Engine-017	cee90f0a	部分	内部控制器从配置而非当前打开的监听生成端口，外部面板另算一遍，未挂载、已跳过或刚断开时可能公布不可用端口。	内外 /configs 在同代视图下只报告已开放端口，跳过 mixed 不遮掉 HTTP，断开全零且重挂可恢复；回滚后跳过状态变化另有已知缺口。	ark-api:occupied_mixed_port_does_not_mask_the_bound_http_port；补充反例：初次跳过 mixed 后释放它，再重载到忙 HTTP 端口，回滚后比较真实 CONNECT 和 /configs。		Engine-013 Engine-014 Engine-015			Engine-016	仅同类变异
-Engine-018	43a52d6c	设备	OHOS 隔离沙箱禁止读取 /proc/self/auxv 且内核不支持 PR_GET_AUXV，rustix 默认后端在早期初始化触发 SIGABRT。	鸿蒙目标通过 musl 提供的系统信息初始化，受限应用进程也能完成内核和控制器启动。	ARM64 手机安装调试包，授权后从 vpn_isolate_hap 冷启动并读取控制器状态；查本应用崩溃报告无 auxv.rs SIGABRT。裸 shell 或宿主不能证明沙箱行为。						未取得直接反例
+Engine-018	43a52d6c	部分	OHOS 隔离沙箱禁止读取 /proc/self/auxv 且内核不支持 PR_GET_AUXV，rustix 默认后端在早期初始化触发 SIGABRT。	鸿蒙目标通过 musl 提供的系统信息初始化，受限应用进程也能完成内核和控制器启动。	两包单独解析 OHOS 直接依赖，在 Linux 验证 auxv 初始化及三处阻塞线程错误分类；不等于真机进程 SIGABRT、控制器就绪或转发。	Auxv-001 Auxv-002					历史对照
 Engine-019	43a52d6c	部分	spawn_blocking 的 JoinError 被统一映射为 YAML 或设置 I/O 错误，线程 panic 被误报成用户输入问题。	内部 panic 应报告 core_panic，不混淆语法错误、正常取消和 I/O 失败。	arkclash-core:panic_is_contained_at_the_abi_and_each_boot_archives_its_own_incident、ark-api:invalid_profile_does_not_create_or_retain_the_database_on_retry；仅覆盖 ABI panic 与真实坏配置，未直接触发 ark-config 阻塞线程 panic。		Engine-017				仅同类变异
 Engine-020	4acaa6df	构建	读监测测试将 OwnedFd 当作可 Read 的 Socket；F_GETFL 与 F_SETFL 合并导致第二个 unsafe 块缺少独立安全说明。	测试复制的是拥有读取能力的独立 Socket，检查管道状态失败时不再设置标志；两个 unsafe 调用分别满足安全说明要求。	make test TESTS=rust RUST_PACKAGE=ark-engine 编译并运行 independent_poll_watch_does_not_starve_concurrent_async_fd_reader；make lint CHECKS=rust 检查 undocumented_unsafe_blocks。		Native-002				仅同类变异
 Engine-021	2d185c16	部分	旧实验分支要求额外开关，控制连接与网络发现未完整接入鸿蒙宿主；登录失败还必须区分平台拒绝和身份目录未释放。	登录无需实验开关，授权必须来自可信控制端；网络拒绝保留错误类别但不暴露接口详情，失败后身份目录可重新取得。	ark-api:tailscale_login_fails_closed_and_releases_its_state_directory 只验网络工厂失败、脱敏与锁；真机从官方授权入口及私有控制端各登录一次，核对双栈同伴与 MagicDNS。		Coverage-009				仅同类变异
 Engine-022	6051f8ca	宿主	冷启动与热重载共用联网校验策略，各模块及嵌套脚本独立计时，连续慢请求可跨过宿主就绪期限。	冷启动复用来源或固定摘要匹配的资源，缺失时共用启动起算的 20 秒下载截止；超时拒绝发布并关闭已启动的宿主资源。	ark-api:slow_module_and_script_share_deadline_and_report_the_pending_stage、changed_module_source_cannot_boot_from_another_urls_cached_rules、startup_logs_distinguish_controller_bind_failure_from_engine_success		Engine-018 Engine-020 Engine-023 Engine-024				仅同类变异
 Engine-023	6051f8ca	宿主	手动刷新先清空 URL 校验记录，失败后旧规则暂时可用但后续热加载或离线启动无法再验证旧正文。	强制刷新跳过条件请求但失败不损伤旧校验信息；热重载继续联网校验，成功后新内容即使没有 ETag 也可离线重新启动。	ark-api:cached_module_and_nested_script_boot_offline_and_refresh_on_request		Engine-019 Engine-021 Engine-022				仅同类变异
-Engine-024	8b5fae7b	构建	前一版主仓 gitlink 指向不可取得的 Mahoro 对象，干净检出无法得到含资源策略 API 的源码。	固定的子模块提交必须可从远端取得，且接口、锁文件和两种目标的嵌入测试链接相容。	核对本机 origin 跟踪分支和标签的提交闭包，不等于从独立主机重新克隆。还需全新子模块检出并编译同一锁定对象。				Native-001		仅当前状态或可达性
+Engine-024	8b5fae7b	构建	前一版主仓 gitlink 指向不可取得的 Mahoro 对象，干净检出无法得到含资源策略 API 的源码。	固定的子模块提交必须可从远端取得，且接口、锁文件和两种目标的嵌入测试链接相容。	实测两个空库从同一公开远端分别拒绝旧对象、检出修订对象。不是全仓编译、ABI 或设备链接验收。	Pins-001			Native-001		历史对照
 Engine-025	ee7e0346	宿主	旧事务以等待句柄推断是否已提交，改名失败再遇旧配置解析或入口恢复失败时可能静默留下内存、磁盘与转发状态分叉。	发布失败不推进配置代次；若旧入口也恢复不了，发布失败状态、关闭业务监听和 TUN 副本，保留原始 fd 和持久化设置，禁止继续挂载。	ark-engine:failed_persistence_and_listener_rollback_retire_forwarding_until_restart、dns_reopens_renamed_candidate_and_rolls_back_on_publish_failure		Engine-025				仅同类变异
 Engine-026	80db976c	宿主	常规请求和内核覆写也重新解析配置并重载 provider，使简单改动受未应用草稿和慢初始化拖累，落盘失败还要恢复运行中 DNS。	可热更新的设置基于已生效配置提交，不受损坏草稿影响；落盘失败保留实际解析结果，撤销覆盖恢复原 Hosts，配置代次不变。	ark-engine:general_live_changes_preserve_the_running_source_and_restore_its_baseline；验证语义，不宣称真机耗时改善。		Engine-026				仅同类变异
 Engine-027	d32d4d2d	上游	切网后旧控制流和 DERP 链路仍绑定失效物理网络，另有旧拨号引用使设备停机、监听注销和身份锁释放时机错位。	切网后重拨控制与中继，保留虚拟设备会话；旧代停妥后再交出身份锁，不因残余引用泄漏监听。	Mahoro a8336f49；真机分别从 Wi-Fi 切到蜂窝再切回，原 TCP 长连每段持续 40 秒收包，重复 UDP 探针、IPv6 和 MagicDNS，退出后同身份再登录。宿主快照变化不代表传输层恢复。	Upstream-003					历史对照
 Engine-028	7809a396	工具	测试解析器按宿主全局 IPv6 可用性裁剪了 FakeIPv6 池，另在所有平台强制接受仅 Linux/Android 支持的 UID 规则。	双栈合成测试显式构造池而不依赖宿主网卡；平台特有 UID 只在支持目标断言，通用进程规则跨平台验证。	在无全局 IPv6 的 Linux 和非 Linux 宿主分别运行 ark-api:disabling_fake_aaaa_preserves_fake_a_and_rule_lookback、ark-ruleset:provider_rules_check_every_entry_without_imposing_portability；这是测试可移植性问题。		Native-003				仅同类变异
-Ledger-001	61bb0df2	工具	旧 Go WebDAV 实现复用通用哈希入口，静态工具把协议规定的 Digest 兼容用途误判为自选保护策略；非运行时中断。	兼容实现必须与 WebDAV 标准响应互通，不能改变对端要求的字节串；已移除的 Go 告警不等于 Rust 行为缺陷。	arkstore_impl:dav_protocol_digest_redirect_and_partial_206；仅验证现有 WebDAV 互操作，不重现历史工具规则。						未取得直接反例
+Ledger-001	61bb0df2	工具	旧 Go WebDAV 实现复用通用哈希入口，静态工具把协议规定的 Digest 兼容用途误判为自选保护策略；非运行时中断。	兼容实现必须与 WebDAV 标准响应互通，不能改变对端要求的字节串；已移除的 Go 告警不等于 Rust 行为缺陷。	两版均兼容。分别变异响应格式和查询串，均捕获；不将 CodeQL 告警计为运行时错误，未重放该工具。		DAV-001 DAV-002				仅同类变异
 Ledger-002	094012c5	宿主	只清洗原始日志正文，模板解析后又向消息、源、目的和 DNS 答案填入原始地址。	脱敏开启时序列化的每个结构化字段均无原 IP；关闭时地址仍可查，正常域名和符号名不应被吞掉。	ark-diagnostics:redaction_covers_structured_endpoints_without_destroying_domain_names		Go-007 Ledger-001				仅同类变异
 Ledger-003	d32845e9	宿主	在关闭入口和队列之前先撤销用量观察者，已从活跃表移出的连接最后一段字节没有机会入账。	停止返回前落盘完整且唯一的上传、下载和明细，采样后新增的尾量也在内。	ark-engine:stop_persists_the_last_delta_of_live_and_already_closed_connections		Ledger-002				仅同类变异
 Ledger-004	91721566	宿主	按照内核 UTC 整天归并，无法还原本地日界；全量明细又被重复装入高频流量帧。	以 UTC 小时记账，按用户本地零点换算的半开区间查询明细；推送只带总量与修订，跨夏令时不强制每天 24 小时。	ark-usage:mixed_legacy_days_match_hourly_truth_for_every_slice、stream_skips_unchanged_and_intermediate_snapshots_and_ends_at_stop；tools:TrafficUsage 非 UTC 跨日与夏令时		Go-009 Ledger-003				仅同类变异
@@ -484,7 +484,7 @@ Infra-004	052e2b78	宿主	为减小工具缓存裁掉 sdk/default 下的 preview
 Infra-005	052e2b78	构建	CLT/NDK 缓存键只随版本变化，下载脚本修复后仍命中旧裁剪结果。	同一版本的解包规则改变也要重建对应缓存。	在 Actions 演练分支依次预热、仅改对应下载脚本、复跑，检查对应工具缓存 miss 后 HAP 能构建。	OldCI-005				Infra-006	历史对照
 Infra-006	5e19c380	宿主	grep -q 命中即关闭管道，readelf 遇到 SIGPIPE，pipefail 让命中分支反而不执行。	不论重定位表有多长、目标项出现在哪个库，发现静态 TLS 必须拒收，动态 TLS 仍可通过。	env:原生门禁；两种 ABI 各用真实 NDK 构造带 4096 个额外重定位的内核及备份库，验证现行 Python 门禁。		Infra-001 Infra-003				仅同类变异
 Infra-007	47e64f80	宿主	未签名重打包未清同版本旧签名包，安装又按修改时间挑全目录最新签名包，导致运行旧代码。	本轮缺签名必须拒绝安装；只清本轮版本、模式、机型、ABI 对应产物，不能抢用其他包。	env:打包后只能安装本轮对应的签名包；同目录混放其他版本、模式、架构和机型，按真 Makefile 与脚本判断是否调用 HDC。		Infra-010 Infra-011				仅同类变异
-Infra-008	dc4f2b42	已移除	macOS tar 追加 AppleDouble，Linux 解包后 material/fd 条目数翻倍，Hvigor 拒绝签名材料。	跨平台归档不得向固定成员目录引入扩展属性副本。	CI 已改发未签名包并删除签名导出器；旧版可用合成带 xattr 的三文件目录在 macOS 打包后于 Linux 核对仍为三件。						未取得直接反例
+Infra-008	dc4f2b42	已移除	macOS tar 追加 AppleDouble，Linux 解包后 material/fd 条目数翻倍，Hvigor 拒绝签名材料。	跨平台归档不得向固定成员目录引入扩展属性副本。	三件目录用合成扩展属性覆盖 0/1/3 件，另验真实第四件；Linux 通过 libarchive 生成 AppleDouble。未在 macOS 或 Hvigor 实签。	Attributes-001					历史对照
 Infra-009	2c25ece0	宿主	未加花括号的 Shell 变量后紧接非 ASCII 标点，特定 Bash/locale 下变量边界错误，set -u 遮蔽原始诊断。	脚本与工作流应拒绝含糊变量边界；校验失败要给出期望和实际摘要。	ci:脚本检查拒绝裸变量紧跟中文；ci:分卷工具链校验后保留两套 SDK；检查四种后缀和损坏分卷的真实报错。	Historic-098	Infra-008 Specific-002				历史对照及同类变异
 Infra-010	22e78d13	宿主	库名紧接中文逗号被 Bash 误作更长变量，缺库时丢失实际文件名和补建命令。	缺一份本地库要中止并指出具体库和 ABI，不能当作无本地构建的预编译安装。	env:打包后只能安装本轮对应的签名包；检查现行 check-native.py 对单库缺失的诊断。		Infra-012				仅同类变异
 Infra-011	df201a77	已移除	未规范化的 mihomo 补丁上下文包含多余空白，漏洞扫描又直接分析未应用业务补丁的依赖，CI 不能解析新增接口。	依赖补丁应能干净应用，静态分析与构建看到相同业务 API。	旧 Go 路径已移除；历史依赖准备及接口最小编译已回放，未运行扫描器或复现所有空白告警。	GoBuild-004					历史对照
@@ -534,7 +534,7 @@ History-006	37c477a5	工具	宿主缺少 BuildProfile，资源夹具使用旧函
 History-007	bd7b5f32	已移除	旧 Go 平台文件未按 OHOS 隔离，宿主静态检查不能覆盖完整可移植逻辑。	OHOS 绑定只在目标构建纳入；宿主可独立检查其余逻辑。	原 Go 平台层已退役，不用当前 Rust 检查冒充旧 go vet。	OldCI-007					历史对照
 History-008	a1277ff0	宿主	拖拽中的排序变更又触发全量重载，列表重复派发并跳动。	一次移动只发布预期顺序，静默镜像拖动，取消或重开不遗留脏序。	profiles:配置排序抽屉静默同步拖拽；实际触感另验。		Extended-001				仅同类变异
 History-009	0a5af897	已移除	原共享库 TLS 约定无法直接用于 x86_64 的 OHOS 动态加载，复用其他 ABI 的工具目录也会串包。	库匹配目标 ABI，辅助调用保留寄存器、标志位、线程状态和初始化参数。	env:原生门禁 x86_64 仅校验当前库。旧版 amd64 Go 的 musl 初始化仍需匹配环境。	OldAbi-002 OldAbi-003 OldAbi-004				Infra-003	历史对照
-History-010	854bc527 d72225a8 f48a9a80	已移除	历史 Go 锁文件及工具链版本留在上游已发布更正的版本区间。	发行使用相应上游修订版本；工具链升级不破坏现有 ABI 约定。	仅记录依赖与工具版本变更，不执行已退役第三方实现的缺陷复现。						未取得直接反例
+History-010	854bc527 d72225a8 f48a9a80	已移除	历史 Go 锁文件及工具链版本留在上游已发布更正的版本区间。	发行使用相应上游修订版本；工具链升级不破坏现有 ABI 约定。	对当次更正下限比对 Go 实选模块、替换和传递依赖，调用两版编译器。不是上游漏洞复现或 OHOS ABI 验收。	Pins-002 Pins-003 Pins-004	Pins-005				历史对照及同类变异
 History-011	59deaa00	部分	VPN 初始化同步读写大体积内置 Geo 数据，占用扩展线程。	文件步骤异步执行，且完成内置数据安装后才进入依赖这些文件的内核启动。	resources:首次离线安装与等长升级；设备核对首次启动耗时和顺序。	Retired-015				Resources-001 Resources-002 Resources-003	历史对照
 History-012	c731d906	上游	连接记录在实际出站已确定后仍缺少直连 TCP 或已解析 UDP 目标地址。	连接快照保留实际目标和原始主机，未解析时不得伪造地址。	Mahoro 19be8cf0；对照直连 TCP、已解析 UDP 和未解析请求的连接详情，不能仅凭离线行展示推断来源。	Upstream-001 Upstream-002					历史对照
 History-013	a46596b5	部分	卸载源码编辑器没有完整释放独立 Web 进程和桥接资源，后续实例可保留旧句柄。	销毁只回收本实例资源；迟到的消息不污染新文档。	editor:SourceEditorBridge 分片 UTF-8 解码；editor:编辑器并发检索按请求配对；系统进程退出需设备验证。		Coverage-005			Profiles-045 Profiles-046	仅同类变异
