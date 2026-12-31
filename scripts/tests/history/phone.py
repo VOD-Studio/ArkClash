@@ -1,68 +1,12 @@
 """仅限独立无配置的 API 26 x86_64 英文手机模拟器，1320×2232、浅色默认主题、系统键盘已完成首次设置。"""
 from pathlib import Path
-import json, os, re, shutil, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile, time
+from display import bounds, connect, image, install, positions, ready, start, tap, ui
 
 scene, target = sys.argv[1:]
-app = 'com.vodstudio.arkclash'
-size = (1320, 2232)
-if not re.fullmatch(r'127\.0\.0\.1:\d+', target) or scene not in ('before', 'after', 'current'):
-    sys.exit('指定独立模拟器 HDC_TARGET=127.0.0.1:端口，SCENE=before、after 或 current')
-
-def run(*args):
-    return subprocess.check_output(args, timeout=25, text=True).strip()
-
-def hdc(*args):
-    return run(os.environ['HDC'], '-t', target, *args)
-
-def shell(*args):
-    return hdc('shell', *args)
-
-def ui(*args):
-    result = shell('uitest', 'uiInput', *map(str, args))
-    if 'No Error' not in result: raise RuntimeError('uiInput')
-
-def tap(x, y):
-    ui('click', x, y)
-
-def bounds():
-    path = f'/data/local/tmp/ark-qa-{os.getpid()}.json'
-    try:
-        shell('uitest', 'dumpLayout', '-p', path)
-        nodes = [json.loads(shell('cat', path))]
-        buttons = []
-        while nodes:
-            node = nodes.pop()
-            attr = node.get('attributes', {})
-            if attr.get('type') == 'Button':
-                buttons.append(tuple(map(int, re.findall(r'-?\d+', attr['bounds']))))
-            nodes.extend(node.get('children') or [])
-        return sorted(buttons)
-    finally:
-        shell('rm', '-f', path)
-
-def ready(predicate, operation):
-    end = time.monotonic() + 10
-    while True:
-        values = bounds()
-        if predicate(values): return values
-        if time.monotonic() > end: raise RuntimeError('未进入目标画面：' + operation)
-
-def image():
-    tmp = f'/data/local/tmp/ark-qa-{os.getpid()}.jpeg'
-    with tempfile.TemporaryDirectory() as td:
-        file = Path(td)/'frame.jpeg'
-        try:
-            shell('snapshot_display', '-f', tmp)
-            hdc('file', 'recv', tmp, str(file))
-        finally:
-            shell('rm', '-f', tmp)
-        if run('magick', 'identify', '-format', '%wx%h', str(file)) != '1320x2232':
-            raise RuntimeError('需要 1320×2232 的测试机')
-        return subprocess.check_output(['magick', str(file), '-depth', '8', 'rgb:-'])
-
-def positions(left, top, right, bottom, step=1):
-    for y in range(top, bottom, step):
-        yield from range(3*(size[0]*y+left), 3*(size[0]*y+right), 3*step)
+if scene not in ('before', 'after', 'current'):
+    sys.exit('指定 SCENE=before、after 或 current')
+connect(target, 2232)
 
 def blue(frame, *rect):
     return sum(frame[p+2]-frame[p] > 110 for p in positions(*rect))
@@ -158,18 +102,10 @@ def package(work):
     subprocess.run(cmd, cwd=root, check=True, env=dict(os.environ, MAKEFLAGS=''))
     return work / 'dist'
 
-if shell('param','get','const.product.name') != 'emulator' or shell('param','get','const.product.cpu.abilist') != 'x86_64':
-    sys.exit('拒绝非独立 x86_64 模拟器')
-if os.environ.get('ARK_DISPOSABLE_PHONE') != target:
-    sys.exit('只对无个人数据的独立测试机设置 ARK_DISPOSABLE_PHONE=对应地址')
 with tempfile.TemporaryDirectory() as work:
     dist = Path('dist') if scene == 'current' else package(Path(work))
-    hap = dist / 'ArkClash-0.7.4-debug-x86_64-unsigned.hap'
-    assert hap.is_file()
-    shell('aa','force-stop',app)
-    assert 'install bundle successfully' in hdc('install','-r',str(hap.resolve()))
-shell('power-shell','wakeup')
-assert 'start ability successfully' in shell('aa','start','-a','EntryAbility','-b',app,'-W')
+    install(dist / 'ArkClash-0.7.4-debug-x86_64-unsigned.hap')
+start()
 ready(lambda v: any(b[2]-b[0]>850 and b[1] < 730 for b in v), '首页')
 if scene == 'current': tools()
 profiles()
