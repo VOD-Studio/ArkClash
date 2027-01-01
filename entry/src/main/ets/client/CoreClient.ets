@@ -22,6 +22,8 @@ const MISSED_NOTIFICATION_MS = 1000;
 const AUTO_EXTENSION_START_TIMEOUT_MS = 15000;
 const MANUAL_EXTENSION_START_TIMEOUT_MS = READY_TIMEOUT_MS;
 const STOP_TIMEOUT_MS = 5000;
+// 应用尚未获批 VPN 授权时，AMS 会以 16000002 拒绝绑定 VPN 扩展且不弹出授权窗。
+const BOOTSTRAP_TYPE_ERROR = 16000002;
 
 let pendingStart: Promise<CoreStart> | undefined = undefined;
 let hostGeneration: number = 0;
@@ -319,27 +321,51 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
     if (!isCurrent()) {
       throw new Error('启动已取消');
     }
-    // 系统跟踪正式启动者的 PID。UI 只绑定，避免划掉界面时系统连带拆除隧道。
+    // 系统跟踪正式启动者的 PID。UI 先尝试临时绑定由 VPN 进程自启，避免划掉界面时系统连带拆除隧道；
+    // 首次未授权时 AMS 会以 16000002 拒绝绑定且不弹窗，此时回退到 startVpnExtensionAbility 完成授权。
     const startTimeoutMs = recoverUnconfirmed ? MANUAL_EXTENSION_START_TIMEOUT_MS : AUTO_EXTENSION_START_TIMEOUT_MS;
     const want = vpnWant(context);
     const parameters: Record<string, Object> = {};
     parameters[HOST_BOOTSTRAP_PARAM] = run;
     want.parameters = parameters;
     let disconnected = false;
-    const signal = new StartupSignal();
-    const startPromise = new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
-      const id = context.connectServiceExtensionAbility(want, {
-        onConnect: (): void => { resolve(); },
-        onDisconnect: (): void => {
-          disconnected = true;
-          signal.wake();
-          reject(new Error('bootstrap_disconnected'));
-        },
-        onFailed: (code: number): void => { reject(new Error(`bootstrap_failed_${code}`)); }
-      });
-      bootstrapBinding = { context: context, id: id };
-    });
+    let fallbackToDirectStart = false;
     let startTimedOut = false;
+    const signal = new StartupSignal();
+    const bindBootstrap = (): Promise<void> => new Promise<void>(
+      (resolve: () => void, reject: (error: Error) => void): void => {
+        const id = context.connectServiceExtensionAbility(want, {
+          onConnect: (): void => { resolve(); },
+          onDisconnect: (): void => {
+            if (!fallbackToDirectStart) {
+              disconnected = true;
+              signal.wake();
+            }
+            reject(new Error('bootstrap_disconnected'));
+          },
+          onFailed: (code: number): void => { reject(new Error(`bootstrap_failed_${code}`)); }
+        });
+        bootstrapBinding = { context: context, id: id };
+      });
+    const startPromise = bindBootstrap().catch(async (error: Error): Promise<void> => {
+      const bootstrapCode = (error as BusinessError).code;
+      if (error.message !== `bootstrap_failed_${BOOTSTRAP_TYPE_ERROR}` && bootstrapCode !== BOOTSTRAP_TYPE_ERROR) {
+        throw error;
+      }
+      fallbackToDirectStart = true;
+      await releaseBootstrap();
+      if (startTimedOut || !isCurrent()) {
+        throw new Error('启动已取消');
+      }
+      try {
+        await vpnExtension.startVpnExtensionAbility(vpnWant(context));
+      } catch (startError) {
+        if (startError === undefined) {
+          throw new Error('vpn_authorization_denied');
+        }
+        throw startError as Error;
+      }
+    });
     let startTimer = -1;
     try {
       await Promise.race<void>([
@@ -370,8 +396,9 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       if (!isCurrent()) {
         throw new Error('启动已取消');
       }
-      const code = (error as BusinessError).code;
-      const message = await takeCoreError(filesDir) ?? (error as Error).message;
+      const code = error === undefined ? -1 : (error as BusinessError).code;
+      const fallbackMessage = error === undefined ? 'vpn_authorization_denied' : (error as Error).message;
+      const message = await takeCoreError(filesDir) ?? fallbackMessage;
       reported = true;
       logEvent('error', 'extension_start_failed', { run: run, ms: Date.now() - begin,
         msg: message, kv: { 'code': typeof code === 'number' ? code : -1 } });
@@ -382,7 +409,11 @@ async function performStartCore(context: common.UIAbilityContext, mode: string,
       }
     }
     extensionStarted = true;
-    logEvent('info', 'extension_started', { run: run, ms: Date.now() - begin });
+    if (fallbackToDirectStart) {
+      logEvent('info', 'extension_started', { run: run, ms: Date.now() - begin, kv: { 'fallback': true } });
+    } else {
+      logEvent('info', 'extension_started', { run: run, ms: Date.now() - begin });
+    }
     if (!isCurrent()) {
       if ((await readRuntime(filesDir))?.secret === secret) {
         await stopRuntimeResources(context, 'canceled');
