@@ -1810,8 +1810,8 @@ try {
   leaving.cancel(); respondProbe(leavingQuality, {}, 500); await flush();
 
   const recovery = new exits.ExitIpProbe();
-  const { DashboardExit } = controls('DashboardExit', { ...bindings, ...region, exitFailureLabel, exitQualityFailureLabel,
-    Scroller: class {}, exitIpProbe: recovery });
+  const { DashboardExit } = controls('DashboardExit', { ...bindings, ...region, exitCardLoading, exitCardQualityLoading,
+    exitFailureLabel, exitQualityFailureLabel, Scroller: class {}, exitIpProbe: recovery });
   const exitCard = Object.assign(new DashboardExit(), { visible: true });
   exitCard.aboutToAppear();
   exitCard.openDetails();
