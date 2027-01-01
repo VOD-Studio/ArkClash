@@ -1604,6 +1604,51 @@ try {
   groups.sync();
   assert.equal(groups.visibleItems[0].node, 'B', '断开后保留最后一次节点读数');
   connection.coreReady = true;
+  // 无配置时内核仍会预热就绪，代理组卡与连接栏不得请求 /arkclash/proxies（会返 409），也不得进入失败态或点击闪框。
+  let openedEmptyGroup = 0;
+  const emptyGroups = Object.assign(new DashboardGroups(), {
+    visible: true, interactive: true, profileLoaded: true, profileReady: false, profileId: '', summaryGroups: [],
+    onOpenGroup: () => { openedEmptyGroup++; }
+  });
+  const beforeEmptySync = requests.length;
+  emptyGroups.sync();
+  await flush();
+  assert.equal(requests.length, beforeEmptySync, '无配置时代理组卡不得请求代理快照');
+  assert.equal(emptyGroups.loading, false);
+  assert.equal(emptyGroups.failed, false);
+  assert.equal(emptyGroups.hint(), 'app.string.home_no_profile');
+  assert.equal(emptyGroups.showChevron(), false);
+  emptyGroups.handleCardClick();
+  await flush();
+  assert.equal(requests.length, beforeEmptySync, '无配置时点击代理组卡不得重试触发骨架闪框');
+  assert.equal(emptyGroups.loading, false);
+  assert.equal(emptyGroups.failed, false);
+  assert.equal(openedEmptyGroup, 0, '无配置时点击代理组卡不得打开空节点抽屉');
+  // 有配置时读取失败后删除最后一个配置，应立即退出失败态回到「未添加配置」。
+  emptyGroups.profileReady = true;
+  emptyGroups.profileId = 'only';
+  const failedGraph = await requestGroup(emptyGroups, 'only');
+  respond(failedGraph, { message: 'core_profile_unavailable' }, 409); await flush();
+  assert.equal(emptyGroups.failed, true);
+  assert.equal(emptyGroups.hint(), 'app.string.dash_groups_failed');
+  assert.equal(emptyGroups.showChevron(), true);
+  emptyGroups.profileReady = false;
+  emptyGroups.profileId = '';
+  const beforeClearSync = requests.length;
+  emptyGroups.sync();
+  await flush();
+  assert.equal(requests.length, beforeClearSync);
+  assert.equal(emptyGroups.failed, false);
+  assert.equal(emptyGroups.loading, false);
+  assert.equal(emptyGroups.hint(), 'app.string.home_no_profile');
+  assert.equal(emptyGroups.showChevron(), false);
+
+  const emptyBar = Object.assign(new ConnectionBar(), { expanded: true, profileId: '' });
+  const beforeEmptyBar = requests.length;
+  emptyBar.refresh();
+  await flush();
+  assert.equal(requests.length, beforeEmptyBar, '无配置时连接栏不得请求主代理组');
+
   const bar = Object.assign(new ConnectionBar(), { expanded: true });
   respond(await requestGroup(bar, 'second'), graph('B', 71)); await flush();
   const refreshing = await requestGroup(bar, 'second');
