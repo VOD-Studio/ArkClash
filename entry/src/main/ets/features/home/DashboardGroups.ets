@@ -123,7 +123,7 @@ export struct DashboardGroups {
     }
   }
 
-  @Monitor('visible', 'profileId', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode',
+  @Monitor('visible', 'profileId', 'profileReady', 'conn.routeRevision', 'conn.state', 'conn.coreReady', 'conn.mode',
     'latencyRevision', 'general.saved')
   sync(): void {
     // 只有切换配置时才清空旧组数据；断开或重连保留上次读到的节点与延迟，新数据到达后原地替换。
@@ -136,12 +136,26 @@ export struct DashboardGroups {
     }
     this.generation++;
     this.loading = false;
+    // 无配置时内核会返回 409 core_profile_unavailable，不得发起查询以免误置失败态。
+    if (!this.profileReady && this.profileId === '') {
+      this.rows = undefined;
+      this.failed = false;
+      this.syncItems();
+      return;
+    }
     if (this.visible && this.conn.coreReady && this.conn.mode !== 'direct') {
       this.refresh();
     }
   }
 
   private async refresh(): Promise<void> {
+    if (!this.profileReady && this.profileId === '') {
+      this.rows = undefined;
+      this.failed = false;
+      this.loading = false;
+      this.syncItems();
+      return;
+    }
     const generation = ++this.generation;
     const cold = this.rows === undefined && this.summaryGroups.length === 0;
     if (cold) {
@@ -156,7 +170,7 @@ export struct DashboardGroups {
         this.syncItems();
       }
     } catch (e) {
-      if (generation === this.generation) {
+      if (generation === this.generation && (this.profileReady || this.profileId !== '')) {
         this.failed = true;
       }
     } finally {
@@ -171,16 +185,29 @@ export struct DashboardGroups {
   }
 
   private hint(): ResourceStr {
-    if (this.failed) {
-      return $r('app.string.dash_groups_failed');
-    }
     if (!this.profileReady) {
       return $r('app.string.home_no_profile');
+    }
+    if (this.failed) {
+      return $r('app.string.dash_groups_failed');
     }
     if (this.totalCount === 0) {
       return $r('app.string.dash_groups_empty');
     }
     return $r('app.string.node_after_connect');
+  }
+
+  private showChevron(): boolean {
+    return this.interactive && (this.profileReady || this.profileId !== '');
+  }
+
+  private handleCardClick(): void {
+    if (!this.showChevron()) { return; }
+    if (this.failed && !this.loading) {
+      this.refresh();
+    } else {
+      this.onOpenGroup('');
+    }
   }
 
   build() {
@@ -189,7 +216,7 @@ export struct DashboardGroups {
         title: $r('app.string.card_group'),
         glyph: 'layers',
         chevron: true,
-        chevronVisible: this.interactive
+        chevronVisible: this.showChevron()
       })
       if (this.visibleItems.length > 0) {
         Column() {
@@ -252,11 +279,11 @@ export struct DashboardGroups {
               .lineHeight(20)
               .height(20)
               .fontWeight(600)
-              .fontColor(this.failed ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
+              .fontColor(this.profileReady && this.failed ? $r('app.color.status_error') : $r('sys.color.font_secondary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1)
-            if (this.failed) {
+            if (this.profileReady && this.failed) {
               Text($r('app.string.dash_retry'))
                 .fontFamily(this.appStyle.fontFamily)
                 .fontSize(14)
@@ -279,13 +306,6 @@ export struct DashboardGroups {
     .alignItems(HorizontalAlign.Start)
     .attributeModifier(DASHBOARD_CARD)
     .backgroundColor(this.appStyle.palette.cardBackground)
-    .onClick((): void => {
-      if (!this.interactive) { return; }
-      if (this.failed && !this.loading) {
-        this.refresh();
-      } else {
-        this.onOpenGroup('');
-      }
-    })
+    .onClick((): void => { this.handleCardClick(); })
   }
 }

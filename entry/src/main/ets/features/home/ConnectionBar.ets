@@ -91,7 +91,7 @@ export struct ConnectionBar {
       this.group = undefined;
       this.groupProfile = profile;
     }
-    if (this.expanded && this.conn.coreReady && this.conn.mode !== 'direct') {
+    if (this.expanded && this.profileId !== '' && this.conn.coreReady && this.conn.mode !== 'direct') {
       getMainGroup(this.context.filesDir).then((group: GroupSummary | undefined): void => {
         if (generation === this.generation && this.expanded && this.conn.coreReady) {
           this.group = group;
