@@ -89,6 +89,15 @@ const kits = {
       })
     },
     vpnExtension: {
+      async startVpnExtensionAbility(want) {
+        state.directStarts++;
+        state.directStartWants.push(want);
+        if (state.directStartGate) await state.directStartGate;
+        if (state.directStartDeny) { throw undefined; }
+        if (state.directStartError) { throw state.directStartError; }
+        state.active = true;
+        state.instance = { secret: state.runtime.secret, instance: `direct.${state.directStarts}` };
+      },
       async stopVpnExtensionAbility() {
         state.stopped++;
         if (state.stopGate) await state.stopGate;
@@ -255,6 +264,8 @@ beforeEach(() => {
     commandReply: undefined,
     noListeners: false,
     denyAuthorization: false, networkSettings: undefined,
+    directStarts: 0, directStartWants: [], directStartGate: Promise.resolve(),
+    directStartDeny: false, directStartError: undefined,
     requestingStatus: false, statusGate: Promise.resolve(), startGate: Promise.resolve(),
     runtimeWriteGate: Promise.resolve(), storageGate: Promise.resolve(),
     geoText: undefined, geoTemporary: undefined, geoWriting: false, geoSaveError: false, geoSaveGate: Promise.resolve() });
@@ -2314,5 +2325,120 @@ test('启动因配置错误失败且扩展正在落盘停止回执时，界面�
   assert.equal(runControls.homeShouldStopRuntime(conn.intent, conn.forward,
     conn.listenersOpen, conn.tunAttached, conn.vpnCreated, conn.hostState), false);
 });
+
+test('首次未授权临时绑定返回 16000002 时，释放绑定并回退 startVpnExtensionAbility 完成授权与启动', async () => {
+  const firstInstall = {
+    filesDir: '/isolated-fixture',
+    applicationInfo: { name: 'fixture.application' },
+    connectServiceExtensionAbility(_want, callbacks) {
+      state.bindings.add(11);
+      queueMicrotask(() => callbacks.onFailed(16000002));
+      return 11;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+  state.status = warm;
+  const start = await core.startCore(firstInstall, 'rule', undefined, () => true);
+  assert.equal(start.status.bootId, warm.bootId);
+  assert.equal(state.bindings.size, 0, '回退前应释放失败的临时绑定');
+  assert.equal(state.directStarts, 1);
+  assert.deepEqual({ ...state.directStartWants[0] }, { bundleName: 'fixture.application', abilityName: 'ClashVpnAbility' });
+  assert.equal(state.directStartWants[0].parameters, undefined, '回退直启不携带临时绑定参数');
+  assert.ok(eventLog.events.some(event => event.name === 'extension_started' && event.kv?.fallback === true));
+  assert.ok(eventLog.events.some(event => event.name === 'core_ready'));
+});
+
+test('首次未授权回退 startVpnExtensionAbility 后用户拒绝授权，按 vpn_authorization_denied 结束且可显式重试', async () => {
+  const firstInstall = {
+    filesDir: '/isolated-fixture',
+    applicationInfo: { name: 'fixture.application' },
+    connectServiceExtensionAbility(_want, callbacks) {
+      state.bindings.add(12);
+      queueMicrotask(() => callbacks.onFailed(16000002));
+      return 12;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+  const connection = new Connection();
+  connection.restore(firstInstall);
+  connection.foreground = true;
+  state.directStartDeny = true;
+  await assert.rejects(connection.ensureReady(firstInstall, true), /vpn_authorization_denied/);
+  assert.equal(state.directStarts, 1);
+  assert.equal(connection.hostState, 'stopped');
+  assert.equal(connection.error, 'vpn_authorization_denied');
+  assert.equal(state.bindings.size, 0);
+  assert.ok(eventLog.events.some(event => event.name === 'extension_start_failed' && event.msg === 'vpn_authorization_denied'));
+
+  // 同会话自动预热不再重复弹窗；用户显式重试允许再次拉起授权。
+  await connection.ensureReady(firstInstall, true);
+  assert.equal(state.directStarts, 1);
+  state.directStartDeny = false;
+  state.status = warm;
+  await connection.ensureReady(firstInstall, false);
+  assert.equal(state.directStarts, 2);
+  assert.equal(connection.coreReady, true);
+});
+
+test('首次未授权回退等待弹窗超时后释放等待，并仅清理同 secret 的晚到授权启动', async () => {
+  let releaseDialog;
+  state.directStartGate = new Promise(resolve => { releaseDialog = resolve; });
+  state.stopCleans = true;
+  const firstInstall = {
+    filesDir: '/isolated-fixture',
+    applicationInfo: { name: 'fixture.application' },
+    connectServiceExtensionAbility(_want, callbacks) {
+      state.bindings.add(13);
+      queueMicrotask(() => callbacks.onFailed(16000002));
+      return 13;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+  const pending = core.startCore(firstInstall, 'rule', undefined, () => true);
+  while (state.directStarts === 0) await Promise.resolve();
+  assert.equal(state.bindings.size, 0);
+  fireRealmTimeouts();
+  await assert.rejects(pending, /代理启动超时/);
+  releaseDialog();
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  assert.equal(state.stopped, 1);
+});
+
+test('非 16000002 绑定失败或已取消的启动不得回退调用 startVpnExtensionAbility', async () => {
+  const otherFailure = {
+    filesDir: '/isolated-fixture',
+    applicationInfo: { name: 'fixture.application' },
+    connectServiceExtensionAbility(_want, callbacks) {
+      state.bindings.add(14);
+      queueMicrotask(() => callbacks.onFailed(16000004));
+      return 14;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+  await assert.rejects(core.startCore(otherFailure, 'rule', undefined, () => true), /bootstrap_failed_16000004/);
+  assert.equal(state.directStarts, 0);
+  assert.equal(state.bindings.size, 0);
+
+  let current = true;
+  let failLater;
+  const canceled = {
+    filesDir: '/isolated-fixture',
+    applicationInfo: { name: 'fixture.application' },
+    connectServiceExtensionAbility(_want, callbacks) {
+      state.bindings.add(15);
+      failLater = () => callbacks.onFailed(16000002);
+      return 15;
+    },
+    async disconnectServiceExtensionAbility(id) { state.bindings.delete(id); }
+  };
+  const pending = core.startCore(canceled, 'rule', undefined, () => current);
+  while (failLater === undefined) await Promise.resolve();
+  current = false;
+  failLater();
+  await assert.rejects(pending, /启动已取消/);
+  assert.equal(state.directStarts, 0);
+  assert.equal(state.bindings.size, 0);
+});
+
 
 
